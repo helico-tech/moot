@@ -47,7 +47,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
   useEffect(order, [active]);
 
   // Who is in a direct message never changes.
-  const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", adds = !fixed && (general || (!!channel.me && channel.archived_at === null));
+  const wanted = typed.trim(), general = channel.id === workspace.general_channel_id, fixed = channel.kind === "dm", adds = !fixed && (general || (!!channel.me && channel.archived_at === null));
   const top = ({ id }: Person) => Number(id === me.user.id || first.includes(id));
   const inside = new Set(data?.items.map(({ user_id }) => user_id));
   const people = users.filter(({ id }) => inside.has(id)).sort((a, b) => top(b) - top(a) || a.name.localeCompare(b.name));

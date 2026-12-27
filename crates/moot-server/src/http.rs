@@ -252,6 +252,10 @@ pub fn router(server: Server) -> Router {
         .route("/api", any(nothing))
         .route("/api/", any(nothing))
         .route("/api/{*rest}", any(nothing))
+        // Where files were before 0.7.0. Else a program that follows an old address gets the web page.
+        .route("/files", any(nothing))
+        .route("/files/", any(nothing))
+        .route("/files/{*rest}", any(nothing))
         .route("/{workspace}/api", any(nothing))
         .route("/{workspace}/api/", any(nothing))
         .route("/{workspace}/api/{*rest}", any(nothing))

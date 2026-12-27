@@ -17,7 +17,7 @@ const isSignedOut = (error: unknown) => error instanceof ApiError && error.statu
 
 /** Who is signed in, and what this workspace is called when they are in it. `null`: nobody is. The browser alone cannot tell. */
 const whoIsHere = (signal: AbortSignal) => call("account.show", {}, signal).then(({ account, workspaces }) => (
-  { name: account.name, workspace: workspaces.items.find(({ address }) => `/${address}` === base())?.name }
+  { name: account.name, workspace: workspaces.find(({ address }) => `/${address}` === base())?.name }
 ), (error: unknown) => {
   if (isSignedOut(error)) return null;
   throw error;
@@ -62,7 +62,7 @@ export function Invite() {
     event.preventDefault();
     goTo("/login", { from: `${base()}/invite`, why: "nobody" } satisfies Way, true);
   };
-  const by = invite.invited_by && `${invite.invited_by} invited you to the team chat.`;
+  const by = invite.invited_by_name && `${invite.invited_by_name} invited you to the team chat.`;
   if (here.data) return (
     <Card title={`Join ${invite.workspace_name}`} text={by}>
       <Join token={token} name={here.data.name} refused={(error) => {

@@ -11,7 +11,7 @@ mod info {
         let info = s.nobody().call("server.info", nothing()).await;
         assert_eq!(
             info,
-            json!({"version": version, "needs_setup": true, "open_at": null, "provider": null, "demo": null})
+            json!({"version": version, "needs_setup": true, "open_url": null, "provider": null, "demo": null})
         );
 
         let s = TestServer::start().await;
@@ -20,7 +20,7 @@ mod info {
             let info = caller.call("server.info", nothing()).await;
             assert_eq!(
                 info,
-                json!({"version": version, "needs_setup": false, "open_at": null, "provider": null, "demo": null})
+                json!({"version": version, "needs_setup": false, "open_url": null, "provider": null, "demo": null})
             );
         }
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "a query writes no event");

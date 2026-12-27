@@ -1,6 +1,6 @@
 mod show {
     use moot_server::store::newest_seq;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use crate::server::{TestServer, nothing};
 
@@ -21,8 +21,6 @@ mod show {
         };
         let shown = ada.call("account.show", nothing()).await;
         // By name, and only those that she is in.
-        let list =
-            |items: Value| json!({"items": items, "count": 2, "limit": 1000, "truncated": false, "next_cursor": null});
         assert_eq!(
             shown,
             json!({
@@ -31,10 +29,10 @@ mod show {
                     "created_at": s.clock().now(),
                 },
                 "connected": false,
-                "workspaces": list(json!([
+                "workspaces": [
                     mine(dock.app.id, "dock", "dock", "admin", false, 0),
                     mine(1, "test", "Test", "member", false, 0),
-                ])),
+                ],
             })
         );
         // The same from everywhere: it is about the account.
@@ -52,7 +50,7 @@ mod show {
         }
         there.call("channel.set_notify", json!({"channel": "quiet", "notify": "none"})).await;
         olga.call("channel.archive", json!({"channel": "old"})).await;
-        let of_dock = async || ada.call("account.show", nothing()).await["workspaces"]["items"][0].clone();
+        let of_dock = async || ada.call("account.show", nothing()).await["workspaces"][0].clone();
         assert_eq!(of_dock().await, mine(dock.app.id, "dock", "dock", "admin", false, 0));
         tell("general", "Hello").await;
         assert_eq!(of_dock().await, mine(dock.app.id, "dock", "dock", "admin", true, 0));
@@ -70,7 +68,7 @@ mod show {
         // Without any workspace too.
         let root = s.outside("root", true).await;
         let shown = root.call("account.show", nothing()).await;
-        assert_eq!((&shown["account"]["server_admin"], &shown["workspaces"]["count"]), (&json!(true), &json!(0)));
+        assert_eq!((&shown["account"]["server_admin"], &shown["workspaces"]), (&json!(true), &json!([])));
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "a query writes no event");
     }
 
@@ -82,10 +80,8 @@ mod show {
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM memberships WHERE account_id = 2").await, 1);
         s.workspace("other").await.member("gus").await;
         let shown = gus.call("account.show", nothing()).await;
-        assert_eq!(
-            (&shown["workspaces"]["count"], &shown["workspaces"]["items"][0]["address"]),
-            (&json!(1), &json!("other"))
-        );
+        assert_eq!(shown["workspaces"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["workspaces"][0]["address"], "other");
     }
 
     #[tokio::test]
@@ -98,10 +94,14 @@ mod show {
     }
 }
 
+/// Handles that nobody has, and how they are said again.
+const NOBODY: [(&str, &str); 4] = [("nobody", "nobody"), ("@1", "1"), ("", ""), ("two words", "two words")];
+
 mod sign_in_link {
     use moot_server::store::newest_seq;
     use serde_json::{Value, json};
 
+    use super::NOBODY;
     use crate::server::{Options, TestServer, nothing};
     use crate::signing_in::with_link;
 
@@ -119,18 +119,22 @@ mod sign_in_link {
         let url = made["url"].as_str().unwrap();
         assert!(url.starts_with(&format!("http://localhost:{}/link#", s.addr.port())), "{url}");
         assert_eq!(url.split_once('#').unwrap().1.len(), 43);
-        assert_eq!(made["expires_at"], s.clock().now().0 + 3_600_000);
+        assert_eq!((&made["expires_at"], &made["handle"]), (&json!(s.clock().now().0 + 3_600_000), &json!("ada")));
         let kept = "SELECT json_array(kind, account_id, created_at, expires_at) FROM links";
         let now = s.clock().now().0;
         assert_eq!(s.ask_server(kept).await, json!(["sign_in", ada.account, now, now + 3_600_000]));
 
         // The server admin makes one for anybody, also for who is in no workspace of theirs. The one before is gone.
-        let hers = olga.call("account.sign_in_link", json!({"account_id": ada.account})).await;
+        let hers = olga.call("account.sign_in_link", json!({"account": "@Ada"})).await;
+        assert_eq!(hers["handle"], "ada", "it says whose it is");
         assert_eq!(s.nobody().fails("auth.use_link", token(&made)).await.status, 404);
         let (account, _, again) = s.nobody().sign_in("auth.use_link", token(&hers)).await;
         assert_eq!((&account["handle"], again.id), (&json!("ada"), ada.id));
+        // Whoever is no server admin can say who they are, too.
+        let own = again.call("account.sign_in_link", json!({"account": "ada"})).await;
+        assert_eq!(own["handle"], "ada");
         let root = s.outside("root", true).await;
-        let own = root.call("account.sign_in_link", json!({"account_id": root.account})).await;
+        let own = root.call("account.sign_in_link", json!({"account": "root"})).await;
         s.nobody().sign_in("auth.use_link", token(&own)).await;
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
     }
@@ -158,8 +162,8 @@ mod sign_in_link {
         // Being an admin or an owner of a workspace changes nothing here.
         let other = s.workspace("other").await;
         for client in [&ada, &s.admin("ben").await, &other.owner()] {
-            for id in [s.owner().account, 999] {
-                let e = client.fails("account.sign_in_link", json!({"account_id": id})).await;
+            for handle in ["olga", "nobody", ""] {
+                let e = client.fails("account.sign_in_link", json!({"account": handle})).await;
                 assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", ADMINS));
             }
         }
@@ -167,9 +171,9 @@ mod sign_in_link {
 
         // Whoever is no server admin any more, or whose session has just ended.
         let root = s.outside("root", true).await;
-        root.call("account.sign_in_link", json!({"account_id": ada.account})).await;
+        root.call("account.sign_in_link", json!({"account": "ada"})).await;
         s.outside("root", false).await;
-        let e = root.fails("account.sign_in_link", json!({"account_id": ada.account})).await;
+        let e = root.fails("account.sign_in_link", json!({"account": "ada"})).await;
         assert_eq!((e.status, e.message.as_str()), (403, ADMINS));
         let linked = with_link(&s, &s.nobody(), &ada).await;
         linked.call("auth.logout", nothing()).await;
@@ -180,14 +184,13 @@ mod sign_in_link {
     async fn bad_input() {
         let s = TestServer::start().await;
         let olga = s.owner();
-        for id in [0, -1, 999] {
-            let e = olga.fails("account.sign_in_link", json!({"account_id": id})).await;
-            assert_eq!(
-                (e.status, e.code.as_str(), e.message.as_str()),
-                (404, "not_found", "There is no such account.")
-            );
+        for (handle, said) in NOBODY {
+            let e = olga.fails("account.sign_in_link", json!({"account": handle})).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (404, "not_found", Some("account")));
+            assert_eq!(e.message, format!("There is nobody called @{said} on this server."));
         }
-        for wrong in [json!({"account_id": "olga"}), json!({"user": 1})] {
+        // A number is somebody else in each workspace.
+        for wrong in [json!({"account": 1}), json!({"account_id": 1}), json!({"user": 1})] {
             assert_eq!(olga.fails("account.sign_in_link", wrong).await.code, "invalid");
         }
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM links").await, 0);
@@ -328,23 +331,22 @@ mod list {
             (&json!(200), &json!(false), &json!(null))
         );
         let items: Vec<_> = list["items"].as_array().unwrap().iter().collect();
-        let handles: Vec<_> = items.iter().map(|one| one["account"]["handle"].as_str().unwrap()).collect();
+        let handles: Vec<_> = items.iter().map(|one| one["handle"].as_str().unwrap()).collect();
         // Everybody with an account, and no bot.
         assert_eq!(handles, ["olga", "olga-other", "ada", "gus"]);
-        assert_eq!(items[2]["account"], ada.call("account.show", nothing()).await["account"]);
-        assert_eq!(items[2]["workspace_ids"], json!([1, other.app.id]));
-        assert_eq!(items[2]["last_used_at"], json!(s.clock().now()));
+        // Their account and two things more, and nothing else of anybody: no session, no link, no passkey.
+        let mut expected = ada.call("account.show", nothing()).await["account"].clone();
+        expected["workspace_addresses"] = json!(["other", "test"]);
+        expected["last_used_at"] = json!(s.clock().now());
+        assert_eq!(items[2], &expected);
         // Taken out of the one they were in, and signed in nowhere.
         assert_eq!(items[3]["last_used_at"], json!(null));
-        // Nothing else of anybody: no session, no link, no passkey.
-        let fields: Vec<_> = items[2].as_object().unwrap().keys().collect();
-        assert_eq!(fields, ["account", "workspace_ids", "last_used_at"]);
 
         // In pages.
         let first = olga.call("account.list", json!({"limit": 3})).await;
         assert_eq!((&first["count"], &first["truncated"]), (&json!(3), &json!(true)));
         let next = olga.call("account.list", json!({"limit": 3, "cursor": first["next_cursor"]})).await;
-        assert_eq!((&next["items"][0]["account"]["handle"], &next["next_cursor"]), (&json!("gus"), &json!(null)));
+        assert_eq!((&next["items"][0]["handle"], &next["next_cursor"]), (&json!("gus"), &json!(null)));
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "a query writes no event");
     }
 
@@ -383,13 +385,14 @@ mod set_admin {
     use moot_server::store::newest_seq;
     use serde_json::json;
 
+    use super::NOBODY;
     use crate::server::{TestServer, nothing};
 
     #[tokio::test]
     async fn works() {
         let s = TestServer::start().await;
         let (olga, ada) = (s.owner(), s.member("ada").await);
-        let set = |server_admin: bool| json!({"account_id": ada.account, "server_admin": server_admin});
+        let set = |server_admin: bool| json!({"account": "ada", "server_admin": server_admin});
         let made = olga.call("account.set_admin", set(true)).await;
         assert_eq!((&made["handle"], &made["server_admin"]), (&json!("ada"), &json!(true)));
         // From the next thing that they ask on, in the session that they have.
@@ -406,7 +409,7 @@ mod set_admin {
         ada.call("client.boot", nothing()).await;
         // One can take it away from oneself, when there is another.
         olga.call("account.set_admin", set(true)).await;
-        olga.call("account.set_admin", json!({"account_id": olga.account, "server_admin": false})).await;
+        olga.call("account.set_admin", json!({"account": "@olga", "server_admin": false})).await;
         assert_eq!(olga.fails("account.list", nothing()).await.status, 403);
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
     }
@@ -416,18 +419,18 @@ mod set_admin {
         let s = TestServer::start().await;
         let (olga, ada) = (s.owner(), s.member("ada").await);
         // Nobody could ever make another one.
-        let e = olga.fails("account.set_admin", json!({"account_id": olga.account, "server_admin": false})).await;
+        let e = olga.fails("account.set_admin", json!({"account": "@olga", "server_admin": false})).await;
         let last = (409, "conflict", "Make someone else a server admin first.");
         assert_eq!((e.status, e.code.as_str(), e.message.as_str()), last);
         let other = s.workspace("other").await;
         for client in [&ada, &s.admin("ben").await, &other.owner()] {
-            for id in [ada.account, client.account, 999] {
-                let e = client.fails("account.set_admin", json!({"account_id": id, "server_admin": true})).await;
+            for id in ["ada", "ben", "olga-other", "nobody"] {
+                let e = client.fails("account.set_admin", json!({"account": id, "server_admin": true})).await;
                 assert_eq!((e.status, e.message.as_str()), (403, "Only a server admin can do this."));
             }
         }
         for client in [s.nobody(), olga.with_token().await] {
-            let input = json!({"account_id": ada.account, "server_admin": true});
+            let input = json!({"account": "ada", "server_admin": true});
             assert_eq!(client.fails("account.set_admin", input).await.status, 401);
         }
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts WHERE server_admin").await, 1);
@@ -436,15 +439,17 @@ mod set_admin {
     #[tokio::test]
     async fn bad_input() {
         let s = TestServer::start().await;
-        for id in [0, -1, 999] {
-            let e = s.owner().fails("account.set_admin", json!({"account_id": id, "server_admin": true})).await;
-            assert_eq!((e.status, e.message.as_str()), (404, "There is no such account."));
+        for (handle, said) in NOBODY {
+            let e = s.owner().fails("account.set_admin", json!({"account": handle, "server_admin": true})).await;
+            assert_eq!((e.status, e.field.as_deref()), (404, Some("account")));
+            assert_eq!(e.message, format!("There is nobody called @{said} on this server."));
         }
         for wrong in [
             nothing(),
-            json!({"account_id": 1}),
-            json!({"account_id": "olga", "server_admin": true}),
-            json!({"account_id": 1, "server_admin": "yes"}),
+            json!({"account": "olga"}),
+            json!({"account": 1, "server_admin": true}),
+            json!({"account_id": 1, "server_admin": true}),
+            json!({"account": "olga", "server_admin": "yes"}),
         ] {
             assert_eq!(s.owner().fails("account.set_admin", wrong).await.code, "invalid");
         }

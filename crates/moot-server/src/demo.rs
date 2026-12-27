@@ -284,7 +284,8 @@ async fn workspace(
         store::set_memberships(tx, id, &people.iter().filter_map(|(handle, ..)| uid(handle)).collect::<Vec<_>>())?;
         Ok(id)
     });
-    let app = server.app(id.await?, address, Store::in_memory(Kind::Workspace, server.clock.clone())?);
+    let id = id.await?;
+    let app = server.app(id, address, Store::in_memory(Kind::Workspace, server.clock.clone())?);
     let inside = app.store.write(move |tx, _| {
         let mut ids = Vec::new();
         for &(handle, name, role) in people {
@@ -293,6 +294,7 @@ async fn workspace(
         let owner = ids.first().copied().unwrap_or_default();
         let general = store::add_channel(tx, ChannelKind::Public, "general", "", owner, start)?;
         store::name_workspace(tx, name, general)?;
+        store::set_place(tx, id, address)?;
         push::make_key(tx)?;
         ids.into_iter().try_for_each(|id| store::add_member(tx, general, id, start))
     });
@@ -320,7 +322,7 @@ fn channels(channels: Channels, talk: Talk) -> Vec<Deed> {
     }
     for &(channel, talk) in talk {
         for Said { ago, handle, thread, text, files } in messages(talk) {
-            let input = json!({"channel": channel, "text": text, "thread": thread, "files": files});
+            let input = json!({"channel": channel, "text": text, "thread_id": thread, "file_ids": files});
             deeds.push((ago, handle, "message.send", input));
         }
     }
@@ -364,7 +366,7 @@ async fn at_the_shop(app: &App) -> Result<()> {
         let ago = 298 * DAY;
         let (then, _, user) = back_then(app, ago, handle).await?;
         let file = files::made_up(&then, user.id, "me.png", picture, "image/png", None).await?;
-        deeds.push((ago, handle, "user.update", json!({"avatar": file.id})));
+        deeds.push((ago, handle, "user.update", json!({"avatar_id": file.id})));
     }
     deeds.push((5 * HOUR, "priya", "user.update", json!({"status": "At the workshop"})));
     deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
@@ -376,7 +378,7 @@ async fn at_the_shop(app: &App) -> Result<()> {
         let start = talk.first().map_or(0, |said| said.ago);
         deeds.push((start + 1, opener, "dm.open", json!({"dm": i, "users": others})));
         for Said { ago, handle, thread, text, files } in talk {
-            let input = json!({"dm": i, "text": text, "thread": thread, "files": files});
+            let input = json!({"dm": i, "text": text, "thread_id": thread, "file_ids": files});
             deeds.push((ago, handle, "message.send", input));
         }
         for handle in others.iter().copied().chain([opener]) {
@@ -420,16 +422,16 @@ async fn do_all(app: &App, mut deeds: Vec<Deed>) -> Result<()> {
             }
             input["channel"] = channel.clone();
         }
-        for field in ["thread", "message_id"] {
+        for field in ["thread_id", "message_id"] {
             if let Some(then) = input[field].as_i64() {
                 input[field] = json!(ids.get(&then));
             }
         }
         // They have uploaded them just before.
-        for file in input.get_mut("files").and_then(Value::as_array_mut).into_iter().flatten() {
+        for file in input.get_mut("file_ids").and_then(Value::as_array_mut).into_iter().flatten() {
             *file = json!(uploaded(app, ago, handle, file.as_str().unwrap_or_default()).await?);
         }
-        let starts = op == "message.send" && input["channel"] == "general" && input["thread"].is_null();
+        let starts = op == "message.send" && input["channel"] == "general" && input["thread_id"].is_null();
         let done = did(app, ago, handle, op, input).await?;
         if starts {
             ids.insert(ago, done["id"].as_i64());

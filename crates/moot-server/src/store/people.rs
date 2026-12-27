@@ -26,7 +26,7 @@ pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
 
 /// What a `User` is made from, in the order `user_of` reads it.
 const USER: &str = "id, kind, handle, name, role, status, created_at, deactivated_at, avatar_file_id,
-    (SELECT name FROM files WHERE id = avatar_file_id)";
+    (SELECT name FROM files WHERE id = avatar_file_id), (SELECT address FROM workspace)";
 
 fn user_of(r: &Row) -> rusqlite::Result<User> {
     Ok(User {
@@ -39,7 +39,8 @@ fn user_of(r: &Row) -> rusqlite::Result<User> {
         avatar_url: r
             .get::<_, Option<i64>>(8)?
             .zip(r.get::<_, Option<String>>(9)?)
-            .map(|(id, name)| file_url(id, &name)),
+            .map(|(id, name)| Ok::<_, rusqlite::Error>(file_url(r.get_ref(10)?.as_str()?, id, &name)))
+            .transpose()?,
         created_at: Time(r.get(6)?),
         deactivated_at: r.get::<_, Option<i64>>(7)?.map(Time),
     })
@@ -67,10 +68,10 @@ pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
     let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");
     Ok(tx
         .prepare_cached(&sql)?
-        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(r.get_ref(10)?.as_str()?) }))?)
+        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(r.get_ref(11)?.as_str()?) }))?)
 }
 
-pub(super) fn notify_of(text: &str) -> Notify {
+fn notify_of(text: &str) -> Notify {
     match text {
         "all" => Notify::All,
         "none" => Notify::None,
@@ -78,7 +79,7 @@ pub(super) fn notify_of(text: &str) -> Notify {
     }
 }
 
-pub(super) fn notify_text(notify: Notify) -> &'static str {
+fn notify_text(notify: Notify) -> &'static str {
     match notify {
         Notify::All => "all",
         Notify::Mentions => "mentions",

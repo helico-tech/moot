@@ -19,7 +19,7 @@ import { Pane } from "./Pane";
 
 /** The way back from the server's settings: to the workspace that one came from, or to `/` when one is in none. */
 export function wayBack(mine: Mine) {
-  const to = lastOf(mine) ?? mine.workspaces.items[0], address = `/${to?.address ?? ""}`;
+  const to = lastOf(mine) ?? mine.workspaces[0], address = `/${to?.address ?? ""}`;
   return { label: to ? `Back to ${to.name}` : "Back", to: address, leave: () => goTo(address) };
 }
 

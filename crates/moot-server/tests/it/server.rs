@@ -189,7 +189,7 @@ impl Workspace {
         let app = server.make(owner, name.into(), address.into(), |_| Ok(())).await.unwrap();
         // The tests count from 1.
         app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM events")?)).await.unwrap();
-        let general = app.store.read(|tx| Ok(store::workspace(tx)?.general_id)).await.unwrap();
+        let general = app.store.read(|tx| Ok(store::workspace(tx)?.general_channel_id)).await.unwrap();
         let owner = Client::new(server, addr, address, 1, one.id).with_session().await;
         Self { app, address: address.into(), general, server: server.clone(), addr, owner }
     }

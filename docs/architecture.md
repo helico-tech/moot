@@ -238,7 +238,7 @@ The whole list. A test compares the router to the table plus this list.
 | `/{workspace}/mcp` | MCP's own protocol |
 | `GET /oidc/start`, `GET /oidc/callback` | the way to the login provider and back: the provider sends the browser here, and a redirect is not a call |
 | `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |
-| `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
+| `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, `/files` and `/files/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page. Files are under the address of a workspace |
 | everything else | the web app's files, with `index.html` for unknown paths |
 
 ## Events

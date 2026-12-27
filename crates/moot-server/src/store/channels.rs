@@ -1,7 +1,6 @@
-use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Member, Membership, Notify, Time, Workspace};
+use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Level, Member, Membership, Time, Workspace};
 use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
 
-use super::people::{notify_of, notify_text};
 use super::{Result, id_in};
 
 /// `None` until it is set up.
@@ -11,9 +10,22 @@ pub fn workspace_name(tx: &Transaction) -> Result<Option<String>> {
 
 /// Fails until it is set up.
 pub fn workspace(tx: &Transaction) -> Result<Workspace> {
-    Ok(tx.query_row("SELECT name, general_id, created_at FROM workspace", [], |r| {
-        Ok(Workspace { name: r.get(0)?, general_id: r.get(1)?, created_at: Time(r.get(2)?) })
+    Ok(tx.query_row("SELECT server_id, address, name, general_id, created_at FROM workspace", [], |r| {
+        Ok(Workspace {
+            id: r.get(0)?,
+            address: r.get(1)?,
+            name: r.get(2)?,
+            general_channel_id: r.get(3)?,
+            created_at: Time(r.get(4)?),
+        })
     })?)
+}
+
+/// Writes down which workspace of the server this is, for its answers and the addresses of its files. Says whether that is new: then the
+/// events that are there have something else in them, or nothing.
+pub fn set_place(tx: &Transaction, id: i64, address: &str) -> Result<bool> {
+    let sql = "UPDATE workspace SET server_id = ?1, address = ?2 WHERE server_id IS NOT ?1 OR address IS NOT ?2";
+    Ok(tx.execute(sql, params![id, address])? > 0)
 }
 
 /// Names the workspace and says where everyone starts.
@@ -99,10 +111,17 @@ pub fn mark_read(tx: &Transaction, channel_id: i64, user_id: i64, message_id: i6
     Ok(tx.prepare_cached(sql)?.execute([channel_id, user_id, message_id])? > 0)
 }
 
-/// What they hear of this channel; `None` is their own level. Whether that is another one than before.
-pub fn set_notify(tx: &Transaction, channel_id: i64, user_id: i64, notify: Option<Notify>) -> Result<bool> {
+/// What they hear of this channel. Whether that is another level than before.
+pub fn set_notify(tx: &Transaction, channel_id: i64, user_id: i64, level: Level) -> Result<bool> {
+    // In the row nothing stands for "their own for all channels".
+    let level = match level {
+        Level::All => Some("all"),
+        Level::Mentions => Some("mentions"),
+        Level::None => Some("none"),
+        Level::Default => None,
+    };
     let sql = "UPDATE members SET notify = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND notify IS NOT ?3";
-    Ok(tx.execute(sql, params![channel_id, user_id, notify.map(notify_text)])? > 0)
+    Ok(tx.execute(sql, params![channel_id, user_id, level])? > 0)
 }
 
 /// Who is notified of a new message, by id: contract.md, section 6, "Who is notified".
@@ -273,7 +292,12 @@ fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership>
     Ok(Membership {
         channel_id,
         last_read_id: r.get(at)?,
-        notify: r.get_ref(at + 1)?.as_str_or_null()?.map(notify_of),
+        notify: match r.get_ref(at + 1)?.as_str_or_null()? {
+            None => Level::Default,
+            Some("all") => Level::All,
+            Some("none") => Level::None,
+            Some(_) => Level::Mentions,
+        },
         unread_count: r.get(at + 2)?,
         mention_count: r.get(at + 3)?,
         unread_thread_ids: serde_json::from_str(threads).map_err(wrong)?,

@@ -137,7 +137,7 @@ function EditBot({ bot, open, onClose, back }: EditProps) {
     const still = waits();
     setSending(true);
     try {
-      const { user } = await call("user.update", { user: bot.id, name, handle, ...(picked ? { avatar: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
+      const { user } = await call("user.update", { user: bot.id, name, handle, ...(picked ? { avatar_id: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
       putUser(qc, user);
       if (still()) onClose();
       toast("Saved.");

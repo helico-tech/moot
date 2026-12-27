@@ -1,5 +1,5 @@
 use moot_api::{
-    Account, ApiError, CreateInvite, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, JoinInvite, List,
+    Account, ApiError, CreateInvite, Done, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, JoinInvite, List,
     NewInvite, Nothing, RevokeInvite, Role, ShowInvite, Standing, Start, StartInvite, Time, ToProvider, User, UserRef,
 };
 
@@ -49,10 +49,10 @@ pub async fn list(app: &App, cx: &Cx, _: Nothing) -> Result<List<Invite>, ApiErr
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Nothing, ApiError> {
+pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Done, ApiError> {
     let (of, now) = (whose(cx)?, app.clock.now());
     app.store.write(move |tx, _| store::revoke_invite(tx, input.invite_id, of, now)).await?;
-    Ok(Nothing {})
+    Ok(Done {})
 }
 
 /// Whose invites somebody sees and may cancel: their own. `None`: everyone's, for an admin.
@@ -86,7 +86,7 @@ pub async fn show(app: &App, cx: &Cx, input: ShowInvite) -> Result<InviteShown, 
         let (invite, me, _) = invite_for(tx, &token, now, uid.as_ref())?;
         Ok(InviteShown {
             workspace_name: store::workspace(tx)?.name,
-            invited_by: store::user(tx, &UserRef::Id(invite.created_by))?.name,
+            invited_by_name: store::user(tx, &UserRef::Id(invite.created_by))?.name,
             expires_at: invite.expires_at,
             me,
         })
@@ -186,7 +186,7 @@ async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handle
         store::count_use(tx, invite.id)?;
         let user = store::me(tx, id)?.user;
         out.events.push(Sent::to_everyone(EventBody::UserCreated { user: user.clone() }));
-        channel::enter(tx, out, store::workspace(tx)?.general_id, id, id, now)?;
+        channel::enter(tx, out, store::workspace(tx)?.general_channel_id, id, id, now)?;
         Ok(user)
     });
     let user = user.await?;

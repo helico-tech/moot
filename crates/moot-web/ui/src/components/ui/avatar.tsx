@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { base } from "@/lib/address";
 import { cn } from "@/lib/utils";
 
 /** What the server says of a person or a bot, as far as a face needs it. */
-export type Face = { id: number; name: string; kind?: "human" | "bot"; avatar_url?: string | null };
+export type Face = { id: number; name: string; kind?: string; avatar_url?: string | null };
 
 /** White is 5:1 or more on each. None is the accent or the red of delete, so a face never looks like a button. */
 const COLOURS = ["bg-[#6E56B5]", "bg-[#2F7A5B]", "bg-[#4A5FA5]", "bg-[#A8563A]", "bg-[#8A6420]", "bg-[#2A7480]", "bg-[#5A6B7F]", "bg-[#9A4673]"];
@@ -52,7 +51,7 @@ export function Avatar({ user, size = 36, presence, className }: Props) {
           presence && "mask-[radial-gradient(circle_at_calc(100%-var(--dot))_calc(100%-var(--dot)),transparent_6px,black_6.5px)]",
         )}
       >
-        {picture ? <img src={picture.startsWith("/") ? base() + picture : picture} alt="" draggable={false} onError={() => setBroken(picture)} className="size-full object-cover" />
+        {picture ? <img src={picture} alt="" draggable={false} onError={() => setBroken(picture)} className="size-full object-cover" />
           : size === 20 ? first(word) : word}
       </span>
       {presence && <PresenceDot presence={presence} className="absolute right-[calc(var(--dot)-4px)] bottom-[calc(var(--dot)-4px)]" />}

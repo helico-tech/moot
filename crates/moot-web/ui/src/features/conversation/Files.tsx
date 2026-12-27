@@ -5,7 +5,7 @@ import { FileName, iconOf } from "@/components/ui/file-name";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
-import { addressOf, download, type File, kindOf, roomFor, rows } from "@/lib/files";
+import { download, type File, kindOf, roomFor, rows } from "@/lib/files";
 import { front, pageOf, Reach } from "@/lib/focus";
 import { size } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,7 @@ function Picture({ file, alone, ...of }: OneProps & { alone: boolean }) {
     <li className={cn("group/file relative max-w-full", alone ? "min-h-20 min-w-20" : "aspect-square w-[min(10rem,calc(50%-2px))]")} style={alone ? { width, aspectRatio: `${width} / ${height}` } : undefined}>
       {lost ? <Lost file={file} /> : (
         <button type="button" data-slot="picture" tabIndex={stop} aria-label={`Open ${file.name}`} title={file.name} onClick={open} className={cn("block size-full overflow-hidden rounded-lg border", (!here || !cover) && "bg-accent")}>
-          <img src={addressOf(file)} alt="" loading="lazy" decoding="async" draggable={false} onLoad={() => setHere(true)} onError={onError} className={cn("size-full", cover || !alone ? "object-cover" : "object-scale-down")} />
+          <img src={file.url} alt="" loading="lazy" decoding="async" draggable={false} onLoad={() => setHere(true)} onError={onError} className={cn("size-full", cover || !alone ? "object-cover" : "object-scale-down")} />
         </button>
       )}
       {/* With a finger it is in the viewer: here it would lie on the picture. */}
@@ -90,7 +90,7 @@ const Lost = ({ file, wide = false }: { file: File; wide?: boolean }) => (
 /** All that is no picture. */
 function Alone({ file, ...of }: OneProps) {
   const [lost, onError] = useLost(), stop = use(Reach) ? undefined : -1, kind = kindOf(file), quiet = () => of.onPlays(of.message, file, false);
-  const player = { src: addressOf(file), title: file.name, "aria-label": file.name, tabIndex: stop, controls: true, preload: "metadata", onError, onPlay: () => of.onPlays(of.message, file, true), onPause: quiet } as const;
+  const player = { src: file.url, title: file.name, "aria-label": file.name, tabIndex: stop, controls: true, preload: "metadata", onError, onPlay: () => of.onPlays(of.message, file, true), onPause: quiet } as const;
   if (kind === "video") {
     return (
       <div className="group/file relative aspect-video w-100 max-w-full">
@@ -110,7 +110,7 @@ function Alone({ file, ...of }: OneProps) {
   const way = file.type === "application/pdf" ? { target: "_blank", rel: "noopener noreferrer" } : { download: file.name };
   return (
     <Row file={file} {...of} card className="w-90 max-w-full rounded-lg border bg-code">
-      <a href={addressOf(file)} {...way} tabIndex={stop} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-sm -outline-offset-2 transition-colors hover:bg-accent active:bg-pressed">
+      <a href={file.url} {...way} tabIndex={stop} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg px-3 text-sm -outline-offset-2 transition-colors hover:bg-accent active:bg-pressed">
         <Icon name={iconOf(file.type)} size={20} className="text-muted-foreground" />
         <span className="min-w-0 flex-1">
           <FileName name={file.name} />

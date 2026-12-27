@@ -152,7 +152,7 @@ async fn fill(data: &Path) -> Vec<String> {
         for i in 0..CHANNELS {
             let about = "What this one is for";
             let id = match i {
-                0 => store::workspace(tx)?.general_id,
+                0 => store::workspace(tx)?.general_channel_id,
                 _ => store::add_channel(tx, ChannelKind::Public, &format!("channel-{i}"), about, people[0], now)?,
             };
             for person in &people[usize::from(i == 0)..] {
@@ -284,13 +284,13 @@ async fn the_budgets_hold() {
     }
 
     // Four each: a search has a small bucket of its own.
-    let common = ("search.messages, a common word, p95 of 100", "van", 20);
-    let rare = ("search.messages, a rare word, p95 of 100", "123456", 1);
+    let common = ("message.search, a common word, p95 of 100", "van", 20);
+    let rare = ("message.search, a rare word, p95 of 100", "123456", 1);
     for (what, query, count) in [common, rare] {
         let mut searches = Vec::new();
         for n in 0..100 {
             let begin = Instant::now();
-            let found = clients[n % PEOPLE].call("search.messages", json!({"query": query})).await;
+            let found = clients[n % PEOPLE].call("message.search", json!({"query": query})).await;
             searches.push(millis(begin));
             assert_eq!(found["count"], count);
         }

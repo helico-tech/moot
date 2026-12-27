@@ -58,7 +58,7 @@ async fn refused(res: Response) -> (u16, String) {
 }
 
 async fn get(client: &Client, url: &str, headers: &[(&str, &str)]) -> Response {
-    let mut request = client.request(Method::GET, &format!("/{}{url}", client.address));
+    let mut request = client.request(Method::GET, url);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
@@ -78,7 +78,7 @@ async fn bytes_go_in_and_come_out() {
     let file: Value = res.json().await.unwrap();
     let expected = json!({
         "id": 1, "user_id": ada.id, "message_id": null, "name": "Frame plan.png", "type": "image/png",
-        "size": PNG.len(), "width": 1600, "height": 1200, "url": "/files/1/Frame%20plan.png",
+        "size": PNG.len(), "width": 1600, "height": 1200, "url": "/test/files/1/Frame%20plan.png",
         "created_at": s.clock().now(),
     });
     assert_eq!(file, expected);
@@ -87,7 +87,7 @@ async fn bytes_go_in_and_come_out() {
     // Before it is sent it is hers alone.
     assert_eq!(get(&ada, url, &[]).await.status(), 200);
     assert_eq!(refused(get(&ben, url, &[]).await).await, (404, GONE.into()));
-    ada.call("message.send", json!({"channel": "general", "files": [1]})).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [1]})).await;
 
     let res = get(&ben, url, &[]).await;
     assert_eq!(res.status(), 200);
@@ -114,10 +114,16 @@ async fn bytes_go_in_and_come_out() {
     // The name in the address is only for people, and an image on plain HTTP comes without a word of where it is shown.
     let (image, token) = (ben.clone().without("sec-fetch-site"), ben.with_token().await);
     for (client, name) in [(&image, "x"), (&token, "%2e%2e%2f"), (&ben, "Frame%20plan.png")] {
-        let res = get(client, &format!("/files/1/{name}"), &[]).await;
+        let res = get(client, &format!("/test/files/1/{name}"), &[]).await;
         assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG));
     }
-    for url in ["/files/2/x", "/files/0/x", "/files/-1/x", "/files/x/x", "/files/99999999999999999999/x"] {
+    for url in [
+        "/test/files/2/x",
+        "/test/files/0/x",
+        "/test/files/-1/x",
+        "/test/files/x/x",
+        "/test/files/99999999999999999999/x",
+    ] {
         assert_eq!(refused(get(&ben, url, &[]).await).await, (404, GONE.into()), "{url}");
     }
 
@@ -150,7 +156,7 @@ async fn bytes_go_in_and_come_out() {
     let res = get(&ben, url, &[("range", "bytes=2-"), ("if-range", "\"x\"")]).await;
     assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG), "of another file");
 
-    let head = ben.raw(ben.request(Method::HEAD, &format!("/test{url}"))).await;
+    let head = ben.raw(ben.request(Method::HEAD, url)).await;
     assert_eq!((head.status().as_u16(), header(&head, "content-length")), (200, "17"));
 }
 
@@ -161,7 +167,7 @@ async fn a_large_file_is_whole() {
     let ada = s.member("ada").await;
     let bytes: Vec<u8> = (0..3_000_000_u32).map(|i| (i % 251) as u8).collect();
     let id = ada.upload("large.bin", "application/zip", &bytes).await;
-    let url = format!("/files/{id}/x");
+    let url = format!("/test/files/{id}/x");
     assert!(get(&ada, &url, &[]).await.bytes().await.unwrap() == bytes);
     let part = get(&ada, &url, &[("range", "bytes=200000-2900000")]).await;
     assert!(part.bytes().await.unwrap() == bytes[200_000..=2_900_000]);
@@ -199,7 +205,7 @@ async fn a_name_is_never_a_path_nor_a_header() {
         let file: Value = res.json().await.unwrap();
         assert_eq!(file["name"], name, "{typed:?}");
         let url = file["url"].as_str().unwrap();
-        assert_eq!(url.matches('/').count(), 3, "{url}");
+        assert_eq!(url.matches('/').count(), 4, "{url}");
         let res = get(&ada, url, &[]).await;
         assert_eq!((res.status().as_u16(), res.headers().get("set-cookie")), (200, None), "{url}");
         let way = header(&res, "content-disposition");
@@ -235,7 +241,8 @@ async fn the_bytes_say_how_it_is_shown() {
         assert_eq!(ada.call("file.show", json!({"file_id": id})).await["type"], kind);
         for range in ["", "bytes=0-3"] {
             let res =
-                get(&ada, &format!("/files/{id}/a.html"), &[("range", range)][..usize::from(!range.is_empty())]).await;
+                get(&ada, &format!("/test/files/{id}/a.html"), &[("range", range)][..usize::from(!range.is_empty())])
+                    .await;
             assert_eq!(header(&res, "content-type"), served, "{kind}");
             assert!(header(&res, "content-disposition").starts_with(way), "{kind}");
             assert_eq!(header(&res, "x-content-type-options"), "nosniff");
@@ -404,7 +411,7 @@ async fn one_person_gets_twenty_files_at_once() {
     let s = TestServer::with(Options { limits: true, times, ..Default::default() }).await;
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     ada.upload("film.mp4", "video/mp4", &vec![b'a'; 20_000_000]).await;
-    ada.call("message.send", json!({"channel": "general", "files": [1]})).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [1]})).await;
     let mut open = Vec::new();
     for _ in 0..20 {
         let mut tcp = ask(&s, &ada).await;
@@ -412,9 +419,9 @@ async fn one_person_gets_twenty_files_at_once() {
         open.push(tcp);
     }
     let words = "You have 20 files on their way already. Wait until one is there and try again.";
-    assert_eq!(refused(get(&ada, "/files/1/x", &[]).await).await, (429, words.into()));
-    assert_eq!(get(&ben, "/files/1/x", &[]).await.status(), 200);
-    let (res, ()) = tokio::join!(get(&ada, "/files/1/x", &[]), async {
+    assert_eq!(refused(get(&ada, "/test/files/1/x", &[]).await).await, (429, words.into()));
+    assert_eq!(get(&ben, "/test/files/1/x", &[]).await.status(), 200);
+    let (res, ()) = tokio::join!(get(&ada, "/test/files/1/x", &[]), async {
         sleep(Duration::from_millis(100)).await;
         drop(open.pop());
     });
@@ -497,7 +504,7 @@ async fn the_same_bytes_from_two_people() {
     let mut messages = Vec::new();
     for client in [&ada, &ben] {
         let id = client.upload("hi.txt", "text/plain", b"hi").await;
-        let sent = client.call("message.send", json!({"channel": "general", "text": "Look", "files": [id]})).await;
+        let sent = client.call("message.send", json!({"channel": "general", "text": "Look", "file_ids": [id]})).await;
         messages.push(sent["id"].clone());
     }
     assert_eq!(on_disk(&s), [HI]);
@@ -505,8 +512,8 @@ async fn the_same_bytes_from_two_people() {
     ada.call("message.delete", json!({"message_id": messages[0]})).await;
     let told = events.up_to_now().await;
     assert_eq!((types(&told), &told[0]["data"]["message"]["files"]), (vec!["message.deleted"], &json!([])));
-    assert_eq!(refused(get(&ada, "/files/1/hi.txt", &[]).await).await, (404, GONE.into()));
-    assert_eq!(get(&ada, "/files/2/hi.txt", &[]).await.text().await.unwrap(), "hi");
+    assert_eq!(refused(get(&ada, "/test/files/1/hi.txt", &[]).await).await, (404, GONE.into()));
+    assert_eq!(get(&ada, "/test/files/2/hi.txt", &[]).await.text().await.unwrap(), "hi");
     // Whoever missed all of it finds no trace of the file either.
     let past = ben.events_since(0).await.until(|e| e["type"] == "ping").await;
     let first = past.iter().find(|e| e["data"]["message"]["id"] == messages[0]).unwrap();
@@ -525,11 +532,11 @@ async fn one_of_two_deletes_their_file() {
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     for client in [&ada, &ben] {
         let id = client.upload("hi.txt", "text/plain", b"hi").await;
-        client.call("message.send", json!({"channel": "general", "text": "Look", "files": [id]})).await;
+        client.call("message.send", json!({"channel": "general", "text": "Look", "file_ids": [id]})).await;
     }
     ada.call("file.delete", json!({"file_id": 1})).await;
-    assert_eq!(refused(get(&ada, "/files/1/hi.txt", &[]).await).await, (404, GONE.into()));
-    assert_eq!(get(&ada, "/files/2/hi.txt", &[]).await.text().await.unwrap(), "hi");
+    assert_eq!(refused(get(&ada, "/test/files/1/hi.txt", &[]).await).await, (404, GONE.into()));
+    assert_eq!(get(&ada, "/test/files/2/hi.txt", &[]).await.text().await.unwrap(), "hi");
     assert_eq!(on_disk(&s), [HI]);
     ben.call("file.delete", json!({"file_id": 2})).await;
     assert_eq!((on_disk(&s), rows(&s).await), (vec![], json!(0)));
@@ -542,13 +549,13 @@ async fn an_upload_never_loses_its_bytes_to_a_delete() {
     let (ada, ben) = (s.member("ada").await.keeping(), s.member("ben").await.keeping());
     for _ in 0..30 {
         let id = ada.upload("hi.txt", "text/plain", b"hi").await;
-        let sent = ada.call("message.send", json!({"channel": "general", "files": [id]})).await;
+        let sent = ada.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
         let (_, id) = tokio::join!(
             ada.call("message.delete", json!({"message_id": sent["id"]})),
             ben.upload("hi.txt", "text/plain", b"hi")
         );
-        assert_eq!(get(&ben, &format!("/files/{id}/hi.txt"), &[]).await.status(), 200);
-        let sent = ben.call("message.send", json!({"channel": "general", "files": [id]})).await;
+        assert_eq!(get(&ben, &format!("/test/files/{id}/hi.txt"), &[]).await.status(), 200);
+        let sent = ben.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
         ben.call("message.delete", json!({"message_id": sent["id"]})).await;
         assert_eq!(on_disk(&s), [""; 0]);
     }
@@ -563,7 +570,7 @@ async fn what_is_deleted_is_not_in_the_database_file() {
     say("Harbour".into()).await;
     let file = ada.upload("zebrafish.txt", "text/plain", b"hi").await;
     let long = format!("Quokka {}", "wombat ".repeat(1_000));
-    let sent = ada.call("message.send", json!({"channel": "general", "text": long, "files": [file]})).await;
+    let sent = ada.call("message.send", json!({"channel": "general", "text": long, "file_ids": [file]})).await;
     // Of these only the old text goes.
     let changed = say("Numbat".into()).await;
     for i in 0..50 {
@@ -588,12 +595,12 @@ async fn cleans_up() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
     let sent = ada.upload("sent", "text/plain", b"sent").await;
-    ada.call("message.send", json!({"channel": "general", "files": [sent]})).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [sent]})).await;
     ada.upload("loose", "text/plain", b"loose").await;
     // Nobody sent this one either, but some bytes are those of the first.
     ada.upload("loose too", "text/plain", b"sent").await;
     let avatar = ada.upload("me.png", "image/png", PNG).await;
-    ada.call("user.update", json!({"avatar": avatar})).await;
+    ada.call("user.update", json!({"avatar_id": avatar})).await;
     // What a crash leaves, and something that is not ours.
     let files = s.dir().join("workspaces/1/files");
     let lost = format!("ab/ab{}", "0".repeat(62));
@@ -622,7 +629,7 @@ async fn cleans_up() {
     let s = later(s, 23 * HOUR).await;
     assert_eq!((on_disk(&s).len(), rows(&s).await), (4, json!(2)));
     for (id, status) in [(1, 200), (2, 404), (3, 404), (4, 200)] {
-        assert_eq!(get(&ada, &format!("/files/{id}/x"), &[]).await.status(), status, "{id}");
+        assert_eq!(get(&ada, &format!("/test/files/{id}/x"), &[]).await.status(), status, "{id}");
     }
 }
 
@@ -633,12 +640,12 @@ async fn an_avatar_is_for_everybody_here() {
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     let id = ada.upload("me.png", "image/png", PNG).await;
     assert_eq!(ben.fails("file.show", json!({"file_id": id})).await.status, 404);
-    ada.call("user.update", json!({"avatar": id})).await;
+    ada.call("user.update", json!({"avatar_id": id})).await;
     assert_eq!(ben.call("file.show", json!({"file_id": id})).await["id"], id);
-    let url = format!("/files/{id}/me.png");
+    let url = format!("/test/files/{id}/me.png");
     assert_eq!(get(&s.bot("bot").await, &url, &[]).await.status(), 200);
     assert_eq!(get(&s.nobody(), &url, &[]).await.status(), 401);
-    let e = ada.fails("message.send", json!({"channel": "general", "files": [id]})).await;
+    let e = ada.fails("message.send", json!({"channel": "general", "file_ids": [id]})).await;
     assert_eq!((e.status, e.message.as_str()), (404, GONE));
 }
 
@@ -649,8 +656,8 @@ async fn what_can_be_a_picture_of_somebody() {
     let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
     let bot = s.bot("bot").await;
     let no = async |client: &Client, id: i64, status: u16, message: &str| {
-        let e = client.fails("user.update", json!({"avatar": id})).await;
-        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (status, message, Some("avatar")));
+        let e = client.fails("user.update", json!({"avatar_id": id})).await;
+        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (status, message, Some("avatar_id")));
     };
     let mut events = ben.events().await;
 
@@ -658,10 +665,10 @@ async fn what_can_be_a_picture_of_somebody() {
     let hers = ada.upload("me.png", "image/png", PNG).await;
     no(&ben, hers, 404, GONE).await;
     let sent = ada.upload("sent.png", "image/png", PNG).await;
-    ada.call("message.send", json!({"channel": "general", "files": [sent]})).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [sent]})).await;
     no(&ada, sent, 404, GONE).await;
     let of_the_bot = ben.upload("bot.png", "image/png", PNG).await;
-    ben.call("user.update", json!({"user": bot.id, "avatar": of_the_bot})).await;
+    ben.call("user.update", json!({"user": bot.id, "avatar_id": of_the_bot})).await;
     no(&ben, of_the_bot, 404, GONE).await;
     for id in [0, -1, 999] {
         no(&ada, id, 404, GONE).await;
@@ -684,7 +691,7 @@ async fn what_can_be_a_picture_of_somebody() {
 
     for bytes in [PNG, b"\xff\xd8\xff\xe0", b"RIFF\0\0\0\0WEBP", &gif] {
         let id = ada.upload("me", "text/plain", bytes).await;
-        ada.call("user.update", json!({"avatar": id})).await;
+        ada.call("user.update", json!({"avatar_id": id})).await;
     }
 }
 
@@ -694,27 +701,27 @@ async fn a_new_picture_takes_the_place_of_the_old_one() {
     let s = TestServer::start().await;
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     let first = ada.upload("me.png", "image/png", PNG).await;
-    let me = ada.call("user.update", json!({"avatar": first})).await;
-    assert_eq!(me["user"]["avatar_url"], format!("/files/{first}/me.png"));
+    let me = ada.call("user.update", json!({"avatar_id": first})).await;
+    assert_eq!(me["user"]["avatar_url"], format!("/test/files/{first}/me.png"));
     let second = ada.upload("Me now.gif", "image/gif", b"GIF89a").await;
-    let me = ada.call("user.update", json!({"avatar": second})).await;
-    assert_eq!(me["user"]["avatar_url"], format!("/files/{second}/Me%20now.gif"));
-    assert_eq!(get(&ben, &format!("/files/{first}/me.png"), &[]).await.status(), 404);
-    assert_eq!(get(&ben, &format!("/files/{second}/x"), &[]).await.bytes().await.unwrap(), &b"GIF89a"[..]);
+    let me = ada.call("user.update", json!({"avatar_id": second})).await;
+    assert_eq!(me["user"]["avatar_url"], format!("/test/files/{second}/Me%20now.gif"));
+    assert_eq!(get(&ben, &format!("/test/files/{first}/me.png"), &[]).await.status(), 404);
+    assert_eq!(get(&ben, &format!("/test/files/{second}/x"), &[]).await.bytes().await.unwrap(), &b"GIF89a"[..]);
     assert_eq!((on_disk(&s).len(), rows(&s).await), (1, json!(1)));
 
     // The same one again changes nothing. Another change leaves it.
     let mut events = ben.events().await;
-    assert_eq!(ada.call("user.update", json!({"avatar": second})).await, me);
+    assert_eq!(ada.call("user.update", json!({"avatar_id": second})).await, me);
     assert!(events.up_to_now().await.is_empty());
     ada.call("user.update", json!({"status": "Out"})).await;
-    assert_eq!(get(&ben, &format!("/files/{second}/x"), &[]).await.status(), 200);
+    assert_eq!(get(&ben, &format!("/test/files/{second}/x"), &[]).await.status(), 200);
 
     // Ben has a file with the same bytes: his stays.
     let his = ben.upload("same.gif", "image/gif", b"GIF89a").await;
     assert_eq!(ada.call("user.update", json!({"remove_avatar": true})).await["user"]["avatar_url"], json!(null));
-    assert_eq!(get(&ada, &format!("/files/{second}/x"), &[]).await.status(), 404);
-    assert_eq!(get(&ben, &format!("/files/{his}/x"), &[]).await.status(), 200);
+    assert_eq!(get(&ada, &format!("/test/files/{second}/x"), &[]).await.status(), 404);
+    assert_eq!(get(&ben, &format!("/test/files/{his}/x"), &[]).await.status(), 200);
     assert_eq!((on_disk(&s).len(), rows(&s).await), (1, json!(1)));
 }
 
@@ -724,10 +731,10 @@ async fn a_file_whose_bytes_are_lost_is_gone() {
     let ada = s.member("ada").await;
     let id = ada.upload("hi.txt", "text/plain", b"hi").await;
     fs::remove_file(s.dir().join("workspaces/1/files").join(HI)).unwrap();
-    assert_eq!(refused(get(&ada, &format!("/files/{id}/x"), &[]).await).await, (404, GONE.into()));
+    assert_eq!(refused(get(&ada, &format!("/test/files/{id}/x"), &[]).await).await, (404, GONE.into()));
     // The same bytes again bring it back.
     ada.upload("hi.txt", "text/plain", b"hi").await;
-    assert_eq!(get(&ada, &format!("/files/{id}/x"), &[]).await.status(), 200);
+    assert_eq!(get(&ada, &format!("/test/files/{id}/x"), &[]).await.status(), 200);
 }
 
 /// The data can have come with somebody else's files, and then the names in it are theirs too.
@@ -756,10 +763,10 @@ async fn a_name_in_the_database_leads_to_no_other_file() {
     }
     for of in files.chunks(3) {
         for id in of {
-            assert_eq!(refused(get(&ada, &format!("/files/{id}/x"), &[]).await).await, (404, GONE.into()));
+            assert_eq!(refused(get(&ada, &format!("/test/files/{id}/x"), &[]).await).await, (404, GONE.into()));
         }
         ada.call("file.delete", json!({"file_id": of[0]})).await;
-        let sent = ada.call("message.send", json!({"channel": "general", "files": [of[1]]})).await;
+        let sent = ada.call("message.send", json!({"channel": "general", "file_ids": [of[1]]})).await;
         ada.call("message.delete", json!({"message_id": sent["id"]})).await;
         assert!(thesis.exists(), "{of:?}");
     }
@@ -768,6 +775,52 @@ async fn a_name_in_the_database_leads_to_no_other_file() {
     let s = s.restart().await;
     ada.call("client.boot", nothing()).await;
     assert_eq!((rows(&s).await, fs::read_to_string(s.dir().join("thesis.txt")).unwrap()), (json!(0), "thesis".into()));
+}
+
+/// Wherever an address of a file stands, a program joins it to that of the server, and nothing else.
+#[tokio::test]
+async fn the_address_is_from_the_root_of_the_server() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let mut heard = ada.events().await;
+    let (plan, me) =
+        (ada.upload("The plan.pdf", "text/plain", b"plan").await, ada.upload("me.png", "image/png", PNG).await);
+    ada.call("user.update", json!({"avatar_id": me})).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [plan]})).await;
+
+    let boot = ada.call("client.boot", nothing()).await;
+    let list = ada.call("message.list", json!({"channel": "general"})).await;
+    let page = ada.call("event.list", json!({"since": 0})).await;
+    let stream = json!(heard.up_to_now().await);
+    // Every one that is somewhere in it, with the bytes behind it.
+    fn found(value: &Value, all: &mut Vec<(String, &'static [u8])>) {
+        for (key, value) in value.as_object().into_iter().flatten() {
+            match (key.as_str(), value.as_str()) {
+                ("url", Some(url)) => all.push((url.into(), b"plan")),
+                ("avatar_url", Some(url)) => all.push((url.into(), PNG)),
+                _ => found(value, all),
+            }
+        }
+        value.as_array().into_iter().flatten().for_each(|value| found(value, all));
+    }
+    let server = reqwest::Url::parse(&format!("http://{}/any/page", s.addr)).unwrap();
+    for (place, answer, count) in [("boot", &boot, 2), ("list", &list, 1), ("page", &page, 2), ("stream", &stream, 2)] {
+        let mut all = Vec::new();
+        found(answer, &mut all);
+        assert_eq!(all.len(), count, "{place}: {answer}");
+        for (url, bytes) in all {
+            let whole = server.join(&url).unwrap();
+            let res = ada.raw(ada.request(Method::GET, whole.path())).await;
+            assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, bytes), "{place}: {url}");
+        }
+    }
+
+    // Where they were before 0.7.0 is an error, and never the web page.
+    for path in ["/files/1/x", "/files/1", "/files/", "/files"] {
+        let res = get(&ada, path, &[("accept", "text/html")]).await;
+        assert_eq!((res.status().as_u16(), header(&res, "content-type")), (404, "application/json"), "{path}");
+        assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "not_found");
+    }
 }
 
 /// Only its owner can look into it: the folder that moot is in may be open to others.
@@ -788,10 +841,10 @@ async fn the_demo_takes_files_too() {
     let (_, _, mia) = s.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "mia"})).await;
     let mia = mia.at("harbour-bikes");
     let id = mia.upload("hi.txt", "text/plain", b"hi").await;
-    let res = get(&mia, &format!("/files/{id}/hi.txt"), &[("range", "bytes=1-")]).await;
+    let res = get(&mia, &format!("/harbour-bikes/files/{id}/hi.txt"), &[("range", "bytes=1-")]).await;
     assert_eq!((res.status().as_u16(), res.text().await.unwrap().as_str()), (206, "i"));
-    let sent = mia.call("message.send", json!({"channel": "general", "files": [id]})).await;
+    let sent = mia.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
     mia.call("message.delete", json!({"message_id": sent["id"]})).await;
-    assert_eq!(get(&mia, &format!("/files/{id}/hi.txt"), &[]).await.status(), 404);
+    assert_eq!(get(&mia, &format!("/harbour-bikes/files/{id}/hi.txt"), &[]).await.status(), 404);
     assert_eq!(fs::read_dir(s.dir()).unwrap().count(), 0);
 }

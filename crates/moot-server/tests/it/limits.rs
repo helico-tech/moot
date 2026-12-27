@@ -105,7 +105,7 @@ async fn uploads_have_a_bucket_per_person() {
     assert!(uploads(&bea.with_token().await).await < 5, "a bucket of its own");
     cem.upload("a", "text/plain", b"hi").await;
     // She can still write, and look at what is there.
-    bea.call("message.send", json!({"channel": "general", "text": "Hello", "files": [1]})).await;
+    bea.call("message.send", json!({"channel": "general", "text": "Hello", "file_ids": [1]})).await;
     bea.call("file.show", json!({"file_id": 1})).await;
 }
 
@@ -115,9 +115,9 @@ async fn searches_have_a_bucket_per_person() {
     let s = counting(Options::default()).await;
     let (bea, cem) = (s.member("bea").await, s.member("cem").await);
     let hello = json!({"query": "hello"});
-    assert!((20..60).contains(&calls(&bea, "search.messages", hello.clone()).await), "two come back each second");
-    assert!(calls(&bea.with_token().await, "search.messages", hello.clone()).await < 10, "a bucket of its own");
-    cem.call("search.messages", hello).await;
+    assert!((20..60).contains(&calls(&bea, "message.search", hello.clone()).await), "two come back each second");
+    assert!(calls(&bea.with_token().await, "message.search", hello.clone()).await < 10, "a bucket of its own");
+    cem.call("message.search", hello).await;
     // She can still read and write.
     bea.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
 }

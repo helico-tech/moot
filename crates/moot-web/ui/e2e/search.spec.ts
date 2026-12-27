@@ -106,7 +106,7 @@ test("E3-07 a search says nothing of what one may not read", async ({ server }) 
 test("E3-09 a search with the keys alone, and on a phone @webkit", async ({ server }) => {
   const mia = await server.setup(), ids: number[] = [];
   for (let i = 1; i <= 45; i++) ids.push((await mia.api("message.send", { channel: "general", text: `crate ${i}` })).id);
-  await mia.api("message.send", { channel: "general", text: "The **crate** in a thread", thread: ids[0]! });
+  await mia.api("message.send", { channel: "general", text: "The **crate** in a thread", thread_id: ids[0]! });
   const page = await mia.open("/c/1"), keys = page.keyboard;
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+k");
@@ -200,7 +200,7 @@ test("results that do not come, and what changes while they are open", async ({ 
   await mia.api("message.delete", { message_id: id });
   await expect(nothing(page, "crate")).toBeVisible();
 
-  await page.route("**/api/v1/search.messages", (route) => route.fulfill({ status: 500 }), { times: 2 });
+  await page.route("**/api/v1/message.search", (route) => route.fulfill({ status: 500 }), { times: 2 });
   await field(page).fill("other");
   await expect(page.getByRole("heading", { name: "Can’t load the results" })).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();

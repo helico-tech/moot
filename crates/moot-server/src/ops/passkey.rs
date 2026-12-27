@@ -1,4 +1,4 @@
-use moot_api::{ApiError, ErrorCode, FinishPasskey, List, Nothing, Passkey, RemovePasskey, RenamePasskey, Start};
+use moot_api::{ApiError, DeletePasskey, Done, ErrorCode, FinishPasskey, List, Nothing, Passkey, Start, UpdatePasskey};
 
 use super::Cx;
 use crate::auth::{self, Opening, SignedIn, still_there};
@@ -53,7 +53,7 @@ pub async fn list(server: &Server, cx: &Cx, _: Nothing) -> Result<List<Passkey>,
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn rename(server: &Server, cx: &Cx, input: RenamePasskey) -> Result<Passkey, ApiError> {
+pub async fn update(server: &Server, cx: &Cx, input: UpdatePasskey) -> Result<Passkey, ApiError> {
     let (me, here, id) = (cx.account()?.clone(), here(cx), input.passkey_id);
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let renamed = server.accounts.write(move |tx, _| {
@@ -64,7 +64,7 @@ pub async fn rename(server: &Server, cx: &Cx, input: RenamePasskey) -> Result<Pa
     Ok(renamed.await?)
 }
 
-pub async fn remove(server: &Server, cx: &Cx, input: RemovePasskey) -> Result<Nothing, ApiError> {
+pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Done, ApiError> {
     let me = auth::fresh(server, cx).await?.clone();
     let (here, id, now) = (here(cx), input.passkey_id, server.clock.now());
     let removed = server.accounts.write(move |tx, out| {
@@ -76,7 +76,7 @@ pub async fn remove(server: &Server, cx: &Cx, input: RemovePasskey) -> Result<No
         }
         store::remove_passkey(tx, id)?;
         only_here(tx, out, &me)?;
-        Ok(Nothing {})
+        Ok(Done {})
     });
     let removed = removed.await?;
     push::end_old(server).await;

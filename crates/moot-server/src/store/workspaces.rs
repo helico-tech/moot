@@ -51,7 +51,7 @@ pub fn all_workspaces(tx: &Transaction) -> Result<Vec<ServerWorkspace>> {
             address: r.get(1)?,
             name: r.get(2)?,
             created_at: Time(r.get(3)?),
-            member_count: r.get(4)?,
+            people_count: r.get(4)?,
         })
     };
     Ok(tx.prepare_cached(sql)?.query_map([], one)?.collect::<rusqlite::Result<_>>()?)
@@ -118,6 +118,14 @@ pub fn set_memberships(tx: &Transaction, workspace_id: i64, accounts: &[Uid]) ->
 /// Those that an account is in, for all that the server knows.
 pub fn workspaces_of(tx: &Transaction, account_id: i64) -> Result<Vec<i64>> {
     let mut all = tx.prepare_cached("SELECT workspace_id FROM memberships WHERE account_id = ?1")?;
+    Ok(all.query_map([account_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The addresses of the same, by name.
+pub(super) fn addresses_of(tx: &Transaction, account_id: i64) -> Result<Vec<String>> {
+    let sql = "SELECT w.address FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+               WHERE m.account_id = ?1 ORDER BY w.address";
+    let mut all = tx.prepare_cached(sql)?;
     Ok(all.query_map([account_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 

@@ -1,7 +1,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useEffect, useRef, useState } from "react";
 import { matchPath, useNavigate, useOutletContext } from "react-router";
-import { ApiError, call, onSignedOut, words } from "@/api/client";
+import { ApiError, call, onSignedOut, type Schema, words } from "@/api/client";
 import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } from "@/api/events";
 import { toast } from "@/components/ui/toast";
 import { base, goTo, within } from "@/lib/address";
@@ -39,7 +39,7 @@ async function read(qc: QueryClient, signal: AbortSignal) {
   let [boot, mine] = await ask();
   if (boot.me.user.handle !== mine.account.handle) [boot, mine] = await ask(); // somebody else has signed in between the two
   const { account } = mine;
-  belongTo(account.id, { id: boot.workspace_id, address: base().slice(1) });
+  belongTo(account.id, { id: boot.workspace.id, address: base().slice(1) });
   if (whose !== undefined && whose !== account.id) return leave(); // the session behind this tab is another one since
   whose = account.id;
   version ??= boot.version;
@@ -97,7 +97,7 @@ export function useStart(): Start {
         const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
         if (event.type === "presence" && !event.data.active_user_ids.includes(me!)) presence.away();
         if (event.type !== "member.left" || event.data.user_id !== me || !isAt(event.data.channel.id)) return;
-        const { channel: { kind, name }, by_id } = event.data, mine = by_id === me;
+        const { channel: { kind, name }, by_user_id } = event.data, mine = by_user_id === me;
         // Who leaves by themselves has the answer to say so, here or in another tab. Of a public channel this page still has something to show.
         if (!mine || kind !== "public") goHome();
         if (!mine) tell(name);
@@ -151,8 +151,9 @@ export const toLogin = (why: End) => {
   goTo("/login", why === "left" ? null : { from: pathname + search + hash, why } satisfies Way);
 };
 
-/** Whether you run the workspace, as its owner or as an admin. */
-export const isAdmin = ({ me }: Boot) => me.user.role !== "member";
+/** Whether somebody runs the workspace, as its owner or as an admin. Not in a role that this version does not know. */
+export const runsIt = ({ role }: Schema<"User">) => role === "owner" || role === "admin";
+export const isAdmin = ({ me }: Boot) => runsIt(me.user);
 
 /** For every page that needs a sign-in: it is only shown once this is there. */
 export const useBoot = () => useOutletContext<Boot>();

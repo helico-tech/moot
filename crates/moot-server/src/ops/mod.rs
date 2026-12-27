@@ -14,7 +14,6 @@ mod passkey;
 mod presence;
 mod provider;
 mod push;
-mod search;
 mod server;
 mod setup;
 mod token;
@@ -28,14 +27,14 @@ use std::pin::Pin;
 
 use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWebhook,
-    CreateWorkspace, DeleteFile, DeleteWebhook, EditMessage, ErrorCode, EventPage, File, Finish, FinishPasskey, Invite,
-    InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens,
-    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite,
-    NewToken, NewWebhook, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, OneUser, Op, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
-    Role, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
-    SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup,
-    SubscribePush, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace,
+    CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, ErrorCode, EventPage, File, Finish,
+    FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers,
+    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, OneUser,
+    Op, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, Role,
+    Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
+    SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush,
+    ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
     UseProvider, UseSignInLink, User, Webhook, Who, Workspace,
 };
 use serde_json::Value;

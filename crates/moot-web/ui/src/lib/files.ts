@@ -1,5 +1,4 @@
 import type { Schema } from "@/api/client";
-import { base } from "./address";
 
 /* What a file is to a reader: ui.md, section 6, "Files". */
 
@@ -13,13 +12,10 @@ const SHOWN: Record<string, "picture" | "video" | "sound"> = {
 };
 export const kindOf = ({ type }: Pick<File, "type">) => (Object.hasOwn(SHOWN, type) ? SHOWN[type]! : "card");
 
-/** Where its bytes are. */
-export const addressOf = ({ url }: Pick<File, "url">) => base() + url;
-
 /** Saves it, under its own name. */
 export function download(file: File) {
   const link = document.createElement("a");
-  link.href = addressOf(file);
+  link.href = file.url;
   link.download = file.name;
   link.click();
 }

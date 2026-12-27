@@ -243,7 +243,7 @@ mod show {
         let token = made["url"].as_str().unwrap().split_once('#').unwrap().1;
         let input = json!({"token": token});
         let shown = json!({
-            "workspace_name": "Test", "invited_by": "ada", "expires_at": made["invite"]["expires_at"], "me": "none",
+            "workspace_name": "Test", "invited_by_name": "ada", "expires_at": made["invite"]["expires_at"], "me": "none",
         });
         let (cara, gus, dan) =
             (s.workspace("other").await.member("cara").await, s.gone("gus").await, s.member("dan").await);
@@ -420,7 +420,7 @@ mod finish {
         let me = json!({"user": user, "notify": "mentions"});
         let boot = ben.call("client.boot", nothing()).await;
         let place = json!({
-            "channel_id": s.general, "last_read_id": 0, "notify": null, "unread_count": 0, "mention_count": 0,
+            "channel_id": s.general, "last_read_id": 0, "notify": "default", "unread_count": 0, "mention_count": 0,
             "unread_thread_ids": [], "counted_to": 0,
         });
         assert_eq!((&boot["me"], &boot["channels"][0]["me"]), (&me, &place));
@@ -434,7 +434,7 @@ mod finish {
             events.iter().map(|e| (e["type"].as_str().unwrap().into(), e["data"].clone())).collect()
         };
         let created = ("user.created".to_string(), json!({"user": user}));
-        let joined = ("member.joined".to_string(), json!({"channel": channel, "user_id": 2, "by_id": 2}));
+        let joined = ("member.joined".to_string(), json!({"channel": channel, "user_id": 2, "by_user_id": 2}));
         let read = ("read.updated".to_string(), json!({"membership": place}));
         let mut events = ben.events_since(seq).await.until(|e| e["type"] == "ping").await;
         events.truncate(events.len() - 2); // who is there, and the ping
@@ -579,7 +579,7 @@ mod join {
 
     async fn places(client: &Client) -> Vec<String> {
         let shown = client.call("account.show", nothing()).await;
-        let all = shown["workspaces"]["items"].as_array().unwrap().iter();
+        let all = shown["workspaces"].as_array().unwrap().iter();
         all.map(|one| one["address"].as_str().unwrap().to_string()).collect()
     }
 

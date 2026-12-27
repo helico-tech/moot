@@ -63,7 +63,7 @@ const SHORT: &[Short] = &[
         name: "find",
         about: "The messages with these words, the newest first",
         example: "moot find summer fair",
-        id: "search.messages",
+        id: "message.search",
         positional: &["query"],
     },
 ];
@@ -92,7 +92,7 @@ pub fn add_operations(root: Command) -> Command {
             .after_help(format!("Example: {}", short.example))
             .display_order(0);
         // Words, and nobody has to put them in quotes.
-        if op.id == "search.messages" {
+        if op.id == "message.search" {
             command = command.mut_arg("query", |query| query.num_args(1..));
         }
         root = root.subcommand(command);
@@ -473,11 +473,11 @@ mod tests {
         let mut root = crate::command();
         root.build();
         for (name, typed, id) in [
-            ("send", "moot send general hi --thread 3", "message.send"),
+            ("send", "moot send general hi --thread-id 3", "message.send"),
             ("send", "moot send @ben -", "message.send"),
-            ("log", "moot log #general --thread 3 --limit 5 --json", "message.list"),
-            ("channels", "moot channels --archived", "channel.list"),
-            ("find", "moot find summer fair --channel general --from 3d", "search.messages"),
+            ("log", "moot log #general --thread-id 3 --limit 5 --json", "message.list"),
+            ("channels", "moot channels --include-archived", "channel.list"),
+            ("find", "moot find summer fair --channel general --from 3d", "message.search"),
         ] {
             let args = root.clone().try_get_matches_from(typed.split(' ')).unwrap();
             assert_eq!((args.subcommand_name(), short(name).unwrap().1.id), (Some(name), id));

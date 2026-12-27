@@ -42,9 +42,9 @@ pub use accounts::{
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,
     is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
-    rename_workspace, set_notify, update_channel, workspace, workspace_name,
+    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
-pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
+pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq, start_over};
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, loose_file, remove_file, set_avatar,
 };
@@ -98,6 +98,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0002_files.sql"),
                 include_str!("../../migrations/workspace/0003_push.sql"),
                 include_str!("../../migrations/workspace/0004_webhooks.sql"),
+                include_str!("../../migrations/workspace/0005_place.sql"),
             ],
         }
     }
@@ -514,7 +515,13 @@ mod tests {
             let tell = |tx: &Transaction, out: &mut Out| {
                 tx.execute_batch("UPDATE workspace SET name = 'Kept'")?;
                 tx.execute_batch("CREATE TABLE kept (id INTEGER); INSERT INTO kept VALUES (5)")?;
-                let workspace = moot_api::Workspace { name: "Kept".into(), general_id: 1, created_at: Time(0) };
+                let workspace = moot_api::Workspace {
+                    id: 1,
+                    address: "kept".into(),
+                    name: "Kept".into(),
+                    general_channel_id: 1,
+                    created_at: Time(0),
+                };
                 out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace }));
                 Ok(())
             };
@@ -552,6 +559,21 @@ mod tests {
     }
 
     /// The copy is that of the last time, and what a crash left in the middle of one is no trouble.
+    /// It is for a moot of that version, which knows the workspace by the names of then.
+    #[test]
+    fn a_copy_speaks_as_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name);
+        let kind = Kind::Workspace;
+        drop(Store::open_to(&file("moot.db"), kind, &kind.migrations()[..4], Clock::default()).unwrap());
+        drop(Store::open(&file("moot.db"), kind, Clock::default()).unwrap());
+        let copy = Connection::open(file("moot.db.v4")).unwrap();
+        let payload = copy.query_row("SELECT payload FROM events", [], |r| r.get::<_, String>(0)).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let fields: Vec<_> = payload["workspace"].as_object().unwrap().keys().collect();
+        assert_eq!(fields, ["name", "general_id", "created_at"]);
+    }
+
     #[test]
     fn an_earlier_copy_gives_way() {
         let dir = tempfile::tempdir().unwrap();

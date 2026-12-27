@@ -1,4 +1,4 @@
-//! A folder from before 0.4.0: contract.md, section 2, "A folder from before 0.4.0". What an upgrade of one database does is
+//! A folder from before 0.4.0: contract.md, section 2, "A folder from before 0.4.0", and one from before 0.7.0. What an upgrade of one database does is
 //! tested beside it, in `store/mod.rs`.
 
 use std::collections::BTreeMap;
@@ -132,4 +132,53 @@ async fn before_0_4_0_with_an_older_moot_in_between() {
     assert_eq!(second.keys().collect::<Vec<_>>(), ["moot.db", "moot.db-wal", "moot.db.v1", "moot.db.v2"]);
     assert_eq!(second["moot.db-wal"], b"a new one");
     assert!(second["moot.db"] == was["moot.db"]);
+}
+
+/// The names of what is in an event changed then, and a workspace did not say where it is: contract.md, section 5.
+#[tokio::test]
+async fn before_0_7_0() {
+    // One as 0.6.0 left it: today's, without what came since.
+    let s = TestServer::start().await;
+    s.member("ada").await.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+    let back = "ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
+                INSERT INTO events (at, type, payload) VALUES (0, 'workspace.updated', '{\"workspace\":{\"general_id\":1}}');
+                PRAGMA user_version = 4;";
+    s.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();
+    let mut folders = vec![s.stop().await];
+
+    // And what each version before it left.
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    for version in ["v0.4.0", "v0.5.0", "v0.6.0"].map(|name| data.join(name)).iter().filter(|path| path.exists()) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("workspaces/1")).unwrap();
+        for (from, to) in [("server.db", "server.db"), ("workspace.db", "workspaces/1/moot.db")] {
+            fs::copy(version.join(from), dir.path().join(to)).unwrap();
+        }
+        folders.push(dir);
+    }
+
+    for dir in folders {
+        let s = TestServer::on(dir, Options::default()).await;
+        let olga = s.user(1).await;
+        let boot = olga.call("client.boot", nothing()).await;
+        assert_eq!((&boot["workspace"]["id"], &boot["workspace"]["address"]), (&json!(1), &json!("test")));
+        let seq = boot["seq"].as_i64().unwrap();
+        assert!(seq > 1_000_000, "the events did not start over: {seq}");
+
+        // Whoever was away starts afresh, wherever they were.
+        for since in [0, 1, 2] {
+            assert_eq!(olga.call("event.list", json!({"since": since})).await["reset"], true);
+            assert_eq!(olga.events_since(since).await.next("reset").await["data"], json!({}));
+        }
+        let left =
+            "SELECT json_group_array(json_array(type, json(payload))) FROM events WHERE type = 'workspace.updated'";
+        assert_eq!(s.ask(left).await, json!([["workspace.updated", {"workspace": boot["workspace"]}]]));
+
+        // A second start changes nothing.
+        let events = "SELECT json_group_array(json_array(seq, at, type, json(payload))) FROM events";
+        let first = s.ask(events).await;
+        let s = s.restart().await;
+        assert_eq!(s.ask(events).await, first);
+        assert_eq!(s.user(1).await.call("event.list", json!({"since": seq})).await["reset"], false);
+    }
 }

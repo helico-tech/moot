@@ -47,11 +47,11 @@ const has = (page: Page, id: number) => (page.root?.id === id && !page.has_older
 /** The messages around one, or the newest ones when it is gone. Without one: the newest ones. `quiet`: somebody else says that it is gone. */
 async function read(channel: number, thread: number | undefined, id: number | undefined, quiet: boolean, signal?: AbortSignal) {
   if (id !== undefined) {
-    const page = await readPage(channel, { thread, around: id }, signal);
+    const page = await readPage(channel, { thread_id: thread, around: id }, signal);
     if (has(page, id)) return page;
     if (!quiet) toast("That message is gone.");
   }
-  return readPage(channel, { thread }, signal);
+  return readPage(channel, { thread_id: thread }, signal);
 }
 
 /** The messages around a read mark, or the newest ones when nothing new is near it. So many that those after it fill a screen: only then it shows whether they all fit on it. */
@@ -128,7 +128,7 @@ type View = { round: number; at?: number; mark?: number; takes?: boolean; wrote:
 
 /** Until there are some. */
 const NOTHING: number[] = [];
-const NONE: Page = { items: [], count: 0, limit: 0, truncated: false, has_older: false, has_newer: false, root: null };
+const NONE: Page = { items: [], count: 0, limit: 0, has_older: false, has_newer: false, root: null };
 
 /** The messages of a channel or of a thread, or why there are none. */
 export function Messages(props: Props) {
@@ -148,7 +148,7 @@ export function Messages(props: Props) {
     queryFn: ({ signal }) => {
       const loaded = qc.getQueryData<Page>(queryKey);
       if (!loaded) return view.mark === undefined ? read(id, thread, view.at, quiet, signal) : readNew(id, view.mark, user, signal);
-      return reading.current || loaded.has_newer ? readRun(id, loaded, signal) : readPage(id, { thread }, signal);
+      return reading.current || loaded.has_newer ? readRun(id, loaded, signal) : readPage(id, { thread_id: thread }, signal);
     },
     staleTime: Infinity,
     refetchOnMount: live || "always",
@@ -458,7 +458,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
               sending={"failed" in message && !message.failed}
               live={!("failed" in message)}
               mine={message.user_id === me}
-              forYou={message.mentions.includes(me)}
+              forYou={message.named_user_ids.includes(me)}
               today={thread === undefined ? undefined : today}
               onAuthor={users.has(message.user_id) ? who : undefined}
               reacting={"failed" in message ? undefined : reacting}

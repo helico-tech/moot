@@ -9,5 +9,5 @@ export const Content = ({ children }: { children: ReactNode }) => <div className
 /** At the top of a page that is about one workspace, for who is in more than one. */
 export function OnlyHere() {
   const { workspace } = useBoot(), mine = useQueryClient().getQueryData<Mine>(ACCOUNT);
-  return mine && mine.workspaces.items.length > 1 && <p className="mb-6 text-sm wrap-anywhere text-muted-foreground">For {workspace.name} only.</p>;
+  return mine && mine.workspaces.length > 1 && <p className="mb-6 text-sm wrap-anywhere text-muted-foreground">For {workspace.name} only.</p>;
 }

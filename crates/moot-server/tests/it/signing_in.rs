@@ -306,9 +306,9 @@ async fn an_older_session_has_to_show_a_passkey_again() {
 
         let all = [
             ("passkey.start", nothing()),
-            ("passkey.remove", json!({"passkey_id": second["id"]})),
+            ("passkey.delete", json!({"passkey_id": second["id"]})),
             ("account.sign_in_link", nothing()),
-            ("account.set_admin", json!({"account_id": ada.account, "server_admin": true})),
+            ("account.set_admin", json!({"account": "ada", "server_admin": true})),
             ("token.create", json!({"name": "laptop"})),
         ];
         // Else that one would refuse her for another reason.
@@ -339,7 +339,7 @@ async fn an_older_session_has_to_show_a_passkey_again() {
         }
         // With the passkey it goes on, in the same session.
         let again = sign_in(&ada, &key).await;
-        again.call("passkey.remove", json!({"passkey_id": second["id"]})).await;
+        again.call("passkey.delete", json!({"passkey_id": second["id"]})).await;
         assert_ne!(first["id"], second["id"]);
     }
 }
@@ -352,7 +352,7 @@ async fn whoever_removes_their_own_passkey_shows_another_one() {
     let (key, own, dan) = another(&s.member("dan").await, "First").await;
     another(&dan, "Second").await;
     let dan = sign_in(&s.nobody(), &key).await;
-    dan.call("passkey.remove", json!({"passkey_id": own["id"]})).await;
+    dan.call("passkey.delete", json!({"passkey_id": own["id"]})).await;
     s.clock().advance(11 * MINUTE);
     for op in ["passkey.start", "account.sign_in_link"] {
         asks_for_a_passkey(dan.fails(op, nothing()).await);
@@ -443,7 +443,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
                     "auth.use_link",
                     "passkey.start",
                     "passkey.finish",
-                    "passkey.remove",
+                    "passkey.delete",
                     "account.sign_in_link",
                     "token.create",
                     "invite.start",
@@ -458,7 +458,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
                     assert_eq!(e.code, "invalid", "{op}: {e:?}");
                     is(e, 400, &refusal(&open));
                 }
-                assert_eq!(there.call("server.info", nothing()).await["open_at"], open);
+                assert_eq!(there.call("server.info", nothing()).await["open_url"], open);
                 // One can look, and nothing there works at this address.
                 assert_eq!(there.call("passkey.list", nothing()).await["items"][0]["works_here"], false);
             }
@@ -469,7 +469,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
         // The addresses that count.
         for client in [Some(s.nobody()), (url == Some(NAMED)).then(|| s.nobody().with("host", "Chat.Example.com"))] {
             let Some(client) = client else { continue };
-            assert_eq!(client.call("server.info", nothing()).await["open_at"], json!(null));
+            assert_eq!(client.call("server.info", nothing()).await["open_url"], json!(null));
             let start = client.call("auth.start", nothing()).await;
             let host = if client.header("host").starts_with("localhost") { "localhost" } else { "chat.example.com" };
             assert_eq!(start["options"]["publicKey"]["rpId"], host);
@@ -595,7 +595,7 @@ mod links {
         let other = s.workspace("other").await.member("ada").await;
         let thief = sign_in(&s.nobody(), &phone).await;
         let link = thief.call("account.sign_in_link", nothing()).await["url"].as_str().unwrap().to_string();
-        ada.call("passkey.remove", json!({"passkey_id": lost["id"]})).await;
+        ada.call("passkey.delete", json!({"passkey_id": lost["id"]})).await;
         is(s.nobody().fails("auth.use_link", token(link.split_once('#').unwrap().1)).await, 404, WRONG);
         is(s.nobody().fails("auth.finish", show(&s.nobody(), &phone).await).await, 401, UNKNOWN);
         for place in ["test", "other"] {
@@ -615,7 +615,7 @@ mod links {
             token(made["url"].as_str().unwrap().split_once('#').unwrap().1)
         };
         let (link, of_ben) = (made(&thief).await, made(&ben).await);
-        let all = thief.call("auth.sessions", nothing()).await;
+        let all = thief.call("auth.list_sessions", nothing()).await;
         let session = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
         ada.call("auth.revoke_session", json!({"session_id": session["id"]})).await;
         assert!(!works(&thief).await && works(&ada).await);
@@ -631,22 +631,24 @@ mod links {
     #[tokio::test]
     async fn those_for_others_go_with_the_session_of_a_server_admin() {
         let s = TestServer::start().await;
-        let (olga, ben, cleo) = (s.owner(), s.member("ben").await, s.member("cleo").await);
+        let olga = s.owner();
+        s.member("ben").await;
+        s.member("cleo").await;
         let (phone, lost, _) = another(&s.outside("ada", true).await, "Phone").await;
         let (_, _, ada) = another(&sign_in(&s.nobody(), &phone).await, "Laptop").await;
-        let made = async |by: &Client, of: &Client| {
-            let made = by.call("account.sign_in_link", json!({"account_id": of.account})).await;
+        let made = async |by: &Client, of: &str| {
+            let made = by.call("account.sign_in_link", json!({"account": of})).await;
             token(made["url"].as_str().unwrap().split_once('#').unwrap().1)
         };
-        for how in ["auth.logout", "auth.revoke_session", "passkey.remove"] {
+        for how in ["auth.logout", "auth.revoke_session", "passkey.delete"] {
             println!("{how}");
             let thief = sign_in(&s.nobody(), &phone).await;
-            let (of_ben, of_cleo) = (made(&thief, &ben).await, made(&olga, &cleo).await);
+            let (of_ben, of_cleo) = (made(&thief, "ben").await, made(&olga, "cleo").await);
             match how {
                 "auth.logout" => thief.call(how, nothing()).await,
-                "passkey.remove" => ada.call(how, json!({"passkey_id": lost["id"]})).await,
+                "passkey.delete" => ada.call(how, json!({"passkey_id": lost["id"]})).await,
                 _ => {
-                    let all = thief.call("auth.sessions", nothing()).await;
+                    let all = thief.call("auth.list_sessions", nothing()).await;
                     let theirs = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
                     ada.call(how, json!({"session_id": theirs["id"]})).await
                 }
@@ -662,12 +664,13 @@ mod links {
     #[tokio::test]
     async fn all_go_when_somebody_stops_being_a_server_admin() {
         let s = TestServer::start().await;
-        let (olga, ada, ben) = (s.owner(), s.member("ada").await, s.member("ben").await);
-        let set = |server_admin: bool| json!({"account_id": ada.account, "server_admin": server_admin});
+        let (olga, ada) = (s.owner(), s.member("ada").await);
+        s.member("ben").await;
+        let set = |server_admin: bool| json!({"account": "ada", "server_admin": server_admin});
         olga.call("account.set_admin", set(true)).await;
         let mut links = Vec::new();
-        for (by, of) in [(&ada, &ben), (&ada, &ada), (&olga, &olga)] {
-            let made = by.call("account.sign_in_link", json!({"account_id": of.account})).await;
+        for (by, of) in [(&ada, "ben"), (&ada, "ada"), (&olga, "olga")] {
+            let made = by.call("account.sign_in_link", json!({"account": of})).await;
             links.push(token(made["url"].as_str().unwrap().split_once('#').unwrap().1));
         }
         let setup = s.setup_token().await;
@@ -678,7 +681,7 @@ mod links {
         // That one is of another kind.
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 1, "{setup}");
         // And making one after it is refused.
-        let e = ada.fails("account.sign_in_link", json!({"account_id": ben.account})).await;
+        let e = ada.fails("account.sign_in_link", json!({"account": "ben"})).await;
         assert_eq!(e.status, 403);
     }
 }
@@ -729,7 +732,7 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
     let s = TestServer::start().await;
     for (handle, op) in [
         ("ada", "passkey.finish"),
-        ("ben", "passkey.remove"),
+        ("ben", "passkey.delete"),
         ("cleo", "account.sign_in_link"),
         ("dora", "account.set_admin"),
         ("eve", "account.update"),
@@ -744,8 +747,8 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
                 let start = ada.call("passkey.start", nothing()).await;
                 json!({"attempt": start["attempt"], "credential": Passkey::make(&start, &origin(&ada)).1})
             }
-            "passkey.remove" => json!({"passkey_id": first["id"]}),
-            "account.set_admin" => json!({"account_id": ada.account, "server_admin": true}),
+            "passkey.delete" => json!({"passkey_id": first["id"]}),
+            "account.set_admin" => json!({"account": "ada", "server_admin": true}),
             "account.update" => json!({"handle": "somebody"}),
             "workspace.create" => json!({"name": "Harbour", "address": "harbour"}),
             "auth.revoke_session" => json!({"session_id": 1}),

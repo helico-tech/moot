@@ -56,7 +56,7 @@ export function Search() {
   const input = { query: q, channel: within ?? null, author: author?.id ?? null, from: since ? today - Number(since) * DAY : null };
   const { data, error, isPlaceholderData: old, hasNextPage, isFetchNextPageError, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...KEY, input],
-    queryFn: ({ signal, pageParam }) => call("search.messages", { ...input, cursor: pageParam }, signal),
+    queryFn: ({ signal, pageParam }) => call("message.search", { ...input, cursor: pageParam }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: ({ next_cursor }) => next_cursor,
     enabled: enough && known,

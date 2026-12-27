@@ -13,7 +13,6 @@ mod passkey;
 mod presence;
 mod provider;
 pub mod push;
-mod search;
 mod server;
 mod setup;
 mod token;

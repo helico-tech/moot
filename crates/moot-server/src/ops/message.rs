@@ -1,15 +1,17 @@
 use moot_api::{
-    ApiError, EditMessage, ErrorCode, EventBody, ListMessages, Message, MessagePage, Nothing, OneMessage,
-    ReactToMessage, Role, SendMessage,
+    ApiError, Done, EditMessage, ErrorCode, EventBody, List, ListMessages, Message, MessagePage, OneMessage,
+    ReactToMessage, Role, SearchMessages, SendMessage,
 };
 
 use super::channel::can_write;
-use super::{Cx, invalid};
+use super::{Cx, Page, invalid};
 use crate::store::{self, Out, Part, Sent, Transaction};
 use crate::{App, auth, mentions, push, text};
 
 /// The longest page of messages. Whoever asks for more gets this.
 const LONGEST: u32 = 200;
+/// The same for what a search finds.
+const MOST_FOUND: u32 = 100;
 /// How many different ones a message can have.
 const MOST_EMOJI: usize = 20;
 const MOST_FILES: usize = 10;
@@ -17,11 +19,11 @@ const MOST_FILES: usize = 10;
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
     let text = text::message(&input.text).map_err(|e| e.at("text"))?;
-    if text.is_empty() && input.files.is_empty() {
+    if text.is_empty() && input.file_ids.is_empty() {
         return Err(invalid("Write something first.").at("text"));
     }
-    if input.files.len() > MOST_FILES {
-        return Err(invalid(format!("You can add {MOST_FILES} files at a time.")).at("files"));
+    if input.file_ids.len() > MOST_FILES {
+        return Err(invalid(format!("You can add {MOST_FILES} files at a time.")).at("file_ids"));
     }
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
     let now = app.clock.now();
@@ -35,10 +37,10 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
             return if store::can_read(tx, first.channel_id, me)? { Ok((first, false)) } else { Err(gone().into()) };
         }
         can_write(tx, channel, me)?;
-        let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
+        let thread = input.thread_id.map(|id| root(tx, channel, id)).transpose()?;
         let id = store::add_message(tx, channel, me, &text, thread, input.nonce.as_deref(), now)?;
-        if !store::attach(tx, id, me, &input.files)? {
-            return Err(super::file::gone().at("files").into());
+        if !store::attach(tx, id, me, &input.file_ids)? {
+            return Err(super::file::gone().at("file_ids").into());
         }
         store::set_mentions(tx, id, thread, &mentions::named(&text))?;
         let message = store::message(tx, id)?;
@@ -75,7 +77,7 @@ pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage
     }
     let page = app.store.read(move |tx| {
         let channel = store::readable(tx, &input.channel, me)?;
-        let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
+        let thread = input.thread_id.map(|id| root(tx, channel, id)).transpose()?;
         store::messages(tx, channel, thread, part, input.limit.min(LONGEST))
     });
     Ok(page.await?)
@@ -116,7 +118,7 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
     Ok(message.await?)
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Nothing, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?, app.clock.now());
     let (me, admin) = (caller.id, caller.role != Role::Member);
     let app = app.clone();
@@ -139,7 +141,7 @@ pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Nothing, Ap
     let to_the_end = auth::to_the_end(async move {
         let files = app.store.write(delete).await?;
         app.files.remove(&app.store, files).await;
-        Ok(Nothing {})
+        Ok(Done {})
     });
     to_the_end.await
 }
@@ -180,6 +182,27 @@ pub async fn unreact(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Messag
         store::message(tx, old.id)
     });
     Ok(message.await?)
+}
+
+pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Message>, ApiError> {
+    let me = cx.caller()?.id;
+    let page = Page::of(input.limit.min(MOST_FOUND), input.cursor.as_deref())?;
+    text::query(&input.query).map_err(|e| e.at("query"))?;
+    let words = store::fts_query(&input.query)
+        .ok_or_else(|| invalid("Search for at least one letter or number.").at("query"))?;
+    let found = app.store.read(move |tx| {
+        let channel = input.channel.map(|channel| store::readable(tx, &channel, me)).transpose()?;
+        let author = input.author.map(|who| store::user(tx, &who)).transpose()?.map(|user| user.id);
+        // The newest comes first, so the next page is what is before the cursor.
+        let before = if input.cursor.is_some() { page.after } else { i64::MAX };
+        store::search(
+            tx,
+            me,
+            &store::Search { words, channel, author, from: input.from, to: input.to, before },
+            page.most(),
+        )
+    });
+    Ok(page.list(found.await?, |message| message.id))
 }
 
 /// The same words for one that is somewhere else: nobody learns that there is one.

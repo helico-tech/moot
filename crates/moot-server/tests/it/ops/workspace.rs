@@ -27,7 +27,7 @@ mod list {
         s.server.accounts.write(move |tx, _| Ok(tx.execute(out, [])?)).await.unwrap();
 
         let at = s.clock().now();
-        let one = |id: i64, address: &str, name: &str, people: u32| json!({"id": id, "address": address, "name": name, "member_count": people, "created_at": at});
+        let one = |id: i64, address: &str, name: &str, people: u32| json!({"id": id, "address": address, "name": name, "people_count": people, "created_at": at});
         let shown = root.call("workspace.list", nothing()).await;
         assert_eq!(
             shown,
@@ -100,7 +100,7 @@ mod create {
         let there = olga.at("the-dock2");
         let boot = there.call("client.boot", nothing()).await;
         let user = &boot["me"]["user"];
-        assert_eq!((&boot["workspace_id"], &boot["workspace"]["name"]), (&json!(2), &json!("The Dock")));
+        assert_eq!((&boot["workspace"]["id"], &boot["workspace"]["name"]), (&json!(2), &json!("The Dock")));
         assert_eq!((&user["handle"], &user["role"]), (&json!("olga"), &json!("owner")));
         let channels = boot["channels"].as_array().unwrap();
         assert_eq!((channels.len(), &channels[0]["name"]), (1, &json!("general")));
@@ -111,7 +111,7 @@ mod create {
         // A setup link makes the same: `setup.finish` tests these events in full.
         assert!(here.up_to_now().await.is_empty(), "the other workspace is told");
         let shown = olga.call("account.show", nothing()).await;
-        assert!(shown["workspaces"]["items"].as_array().unwrap().contains(&made), "{shown}");
+        assert!(shown["workspaces"].as_array().unwrap().contains(&made), "{shown}");
 
         assert_eq!(folders(&s), ["1", "2"]);
         let mode = |path: &str| fs::metadata(s.dir().join(path)).unwrap().permissions().mode() & 0o777;
@@ -216,7 +216,12 @@ mod update {
 
         let workspace = ben.call("workspace.update", json!({"name": "  Harbour \t Bikes\u{200b} "})).await;
         let created = &before["workspace"]["created_at"];
-        assert_eq!(workspace, json!({"name": "Harbour Bikes", "general_id": s.general, "created_at": created}));
+        assert_eq!(
+            workspace,
+            json!({
+                "id": 1, "address": "test", "name": "Harbour Bikes", "general_channel_id": s.general, "created_at": created,
+            })
+        );
         let boot = ada.call("client.boot", nothing()).await;
         assert_eq!((&boot["workspace"], &boot["seq"]), (&workspace, &json!(1)));
         // The server's copy, for who has more than one workspace.
@@ -261,7 +266,9 @@ mod update {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), Some("name"));
         }
-        for input in [nothing(), json!({"name": null}), json!({"name": 1}), json!({"name": "A", "general_id": 2})] {
+        for input in
+            [nothing(), json!({"name": null}), json!({"name": 1}), json!({"name": "A", "general_channel_id": 2})]
+        {
             let e = olga.fails("workspace.update", input).await;
             assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
         }

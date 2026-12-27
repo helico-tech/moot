@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use moot_api::{
-    Account, AccountShown, ApiError, ErrorCode, List, ListAccounts, MakeSignInLink, Me, MyWorkspace, Nothing, Notify,
-    ServerAccount, SetServerAdmin, SignInLink, Time, UpdateAccount,
+    Account, AccountShown, ApiError, ErrorCode, Level, List, ListAccounts, MakeSignInLink, Me, MyWorkspace, Nothing,
+    Notify, ServerAccount, SetServerAdmin, SignInLink, Time, UpdateAccount,
 };
 
 use super::{Cx, Page};
@@ -28,7 +28,7 @@ pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, 
     for app in server.workspaces().into_iter().filter(|app| places.contains(&app.id)) {
         items.extend(mine(&app, me.uid).await?);
     }
-    Ok(AccountShown { account, connected, workspaces: by_name(items, |one| (&one.name, one.id)) })
+    Ok(AccountShown { account, connected, workspaces: by_name(items, |one| (&one.name, one.id)).items })
 }
 
 /// Workspaces as a list, in the order of their names.
@@ -80,15 +80,16 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Ac
 pub async fn list(server: &Server, _: &Cx, input: ListAccounts) -> Result<List<ServerAccount>, ApiError> {
     let page = Page::of(input.limit, input.cursor.as_deref())?;
     let all = server.accounts.read(move |tx| store::all_accounts(tx, page.after, page.most())).await?;
-    Ok(page.list(all, |one| one.account.id))
+    Ok(page.list(all, |one| one.id))
 }
 
 pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Account, ApiError> {
     let me = auth::fresh(server, cx).await?.clone();
-    let SetServerAdmin { account_id, server_admin } = input;
+    let SetServerAdmin { account, server_admin } = input;
     let now = server.clock.now();
     let written = server.accounts.write(move |tx, _| {
         let by = still_admin(tx, &me, now)?;
+        let account_id = with_handle(tx, &account)?;
         let before = store::account(tx, account_id)?;
         if before.server_admin == server_admin {
             return Ok((before, None));
@@ -124,10 +125,13 @@ fn admins_only() -> ApiError {
 }
 
 pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<SignInLink, ApiError> {
-    let me = cx.account()?;
-    let whose = input.account_id.unwrap_or(me.id);
-    if whose != me.id && !me.server_admin {
-        return Err(admins_only());
+    let (id, is_admin) = (cx.account()?.id, cx.account()?.server_admin);
+    if let Some(typed) = input.account.clone().filter(|_| !is_admin) {
+        // Whether there is somebody else with that handle is not for them.
+        let own = server.accounts.read(move |tx| store::account(tx, id)).await?.handle;
+        if text::handle(&typed).ok() != Some(own) {
+            return Err(admins_only());
+        }
     }
     let me = auth::fresh(server, cx).await?.clone();
     let site = server.sites().first().unwrap_or(cx.site(server)?);
@@ -137,15 +141,27 @@ pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Re
     let made = server.accounts.write(move |tx, _| {
         auth::still_there(tx, &me, now)?;
         let by = store::account(tx, me.id)?;
+        let whose = input.account.map_or(Ok(me.id), |typed| with_handle(tx, &typed))?;
         if whose != me.id && !by.server_admin {
             return Err(admins_only().into());
         }
         let of = store::account(tx, whose)?;
         Ok((store::add_sign_in_link(tx, whose, Some(me.id), &hash, now)?, by.handle, of.handle))
     });
-    let (expires_at, by, of) = made.await?;
-    log(format_args!("@{by} made a sign-in link for @{of}"));
-    Ok(SignInLink { url, expires_at })
+    let (expires_at, by, handle) = made.await?;
+    log(format_args!("@{by} made a sign-in link for @{handle}"));
+    Ok(SignInLink { url, expires_at, handle })
+}
+
+/// Whose account somebody means. Never by a number: in a workspace the same person has another one.
+fn with_handle(tx: &store::Transaction, typed: &str) -> store::Result<i64> {
+    let found = text::handle(typed).ok().map(|handle| store::account_with(tx, &handle)).transpose()?.flatten();
+    let typed = typed.trim().trim_start_matches('@');
+    let nobody = || {
+        let text = format!("There is nobody called @{typed} on this server.");
+        ApiError::new(ErrorCode::NotFound, text).at("account").into()
+    };
+    found.ok_or_else(nobody)
 }
 
 /// A workspace as somebody who is in it sees it from outside: what its sidebar would say. `None` when they are not in it, or
@@ -156,7 +172,10 @@ pub async fn mine(app: &App, uid: store::Uid) -> Result<Option<MyWorkspace>, Api
         let Some((user, role)) = store::user_of_account(tx, &uid)? else { return Ok(None) };
         let Me { notify, .. } = store::me(tx, user)?;
         let channels = store::channels_of(tx, user)?.into_iter().filter(|channel| channel.archived_at.is_none());
-        let heard = channels.filter_map(|channel| channel.me).filter(|me| me.notify.unwrap_or(notify) != Notify::None);
+        let heard = channels.filter_map(|channel| channel.me).filter(|me| match me.notify {
+            Level::Default => notify != Notify::None,
+            level => level != Level::None,
+        });
         let (unread, mentions) =
             heard.fold((false, 0), |(unread, sum), me| (unread || me.unread_count > 0, sum + me.mention_count));
         let name = store::workspace(tx)?.name;

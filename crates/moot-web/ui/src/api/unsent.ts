@@ -1,4 +1,5 @@
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { base } from "@/lib/address";
 import { keep, kept } from "@/lib/kept";
 import { ApiError, call, type Schema } from "./client";
 import { listKey, type Message, type Page, patchLists } from "./messages";
@@ -18,16 +19,19 @@ let count = 0;
 const unsent = (me: number, { nonce, channel, thread, text, files = [], at }: Kept, failed: boolean): Unsent => ({
   id: Number.MAX_SAFE_INTEGER - 1_000_000 + ++count,
   channel_id: channel, user_id: me, text, nonce, created_at: at, failed,
-  thread_id: thread ?? null, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files,
+  thread_id: thread ?? null, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], named_user_ids: [], for_user_ids: [], files,
 });
 
-const isFile = (one: Partial<Schema<"File">> | null) => Number.isSafeInteger(one?.id) && typeof one?.name === "string" && typeof one.type === "string" && Number.isSafeInteger(one.size) && typeof one.url === "string" && one.url.startsWith("/files/");
+/** Before 0.7.0 the address of a file left out the workspace. What was kept then is still to be sent. */
+const addressOf = (url: string) => (url.startsWith("/files/") ? base() + url : url);
+const isFile = (one: Partial<Schema<"File">> | null) => Number.isSafeInteger(one?.id) && typeof one?.name === "string" && typeof one.type === "string" && Number.isSafeInteger(one.size) && typeof one.url === "string" && addressOf(one.url).startsWith(`${base()}/files/`);
 /** Anybody can write into the browser's storage, also a time that no date has. */
 function stored(): Kept[] {
   try {
     const all: unknown = JSON.parse(kept("unsent") ?? "[]");
     return (Array.isArray(all) ? all as Partial<Kept>[] : []).filter((one): one is Kept =>
-      typeof one?.nonce === "string" && typeof one.text === "string" && Number.isSafeInteger(one.channel) && (one.thread === undefined || Number.isSafeInteger(one.thread)) && (one.files === undefined || (Array.isArray(one.files) && one.files.every(isFile))) && Number.isSafeInteger(one.at) && Math.abs(one.at!) < 8e15);
+      typeof one?.nonce === "string" && typeof one.text === "string" && Number.isSafeInteger(one.channel) && (one.thread === undefined || Number.isSafeInteger(one.thread)) && (one.files === undefined || (Array.isArray(one.files) && one.files.every(isFile))) && Number.isSafeInteger(one.at) && Math.abs(one.at!) < 8e15)
+      .map((one) => (one.files ? { ...one, files: one.files.map((file) => ({ ...file, url: addressOf(file.url) })) } : one));
   } catch { return []; }
 }
 /** Another tab writes there too: only this one message is touched. */
@@ -114,7 +118,7 @@ async function work(qc: QueryClient) {
   for (let next; (next = read(qc).find(({ failed }) => failed === false)); ) {
     const { nonce, channel_id: channel, thread_id: thread, text, files } = next, late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER);
     try {
-      const message = await call("message.send", { channel, thread, text, files: files.map(({ id }) => id), nonce }, late.signal);
+      const message = await call("message.send", { channel, thread_id: thread, text, file_ids: files.map(({ id }) => id), nonce }, late.signal);
       // When its event or a list was faster, it can be edited or deleted since. This answer does not know that.
       if (!read(qc).some((one) => one.nonce === nonce && one.failed !== undefined)) continue;
       patchLists(qc, { type: "message.created", at: message.created_at, data: { message, thread: null } });

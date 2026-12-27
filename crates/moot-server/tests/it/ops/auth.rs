@@ -180,7 +180,7 @@ mod use_link {
         let s = TestServer::start().await;
         let gus = with_link(&s, &s.nobody(), &s.gone("gus").await).await;
         assert_eq!(gus.fails("client.boot", nothing()).await.status, 404);
-        assert_eq!(gus.call("account.show", nothing()).await["workspaces"]["items"], json!([]));
+        assert_eq!(gus.call("account.show", nothing()).await["workspaces"], json!([]));
     }
 
     #[tokio::test]
@@ -247,7 +247,7 @@ mod demo {
         // Nobody can show the passkeys there are, so every session is fresh.
         let (_, _, mia) = nobody.sign_in("auth.demo", json!({"handle": "@Mia"})).await;
         s.clock().advance(Duration::from_secs(3600));
-        mia.call("account.sign_in_link", json!({"account_id": 2})).await;
+        mia.call("account.sign_in_link", json!({"account": "tom"})).await;
         let (_, _, mia) = crate::signing_in::another(&mia, "One").await;
         s.clock().advance(Duration::from_secs(3600));
         mia.call("passkey.start", nothing()).await;
@@ -330,7 +330,7 @@ mod logout {
     }
 }
 
-mod sessions {
+mod list_sessions {
     use std::time::Duration;
 
     use moot_server::store::newest_seq;
@@ -351,7 +351,7 @@ mod sessions {
         let phone = sign_in(&s.nobody().with("user-agent", "Firefox"), &key).await;
         s.clock().advance(HOUR);
         let now = s.clock().now().0;
-        let list = async |client: &crate::server::Client| client.call("auth.sessions", nothing()).await;
+        let list = async |client: &crate::server::Client| client.call("auth.list_sessions", nothing()).await;
         let one = |id: &Value, agent: &str, created: i64, used: i64, current: bool| {
             json!({
                 "id": id, "user_agent": agent, "passkey_id": made["id"], "created_at": created, "last_used_at": used,
@@ -387,7 +387,7 @@ mod sessions {
     async fn refused() {
         let s = TestServer::start().await;
         for client in [s.nobody(), s.owner().with_token().await, s.bot("bot").await] {
-            assert_eq!(client.fails("auth.sessions", nothing()).await.status, 401);
+            assert_eq!(client.fails("auth.list_sessions", nothing()).await.status, 401);
         }
     }
 }
@@ -400,7 +400,7 @@ mod revoke_session {
     use crate::server::{Client, TestServer, nothing};
 
     async fn own(client: &Client) -> Value {
-        let all = client.call("auth.sessions", nothing()).await;
+        let all = client.call("auth.list_sessions", nothing()).await;
         let current = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true);
         json!({"session_id": current.unwrap()["id"]})
     }

@@ -21,7 +21,7 @@ mod send {
             "id": 1, "channel_id": s.general, "user_id": ada.id, "text": "  Hello **Ben**,\n\tthe <b>rack</b> is in.",
             "thread_id": null, "nonce": "a 1!", "created_at": s.clock().now(), "edited_at": null, "deleted_at": null,
             "reply_count": 0, "last_reply_at": null, "reply_user_ids": [], "files": [], "reactions": [],
-            "mentions": [], "notifies": [],
+            "named_user_ids": [], "for_user_ids": [],
         });
         assert_eq!(sent, message);
         assert_eq!(ben.call("message.list", json!({"channel": "general"})).await["items"], json!([message]));
@@ -103,12 +103,12 @@ mod send {
             ("nobody", vec![]),
         ] {
             let sent = ada.call("message.send", json!({"channel": "plans", "text": text})).await;
-            assert_eq!((&sent["mentions"], &sent["notifies"]), (&json!(who), &json!(who)), "{text}");
+            assert_eq!((&sent["named_user_ids"], &sent["for_user_ids"]), (&json!(who), &json!(who)), "{text}");
             assert_eq!(cara.call("message.show", json!({"message_id": sent["id"]})).await, sent);
             assert_eq!(events.next("message.created").await["data"]["message"], sent);
         }
         let list = ben.call("message.list", json!({"channel": "plans", "limit": 1, "before": 5})).await;
-        assert_eq!(list["items"][0]["mentions"], json!([ben.id, bot.id]));
+        assert_eq!(list["items"][0]["named_user_ids"], json!([ben.id, bot.id]));
         let reasons =
             "SELECT json_group_array(json_array(message_id, reason)) FROM mentions WHERE user_id = (SELECT id FROM users
              WHERE handle = 'ben')";
@@ -119,10 +119,10 @@ mod send {
 
         // Who comes later was not named then, and Gus gets nothing in the channel that he was in.
         cara.call("channel.join", json!({"channel": "plans"})).await;
-        assert_eq!(cara.call("message.show", json!({"message_id": 1})).await["mentions"], json!([ben.id]));
+        assert_eq!(cara.call("message.show", json!({"message_id": 1})).await["named_user_ids"], json!([ben.id]));
         let all = ada.call("message.send", json!({"channel": "general", "text": "@channel @gus"})).await;
-        assert_eq!(all["mentions"], json!([s.owner().id, ben.id, cara.id]));
-        assert!(!all["notifies"].as_array().unwrap().contains(&json!(gus.id)));
+        assert_eq!(all["named_user_ids"], json!([s.owner().id, ben.id, cara.id]));
+        assert!(!all["for_user_ids"].as_array().unwrap().contains(&json!(gus.id)));
     }
 
     /// contract.md, section 6, "Unread and mention counts".
@@ -161,7 +161,7 @@ mod send {
             client
                 .call(
                     "message.send",
-                    json!({"channel": "general", "text": "Yes", "thread": thread, "nonce": thread.to_string()}),
+                    json!({"channel": "general", "text": "Yes", "thread_id": thread, "nonce": thread.to_string()}),
                 )
                 .await
         };
@@ -202,7 +202,7 @@ mod send {
         let (dan, eve, bot) = (s.member("dan").await, s.member("eve").await, s.bot("bot").await);
         bot.call("channel.join", json!({"channel": "general"})).await;
         let say = async |client: &crate::server::Client, text: &str, thread: Option<i64>| {
-            client.call("message.send", json!({"channel": "general", "text": text, "thread": thread})).await
+            client.call("message.send", json!({"channel": "general", "text": text, "thread_id": thread})).await
         };
         let place = async |client: &crate::server::Client| {
             let me = client.call("channel.show", json!({"channel": "general"})).await["me"].clone();
@@ -212,7 +212,8 @@ mod send {
                 me["unread_thread_ids"].clone(),
             )
         };
-        let for_whom = |message: &serde_json::Value| (message["mentions"].clone(), message["notifies"].clone());
+        let for_whom =
+            |message: &serde_json::Value| (message["named_user_ids"].clone(), message["for_user_ids"].clone());
 
         // The root's author, and whoever is named there. Not everybody because of an @channel.
         say(&ada, "@ben look, and @channel too", None).await;
@@ -228,7 +229,7 @@ mod send {
 
         // The first reason that fits.
         let both = say(&ada, "@channel, @ben", Some(1)).await;
-        assert_eq!(both["mentions"].as_array().unwrap().len(), 5, "the owner, Ben, Cara, Dan and Eve");
+        assert_eq!(both["named_user_ids"].as_array().unwrap().len(), 5, "the owner, Ben, Cara, Dan and Eve");
         let reasons = "SELECT json_group_object(handle, reason) FROM (SELECT handle, reason FROM mentions JOIN users ON users.id = user_id
                        WHERE message_id = 6 AND handle IN ('ben', 'cara', 'eve', 'bot'))";
         let expected = json!({"ben": "user", "cara": "channel", "eve": "channel", "bot": "thread"});
@@ -271,7 +272,7 @@ mod send {
         let mut events = ada.events().await;
         for thread in [1, 2, 0, -1, 999] {
             for op in ["message.send", "message.list"] {
-                let mut input = json!({"channel": "general", "thread": thread});
+                let mut input = json!({"channel": "general", "thread_id": thread});
                 if op == "message.send" {
                     input["text"] = json!("Hello");
                 }
@@ -327,10 +328,10 @@ mod send {
         for i in 1..=12 {
             files.push(ada.upload(&format!("{i}.txt"), "text/plain", format!("{i}").as_bytes()).await);
         }
-        let of = |files: &[i64]| json!({"channel": "general", "files": files});
+        let of = |files: &[i64]| json!({"channel": "general", "file_ids": files});
         let e = ada.fails("message.send", of(&files[..11])).await;
         assert_eq!((e.status, e.message.as_str()), (400, "You can add 10 files at a time."));
-        assert_eq!(e.field.as_deref(), Some("files"));
+        assert_eq!(e.field.as_deref(), Some("file_ids"));
 
         // Only files: then nobody has to write something. They stand in the order in which she names them.
         let mut events = ben.events().await;
@@ -341,7 +342,7 @@ mod send {
         assert_eq!((&sent["text"], sent["files"].as_array().unwrap().len()), (&json!(""), 10));
         for (file, i) in sent["files"].as_array().unwrap().iter().zip((1..=10).rev()) {
             assert_eq!((&file["name"], &file["message_id"]), (&json!(format!("{i}.txt")), &sent["id"]));
-            assert_eq!(file["url"], format!("/files/{}/{i}.txt", file["id"]));
+            assert_eq!(file["url"], format!("/test/files/{}/{i}.txt", file["id"]));
         }
         assert_eq!(events.next("message.created").await["data"]["message"], sent);
         assert_eq!(ben.call("message.show", json!({"message_id": sent["id"]})).await, sent);
@@ -354,12 +355,12 @@ mod send {
         for wrong in [files[0], his, 999, 0, files[10]] {
             let e = ada.fails("message.send", of(&[files[10], wrong])).await;
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", "That file is gone."));
-            assert_eq!(e.field.as_deref(), Some("files"));
+            assert_eq!(e.field.as_deref(), Some("file_ids"));
         }
         assert!(events.up_to_now().await.is_empty());
         // It is still there for another try, and an answer in a thread can have one too.
         let mut input = of(&files[10..]);
-        input["thread"] = sent["id"].clone();
+        input["thread_id"] = sent["id"].clone();
         assert_eq!(ada.call("message.send", input).await["files"].as_array().unwrap().len(), 2);
     }
 
@@ -410,7 +411,9 @@ mod send {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), Some(field));
         }
-        for (field, value) in [("thread", json!("x")), ("files", json!("1")), ("text", json!(5)), ("nonce", json!(5))] {
+        for (field, value) in
+            [("thread_id", json!("x")), ("file_ids", json!("1")), ("text", json!(5)), ("nonce", json!(5))]
+        {
             let mut input = json!({"channel": "general", "text": "Hello"});
             input[field] = value;
             let e = ada.fails("message.send", input).await;
@@ -436,8 +439,8 @@ mod list {
         let page = client.call("message.list", input.clone()).await;
         let ids: Vec<_> = page["items"].as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect();
         let (older, newer) = (page["has_older"] == true, page["has_newer"] == true);
-        assert_eq!((&page["count"], &page["truncated"]), (&json!(ids.len()), &json!(older || newer)));
-        assert_eq!(page["root"]["id"], input["thread"]);
+        assert_eq!((&page["count"], page.get("truncated")), (&json!(ids.len()), None));
+        assert_eq!(page["root"]["id"], input["thread_id"]);
         (ids, older, newer)
     }
 
@@ -501,10 +504,10 @@ mod list {
         let s = TestServer::start().await;
         let ada = nine(&s).await;
         let say = async |thread: i64| {
-            let input = json!({"channel": "general", "text": "Hm", "thread": thread});
+            let input = json!({"channel": "general", "text": "Hm", "thread_id": thread});
             ada.call("message.send", input).await["id"].as_i64().unwrap()
         };
-        assert_eq!(page(&ada, json!({"channel": "general", "thread": 3})).await, (vec![], false, false));
+        assert_eq!(page(&ada, json!({"channel": "general", "thread_id": 3})).await, (vec![], false, false));
         let ids = [say(3).await, say(5).await, say(3).await, say(3).await];
         assert_eq!(ids, [10, 11, 12, 13]);
         for (part, ids, older, newer) in [
@@ -517,11 +520,11 @@ mod list {
         ] {
             let mut input = part;
             input["channel"] = json!("general");
-            input["thread"] = json!(3);
+            input["thread_id"] = json!(3);
             assert_eq!(page(&ada, input.clone()).await, (ids.clone(), older, newer), "{input}");
             assert_eq!(page(&s.owner(), input.clone()).await.0, ids);
         }
-        let of_reply = ada.call("message.list", json!({"channel": "general", "thread": 12})).await;
+        let of_reply = ada.call("message.list", json!({"channel": "general", "thread_id": 12})).await;
         assert_eq!((&of_reply["root"]["id"], &of_reply["root"]["reply_count"]), (&json!(3), &json!(3)));
         assert_eq!(page(&ada, json!({"channel": "general", "after": 9})).await, (vec![], true, false));
 
@@ -529,13 +532,13 @@ mod list {
         for id in [3, 12, 13] {
             ada.call("message.delete", json!({"message_id": id})).await;
         }
-        assert_eq!(page(&ada, json!({"channel": "general", "thread": 3})).await, (vec![10], false, false));
+        assert_eq!(page(&ada, json!({"channel": "general", "thread_id": 3})).await, (vec![10], false, false));
         assert_eq!(say(3).await, 14);
         assert_eq!(page(&ada, json!({"channel": "general"})).await.0, [1, 3, 5, 7, 9]);
         for id in [10, 14] {
             ada.call("message.delete", json!({"message_id": id})).await;
         }
-        assert_eq!(ada.fails("message.list", json!({"channel": "general", "thread": 3})).await.status, 404);
+        assert_eq!(ada.fails("message.list", json!({"channel": "general", "thread_id": 3})).await.status, 404);
         assert_eq!(page(&ada, json!({"channel": "general"})).await.0, [1, 5, 7, 9]);
     }
 
@@ -608,7 +611,7 @@ mod list {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), field);
         }
-        for input in [json!({"thread": "x"}), json!({"before": "x"}), json!({"limit": -1})] {
+        for input in [json!({"thread_id": "x"}), json!({"before": "x"}), json!({"limit": -1})] {
             let mut input = input;
             input["channel"] = json!("general");
             let e = ada.fails("message.list", input).await;
@@ -725,7 +728,7 @@ mod edit {
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
         let id = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
-        let sent = ada.call("message.send", json!({"channel": "general", "text": "Here", "files": [id]})).await;
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Here", "file_ids": [id]})).await;
         for text in ["Here it is", ""] {
             let new = ada.call("message.edit", json!({"message_id": 1, "text": text})).await;
             assert_eq!((&new["text"], &new["files"]), (&json!(text), &sent["files"]));
@@ -755,13 +758,13 @@ mod edit {
             ("@channel look", vec![s.owner().id, ben.id, cara.id], [1, 1]),
         ] {
             let new = ada.call("message.edit", json!({"message_id": 1, "text": text})).await;
-            assert_eq!((&new["mentions"], &new["notifies"]), (&json!(who), &json!(who)), "{text}");
+            assert_eq!((&new["named_user_ids"], &new["for_user_ids"]), (&json!(who), &json!(who)), "{text}");
             assert_eq!(events.next("message.updated").await["data"]["message"], new);
             assert_eq!(counts().await, now, "{text}");
         }
         ada.call("message.delete", json!({"message_id": 1})).await;
         let gone = &events.next("message.deleted").await["data"]["message"];
-        assert_eq!((&gone["mentions"], &gone["notifies"]), (&json!([]), &json!([])));
+        assert_eq!((&gone["named_user_ids"], &gone["for_user_ids"]), (&json!([]), &json!([])));
         assert_eq!(counts().await, [0, 0]);
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM mentions").await, json!([0]));
     }
@@ -821,7 +824,7 @@ mod edit {
             json!({"message_id": 1}),
             json!({"text": "Hello"}),
             json!({"message_id": 1, "text": null}),
-            json!({"message_id": 1, "text": "Hello", "files": []}),
+            json!({"message_id": 1, "text": "Hello", "file_ids": []}),
         ] {
             let e = ada.fails("message.edit", input).await;
             assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
@@ -901,7 +904,7 @@ mod delete {
         for (i, client) in [&ada, &ada, &ben, &ada].into_iter().enumerate() {
             s.clock().advance(Duration::from_secs(1));
             let thread = (i > 0).then_some(1);
-            client.call("message.send", json!({"channel": "general", "text": "Hello", "thread": thread})).await;
+            client.call("message.send", json!({"channel": "general", "text": "Hello", "thread_id": thread})).await;
         }
         let mut events = ben.events().await;
         let time = async |id: i64| ben.call("message.show", json!({"message_id": id})).await["created_at"].clone();
@@ -1175,5 +1178,255 @@ mod unreact {
     #[tokio::test]
     async fn bad_input() {
         takes_one_emoji("message.unreact").await;
+    }
+}
+
+/// Finding messages by their words.
+mod search {
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+
+    use crate::ops::{hidden_from_outsiders, is, refused_without_a_session};
+    use crate::server::{Client, TestServer, nothing};
+
+    /// The texts that a search finds, in their order.
+    async fn found(by: &Client, input: Value) -> Vec<String> {
+        let list = by.call("message.search", input).await;
+        list["items"].as_array().unwrap().iter().map(|m| m["text"].as_str().unwrap().into()).collect()
+    }
+
+    async fn words(by: &Client, query: &str) -> Vec<String> {
+        found(by, json!({"query": query})).await
+    }
+
+    async fn say(by: &Client, channel: impl Into<Value>, text: &str) -> i64 {
+        let sent = by.call("message.send", json!({"channel": channel.into(), "text": text})).await;
+        sent["id"].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let mut events = ben.events().await;
+        say(&ada, "general", "The frame is here").await;
+        let last = say(&ada, "general", "Two FRAMES more, on Friday").await;
+        events.up_to_now().await;
+
+        // The newest first, and each as `message.show` gives it.
+        let list = ben.call("message.search", json!({"query": "frame"})).await;
+        let shown = ben.call("message.show", json!({"message_id": last})).await;
+        assert_eq!(list["items"][0], shown);
+        let rest = json!([list["count"], list["limit"], list["truncated"], list["next_cursor"]]);
+        assert_eq!(rest, json!([2, 20, false, null]));
+        assert!(events.up_to_now().await.is_empty(), "nobody hears of a search");
+        assert_eq!(words(&s.bot("bot").await, "frame").await.len(), 2);
+    }
+
+    /// contract.md, section 6, "Search queries".
+    #[tokio::test]
+    async fn words_and_phrases() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let texts = [
+            "The deployment is on Friday",
+            "Friday: deploy the rack, or not",
+            "Un café près de l’École",
+            "NOT a star * and NEAR(the, van)",
+            "Straße 12, 會議在星期五",
+            "O'Brien sent a foo-bar",
+        ];
+        for text in texts {
+            say(&ada, "general", text).await;
+        }
+        for (query, finds) in [
+            // A word is also the start of a longer one, and never the middle.
+            ("deploy", &[1, 0][..]),
+            ("deployment", &[0]),
+            ("ployment", &[]),
+            // Every word, in any order.
+            ("friday deploy", &[1, 0]),
+            ("friday café", &[]),
+            // A phrase: whole words in a row.
+            ("\"on friday\"", &[0]),
+            ("“on friday”", &[0]),
+            ("\"friday on\"", &[]),
+            ("\"on fri\"", &[]),
+            ("deploy \"the rack\"", &[1]),
+            // A lone quote is dropped.
+            ("\"friday", &[1, 0]),
+            // Neither case nor accents matter, whoever wrote them.
+            ("CAFE ecole", &[2]),
+            ("fríday", &[1, 0]),
+            // What is an operator elsewhere is a word here.
+            ("deploy OR café", &[]),
+            ("deploy NOT rack", &[1]),
+            ("NOT", &[3, 1]),
+            ("NEAR(the van)", &[3]),
+            ("near(", &[3]),
+            ("star *", &[3]),
+            ("dep*", &[1, 0]),
+            ("text:friday", &[]),
+            ("^friday", &[1, 0]),
+            ("-friday", &[1, 0]),
+            ("o'brien", &[5]),
+            ("foo-bar", &[5]),
+            ("strasse", &[]),
+            ("會議", &[4]),
+            ("deploy\0ment", &[0]),
+            // The first ten count.
+            ("the the the the the the the the the the nothing", &[3, 1, 0]),
+        ] {
+            let finds: Vec<_> = finds.iter().map(|i: &usize| texts[*i]).collect();
+            assert_eq!(words(&ada, query).await, finds, "{query}");
+        }
+    }
+
+    #[tokio::test]
+    async fn channel_author_and_dates() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        let begin = s.clock().now().0;
+        say(&ada, "general", "frame 1").await;
+        s.clock().advance(Duration::from_secs(60));
+        say(&ada, "plans", "frame 2").await;
+        s.clock().advance(Duration::from_secs(60));
+        say(&ben, "general", "frame 3").await;
+        for (rest, finds) in [
+            (json!({}), &["frame 3", "frame 2", "frame 1"][..]),
+            (json!({"channel": "#plans"}), &["frame 2"]),
+            (json!({"channel": s.general}), &["frame 3", "frame 1"]),
+            (json!({"author": "@ada"}), &["frame 2", "frame 1"]),
+            (json!({"author": ben.id}), &["frame 3"]),
+            (json!({"author": "ada", "channel": "general"}), &["frame 1"]),
+            // The start is in it, the end is not.
+            (json!({"from": begin + 60_000}), &["frame 3", "frame 2"]),
+            (json!({"to": begin + 60_000}), &["frame 1"]),
+            (json!({"from": begin + 60_000, "to": begin + 60_001}), &["frame 2"]),
+            (json!({"from": begin + 1, "to": begin}), &[]),
+        ] {
+            let mut input = rest;
+            input["query"] = json!("frame");
+            assert_eq!(found(&ada, input.clone()).await, finds, "{input}");
+        }
+    }
+
+    /// The page after another one goes on where it ended, whatever was written since.
+    #[tokio::test]
+    async fn in_pages() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for i in 0..5 {
+            say(&ada, "general", &format!("frame {i}")).await;
+        }
+        let first = ada.call("message.search", json!({"query": "frame", "limit": 2})).await;
+        assert_eq!((&first["count"], &first["truncated"]), (&json!(2), &json!(true)));
+        say(&ada, "general", "frame 5").await;
+        let mut texts = Vec::new();
+        let mut cursor = first["next_cursor"].clone();
+        while !cursor.is_null() {
+            let page = ada.call("message.search", json!({"query": "frame", "limit": 2, "cursor": cursor})).await;
+            texts.extend(page["items"].as_array().unwrap().iter().map(|m| m["text"].as_str().unwrap().to_string()));
+            cursor = page["next_cursor"].clone();
+        }
+        assert_eq!(texts, ["frame 2", "frame 1", "frame 0"]);
+    }
+
+    /// What can be read is found, and nothing else.
+    #[tokio::test]
+    async fn only_what_one_can_read() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        // He is not in it, and it is archived. It is public, and that is enough.
+        ada.call("channel.create", json!({"name": "old"})).await;
+        say(&ada, "old", "frame in old").await;
+        ada.call("channel.archive", json!({"channel": "old"})).await;
+        let root = say(&ada, "general", "Which one?").await;
+        ada.call("message.send", json!({"channel": "general", "text": "frame in a reply", "thread_id": root})).await;
+        let secret = s.private("secret", &[ada.id]).await;
+        say(&ada, secret, "frame in secret").await;
+        let dm = ada.call("dm.open", json!({"users": ["olga"]})).await["id"].clone();
+        say(&ada, dm, "frame between us").await;
+
+        let open = ["frame in a reply", "frame in old"];
+        assert_eq!(words(&ada, "frame").await, ["frame between us", "frame in secret", open[0], open[1]]);
+        assert_eq!(words(&s.owner(), "frame").await, ["frame between us", open[0], open[1]]);
+        for client in [&ben, &s.admin("cleo").await, &s.bot("bot").await] {
+            assert_eq!(words(client, "frame").await, open);
+            let mine = json!({"query": "frame", "author": "ada", "limit": 1});
+            let list = client.call("message.search", mine).await;
+            // Nor does a page say that there was more.
+            let next = json!({"query": "frame", "author": "ada", "limit": 1, "cursor": list["next_cursor"]});
+            let last = client.call("message.search", next).await;
+            assert_eq!((&last["items"][0]["text"], &last["truncated"]), (&json!(open[1]), &json!(false)));
+        }
+        // Who comes in finds it, who leaves does not.
+        ada.call("channel.add_member", json!({"channel": secret, "user": "ben"})).await;
+        assert_eq!(words(&ben, "secret").await, ["frame in secret"]);
+        ben.call("channel.leave", json!({"channel": secret})).await;
+        assert!(words(&ben, "secret").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_edit_and_a_delete_are_followed() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let id = say(&ada, "general", "The frame is here").await;
+        ada.call("message.edit", json!({"message_id": id, "text": "The wheel is here"})).await;
+        assert!(words(&ada, "frame").await.is_empty());
+        assert_eq!(words(&ada, "wheel").await, ["The wheel is here"]);
+        // A deleted one with replies still shows in its channel. Here it does not.
+        let reply = json!({"channel": "general", "text": "Which wheel?", "thread_id": id});
+        ada.call("message.send", reply).await;
+        ada.call("message.delete", json!({"message_id": id})).await;
+        assert_eq!(words(&ada, "wheel").await, ["Which wheel?"]);
+        assert!(words(&ada, "here").await.is_empty());
+        // The index says the same as the table.
+        let check = "INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)";
+        s.app.store.write(move |tx, _| Ok(tx.execute(check, [])?)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("message.search", json!({"query": "hello"})).await;
+        hidden_from_outsiders("message.search", json!({"query": "hello"})).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for query in ["", " ", "\"", "*", "()", "🎉", "\0"] {
+            let e = ada.fails("message.search", json!({"query": query})).await;
+            assert_eq!((e.status, e.field.as_deref()), (400, Some("query")), "{query}");
+            assert_eq!(e.message, "Search for at least one letter or number.");
+        }
+        // Characters, not bytes.
+        ada.call("message.search", json!({"query": "é".repeat(200)})).await;
+        let e = ada.fails("message.search", json!({"query": "é".repeat(201)})).await;
+        assert_eq!((e.status, e.field.as_deref()), (400, Some("query")));
+        assert_eq!(e.message, "Use at most 200 characters.");
+
+        for (limit, used) in [(1, 1), (100, 100), (101, 100), (u32::MAX, 100)] {
+            assert_eq!(ada.call("message.search", json!({"query": "a", "limit": limit})).await["limit"], used);
+        }
+        for (key, value, field) in [
+            ("limit", json!(0), Some("limit")),
+            ("cursor", json!("x"), Some("cursor")),
+            ("cursor", json!("0"), Some("cursor")),
+            ("limit", json!(-1), None),
+            ("query", json!(1), None),
+            ("sort", json!("oldest"), None),
+        ] {
+            let mut input = json!({"query": "a"});
+            input[key] = value;
+            let e = ada.fails("message.search", input.clone()).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
+        }
+        assert_eq!(ada.fails("message.search", nothing()).await.status, 400);
+        let nobody = ada.fails("message.search", json!({"query": "a", "author": "nobody"})).await;
+        is(nobody, 404, "That person doesn’t exist.");
     }
 }

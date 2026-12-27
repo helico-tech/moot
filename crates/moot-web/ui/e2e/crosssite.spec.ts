@@ -42,7 +42,7 @@ for (const [host, cookie] of [["localhost", true], ["127.0.0.1", false]] as cons
     const mia = await server.setup();
     await signIn(context, server, mia);
     const { id, url } = await mia.upload("harbour.webp", "image/webp", readFileSync(new URL("../../../moot-server/demo/chain.webp", import.meta.url)), "width=1200&height=900");
-    await mia.api("message.send", { channel: (await mia.api("channel.create", { name: "money", kind: "private" })).id, files: [id] });
+    await mia.api("message.send", { channel: (await mia.api("channel.create", { name: "money", kind: "private" })).id, file_ids: [id] });
     const answers: number[] = [];
     context.on("response", (answer) => { if (answer.url() === `${server.url}/api/v1/auth.logout`) answers.push(answer.status()); });
     // Blocked by CORS, refused by the server, or kept out of the frame.

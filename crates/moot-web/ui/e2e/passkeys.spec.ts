@@ -255,7 +255,7 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await tom.api("workspace.create", { name: "Other", address: "other" });
   const ben = await server.join("ben", "Ben Okafor"), { url } = await tom.in("/other")("invite.create", {});
   await ben.in("/other")("invite.join", { token: new URL(url).hash.slice(1) });
-  const left = await tom.api("account.sign_in_link", { account_id: 1 });
+  const left = await tom.api("account.sign_in_link", { account: "mia" });
   await page.reload();
   await more(page, "Tom Becker", "No longer server admin");
   const takes = page.getByRole("alertdialog", { name: "Take server admin away from Tom Becker?" });
@@ -278,8 +278,7 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await expect(his.getByRole("menuitem", { name: "Server settings" })).toHaveCount(0);
   await his.goto("/server/people");
   await expect(heading(his, "This page doesn’t exist")).toBeVisible();
-  const { account: { id } } = await ben.api("account.show", {});
-  for (const ask of [() => tom.api("account.sign_in_link", { account_id: id }), () => tom.api("account.list", {}), () => tom.api("account.set_admin", { account_id: 2, server_admin: true })]) {
+  for (const ask of [() => tom.api("account.sign_in_link", { account: "ben" }), () => tom.api("account.list", {}), () => tom.api("account.set_admin", { account: "ben", server_admin: true })]) {
     await expect(ask()).rejects.toThrow("Only a server admin can do this.");
   }
 
@@ -405,7 +404,7 @@ test("whoever came in by a link makes a passkey in Account", async ({ page, serv
 test("nothing on the page Account moves when the passkeys come after the sessions", async ({ page, context, server }) => {
   const mia = await server.setup(), list = await held(page, "passkey.list");
   await signIn(context, server, mia);
-  const sessions = page.waitForResponse("**/api/v1/auth.sessions"), drawn = () => page.evaluate(() => new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then))));
+  const sessions = page.waitForResponse("**/api/v1/auth.list_sessions"), drawn = () => page.evaluate(() => new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then))));
   const top = (el: Locator) => el.evaluate((el) => el.getBoundingClientRect().top);
   await page.goto("/settings/account");
   await sessions;

@@ -29,14 +29,14 @@ function browser() {
     kept: () => (JSON.parse(disk.get("moot.3.unsent") ?? "[]") as { text: string }[]).map(({ text }) => text),
   };
 }
-type Asked = { channel: number; thread?: number; text: string; nonce: string };
+type Asked = { channel: number; thread_id?: number; text: string; nonce: string };
 type Held = Asked & { answer: () => void; refuse: (status: number, code?: string) => void; lose: () => void; message: Message };
 /** The server's side: what it was asked, each until it gets its answer. */
 function server() {
   const asked: Held[] = [];
   vi.stubGlobal("fetch", (_: string, { body, signal }: { body: string; signal: AbortSignal }) => new Promise((resolve, reject) => {
     const it = JSON.parse(body) as Asked, id = asked.length + 1;
-    const message = { id, channel_id: it.channel, user_id: ME, text: it.text, nonce: it.nonce, thread_id: it.thread ?? null, created_at: id, deleted_at: null, reply_count: 0 } as Message;
+    const message = { id, channel_id: it.channel, user_id: ME, text: it.text, nonce: it.nonce, thread_id: it.thread_id ?? null, created_at: id, deleted_at: null, reply_count: 0 } as Message;
     signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
     asked.push({
       ...it, message,
@@ -218,7 +218,7 @@ test("one that was tried again is not later than those below it", async () => {
 test("a reply waits for its thread, and not for the channel", async () => {
   const { qc, unsent, sent } = browser(), asked = server(), thread = (root: number) => qc.getQueryData<Page>(listKey(1, root))?.items.map(({ text }) => text);
   send(qc, ME, 1, "a reply", 7);
-  expect([asked[0]!.thread, JSON.parse(disk.get("moot.3.unsent")!)[0].thread]).toEqual([7, 7]);
+  expect([asked[0]!.thread_id, JSON.parse(disk.get("moot.3.unsent")!)[0].thread]).toEqual([7, 7]);
   asked[0]!.answer();
   await settle();
   // There is no list of the thread yet, and that of the channel does not take it.
@@ -236,13 +236,25 @@ test("a reply waits for its thread, and not for the channel", async () => {
 });
 
 test("its files go with it and are there after a reload, but no address that somebody made up", async () => {
-  const file = { id: 5, user_id: ME, message_id: null, name: "plan.pdf", type: "application/pdf", size: 9, width: null, height: null, url: "/files/5/plan.pdf", created_at: 1 };
-  const before = browser(), asked = server() as (Held & { files: number[] })[], files = (qc: QueryClient) => qc.getQueryData<Unsent[]>(["unsent"])!.map((one) => one.files);
+  const file = { id: 5, user_id: ME, message_id: null, name: "plan.pdf", type: "application/pdf", size: 9, width: null, height: null, url: "/test/files/5/plan.pdf", created_at: 1 };
+  const before = browser(), asked = server() as (Held & { file_ids: number[] })[], files = (qc: QueryClient) => qc.getQueryData<Unsent[]>(["unsent"])!.map((one) => one.files);
   send(before.qc, ME, 1, "", undefined, [file]);
-  expect([asked[0]!.files, files(before.qc), files(browser().qc)]).toEqual([[5], [[file]], [[file]]]);
+  expect([asked[0]!.file_ids, files(before.qc), files(browser().qc)]).toEqual([[5], [[file]], [[file]]]);
 
-  for (const junk of [{ ...file, url: "javascript:alert(1)" }, { ...file, url: "//example.com/x" }, { ...file, id: "5" }, null]) {
+  for (const junk of [{ ...file, url: "javascript:alert(1)" }, { ...file, url: "//example.com/x" }, { ...file, url: "/other/files/5/plan.pdf" }, { ...file, id: "5" }, null]) {
     disk.set("moot.3.unsent", JSON.stringify([{ nonce: "a", text: "x", channel: 1, at: 1, files: [junk] }]));
     expect(browser().unsent()).toEqual([]);
   }
+});
+
+test("a message with a file that an older version kept is sent after the upgrade, and shows the file where it is now", async () => {
+  const file = { id: 5, user_id: ME, message_id: null, name: "plan.pdf", type: "application/pdf", size: 9, width: null, height: null, created_at: 1 };
+  disk.set("moot.3.unsent", JSON.stringify([{ nonce: "a", channel: 1, text: "The plan", files: [{ ...file, url: "/files/5/plan.pdf" }], at: 1 }]));
+  const { qc, unsent } = browser(), asked = server() as (Held & { file_ids: number[] })[];
+  expect([unsent(), qc.getQueryData<Unsent[]>(["unsent"])![0]!.files]).toEqual([["The plan: not sent"], [{ ...file, url: "/test/files/5/plan.pdf" }]]);
+  sendAgain(qc, "a");
+  expect(asked).toMatchObject([{ nonce: "a", text: "The plan", file_ids: [5] }]);
+  asked[0]!.answer();
+  await settle();
+  expect([unsent(), disk.has("moot.3.unsent")]).toEqual([[], false]);
 });

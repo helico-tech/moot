@@ -71,7 +71,7 @@ function SignIn({ out, goOn, from }: Props & { from?: string }) {
   );
 }
 
-const ROLES = { owner: "Owner", admin: "Admin", member: undefined };
+const ROLES: Record<string, string | undefined> = { owner: "Owner", admin: "Admin" };
 
 /** `moot serve --demo`: nobody of the made-up team has a passkey, and anybody can be any of them. */
 function Demo({ people, out, goOn }: Props & { people: Schema<"DemoPerson">[] }) {

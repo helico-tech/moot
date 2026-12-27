@@ -156,7 +156,7 @@ const jump = (text = "") => async (page: Page) => {
 const found = (page: Page) => page.getByRole("list", { name: "Results" }).getByRole("link");
 /** Does what asks for other results, and waits until those are there: the old ones stay until then. */
 const asks = async (page: Page, act: () => Promise<unknown>) => {
-  const answer = page.waitForResponse("**/api/v1/search.messages");
+  const answer = page.waitForResponse("**/api/v1/message.search");
   await act();
   await answer;
   await found(page).or(page.getByRole("heading", { name: /^Nothing found/ })).first().waitFor();
@@ -246,11 +246,11 @@ const pane = (page: Page) => page.getByRole("complementary", { name: "Thread in 
 const inThread = (page: Page) => pane(page).locator("[data-slot=message-text]").last().waitFor();
 /** Answers for a thread with this, and for the channel as always. */
 const forThread = (answer: (route: Route) => unknown) => (page: Page) =>
-  page.route("**/api/v1/message.list", (route) => ((route.request().postDataJSON() as { thread?: number }).thread === undefined ? route.continue() : answer(route)));
+  page.route("**/api/v1/message.list", (route) => ((route.request().postDataJSON() as { thread_id?: number }).thread_id === undefined ? route.continue() : answer(route)));
 /** Priya has answered in a channel that Mia is not in. */
 const threadElsewhere = async (server: TestServer) => {
   const api = callerOf(server, PRIYA), { id } = await api("channel.show", { channel: "photography" }), { items } = await api("message.list", { channel: id });
-  await api("message.send", { channel: id, thread: items.at(-1)!.id, text: "Can you show me on Friday?" });
+  await api("message.send", { channel: id, thread_id: items.at(-1)!.id, text: "Can you show me on Friday?" });
   return `/c/${id}/t/${items.at(-1)!.id}`;
 };
 /** The mouse goes to the toolbar of a message, and a finger to its sheet. */
@@ -265,7 +265,7 @@ const threadNews = async (page: Page, server: TestServer) => {
   const back = page.getByRole("button", { name: /^Back to your conversations/ }), phone = await back.isVisible();
   // When she leaves before she has read `#website`, that one still counts.
   await (phone ? page.getByRole("button", { name: "Back to your conversations, 1 new for you" }) : page.getByRole("link", { name: "website", exact: true })).waitFor();
-  await api("message.send", { channel, thread: items.find(({ text }) => text === MINE)!.id, text: "The lamp is in. It looks great." });
+  await api("message.send", { channel, thread_id: items.find(({ text }) => text === MINE)!.id, text: "The lamp is in. It looks great." });
   if (phone) await back.click();
   await page.getByRole("link", { name: "general, 1 new for you" }).click();
   await page.getByRole("button", { name: "New replies in a thread" }).waitFor();
@@ -716,11 +716,11 @@ export const screens: Screen[] = [
   { id: "search/filtered", path: "/search", reach: async (page) => { await search("frame")(page); await byTom(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Last 30 days" }).click()); } },
   { id: "search/filter-open", path: "/search", reach: async (page) => { await search("frame")(page); await from(page); } },
   { id: "search/none", path: "/search", reach: async (page) => { await search("frame")(page); await byTom(page); await search("zzz")(page); } },
-  { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/search.messages", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("frame"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
+  { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/message.search", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("frame"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
   {
     id: "search/failed",
     path: "/search?q=frame",
-    before: (page) => page.route("**/api/v1/search.messages", (route) => route.fulfill({ status: 500 })),
+    before: (page) => page.route("**/api/v1/message.search", (route) => route.fulfill({ status: 500 })),
     reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
     allow: [/500/],
   },

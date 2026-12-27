@@ -1,4 +1,4 @@
-use moot_api::{ApiError, Nothing, PushKey, SubscribePush, UnsubscribePush};
+use moot_api::{ApiError, Done, Nothing, PushKey, SubscribePush, UnsubscribePush};
 
 use super::Cx;
 use crate::auth::Key;
@@ -10,7 +10,7 @@ pub async fn key(app: &App, _: &Cx, _: Nothing) -> Result<PushKey, ApiError> {
     Ok(PushKey { key: push::public_key(private.as_deref())? })
 }
 
-pub async fn subscribe(app: &App, cx: &Cx, input: SubscribePush) -> Result<Nothing, ApiError> {
+pub async fn subscribe(app: &App, cx: &Cx, input: SubscribePush) -> Result<Done, ApiError> {
     let me = cx.with_a_session()?;
     let Key::Session(session_id) = me.key else { return Err(super::browsers_only()) };
     let SubscribePush { endpoint, p256dh, auth } = input;
@@ -18,11 +18,11 @@ pub async fn subscribe(app: &App, cx: &Cx, input: SubscribePush) -> Result<Nothi
     push::check(&new)?;
     let now = app.clock.now();
     app.store.write(move |tx, _| store::add_subscription(tx, &new, now)).await?;
-    Ok(Nothing {})
+    Ok(Done {})
 }
 
-pub async fn unsubscribe(app: &App, cx: &Cx, input: UnsubscribePush) -> Result<Nothing, ApiError> {
+pub async fn unsubscribe(app: &App, cx: &Cx, input: UnsubscribePush) -> Result<Done, ApiError> {
     let me = cx.caller()?.id;
     app.store.write(move |tx, _| store::remove_subscription(tx, me, &input.endpoint)).await?;
-    Ok(Nothing {})
+    Ok(Done {})
 }

@@ -142,14 +142,14 @@ export function patchLists(qc: QueryClient, event: Event) {
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
 const gap = (event: Event, channel: number) => event.type === "reset" || (event.type === "member.joined" && event.data.channel.id === channel);
 
-type Where = { thread?: number; before?: number; after?: number; around?: number; limit?: number };
+type Where = { thread_id?: number; before?: number; after?: number; around?: number; limit?: number };
 
 export const readPage = (channel: number, where: Where = {}, signal?: AbortSignal) =>
   upToDate(channel, () => call("message.list", { channel, limit: 50, ...where }, signal));
 
 /** Reads all that is loaded once more, for somebody who is somewhere in the middle of it. */
 export const readRun = (channel: number, { items, root }: Page, signal?: AbortSignal) => upToDate(channel, async () => {
-  const next = (after: number) => call("message.list", { channel, thread: root?.id, limit: 200, after }, signal), end = items.at(-1)?.id ?? 0;
+  const next = (after: number) => call("message.list", { channel, thread_id: root?.id, limit: 200, after }, signal), end = items.at(-1)?.id ?? 0;
   let run = await next((items[0]?.id ?? 1) - 1);
   for (let last; run.has_newer && (last = run.items.at(-1)) && last.id < end; ) {
     const more = await next(last.id);
@@ -174,7 +174,7 @@ async function upToDate(channel: number, read: () => Promise<Page>): Promise<Pag
 export async function loadOlder(qc: QueryClient, channel: number, signal?: AbortSignal, thread?: number) {
   const key = listKey(channel, thread), first = qc.getQueryData<Page>(key)?.items[0];
   if (!first) return;
-  const older = await readPage(channel, { thread, before: first.id }, signal), before = older.items.filter((m) => m.id < first.id);
+  const older = await readPage(channel, { thread_id: thread, before: first.id }, signal), before = older.items.filter((m) => m.id < first.id);
   qc.setQueryData<Page>(key, (page) => page && (page.items[0]?.id === first.id ? { ...page, items: [...before, ...page.items], has_older: older.has_older } : page));
 }
 
@@ -182,7 +182,7 @@ export async function loadOlder(qc: QueryClient, channel: number, signal?: Abort
 export async function loadNewer(qc: QueryClient, channel: number, signal?: AbortSignal, thread?: number) {
   const key = listKey(channel, thread), known = qc.getQueryData<Page>(key);
   if (!known) return false;
-  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { thread, after: last }, signal);
+  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { thread_id: thread, after: last }, signal);
   // Up to here nothing is missing. What events have told of after that waits until the messages before it are there.
   const end = newer.has_newer ? (newer.items.at(-1)?.id ?? last) : Infinity;
   const page = qc.getQueryData<Page>(key);

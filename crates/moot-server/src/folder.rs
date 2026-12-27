@@ -90,10 +90,14 @@ impl Server {
                 &place.address,
                 named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?,
             );
-            let accounts = handles.clone();
+            let (accounts, address) = (handles.clone(), place.address.clone());
             let (people, name) = app
                 .store
                 .write(move |tx, out| {
+                    // From before 0.7.0: what stands in its events has other names, so nobody goes on with those.
+                    if store::set_place(tx, place.id, &address)? {
+                        store::start_over(tx)?;
+                    }
                     settle(tx, out, &accounts, None)?;
                     push::make_key(tx)?;
                     Ok((store::people(tx)?, store::workspace(tx)?.name))
@@ -151,7 +155,11 @@ impl Server {
     async fn fill(&self, id: i64, owner: Owner, name: String, address: &str) -> Result<App> {
         let account_id = owner.account_id;
         let now = self.clock.now();
-        let first = move |tx: &Transaction, out: &mut Out| first_things(tx, out, &owner, &name, now);
+        let at = address.to_string();
+        let first = move |tx: &Transaction, out: &mut Out| {
+            store::set_place(tx, id, &at)?;
+            first_things(tx, out, &owner, &name, now)
+        };
         let store = match &self.folder {
             None => {
                 let store = Store::in_memory(Kind::Workspace, self.clock.clone())?;

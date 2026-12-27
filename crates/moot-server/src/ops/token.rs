@@ -1,5 +1,5 @@
 use moot_api::{
-    ApiError, CreateToken, ErrorCode, List, ListTokens, NewToken, Nothing, RevokeToken, Role, Token, UserKind, UserRef,
+    ApiError, CreateToken, Done, ErrorCode, List, ListTokens, NewToken, RevokeToken, Role, Token, UserKind, UserRef,
 };
 
 use super::{Cx, invalid};
@@ -52,7 +52,7 @@ pub async fn list(app: &App, cx: &Cx, input: ListTokens) -> Result<List<Token>, 
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken) -> Result<Nothing, ApiError> {
+pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken) -> Result<Done, ApiError> {
     let me = cx.caller()?.id;
     let revoked = app.store.write(move |tx, out| {
         let token = store::token(tx, input.token_id)?;
@@ -65,7 +65,7 @@ pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken) -> Result<Nothing, A
         Ok(())
     });
     revoked.await?;
-    Ok(Nothing {})
+    Ok(Done {})
 }
 
 /// Whose tokens somebody may make, see and take away: their own, and for an admin also those of a bot. Nobody those of another

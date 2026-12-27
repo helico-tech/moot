@@ -13,11 +13,11 @@ mod create {
         let made = ben.call("webhook.create", input).await;
         let bot = ben.id + 1;
         let webhook = json!({
-            "id": 1, "kind": "incoming", "name": "Workshop bot", "channel_id": s.general, "user_id": bot, "url": null,
+            "id": 1, "kind": "incoming", "name": "Workshop bot", "channel_id": s.general, "user_id": bot, "host": null,
             "created_by": ben.id, "created_at": s.clock().now().0,
         });
         assert_eq!((&made["webhook"], &made["secret"]), (&webhook, &json!(null)));
-        let url = made["url"].as_str().unwrap();
+        let url = made["post_url"].as_str().unwrap();
         let token = url.strip_prefix(&format!("http://localhost:{}/test/hooks/", s.addr.port())).unwrap();
         assert_eq!(token.len(), 43, "{url}");
 
@@ -27,7 +27,7 @@ mod create {
         let user = &heard[0]["data"]["user"];
         assert_eq!((&user["id"], &user["kind"], &user["role"]), (&json!(bot), &json!("bot"), &json!("member")));
         assert_eq!((&user["handle"], &user["name"]), (&json!("workshop-bot"), &json!("Workshop bot")));
-        assert_eq!((&heard[1]["data"]["user_id"], &heard[1]["data"]["by_id"]), (&json!(bot), &json!(ben.id)));
+        assert_eq!((&heard[1]["data"]["user_id"], &heard[1]["data"]["by_user_id"]), (&json!(bot), &json!(ben.id)));
         let stored = "SELECT json_group_array(type) FROM (SELECT type FROM events ORDER BY seq LIMIT 3)";
         assert_eq!(s.ask(stored).await, json!(["user.created", "member.joined", "read.updated"]));
     }
@@ -38,17 +38,19 @@ mod create {
         let ben = s.admin("ben").await;
         let mut events = ben.events().await;
         // The name is the host, when nobody gives one.
-        for (input, name, url) in [
-            (json!({"url": " https://Example.com/moot?a=1 "}), "example.com", "https://example.com/moot?a=1"),
-            (json!({"url": "http://127.0.0.1:1/", "name": "The wiki"}), "The wiki", "http://127.0.0.1:1/"),
+        for (input, name, host) in [
+            (json!({"url": " https://Example.com/moot?a=1 "}), "example.com", "example.com"),
+            (json!({"url": "http://127.0.0.1:1/", "name": "The wiki"}), "The wiki", "127.0.0.1"),
         ] {
             let mut input = input;
             input["kind"] = json!("outgoing");
             let made = ben.call("webhook.create", input).await;
             let webhook = &made["webhook"];
             assert_eq!((&webhook["kind"], &webhook["name"]), (&json!("outgoing"), &json!(name)));
-            assert_eq!((&webhook["url"], &webhook["channel_id"]), (&json!(url), &json!(null)));
-            assert_eq!((&made["url"], made["secret"].as_str().unwrap().len()), (&json!(null), 43));
+            assert_eq!((&webhook["host"], &webhook["channel_id"]), (&json!(host), &json!(null)));
+            // The rest of an address is often a secret.
+            assert!(!made.to_string().contains("://"), "{made}");
+            assert_eq!((&made["post_url"], made["secret"].as_str().unwrap().len()), (&json!(null), 43));
         }
         assert!(events.up_to_now().await.is_empty(), "nobody is told");
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM users WHERE kind = 'bot'").await, json!([0]));
@@ -210,7 +212,7 @@ mod list {
             let list = client.call("webhook.list", nothing()).await;
             assert_eq!(list["items"], json!([made[0]["webhook"], made[1]["webhook"]]));
             let text = list.to_string();
-            let token = made[0]["url"].as_str().unwrap().rsplit('/').next().unwrap();
+            let token = made[0]["post_url"].as_str().unwrap().rsplit('/').next().unwrap();
             assert!(!text.contains(token) && !text.contains(made[1]["secret"].as_str().unwrap()));
             assert!(!text.contains("\"secret\""), "{text}");
         }

@@ -119,7 +119,7 @@ mod finish {
 
         let boot = mia.call("client.boot", nothing()).await;
         let place = json!({
-            "channel_id": 1, "last_read_id": 0, "notify": null, "unread_count": 0, "mention_count": 0,
+            "channel_id": 1, "last_read_id": 0, "notify": "default", "unread_count": 0, "mention_count": 0,
             "unread_thread_ids": [], "counted_to": 0,
         });
         let mut general = json!({
@@ -127,7 +127,7 @@ mod finish {
             "archived_at": null, "member_count": 1, "member_ids": null, "last_message_id": null, "last_message_at": null,
         });
         let workspace = json!({
-            "name": "Harbour Bikes", "general_id": 1, "created_at": boot["workspace"]["created_at"],
+            "id": 1, "address": "harbour-bikes", "name": "Harbour Bikes", "general_channel_id": 1, "created_at": boot["workspace"]["created_at"],
         });
         assert_eq!(
             (&boot["me"], &boot["workspace"], &boot["users"], &boot["seq"]),
@@ -143,7 +143,7 @@ mod finish {
             ("workspace.updated", json!({"workspace": workspace})),
             ("user.created", json!({"user": user})),
             ("channel.created", json!({"channel": new})),
-            ("member.joined", json!({"channel": general, "user_id": 1, "by_id": 1})),
+            ("member.joined", json!({"channel": general, "user_id": 1, "by_user_id": 1})),
             ("read.updated", json!({"membership": place})),
         ];
         assert_eq!(told, expected.iter().map(|(kind, data)| (*kind, data)).collect::<Vec<_>>());

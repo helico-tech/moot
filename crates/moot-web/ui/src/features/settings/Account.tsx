@@ -32,7 +32,7 @@ import { Content } from "./Content";
 type Passkey = Schema<"Passkey">;
 type Session = Schema<"Session">;
 
-const PASSKEYS = ["passkey.list"] as const, SESSIONS = ["auth.sessions"] as const;
+const PASSKEYS = ["passkey.list"] as const, SESSIONS = ["auth.list_sessions"] as const;
 const HOUR = 3_600_000;
 /** So long after a row has gone nothing else is signed out: the second press of a double click finds the next row in its place. */
 const SETTLES = 500;
@@ -40,7 +40,7 @@ const SETTLES = 500;
 /** `/settings/account`: what is the same in all workspaces of whoever is here. */
 export function Account() {
   const passkeys = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal));
-  const sessions = useList<Session>(SESSIONS, (signal) => call("auth.sessions", {}, signal));
+  const sessions = useList<Session>(SESSIONS, (signal) => call("auth.list_sessions", {}, signal));
   const { provider, isPending } = useServer(), connected = useAccount(false).data?.connected ?? false, works = passkeys.data?.items.some(({ works_here }) => works_here) ?? false;
   return (
     <Content>
@@ -158,7 +158,7 @@ function Passkeys({ list, connected }: { list: List<Passkey>; /** With the login
     }).then((done) => { if (done) restart(); }); // else the notice says why not
   };
   const remove = (one: Passkey, still: () => boolean) => fresh(async () => {
-    await call("passkey.remove", { passkey_id: one.id });
+    await call("passkey.delete", { passkey_id: one.id });
     await readAgain();
   }, still, () => setAsk(undefined));
 
@@ -281,7 +281,7 @@ function Rename({ one, open, onClose, back }: RenameProps) {
     const still = waits();
     setSending(true);
     try {
-      const renamed = await call("passkey.rename", { passkey_id: one.id, name: text });
+      const renamed = await call("passkey.update", { passkey_id: one.id, name: text });
       qc.setQueryData<Output<"passkey.list">>(PASSKEYS, (list) => list && { ...list, items: list.items.map((old) => (old.id === one.id ? renamed : old)) });
       if (still()) onClose();
     } catch (error) {
@@ -317,7 +317,7 @@ function Sessions({ list }: { list: List<Session> }) {
       gone.current = performance.now();
       // Its row goes, and the focus would go with it.
       document.querySelector("main")?.focus({ preventScroll: true });
-      qc.setQueryData<Output<"auth.sessions">>(SESSIONS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
+      qc.setQueryData<Output<"auth.list_sessions">>(SESSIONS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
     } catch (error) {
       toast(words(error), { kind: "error" });
     }

@@ -2,10 +2,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// An input or an output without fields.
+/// An input without fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Nothing {}
+
+/// It is done, and there is nothing to say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Done {}
 
 /// Unix milliseconds, UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -45,6 +49,16 @@ pub enum Notify {
     None,
 }
 
+/// Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    All,
+    Mentions,
+    None,
+    Default,
+}
+
 /// Whether somebody is there. Bots have none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -55,9 +69,13 @@ pub enum Presence {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Workspace {
+    /// On the server. What a browser keeps for this workspace is under it.
+    pub id: i64,
+    /// What stands behind the server's address: `harbour-bikes`.
+    pub address: String,
     pub name: String,
     /// The channel where everyone starts.
-    pub general_id: i64,
+    pub general_channel_id: i64,
     pub created_at: Time,
 }
 
@@ -67,7 +85,7 @@ pub struct ServerInfo {
     /// Whether nobody has an account yet: the setup link makes the first one.
     pub needs_setup: bool,
     /// The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there.
-    pub open_at: Option<String>,
+    pub open_url: Option<String>,
     /// What the login provider is called, with which one can sign in too. `null` when there is none.
     pub provider: Option<String>,
     /// Whom one can sign in as. `null`, but for `moot serve --demo`.
@@ -115,8 +133,8 @@ pub struct ServerWorkspace {
     pub id: i64,
     pub address: String,
     pub name: String,
-    /// People, not bots.
-    pub member_count: u32,
+    /// Bots are not counted.
+    pub people_count: u32,
     pub created_at: Time,
 }
 
@@ -126,7 +144,7 @@ pub struct AccountShown {
     /// Whether you can sign in with the login provider of this server.
     pub connected: bool,
     /// Those that you are in, by name.
-    pub workspaces: List<MyWorkspace>,
+    pub workspaces: Vec<MyWorkspace>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -183,9 +201,14 @@ pub struct Session {
 /// An account as whoever runs the server sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ServerAccount {
-    pub account: Account,
-    /// The workspaces that they are in.
-    pub workspace_ids: Vec<i64>,
+    pub id: i64,
+    /// The same in every workspace.
+    pub handle: String,
+    pub name: String,
+    pub server_admin: bool,
+    pub created_at: Time,
+    /// Of the workspaces that they are in.
+    pub workspace_addresses: Vec<String>,
     /// When a session of theirs was last used, to the hour. `null`: they are signed in nowhere.
     pub last_used_at: Option<Time>,
 }
@@ -196,6 +219,8 @@ pub struct SignInLink {
     /// The link itself. It is told only here.
     pub url: String,
     pub expires_at: Time,
+    /// Whom it signs in.
+    pub handle: String,
 }
 
 /// A person or a bot, as everyone sees them.
@@ -208,7 +233,7 @@ pub struct User {
     pub role: Role,
     /// Empty when it is not set.
     pub status: String,
-    /// From the workspace's address: `/files/12/anna.png`.
+    /// A path from the root of the server: `/harbour-bikes/files/12/anna.png`.
     pub avatar_url: Option<String>,
     pub created_at: Time,
     /// Set: they cannot sign in and are not offered for mentions. Their messages stay.
@@ -249,8 +274,8 @@ pub struct Channel {
 pub struct Membership {
     pub channel_id: i64,
     pub last_read_id: i64,
-    /// `null`: the level of `Me`.
-    pub notify: Option<Notify>,
+    /// `default`: the level of `Me`.
+    pub notify: Level,
     /// 100 means "100 or more".
     pub unread_count: u32,
     /// 100 means "100 or more".
@@ -293,10 +318,10 @@ pub struct Message {
     pub files: Vec<File>,
     /// In the order each emoji was first used.
     pub reactions: Vec<Reaction>,
-    /// Members named in the text, `@channel` written out.
-    pub mentions: Vec<i64>,
-    /// Everyone this message is for.
-    pub notifies: Vec<i64>,
+    /// Members named in the text, `@channel` written out: mark these.
+    pub named_user_ids: Vec<i64>,
+    /// Everyone this message is for. Look here to know whether it is for you.
+    pub for_user_ids: Vec<i64>,
 }
 
 /// What a root message shows of its thread.
@@ -330,7 +355,7 @@ pub struct File {
     /// Of an image, as it is shown.
     pub width: Option<u32>,
     pub height: Option<u32>,
-    /// From the workspace's address: `/files/12/plan.pdf`.
+    /// A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`.
     pub url: String,
     pub created_at: Time,
 }
@@ -343,8 +368,6 @@ pub struct MessagePage {
     pub count: u32,
     /// The most there could be.
     pub limit: u32,
-    /// Whether more exist, before or after these.
-    pub truncated: bool,
     pub has_older: bool,
     pub has_newer: bool,
     /// The message that a thread hangs on. `null` for a channel.
@@ -408,8 +431,8 @@ pub struct Webhook {
     pub channel_id: Option<i64>,
     /// Incoming: the bot that its messages are from.
     pub user_id: Option<i64>,
-    /// Outgoing: where the events go.
-    pub url: Option<String>,
+    /// Outgoing: where the events go. Never the whole address, which is often a secret.
+    pub host: Option<String>,
     /// An outgoing one works for as long as this person is an admin.
     pub created_by: i64,
     pub created_at: Time,
@@ -420,7 +443,7 @@ pub struct Webhook {
 pub struct NewWebhook {
     pub webhook: Webhook,
     /// Incoming: where the other tool posts `{"text": "…"}`.
-    pub url: Option<String>,
+    pub post_url: Option<String>,
     /// Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it.
     pub secret: Option<String>,
 }
@@ -430,7 +453,7 @@ pub struct NewWebhook {
 pub struct InviteShown {
     pub workspace_name: String,
     /// The name of the person who made it.
-    pub invited_by: String,
+    pub invited_by_name: String,
     pub expires_at: Time,
     /// Whether the account that is signed in here is in the workspace already
     pub me: Standing,
@@ -480,8 +503,6 @@ pub enum ChannelRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Boot {
     pub me: Me,
-    /// On the server. What a browser keeps for this workspace is under it.
-    pub workspace_id: i64,
     pub workspace: Workspace,
     /// Everyone, the deactivated too.
     pub users: Vec<User>,
@@ -574,16 +595,16 @@ pub struct ListAccounts {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetServerAdmin {
-    /// Who it is, from the list
-    pub account_id: i64,
+    /// Whose account it is: their handle, and never an id
+    pub account: String,
     pub server_admin: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MakeSignInLink {
-    /// Whom it signs in. Without it: you
-    pub account_id: Option<i64>,
+    /// Whom it signs in: their handle, and never an id. Without it: you
+    pub account: Option<String>,
 }
 
 /// How a passkey is called when nobody says so.
@@ -605,7 +626,7 @@ pub struct FinishPasskey {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RenamePasskey {
+pub struct UpdatePasskey {
     /// Its id, from the list
     pub passkey_id: i64,
     /// The new name
@@ -614,7 +635,7 @@ pub struct RenamePasskey {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RemovePasskey {
+pub struct DeletePasskey {
     /// Its id, from the list
     pub passkey_id: i64,
 }
@@ -665,8 +686,8 @@ pub struct UpdateUser {
     pub handle: Option<String>,
     /// What they are doing. An empty one takes the status away
     pub status: Option<String>,
-    /// The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB
-    pub avatar: Option<i64>,
+    /// A picture that you uploaded: its id. PNG, JPEG, GIF or WebP, at most 2 MB
+    pub avatar_id: Option<i64>,
     /// Takes the picture away
     #[serde(default)]
     pub remove_avatar: bool,
@@ -721,7 +742,7 @@ pub struct CreateChannel {
 pub struct ListChannels {
     /// Also the archived ones
     #[serde(default)]
-    pub archived: bool,
+    pub include_archived: bool,
     /// How many at once, 1000 at most
     #[serde(default = "page")]
     pub limit: u32,
@@ -786,10 +807,10 @@ pub struct SendMessage {
     #[serde(default)]
     pub text: String,
     /// A message's id: this answers it, in its thread
-    pub thread: Option<i64>,
+    pub thread_id: Option<i64>,
     /// Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
     #[serde(default)]
-    pub files: Vec<i64>,
+    pub file_ids: Vec<i64>,
     /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message
     pub nonce: Option<String>,
 }
@@ -806,7 +827,7 @@ pub struct DeleteFile {
     pub file_id: i64,
     /// Only when no message has it yet. One that was sent stays
     #[serde(default)]
-    pub unsent: bool,
+    pub only_unsent: bool,
 }
 
 /// How many messages are read when nobody says so.
@@ -820,7 +841,7 @@ pub struct ListMessages {
     /// The channel's name, or its id
     pub channel: ChannelRef,
     /// A message's id: its replies, and not the channel's own messages
-    pub thread: Option<i64>,
+    pub thread_id: Option<i64>,
     /// A message's id: the newest ones before it
     pub before: Option<i64>,
     /// A message's id: the oldest ones after it
@@ -875,8 +896,8 @@ pub struct MarkRead {
 pub struct SetNotify {
     /// The channel's name, or its id
     pub channel: ChannelRef,
-    /// Every message, only what is for you, or nothing. Without it: your level for all channels
-    pub notify: Option<Notify>,
+    /// Every message, only what is for you, or nothing. With `default`, or without it: your level for all channels
+    pub notify: Option<Level>,
 }
 
 /// How many events are read when nobody says so.

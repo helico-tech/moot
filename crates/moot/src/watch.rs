@@ -192,8 +192,8 @@ impl Watch<'_> {
 
     fn wants(&self, event: &Value) -> bool {
         self.only_for.is_none_or(|me| {
-            let notifies = event["data"]["message"]["notifies"].as_array();
-            event["type"] == "message.created" && notifies.is_some_and(|all| all.iter().any(|id| *id == me))
+            let whose = event["data"]["message"]["for_user_ids"].as_array();
+            event["type"] == "message.created" && whose.is_some_and(|all| all.iter().any(|id| *id == me))
         })
     }
 

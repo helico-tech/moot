@@ -502,7 +502,7 @@ async fn the_demo_is_in_memory() {
     assert_eq!((code, stderr.as_str(), line.lines().count()), (Some(0), "", 1), "{line}");
     let mia = "{\"id\":1,\"handle\":\"mia\",\"name\":\"Mia Larsen\",\"role\":\"owner\"}";
     let start = format!(
-        "{{\"version\":\"{version}\",\"needs_setup\":false,\"open_at\":null,\"provider\":null,\"demo\":[{mia},"
+        "{{\"version\":\"{version}\",\"needs_setup\":false,\"open_url\":null,\"provider\":null,\"demo\":[{mia},"
     );
     assert!(line.starts_with(&start) && line.ends_with("\"}]}\n"), "{line}");
     // Without --json the same, laid out for people. The flag may also come first.
@@ -691,7 +691,7 @@ async fn no_secret_is_written_down() {
         let (server, second) = (&server, &second);
         async move {
             let made: Value = post(server, "webhook.create", second, input.to_string()).await.json().await.unwrap();
-            made["url"].as_str().map(str::to_string)
+            made["post_url"].as_str().map(str::to_string)
         }
     };
     let hook_url = hook(json!({"kind": "incoming", "name": "Build bot", "channel": "general"})).await.unwrap();

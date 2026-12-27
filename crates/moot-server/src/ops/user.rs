@@ -23,11 +23,11 @@ pub async fn show(app: &App, _: &Cx, input: OneUser) -> Result<User, ApiError> {
 }
 
 pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiError> {
-    let UpdateUser { name, handle, status, avatar, remove_avatar, notify, user } = input;
+    let UpdateUser { name, handle, status, avatar_id, remove_avatar, notify, user } = input;
     let name = name.map(|name| text::name(&name).map_err(|e| e.at("name"))).transpose()?;
     let handle = handle.map(|handle| text::handle(&handle).map_err(|e| e.at("handle"))).transpose()?;
     let status = status.map(|status| text::status(&status).map_err(|e| e.at("status"))).transpose()?;
-    if avatar.is_some() && remove_avatar {
+    if avatar_id.is_some() && remove_avatar {
         return Err(invalid("Give a picture, or take it away. Not both.").at("remove_avatar"));
     }
     let (caller, app) = (cx.caller()?, app.clone());
@@ -64,11 +64,12 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
             if next != before {
                 store::set_profile(tx, &next)?;
             }
-            let stays = if remove_avatar { false } else { avatar.is_none() || store::avatar_of(tx, id)? == avatar };
-            if let Some(file) = avatar.filter(|_| !stays) {
-                fits(&store::loose_file(tx, file, me)?.ok_or_else(|| file::gone().at("avatar"))?)?;
+            let stays =
+                if remove_avatar { false } else { avatar_id.is_none() || store::avatar_of(tx, id)? == avatar_id };
+            if let Some(file) = avatar_id.filter(|_| !stays) {
+                fits(&store::loose_file(tx, file, me)?.ok_or_else(|| file::gone().at("avatar_id"))?)?;
             }
-            let old = if stays { Vec::new() } else { store::set_avatar(tx, id, avatar)? };
+            let old = if stays { Vec::new() } else { store::set_avatar(tx, id, avatar_id)? };
             let after = store::me(tx, id)?;
             tell(out, &before, &after);
             Ok((after, old, store::uid_of(tx, id)?))
@@ -100,10 +101,10 @@ fn changeable(user: &User, me: i64, admin: bool) -> Result<i64, ApiError> {
 
 fn fits(picture: &File) -> Result<(), ApiError> {
     if !PICTURES.contains(&picture.r#type.as_str()) {
-        return Err(invalid("Use a PNG, JPEG, GIF or WebP picture.").at("avatar"));
+        return Err(invalid("Use a PNG, JPEG, GIF or WebP picture.").at("avatar_id"));
     }
     if picture.size > MAX_PICTURE {
-        return Err(invalid("That picture is too big. The limit is 2 MB.").at("avatar"));
+        return Err(invalid("That picture is too big. The limit is 2 MB.").at("avatar_id"));
     }
     Ok(())
 }

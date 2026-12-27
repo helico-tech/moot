@@ -14,7 +14,7 @@ export type Boot = Schema<"Boot">;
 /** Where the cache keeps the answer of client.boot. */
 export const BOOT = ["client.boot"] as const;
 /** And who is in a channel, with its id behind it. */
-export const MEMBERS = ["channel.members"] as const;
+export const MEMBERS = ["channel.list_members"] as const;
 /** And the public channels, to look for one that you are not in. */
 export const CHANNELS = ["channel.list"] as const;
 
@@ -135,7 +135,7 @@ const placed = (place: Place, known: Place | null | undefined): Place => {
 function counted(place: Place, message: Message, me: number): Place {
   const { id, thread_id: thread } = message;
   if (id <= place.counted_to) return place;
-  const counts = message.user_id !== me && message.deleted_at === null, forMe = counts && message.notifies.includes(me), { unread_thread_ids: threads } = place;
+  const counts = message.user_id !== me && message.deleted_at === null, forMe = counts && message.for_user_ids.includes(me), { unread_thread_ids: threads } = place;
   const more = (count: number, one: boolean) => Math.min(100, count + (one ? 1 : 0));
   return {
     ...place,
@@ -267,7 +267,7 @@ function recountPeople(qc: QueryClient) {
   const queryKey = [...CHANNELS, "counts"];
   void qc.cancelQueries({ queryKey });
   // shortcut: the first 1000 channels, get the next page when a workspace has more than that
-  qc.fetchQuery({ queryKey, queryFn: ({ signal }) => call("channel.list", { archived: true, limit: 1000 }, signal), gcTime: 0 }).then(({ items }) => {
+  qc.fetchQuery({ queryKey, queryFn: ({ signal }) => call("channel.list", { include_archived: true, limit: 1000 }, signal), gcTime: 0 }).then(({ items }) => {
     const counts = new Map(items.map(({ id, member_count }) => [id, member_count]));
     qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.map((one) => ({ ...one, member_count: counts.get(one.id) ?? one.member_count })) });
   }, (error) => {

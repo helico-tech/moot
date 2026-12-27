@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, call, type Input as InputOf, type Output, type Schema, words } from "@/api/client";
-import { useBoot } from "@/app/boot";
+import { runsIt, useBoot } from "@/app/boot";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
@@ -63,11 +63,11 @@ export function Webhooks() {
 
   const row = (one: Webhook) => {
     const maker = boot.users.find(({ id }) => id === one.created_by), channel = channels.find(({ id }) => id === one.channel_id), bot = boot.users.find(({ id }) => id === one.user_id);
-    const incoming = one.kind === "incoming", title = incoming ? one.name : one.url!, by = one.created_by === boot.me.user.id ? "you" : (maker?.name ?? "somebody");
+    const incoming = one.kind === "incoming", title = incoming ? one.name : one.host ?? one.name, by = one.created_by === boot.me.user.id ? "you" : (maker?.name ?? "somebody");
     // The server says nothing of a private channel that you are not in but its id.
     const text = !incoming ? `Made by ${by}` : channel ? `#${channel.name}` : loaded || mine(one.channel_id) ? "In a private channel" : " ";
     // They know its address, or its secret.
-    const wrong = maker && (maker.role === "member" || maker.deactivated_at !== null) ? `${incoming && channel ? `#${channel.name} · ` : ""}Stopped, because ${maker.name} is no longer an admin. Make a new one.` : undefined;
+    const wrong = maker && (!runsIt(maker) || maker.deactivated_at !== null) ? `${incoming && channel ? `#${channel.name} · ` : ""}Stopped, because ${maker.name} is no longer an admin. Make a new one.` : undefined;
     const named = `${title}, ${wrong ?? text}`; // two can have the same name
     const ask = ({ currentTarget }: MouseEvent) => { opener.current = phone ? document.getElementById(`webhook-${one.id}`) : currentTarget; setOne(one); setAsks(true); };
     return (
@@ -112,7 +112,7 @@ export function Webhooks() {
       {one && (
         <Ask
           title={`Delete “${one.name}”?`}
-          text={one.kind === "incoming" ? "Its address stops working at once." : `Events are no longer sent to ${one.url}.`}
+          text={one.kind === "incoming" ? "Its address stops working at once." : `Events are no longer sent to ${one.host}.`}
           verb="Delete"
           open={asks}
           onClose={() => setAsks(false)}
@@ -138,7 +138,7 @@ function NewIncoming(props: Props) {
       title="New incoming webhook"
       input={{ kind: "incoming", name, channel }}
       check={() => ({ ...(!name.trim() && { name: "Enter a name." }), ...(channel === null && { channel: "Pick a channel." }) })}
-      made={({ url }) => (
+      made={({ post_url: url }) => (
         <>
           <CopyField label="Address" value={url!} />
           <p>Copy it now. You won’t see it again.</p>

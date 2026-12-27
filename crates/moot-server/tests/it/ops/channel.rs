@@ -12,7 +12,7 @@ mod create {
 
         let plans = ada.call("channel.create", json!({"name": " #Next  Plans", "topic": " What we\n build "})).await;
         let me = json!({
-            "channel_id": 2, "last_read_id": 0, "notify": null, "unread_count": 0, "mention_count": 0,
+            "channel_id": 2, "last_read_id": 0, "notify": "default", "unread_count": 0, "mention_count": 0,
             "unread_thread_ids": [], "counted_to": 0,
         });
         let mut public = json!({
@@ -29,7 +29,7 @@ mod create {
         empty["member_count"] = json!(0);
         let data = |events: Vec<serde_json::Value>| -> Vec<_> { events.iter().map(|e| e["data"].clone()).collect() };
         let created = json!({"channel": empty});
-        let joined = json!({"channel": public, "user_id": ada.id, "by_id": ada.id});
+        let joined = json!({"channel": public, "user_id": ada.id, "by_user_id": ada.id});
         let (heard, told) = (hers.up_to_now().await, his.up_to_now().await);
         assert_eq!(types(&heard), ["channel.created", "member.joined", "read.updated"]);
         assert_eq!(data(heard), [created.clone(), joined, json!({"membership": me})]);
@@ -119,7 +119,7 @@ mod list {
         for channel in list["items"].as_array().unwrap() {
             assert_eq!(&ben.call("channel.show", json!({"channel": channel["id"]})).await, channel);
         }
-        let all = ben.call("channel.list", json!({"archived": true})).await;
+        let all = ben.call("channel.list", json!({"include_archived": true})).await;
         assert_eq!(rows(&all), json!([["general", true], ["old", false], ["plans", false], ["his", true]]));
         assert_eq!(all["items"][1]["archived_at"], s.clock().now().0);
 
@@ -147,7 +147,7 @@ mod list {
         for (input, field) in [
             (json!({"limit": 0}), Some("limit")),
             (json!({"cursor": "x"}), Some("cursor")),
-            (json!({"archived": "yes"}), None),
+            (json!({"include_archived": "yes"}), None),
             (json!({"kind": "private"}), None),
         ] {
             let e = ada.fails("channel.list", input.clone()).await;
@@ -303,7 +303,7 @@ mod archive {
         assert_eq!(told[0]["data"], json!({"channel": plans}));
         // It can still be read.
         assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, plans);
-        assert_eq!(ben.call("channel.members", json!({"channel": "plans"})).await["count"], 1);
+        assert_eq!(ben.call("channel.list_members", json!({"channel": "plans"})).await["count"], 1);
     }
 
     #[tokio::test]
@@ -410,7 +410,7 @@ mod join {
         let me = plans.as_object_mut().unwrap().remove("me");
         let heard = his.up_to_now().await;
         assert_eq!(types(&heard), ["member.joined", "read.updated"]);
-        assert_eq!(heard[0]["data"], json!({"channel": plans, "user_id": ben.id, "by_id": ben.id}));
+        assert_eq!(heard[0]["data"], json!({"channel": plans, "user_id": ben.id, "by_user_id": ben.id}));
         assert_eq!(heard[1]["data"], json!({"membership": me}));
         assert_eq!(hers.up_to_now().await, heard[..1]);
         assert!(other.up_to_now().await.is_empty());
@@ -426,7 +426,7 @@ mod join {
         s.clock().advance(Duration::from_secs(60));
         assert_eq!(ben.call("channel.join", json!({"channel": "plans"})).await, first);
         assert!(events.up_to_now().await.is_empty());
-        let since = &ben.call("channel.members", json!({"channel": "plans"})).await["items"][1]["joined_at"];
+        let since = &ben.call("channel.list_members", json!({"channel": "plans"})).await["items"][1]["joined_at"];
         assert_ne!(since, &json!(s.clock().now()), "it is as if he had joined only now");
     }
 
@@ -471,7 +471,7 @@ mod leave {
         plans.as_object_mut().unwrap().remove("me");
         let heard = his.up_to_now().await;
         assert_eq!(types(&heard), ["member.left"]);
-        assert_eq!(heard[0]["data"], json!({"channel": plans, "user_id": ben.id, "by_id": ben.id}));
+        assert_eq!(heard[0]["data"], json!({"channel": plans, "user_id": ben.id, "by_user_id": ben.id}));
         assert_eq!(hers.up_to_now().await, heard);
         assert!(other.up_to_now().await.is_empty());
         // Also when his connection was gone in that moment.
@@ -523,7 +523,7 @@ mod leave {
     }
 }
 
-mod members {
+mod list_members {
     use moot_server::store::newest_seq;
     use serde_json::{Value, json};
 
@@ -548,11 +548,11 @@ mod members {
         for channel in
             [json!(s.general), json!(s.general.to_string()), json!("general"), json!("#general"), json!(" #General ")]
         {
-            assert_eq!(bot.call("channel.members", json!({"channel": channel})).await, expected, "{channel}");
+            assert_eq!(bot.call("channel.list_members", json!({"channel": channel})).await, expected, "{channel}");
         }
 
         let page = async |cursor: &Value| {
-            ada.call("channel.members", json!({"channel": "general", "limit": 2, "cursor": cursor})).await
+            ada.call("channel.list_members", json!({"channel": "general", "limit": 2, "cursor": cursor})).await
         };
         let first = page(&Value::Null).await;
         assert_eq!((ids(&first), &first["truncated"]), (vec![1, ada.id], &json!(true)));
@@ -562,20 +562,20 @@ mod members {
         // Only the people of this one, for those who are in it.
         let secret = s.private("secret", &[ben.id, bot.id]).await;
         for channel in [json!(secret), json!("secret")] {
-            assert_eq!(ids(&ben.call("channel.members", json!({"channel": channel})).await), [ben.id, bot.id]);
+            assert_eq!(ids(&ben.call("channel.list_members", json!({"channel": channel})).await), [ben.id, bot.id]);
         }
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "a query writes no event");
     }
 
     #[tokio::test]
     async fn refused() {
-        refused_without_a_session("channel.members", json!({"channel": "general"})).await;
-        hidden_from_outsiders("channel.members", json!({})).await;
+        refused_without_a_session("channel.list_members", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.list_members", json!({})).await;
     }
 
     #[tokio::test]
     async fn bad_input() {
-        no_such_channel("channel.members", json!({})).await;
+        no_such_channel("channel.list_members", json!({})).await;
 
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
@@ -585,10 +585,10 @@ mod members {
             (json!({"channel": 999, "cursor": "x"}), Some("cursor")),
             (nothing(), None),
         ] {
-            let e = ada.fails("channel.members", input.clone()).await;
+            let e = ada.fails("channel.list_members", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
         }
-        assert_eq!(ada.call("channel.members", json!({"channel": 1, "limit": 1001})).await["limit"], 1000);
+        assert_eq!(ada.call("channel.list_members", json!({"channel": 1, "limit": 1001})).await["limit"], 1000);
     }
 }
 
@@ -623,7 +623,7 @@ mod add_member {
         }
         let heard = his.up_to_now().await;
         assert_eq!(types(&heard), ["member.joined", "read.updated"]);
-        assert_eq!(heard[0]["data"], json!({"channel": money, "user_id": ben.id, "by_id": ada.id}));
+        assert_eq!(heard[0]["data"], json!({"channel": money, "user_id": ben.id, "by_user_id": ada.id}));
         assert_eq!(heard[1]["data"], json!({"membership": me}));
         assert_eq!(hers.up_to_now().await, heard[..1]);
         // From here on he hears what is said, and he can add the next one, a bot too.
@@ -644,7 +644,7 @@ mod add_member {
         let s = TestServer::start().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         let money = s.private("money", &[ada.id, ben.id]).await;
-        let first = ada.call("channel.members", json!({"channel": money})).await["items"][1].clone();
+        let first = ada.call("channel.list_members", json!({"channel": money})).await["items"][1].clone();
         let mut events = ben.events().await;
         s.clock().advance(Duration::from_secs(60));
         assert_eq!(ada.call("channel.add_member", json!({"channel": money, "user": "ben"})).await, first);
@@ -723,7 +723,7 @@ mod remove_member {
         // It is the last that he hears, also when his connection was gone in that moment.
         let heard = his.up_to_now().await;
         assert_eq!(types(&heard), ["member.left"]);
-        assert_eq!(heard[0]["data"], json!({"channel": money, "user_id": ben.id, "by_id": ada.id}));
+        assert_eq!(heard[0]["data"], json!({"channel": money, "user_id": ben.id, "by_user_id": ada.id}));
         let missed = ben.events_since(start).await.until(|e| e["type"] == "ping").await;
         assert_eq!(missed[0], heard[0]);
         assert!(!types(&missed).iter().any(|name| name.starts_with("message") || name.starts_with("channel")));
@@ -734,7 +734,7 @@ mod remove_member {
 
         let none = ben.fails("channel.show", json!({"channel": 999})).await;
         for channel in [money["id"].clone(), json!("money"), json!("savings")] {
-            for op in ["channel.show", "channel.members", "message.list", "channel.join"] {
+            for op in ["channel.show", "channel.list_members", "message.list", "channel.join"] {
                 assert_eq!(ben.fails(op, json!({"channel": channel})).await, none, "{op}");
             }
         }
@@ -756,7 +756,7 @@ mod remove_member {
         let mut events = ben.events().await;
         ben.call("channel.remove_member", json!({"channel": "plans", "user": "@ben"})).await;
         let heard = events.up_to_now().await;
-        assert_eq!((&heard[0]["type"], &heard[0]["data"]["by_id"]), (&json!("member.left"), &json!(ben.id)));
+        assert_eq!((&heard[0]["type"], &heard[0]["data"]["by_user_id"]), (&json!("member.left"), &json!(ben.id)));
         // An archived one too.
         ada.call("channel.archive", json!({"channel": "plans"})).await;
         ada.call("channel.remove_member", json!({"channel": "plans", "user": "ada"})).await;
@@ -822,7 +822,7 @@ mod mark_read {
 
         let place = |read: &Value, unread: u32| {
             json!({
-                "channel_id": s.general, "last_read_id": read, "notify": null, "unread_count": unread,
+                "channel_id": s.general, "last_read_id": read, "notify": "default", "unread_count": unread,
                 "mention_count": 0, "unread_thread_ids": [], "counted_to": newest,
             })
         };
@@ -948,20 +948,19 @@ mod set_notify {
             (ada.events().await, ben.events().await, ben.with_session().await.events().await);
 
         // Its counts go on, also of one that he hears nothing of.
-        let place = |notify: Option<&str>| {
+        let place = |notify: &str| {
             json!({
                 "channel_id": s.general, "last_read_id": 0, "notify": notify, "unread_count": 1, "mention_count": 1,
                 "unread_thread_ids": [], "counted_to": 1,
             })
         };
-        let levels = [Some("none"), Some("all"), Some("mentions"), None];
+        let levels = ["none", "all", "mentions", "default"];
         for notify in levels {
-            // Left out it is the same as null: his own level.
-            let input = notify.map_or(json!({"channel": 1}), |level| json!({"channel": "#general", "notify": level}));
+            let input = json!({"channel": "#general", "notify": notify});
             assert_eq!(ben.call("channel.set_notify", input).await, place(notify));
             assert_eq!(ben.call("channel.show", json!({"channel": 1})).await["me"], place(notify));
         }
-        assert_eq!(ada.call("channel.show", json!({"channel": 1})).await["me"]["notify"], json!(null));
+        assert_eq!(ada.call("channel.show", json!({"channel": 1})).await["me"]["notify"], "default");
 
         let heard = his.up_to_now().await;
         assert_eq!(types(&heard), ["notify.updated"; 4]);
@@ -980,7 +979,7 @@ mod set_notify {
         let s = TestServer::start().await;
         let ben = s.member("ben").await;
         let mut events = ben.events().await;
-        for input in [json!({"channel": 1, "notify": "none"}), json!({"channel": 1, "notify": null})] {
+        for input in [json!({"channel": 1, "notify": "none"}), json!({"channel": 1})] {
             let first = ben.call("channel.set_notify", input.clone()).await;
             assert_eq!(ben.call("channel.set_notify", input).await, first);
         }
@@ -998,7 +997,7 @@ mod set_notify {
         assert_eq!(ben.call("channel.set_notify", json!({"channel": plans, "notify": "all"})).await["notify"], "all");
         ben.call("channel.leave", json!({"channel": plans})).await;
         s.owner().call("channel.unarchive", json!({"channel": plans})).await;
-        assert_eq!(ben.call("channel.join", json!({"channel": plans})).await["me"]["notify"], json!(null));
+        assert_eq!(ben.call("channel.join", json!({"channel": plans})).await["me"]["notify"], "default");
     }
 
     #[tokio::test]
@@ -1037,7 +1036,7 @@ mod set_notify {
         s.member("eve").await; // she is not in it
         let dm = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].as_i64().unwrap();
         let say = async |channel: i64, text: &str, thread: Option<i64>| {
-            let sent = ada.call("message.send", json!({"channel": channel, "text": text, "thread": thread})).await;
+            let sent = ada.call("message.send", json!({"channel": channel, "text": text, "thread_id": thread})).await;
             sent["id"].as_i64().unwrap()
         };
         let own = say(plans, "Lunch?", None).await;

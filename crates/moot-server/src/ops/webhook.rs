@@ -1,6 +1,6 @@
 use moot_api::{
-    ApiError, ChannelRef, CreateWebhook, DeleteWebhook, ErrorCode, EventBody, List, NewWebhook, Nothing, Role, UserRef,
-    Webhook, WebhookKind,
+    ApiError, ChannelRef, CreateWebhook, DeleteWebhook, Done, ErrorCode, EventBody, List, NewWebhook, Nothing, Role,
+    UserRef, Webhook, WebhookKind,
 };
 
 use super::{Cx, channel, invalid};
@@ -56,7 +56,7 @@ async fn incoming(app: &App, cx: &Cx, me: i64, name: String, channel: ChannelRef
         });
         Ok(webhook.await?)
     });
-    Ok(NewWebhook { webhook: webhook.await?, url: Some(url), secret: None })
+    Ok(NewWebhook { webhook: webhook.await?, post_url: Some(url), secret: None })
 }
 
 async fn outgoing(app: &App, me: i64, name: String, url: String) -> Result<NewWebhook, ApiError> {
@@ -72,7 +72,7 @@ async fn outgoing(app: &App, me: i64, name: String, url: String) -> Result<NewWe
         app.senders.start(&app, webhook.id);
         Ok(webhook)
     });
-    Ok(NewWebhook { webhook: webhook.await?, url: None, secret: Some(secret) })
+    Ok(NewWebhook { webhook: webhook.await?, post_url: None, secret: Some(secret) })
 }
 
 pub async fn list(app: &App, _: &Cx, _: Nothing) -> Result<List<Webhook>, ApiError> {
@@ -81,7 +81,7 @@ pub async fn list(app: &App, _: &Cx, _: Nothing) -> Result<List<Webhook>, ApiErr
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Nothing, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Done, ApiError> {
     let (me, app, now) = (cx.caller()?.id, app.clone(), app.clock.now());
     auth::to_the_end(async move {
         let id = input.webhook_id;
@@ -100,7 +100,7 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Nothing,
         });
         deleted.await?;
         app.senders.end(&app, id);
-        Ok(Nothing {})
+        Ok(Done {})
     })
     .await
 }

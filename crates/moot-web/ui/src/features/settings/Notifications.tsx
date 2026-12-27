@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { words } from "@/api/client";
 import { type Level, setMyNotify } from "@/api/notify";
 import { useBoot } from "@/app/boot";
+import { myLevel } from "@/features/conversation/channels";
 import { turnOff, turnOn, usePushes, WHY, whyNot } from "@/app/push";
 import { FormNotice } from "@/components/ui/form-notice";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -29,7 +30,7 @@ export function Notifications() {
       </section>
       <section className="mt-8 border-t pt-6">
         <h2 id="about" className="mb-3 text-sm font-semibold max-sm:mb-1">Notify me about</h2>
-        <RadioGroup aria-labelledby="about" options={LEVELS} value={me.notify} onValueChange={(level) => void setMyNotify(qc, level)} />
+        <RadioGroup aria-labelledby="about" options={LEVELS} value={myLevel(me)} onValueChange={(level) => void setMyNotify(qc, level)} />
         <p className="mt-3 text-sm text-muted-foreground">Set one channel apart with the bell at its top.</p>
       </section>
     </Content>

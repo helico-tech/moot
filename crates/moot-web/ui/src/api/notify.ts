@@ -9,9 +9,9 @@ export type Level = Schema<"Notify">;
 const wanted = new Map<number | "mine", Level>();
 
 /** Shows a level at once with `put`, and what the server had again when it refuses. */
-async function change<L extends Level | null>(of: number | "mine", level: Level, there: L, put: (level: L | Level) => void, tell: (level: Level) => Promise<unknown>) {
+async function change(of: number | "mine", level: Level, there: string, put: (level: string) => void, tell: (level: Level) => Promise<unknown>) {
   const waits = wanted.has(of);
-  let known: L | Level = there;
+  let known = there;
   wanted.set(of, level);
   put(level);
   if (waits) return;
@@ -27,7 +27,7 @@ async function change<L extends Level | null>(of: number | "mine", level: Level,
 
 /** Says what I hear of a channel. */
 export const setNotify = (qc: QueryClient, channel: number, level: Level) =>
-  change(channel, level, qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me?.notify ?? null, (level) => putLevel(qc, channel, level), (notify) => call("channel.set_notify", { channel, notify }));
+  change(channel, level, qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me?.notify ?? "default", (level) => putLevel(qc, channel, level), (notify) => call("channel.set_notify", { channel, notify }));
 
 /** Says what I hear of every channel that has no level of its own. */
 export const setMyNotify = (qc: QueryClient, level: Level) =>

@@ -347,7 +347,7 @@ mod sending {
             key.verify_token::<NoCustomClaims>(token, Some(options)).unwrap();
 
             // A reply, and a direct message.
-            let reply = say(&ben, json!({"channel": "general", "thread": id, "text": "@ada again"})).await;
+            let reply = say(&ben, json!({"channel": "general", "thread_id": id, "text": "@ada again"})).await;
             let link = format!("/test/c/{general}/t/{id}?m={reply}");
             let says = json!({"title": title, "body": "@ada again", "tag": tag(reply), "url": link});
             assert_eq!(service.next().await.says, says);
@@ -357,7 +357,7 @@ mod sending {
             let says = json!({"title": "ben", "body": "Psst", "tag": tag(direct), "url": link});
             assert_eq!(service.next().await.says, says);
             let file = ben.upload("plan.pdf", "application/pdf", b"%PDF-1.7 the plan").await;
-            say(&ben, json!({"channel": dm, "files": [file]})).await;
+            say(&ben, json!({"channel": dm, "file_ids": [file]})).await;
             assert_eq!(service.next().await.says["body"], "Sent plan.pdf");
         }
     }
@@ -408,7 +408,7 @@ mod sending {
             if how == "auth.logout" {
                 desk.call(how, nothing()).await;
             } else {
-                let all = desk.call("auth.sessions", nothing()).await;
+                let all = desk.call("auth.list_sessions", nothing()).await;
                 let one = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
                 phone.call(how, json!({"session_id": one["id"]})).await;
             }
@@ -723,7 +723,7 @@ mod signing_out {
             match how {
                 "here" => drop(ada.call("auth.logout", nothing()).await),
                 "from another device" => {
-                    let list = ada.call("auth.sessions", nothing()).await;
+                    let list = ada.call("auth.list_sessions", nothing()).await;
                     let hers = list["items"].as_array().unwrap().iter().find(|one| one["current"] == true);
                     let session = &hers.unwrap()["id"];
                     phone.call("auth.revoke_session", json!({"session_id": session})).await;
@@ -738,7 +738,7 @@ mod signing_out {
                     });
                     add.await.unwrap();
                     let id = s.ask_server("SELECT json(min(id)) FROM passkeys").await;
-                    phone.call("passkey.remove", json!({"passkey_id": id})).await;
+                    phone.call("passkey.delete", json!({"passkey_id": id})).await;
                 }
             }
             assert_eq!(subscribed(&s).await, left, "{how}");

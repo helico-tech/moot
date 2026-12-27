@@ -131,7 +131,7 @@ test("E7-02 something new in another workspace @clock", async ({ server }) => {
 
   // And it goes when she has read it.
   await expect(message(page, "Anyone here?")).toBeVisible();
-  await expect.poll(async () => (await mia.api("account.show", {})).workspaces.items.map(({ unread, mention_count }) => [unread, mention_count])).toEqual([[false, 0], [false, 0]]);
+  await expect.poll(async () => (await mia.api("account.show", {})).workspaces.map(({ unread, mention_count }) => [unread, mention_count])).toEqual([[false, 0], [false, 0]]);
   await switchTo(page, "Other", "Test");
   await expect(name(page, "Test")).toBeVisible();
 

@@ -95,7 +95,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
 | **`member_count` counts people and bots, `people_count` only people** | |
 | **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
-| **The second half of an operation starts with a verb** | `channel.list_members`. `delete` is for good, `revoke` ends a key |
+| **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` does not: `moot status` asks servers of older versions for it. `delete` is for good, `revoke` ends a key |
 | **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
 
 The places `before`, `after`, `around`, `since`, `seq` and `counted_to` are numbers too: a place in the messages or in the events, where
@@ -209,7 +209,7 @@ In section 4 an input in angle brackets is positional in the CLI; every other on
 | Short form | Runs |
 |---|---|
 | `moot send <channel> <text>` | `message.send`. With `@handle` instead of a channel: `dm.open`, then `message.send` |
-| `moot log <channel>` | `message.list`; `--thread <id>` for one thread |
+| `moot log <channel>` | `message.list`; `--thread-id <id>` for one thread |
 | `moot channels` | `channel.list` |
 | `moot find <words>` | `message.search` |
 

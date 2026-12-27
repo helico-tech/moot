@@ -36,7 +36,7 @@ test("E3-04 what could run is only ever saved", async ({ server }) => {
     ["logo.svg", "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">${script}<rect width="300" height="200" fill="red"/></svg>`],
     ["page.html", "text/html", `<!doctype html>${script}`],
   ] as const) files.push((await mia.upload(name, type, text, "width=300&height=200")).id);
-  await mia.api("message.send", { channel: 1, files });
+  await mia.api("message.send", { channel: 1, file_ids: files });
 
   const page = await ben.open("/c/1"), asked: string[] = [];
   page.context().on("page", ({ url }) => asked.push(url()));
@@ -63,7 +63,7 @@ test("E3-05 a file is as private as its channel", async ({ server }) => {
   const { id: channel } = await mia.api("channel.create", { name: "money", kind: "private" });
   await mia.api("channel.add_member", { channel, user: "ben" });
   const [file] = await put(mia, "chain.webp");
-  const { files } = await mia.api("message.send", { channel, files: [file!] }), address = files[0]!.url;
+  const { files } = await mia.api("message.send", { channel, file_ids: [file!] }), address = files[0]!.url;
   for (const one of [ben, cara]) one.expectErrors(/404/, /frame is sandboxed/); // no script runs there, and that is also so for those of Playwright
 
   const his = await ben.open(`/c/${channel}`), hers = await cara.open("/c/1");
@@ -90,9 +90,9 @@ test("E3-05 a file is as private as its channel", async ({ server }) => {
 test("E3-08 a file that its owner deletes goes for everybody, live", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const files = await put(mia, "chain.webp", "bench.webp");
-  await mia.api("message.send", { channel: 1, text: "The drive and the plan", files });
+  await mia.api("message.send", { channel: 1, text: "The drive and the plan", file_ids: files });
   const [alone] = await put(mia, "wheel.webp");
-  const { files: [last] } = await mia.api("message.send", { channel: 1, files: [alone!] });
+  const { files: [last] } = await mia.api("message.send", { channel: 1, file_ids: [alone!] });
   const hers = await mia.open("/c/1"), his = await ben.open("/c/1");
   ben.expectErrors(/404/);
   for (const page of [hers, his]) for (const name of ["chain.webp", "bench.webp", "wheel.webp"]) await expect(picture(page, name)).toBeVisible();
@@ -140,7 +140,7 @@ test("E3-08 a file that its owner deletes goes for everybody, live", async ({ se
 test("a message that is only a file has the name of the file for its words, and its text can go while the file stays", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), his = await ben.open("/c/1");
   await expect(box(his)).toBeFocused();
-  await mia.api("message.send", { channel: 1, files: await put(mia, "chain.webp") });
+  await mia.api("message.send", { channel: 1, file_ids: await put(mia, "chain.webp") });
   await expect(his.locator("[data-slot=voice][aria-live=polite]")).toHaveText("Mia Larsen: chain.webp");
   // There is no text to copy.
   await picture(page, "chain.webp").hover();
@@ -150,7 +150,7 @@ test("a message that is only a file has the name of the file for its words, and 
   await expect(page.getByRole("menu")).toHaveCount(0);
 
   // Without a file an empty text asks whether the message should go. With one there is nothing to ask.
-  await mia.api("message.send", { channel: 1, text: "The bench", files: await put(mia, "bench.webp") });
+  await mia.api("message.send", { channel: 1, text: "The bench", file_ids: await put(mia, "bench.webp") });
   await expect(message(page, "The bench")).toBeVisible();
   await box(page).press("ArrowUp");
   const editor = page.getByRole("textbox", { name: "Edit message" });
@@ -167,7 +167,7 @@ test("a message that is only a file has the name of the file for its words, and 
 
 test("the pictures of a message, one after the other, with the keys and with the mouse", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
-  await mia.api("message.send", { channel: 1, text: "Three", files: await put(mia, "chain.webp", "wheel.webp", "bench.webp") });
+  await mia.api("message.send", { channel: 1, text: "Three", file_ids: await put(mia, "chain.webp", "wheel.webp", "bench.webp") });
   await expect(page.getByRole("list", { name: "Pictures" }).getByRole("button", { name: /^Open/ })).toHaveCount(3);
 
   // From the message with Tab: its face and its toolbar come first.
@@ -227,9 +227,9 @@ test("the pictures of a message, one after the other, with the keys and with the
 test("a picture stands in the middle of the viewer at its own size, alone in its message and among others", async ({ server }) => {
   const mia = await server.setup(), dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAGklEQVR42mP4n8ZAFcQwatCoQaMGjRpEGQIAZrkXn02Hgx0AAAAASUVORK5CYII=", "base64");
   const { id } = await mia.upload("dot.png", "image/png", dot, "width=24&height=16");
-  await mia.api("message.send", { channel: 1, files: [id] });
-  for (const name of ["chain.webp", "wheel.webp", "wall.webp"] as const) await mia.api("message.send", { channel: 1, files: await put(mia, name) });
-  await mia.api("message.send", { channel: 1, files: await put(mia, "bench.webp", "wheel.webp") });
+  await mia.api("message.send", { channel: 1, file_ids: [id] });
+  for (const name of ["chain.webp", "wheel.webp", "wall.webp"] as const) await mia.api("message.send", { channel: 1, file_ids: await put(mia, name) });
+  await mia.api("message.send", { channel: 1, file_ids: await put(mia, "bench.webp", "wheel.webp") });
   const page = await mia.open("/c/1"), size = page.viewportSize()!;
   const look = async (name: string, own: readonly [number, number], nth = 0) => {
     await picture(page, name).nth(nth).click();
@@ -258,8 +258,8 @@ test("a picture stands in the middle of the viewer at its own size, alone in its
 
 test("the bin of the viewer asks on top of the picture, and the next one takes its place", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
-  await mia.api("message.send", { channel: 1, text: "Before", files: await put(mia, "wall.webp") });
-  await mia.api("message.send", { channel: 1, text: "Two", files: await put(mia, "chain.webp", "wheel.webp") });
+  await mia.api("message.send", { channel: 1, text: "Before", file_ids: await put(mia, "wall.webp") });
+  await mia.api("message.send", { channel: 1, text: "Two", file_ids: await put(mia, "chain.webp", "wheel.webp") });
   const bin = page.getByRole("button", { name: "Delete file" }), under = page.locator("[data-slot=image-viewer]");
   const question = (name: string) => page.getByRole("alertdialog", { name: `Delete ${name}?` });
   await picture(page, "chain.webp").click();
@@ -307,7 +307,7 @@ test("the bin of the viewer asks on top of the picture, and the next one takes i
 
 test("a picture has its room before it comes, and nothing moves", async ({ server }) => {
   const mia = await server.setup();
-  for (const [i, name] of (["chain.webp", "wall.webp", "wheel.webp"] as const).entries()) await mia.api("message.send", { channel: 1, text: `Picture ${i}`, files: await put(mia, name) });
+  for (const [i, name] of (["chain.webp", "wall.webp", "wheel.webp"] as const).entries()) await mia.api("message.send", { channel: 1, text: `Picture ${i}`, file_ids: await put(mia, name) });
   await mia.api("message.send", { channel: 1, text: "And that is all" });
   const page = await mia.open("/settings");
   let free = () => {};
@@ -340,8 +340,8 @@ test("a file that is gone from the server says so in its place, and a film and a
     return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
   });
   const files = [(await mia.upload("ride.webm", "video/webm", new Uint8Array(film))).id, (await mia.upload("bell.wav", "audio/wav", from("tandem.wav"))).id];
-  await mia.api("message.send", { channel: 1, text: "Moving", files });
-  await mia.api("message.send", { channel: 1, text: "Gone", files: await put(mia, "chain.webp") });
+  await mia.api("message.send", { channel: 1, text: "Moving", file_ids: files });
+  await mia.api("message.send", { channel: 1, text: "Gone", file_ids: await put(mia, "chain.webp") });
   const page = await mia.open("/settings");
   await page.route("**/chain.webp", (route) => route.fulfill({ status: 404 }));
   await page.goto("/c/1");
@@ -358,7 +358,7 @@ test("a file that is gone from the server says so in its place, and a film and a
 test("a picture that did not come is asked for once more when the connection is back", async ({ server }) => {
   const mia = await server.setup();
   mia.expectErrors(/ERR_/, /WebSocket/);
-  await mia.api("message.send", { channel: 1, text: "Look", files: await put(mia, "chain.webp") });
+  await mia.api("message.send", { channel: 1, text: "Look", file_ids: await put(mia, "chain.webp") });
   const page = await mia.open("/settings");
   await page.route("**/chain.webp", (route) => route.abort());
   await page.goto("/c/1");
@@ -374,7 +374,7 @@ test("a sound that plays goes on while one scrolls away from it", async ({ serve
   const mia = await server.setup();
   const files = [];
   for (const name of ["bell.wav", "horn.wav"]) files.push((await mia.upload(name, "audio/wav", silence(60))).id);
-  await mia.api("message.send", { channel: 1, text: "Listen", files });
+  await mia.api("message.send", { channel: 1, text: "Listen", file_ids: files });
   for (let i = 1; i <= 25; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });
   const page = await mia.open("/c/1"), sound = page.getByLabel("bell.wav").and(page.locator("audio")), other = page.getByLabel("horn.wav").and(page.locator("audio")), log = page.getByRole("log");
   const top = () => log.evaluate((el) => { el.scrollTop = 0; });
@@ -394,9 +394,9 @@ test("a sound that plays goes on while one scrolls away from it", async ({ serve
 
 test("on a phone a finger opens a picture, and one that stays on it opens the message", async ({ server }) => {
   const mia = await server.setup();
-  await mia.api("message.send", { channel: 1, files: await put(mia, "chain.webp", "wheel.webp") });
+  await mia.api("message.send", { channel: 1, file_ids: await put(mia, "chain.webp", "wheel.webp") });
   const id = (await mia.upload("frame plan.pdf", "application/pdf", from("rack.pdf"))).id;
-  await mia.api("message.send", { channel: 1, text: "And the plan", files: [id] });
+  await mia.api("message.send", { channel: 1, text: "And the plan", file_ids: [id] });
   const page = await mia.open("/c/1", { size: "phone" });
   await expect(more(page, "chain.webp")).toBeHidden();
   await picture(page, "chain.webp").tap();
@@ -424,7 +424,7 @@ test("on a phone a finger opens a picture, and one that stays on it opens the me
 
 test("signing out takes the files out of the browser's cache", async ({ server }) => {
   const mia = await server.setup(), [id] = await put(mia, "chain.webp");
-  await mia.api("message.send", { channel: 1, files: [id!] });
+  await mia.api("message.send", { channel: 1, file_ids: [id!] });
   const page = await mia.open("/c/1");
   await shown(picture(page, "chain.webp"));
   const address = await picture(page, "chain.webp").locator("img").evaluate((img: HTMLImageElement) => img.src);

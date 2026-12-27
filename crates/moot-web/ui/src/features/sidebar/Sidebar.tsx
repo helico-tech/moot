@@ -86,16 +86,16 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
     </Menu>
   );
   // Of this one the page itself knows more, and at once.
-  const all = boot && mine ? mine.workspaces.items.map((one) => one.id === boot.workspace_id ? { ...one, name: boot.workspace.name, unread: conversations(boot).some((channel) => stateOf(channel, boot) === "unread"), mention_count: forYou(boot) } : one) : [];
+  const all = boot && mine ? mine.workspaces.map((one) => one.id === boot.workspace.id ? { ...one, name: boot.workspace.name, unread: conversations(boot).some((channel) => stateOf(channel, boot) === "unread"), mention_count: forYou(boot) } : one) : [];
   const open = useMatch("/c/:channel/*")?.params.channel;
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
-        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace_id && hasNews(one))} waits={waits === "newWorkspace"} />}>
+        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace.id && hasNews(one))} waits={waits === "newWorkspace"} />}>
           {all.length > 1 && (
             <>
               <MenuGroup label="Workspaces">
-                {all.map((one) => <MenuLink key={one.id} href={`/${one.address}`} current={one.id === boot?.workspace_id} unread={hasNews(one)} count={one.mention_count}>{one.name}</MenuLink>)}
+                {all.map((one) => <MenuLink key={one.id} href={`/${one.address}`} current={one.id === boot?.workspace.id} unread={hasNews(one)} count={one.mention_count}>{one.name}</MenuLink>)}
               </MenuGroup>
               <MenuLine />
             </>

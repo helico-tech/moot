@@ -38,9 +38,9 @@ pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, ad
     let input = SendMessage {
         channel: ChannelRef::Id(hook.channel_id),
         text: text::cut(&markdown(said)),
-        thread: None,
+        thread_id: None,
         nonce: None,
-        files: Vec::new(),
+        file_ids: Vec::new(),
     };
     ops::send_message(app, &cx, input).await.map(drop)
 }

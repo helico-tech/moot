@@ -89,7 +89,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await keyboard(page, 0);
 
     // The same in a thread, and a sheet stands on the keyboard with its field in view.
-    await mia.api("message.send", { channel: 1, text: "a reply", thread: 20 });
+    await mia.api("message.send", { channel: 1, text: "a reply", thread_id: 20 });
     await page.goto("/c/1/t/20");
     const pane = page.getByRole("complementary"), write = pane.getByRole("group", { name: "Reply" });
     await expect(texts(page).last()).toHaveText("a reply");
@@ -131,7 +131,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await expect(texts(page)).toHaveText("Hello from a phone");
     await fits();
 
-    await mia.api("message.send", { channel: 1, text: "An answer", thread: 1 });
+    await mia.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
     await page.getByRole("button", { name: /^1 reply/ }).tap();
     const pane = page.getByRole("complementary");
     await pane.getByRole("textbox").fill("In a thread");
@@ -142,7 +142,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await expect(pane).toHaveCount(0);
 
     const lake = picture("lake.png", 1200, 900), { id } = await mia.upload(lake.name, lake.mimeType, new Uint8Array(lake.buffer), "width=1200&height=900");
-    await mia.api("message.send", { channel: 1, text: "The lake", files: [id] });
+    await mia.api("message.send", { channel: 1, text: "The lake", file_ids: [id] });
     const small = button(page, "Open lake.png");
     await expect(small).toBeInViewport({ ratio: 1 });
     await fits();
@@ -183,7 +183,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
 test("on a phone what opens slides in from the right, and Back slides it out", async ({ server }) => {
   const mia = await server.setup();
   await mia.api("message.send", { channel: 1, text: "A question" });
-  await mia.api("message.send", { channel: 1, text: "An answer", thread: 1 });
+  await mia.api("message.send", { channel: 1, text: "An answer", thread_id: 1 });
   const page = await mia.open("/", { size: "phone" });
   await page.addInitScript(() => {
     const slides: string[] = (window as unknown as { slides: string[] }).slides = [], start = document.startViewTransition.bind(document);

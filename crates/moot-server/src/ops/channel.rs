@@ -1,6 +1,7 @@
 use moot_api::{
-    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
-    MarkRead, Member, Membership, NewChannelKind, Nothing, OneChannel, OneMember, Role, SetNotify, Time, UpdateChannel,
+    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody, Level, List, ListChannels,
+    ListMembers, MarkRead, Member, Membership, NewChannelKind, OneChannel, OneMember, Role, SetNotify, Time,
+    UpdateChannel,
 };
 
 use super::{Cx, Page, invalid};
@@ -29,7 +30,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel,
 pub async fn list(app: &App, cx: &Cx, input: ListChannels) -> Result<List<Channel>, ApiError> {
     let me = cx.caller()?.id;
     let page = Page::of(input.limit, input.cursor.as_deref())?;
-    let channels = app.store.read(move |tx| store::channels(tx, me, input.archived, page.after, page.most()));
+    let channels = app.store.read(move |tx| store::channels(tx, me, input.include_archived, page.after, page.most()));
     Ok(page.list(channels.await?, |channel| channel.id))
 }
 
@@ -65,7 +66,7 @@ pub async fn archive(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, A
     let channel = app.store.write(move |tx, out| {
         let (channel, name) = named(tx, &input.channel, me)?;
         runs(&channel, &name, me, role)?;
-        if channel.id == store::workspace(tx)?.general_id {
+        if channel.id == store::workspace(tx)?.general_channel_id {
             let text = format!("Everyone starts in #{name}. It stays open.");
             return Err(ApiError::new(ErrorCode::Conflict, text).into());
         }
@@ -107,17 +108,17 @@ pub async fn join(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiE
     Ok(channel.await?)
 }
 
-pub async fn leave(app: &App, cx: &Cx, input: OneChannel) -> Result<Nothing, ApiError> {
+pub async fn leave(app: &App, cx: &Cx, input: OneChannel) -> Result<Done, ApiError> {
     let me = cx.caller()?.id;
     let left = app.store.write(move |tx, out| {
         let (channel, name) = named(tx, &input.channel, me)?;
         exit(tx, out, channel.id, &name, me, me)
     });
     left.await?;
-    Ok(Nothing {})
+    Ok(Done {})
 }
 
-pub async fn members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Member>, ApiError> {
+pub async fn list_members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Member>, ApiError> {
     let me = cx.caller()?.id;
     let page = Page::of(input.limit, input.cursor.as_deref())?;
     let members = app.store.read(move |tx| {
@@ -146,7 +147,7 @@ pub async fn add_member(app: &App, cx: &Cx, input: OneMember) -> Result<Member, 
     Ok(member.await?)
 }
 
-pub async fn remove_member(app: &App, cx: &Cx, input: OneMember) -> Result<Nothing, ApiError> {
+pub async fn remove_member(app: &App, cx: &Cx, input: OneMember) -> Result<Done, ApiError> {
     let (me, role) = (cx.caller()?.id, cx.caller()?.role);
     let removed = app.store.write(move |tx, out| {
         let (channel, name) = named(tx, &input.channel, me)?;
@@ -158,7 +159,7 @@ pub async fn remove_member(app: &App, cx: &Cx, input: OneMember) -> Result<Nothi
         exit(tx, out, channel.id, &name, user, me)
     });
     removed.await?;
-    Ok(Nothing {})
+    Ok(Done {})
 }
 
 pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership, ApiError> {
@@ -195,7 +196,7 @@ pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membersh
         let id = store::readable(tx, &input.channel, me)?;
         // An archived one too: it can be opened again.
         is_in(&store::door(tx, id, me)?)?;
-        let changed = store::set_notify(tx, id, me, input.notify)?;
+        let changed = store::set_notify(tx, id, me, input.notify.unwrap_or(Level::Default))?;
         let membership = store::membership(tx, id, me)?;
         if changed {
             let notify = store::me(tx, me)?.notify;
@@ -213,7 +214,7 @@ pub fn enter(
     out: &mut Out,
     channel_id: i64,
     user_id: i64,
-    by_id: i64,
+    by_user_id: i64,
     now: Time,
 ) -> store::Result<()> {
     store::add_member(tx, channel_id, user_id, now)?;
@@ -221,7 +222,7 @@ pub fn enter(
     out.events.push(Sent {
         channel_id: Some(channel_id),
         user_id: Some(user_id),
-        body: EventBody::MemberJoined { channel, user_id, by_id },
+        body: EventBody::MemberJoined { channel, user_id, by_user_id },
     });
     let membership = store::membership(tx, channel_id, user_id)?;
     out.events.push(Sent { channel_id: None, user_id: Some(user_id), body: EventBody::ReadUpdated { membership } });
@@ -229,8 +230,15 @@ pub fn enter(
 }
 
 /// Takes somebody out of a channel. Who is not in it stays out of it, and nobody hears of that.
-fn exit(tx: &Transaction, out: &mut Out, channel_id: i64, name: &str, user_id: i64, by_id: i64) -> store::Result<()> {
-    if channel_id == store::workspace(tx)?.general_id {
+fn exit(
+    tx: &Transaction,
+    out: &mut Out,
+    channel_id: i64,
+    name: &str,
+    user_id: i64,
+    by_user_id: i64,
+) -> store::Result<()> {
+    if channel_id == store::workspace(tx)?.general_channel_id {
         let text = format!("Everyone starts in #{name}. Nobody can leave it.");
         return Err(ApiError::new(ErrorCode::Conflict, text).into());
     }
@@ -242,7 +250,7 @@ fn exit(tx: &Transaction, out: &mut Out, channel_id: i64, name: &str, user_id: i
     out.events.push(Sent {
         channel_id: Some(channel_id),
         user_id: Some(user_id),
-        body: EventBody::MemberLeft { channel, user_id, by_id },
+        body: EventBody::MemberLeft { channel, user_id, by_user_id },
     });
     Ok(())
 }

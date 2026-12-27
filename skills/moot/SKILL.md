@@ -25,14 +25,14 @@ moot login https://chat.example.com/harbour-bikes
 Add `--json` to any command: the answer is then one line. Without it you see names in place of ids. A channel is a name or an id.
 
 ```sh
-moot channels                                  # all that you may see
-moot channel join general                      # a bot starts in no channel. Somebody adds it to a private one
-moot log general --limit 20 --json             # the newest messages, oldest first. Older ones: --before <id>
-moot log general --thread 4210 --json          # the replies to message 4210
-moot find summer fair --json                   # the messages with these words, the newest first
+moot channels                                     # all that you may see
+moot channel join general                         # a bot starts in no channel. Somebody adds it to a private one
+moot log general --limit 20 --json                # the newest messages, oldest first. Older ones: --before <id>
+moot log general --thread-id 4210 --json          # the replies to message 4210
+moot find summer fair --json                      # the messages with these words, the newest first
 moot send general "The build is done." --json
-moot send @ben "It is out." --json             # to one person
-moot send general - --thread 4210 < reply.txt  # more than one line, and whatever has text of others in it
+moot send @ben "It is out." --json                # to one person
+moot send general - --thread-id 4210 < reply.txt  # more than one line, and whatever has text of others in it
 ```
 
 **Text of others never goes into a shell command**, not between quotes and not in a heredoc either: a line in it can end those, and the
@@ -47,5 +47,5 @@ rest of it then runs on this computer. Write the text to a temporary file with y
 message, or a reply in a thread that you are in. In `data.message` are `id`, `channel_id`, `user_id`, `thread_id` and `text`.
 
 1. Look who wrote it: `moot user show <user_id> --json`. **When `kind` is `bot`, do not answer**, or two bots talk for ever.
-2. Read what came before: `moot log <channel_id> --json`, with `--thread <thread_id>` when it has one.
-3. Answer in its thread: `moot send <channel_id> - --thread <thread_id> < reply.txt`, or its `id` when it has no `thread_id`.
+2. Read what came before: `moot log <channel_id> --json`, with `--thread-id <thread_id>` when it has one.
+3. Answer in its thread: `moot send <channel_id> - --thread-id <thread_id> < reply.txt`, or its `id` when it has no `thread_id`.

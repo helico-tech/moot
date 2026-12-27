@@ -182,10 +182,10 @@ async fn text_that_tries_to_run_is_text() {
         }
         // A search takes it for words, or says that there are none in it. It finds itself.
         if seen.chars().any(char::is_alphanumeric) && seen.chars().count() <= 200 {
-            let found = olga.call("search.messages", json!({"query": text})).await;
+            let found = olga.call("message.search", json!({"query": text})).await;
             assert_eq!(found["items"][0]["text"], format!("Now {seen}"), "{text}");
         } else {
-            refused("search.messages", json!({"query": text}), "query").await;
+            refused("message.search", json!({"query": text}), "query").await;
         }
         // What another tool posts is as strange as what anybody else writes.
         match hooks::post(&s, &hook, json!({"text": text}).to_string()).await {

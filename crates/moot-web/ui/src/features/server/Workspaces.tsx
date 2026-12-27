@@ -14,7 +14,7 @@ import { usePhone } from "@/lib/phone";
 export default function Workspaces() {
   const mine = useMine(), phone = usePhone(), { ask: newWorkspace, dialog, waits } = useNewWorkspace({});
   const { data, error, refetch } = useQuery({ queryKey: ["workspace.list"], queryFn: ({ signal }) => call("workspace.list", {}, signal) });
-  const isMine = (id: number) => mine.workspaces.items.some((one) => one.id === id);
+  const isMine = (id: number) => mine.workspaces.some((one) => one.id === id);
   return (
     <Page title={WORKSPACES.name} back={wayBack(mine)}>
       <Content>
@@ -26,7 +26,7 @@ export default function Workspaces() {
                 <ListRow
                   key={one.id}
                   title={one.name}
-                  text={`/${one.address} · ${people(one)}`}
+                  text={`/${one.address} · ${people({ member_count: one.people_count })}`}
                   {...(phone && isMine(one.id) && { href: `/${one.address}`, onward: true })}
                   actions={!phone && isMine(one.id) && <Button size="sm" aria-label={`Open ${one.name}`} onClick={() => location.assign(`/${one.address}`)}>Open</Button>}
                 />

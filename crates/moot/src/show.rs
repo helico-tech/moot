@@ -31,9 +31,17 @@ pub fn json(value: &Value) -> String {
 }
 
 /// The fields with the id of a person or of a channel, or with several.
-const USERS: &[&str] =
-    &["user_id", "created_by", "member_ids", "reply_user_ids", "mentions", "notifies", "active_user_ids"];
-const CHANNELS: &[&str] = &["channel_id", "general_id"];
+const USERS: &[&str] = &[
+    "user_id",
+    "created_by",
+    "member_ids",
+    "reply_user_ids",
+    "named_user_ids",
+    "for_user_ids",
+    "active_user_ids",
+    "by_user_id",
+];
+const CHANNELS: &[&str] = &["channel_id", "general_channel_id"];
 /// Counts that say nothing when they are 0.
 const NEWS: &[&str] = &["reply_count", "unread_count", "mention_count"];
 
@@ -91,7 +99,7 @@ pub fn people(op: &str, output: &Value, names: &Names) -> String {
     let row: fn(&Value, &Names) -> Row = match op {
         // A message that was deleted leaves nothing to show.
         "message.delete" => return String::new(),
-        _ if op.starts_with("message.") || op == "search.messages" => message,
+        _ if op.starts_with("message.") => message,
         "channel.list" => channel,
         "event.list" => event,
         _ => any,
@@ -390,7 +398,7 @@ id  time               channel  from  replies  text
         let mut page = json!({"seq": 9, "reset": false, "truncated": true, "items": [
             event(3, "message.created", json!({"message": said(14, 2, "Which day?"), "thread": null})),
             event(5, "reaction.added", json!({"channel_id": 7, "message_id": 14, "emoji": "🎉", "user_id": 1})),
-            event(6, "member.joined", json!({"channel": {"id": 4, "name": "new"}, "user_id": 3, "by_id": 3})),
+            event(6, "member.joined", json!({"channel": {"id": 4, "name": "new"}, "user_id": 3, "by_user_id": 3})),
             event(7, "user.updated", json!({"user": {"id": 3, "handle": "cara"}})),
             event(8, "read.updated", json!({"membership": {"channel_id": 8}})),
             event(9, "something.new", json!({})),

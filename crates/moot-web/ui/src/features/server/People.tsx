@@ -32,7 +32,7 @@ async function read(signal: AbortSignal) {
     all.push(...page.items);
     cursor = page.next_cursor;
   } while (cursor);
-  return { people: all.sort((a, b) => a.account.name.localeCompare(b.account.name)), names: new Map((await workspaces).items.map(({ id, name }) => [id, name])) };
+  return { people: all.sort((a, b) => a.name.localeCompare(b.name)), names: new Map((await workspaces).items.map(({ address, name }) => [address, name])) };
 }
 
 /** `/server/people`: everybody with an account on this server, a sign-in link for whoever lost their passkeys, and who runs the server. */
@@ -46,20 +46,20 @@ export default function People() {
 
   // It is said whose link it is from what it was made for, and not from who was asked about last.
   const makeLink = async (of: Schema<"Account">, still: () => boolean) => {
-    const made = await fresh(() => call("account.sign_in_link", { account_id: of.id }), still, away);
+    const made = await fresh(() => call("account.sign_in_link", { account: of.handle }), still, away);
     if (made) { setLink({ url: made.url, of }); setShows(true); }
   };
-  const setAdmin = ({ id }: Schema<"Account">, server_admin: boolean, still: () => boolean) => fresh(async () => {
-    const account = await call("account.set_admin", { account_id: id, server_admin });
-    qc.setQueryData<typeof data>(LIST, (old) => old && { ...old, people: old.people.map((one) => (one.account.id === id ? { ...one, account } : one)) });
+  const setAdmin = ({ id, handle }: Schema<"Account">, server_admin: boolean, still: () => boolean) => fresh(async () => {
+    const account = await call("account.set_admin", { account: handle, server_admin });
+    qc.setQueryData<typeof data>(LIST, (old) => old && { ...old, people: old.people.map((one) => (one.id === id ? { ...one, ...account } : one)) });
     if (id === mine.account.id) qc.setQueryData<Mine>(ACCOUNT, (old) => old && { ...old, account }); // these pages are not there for you any more
   }, still, away);
 
-  const wanted = typed.trim(), found = data?.people.filter(({ account: { name, handle } }) => contains(name, wanted) || contains(`@${handle}`, wanted)) ?? [];
-  const admins = data?.people.filter(({ account }) => account.server_admin).length;
+  const wanted = typed.trim(), found = data?.people.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted)) ?? [];
+  const admins = data?.people.filter(({ server_admin }) => server_admin).length;
   // shortcut: draws everybody, draw those in view when a server has more than a thousand people
-  const row = ({ account, workspace_ids }: Person) => {
-    const { id, name, handle, server_admin } = account, places = workspace_ids.flatMap((id) => data?.names.get(id) ?? []);
+  const row = (account: Person) => {
+    const { id, name, handle, server_admin, workspace_addresses } = account, places = workspace_addresses.flatMap((address) => data?.names.get(address) ?? []);
     const where = places.length > 0 ? places.sort((a, b) => a.localeCompare(b)).join(", ") : "In no workspace";
     const asks = (what: What) => () => { opener.current = document.getElementById(`account-${id}`); setOne(account); setAsk(what); };
     return (

@@ -37,7 +37,8 @@ fn webhook_of(r: &Row) -> rusqlite::Result<Webhook> {
         name: r.get(2)?,
         channel_id: r.get(3)?,
         user_id: r.get(4)?,
-        url: r.get(5)?,
+        // The whole address is often a secret itself.
+        host: r.get_ref(5)?.as_str_or_null()?.and_then(|url| Some(reqwest::Url::parse(url).ok()?.host_str()?.into())),
         created_by: r.get(6)?,
         created_at: Time(r.get(7)?),
     })

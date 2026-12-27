@@ -148,10 +148,11 @@ async fn old_databases_open() {
         }
     }
     let old = fs::read_dir(&data).unwrap().map(|entry| entry.unwrap().path());
-    for data in old.filter(|path| path.is_dir()).chain([this]) {
+    for (data, this) in old.filter(|path| path.is_dir()).map(|data| (data, false)).chain([(this, true)]) {
         println!("{}", data.display()); // shown when it fails
         let s = TestServer::with(on(Some(data))).await;
         let token = s.user(1).await;
+        let boot = token.call("client.boot", json!({})).await;
         // The first account is that of the first owner.
         let mut owner = token.clone();
         owner.account = 1;
@@ -172,11 +173,15 @@ async fn old_databases_open() {
             }
             owner.call(op.id, input).await;
         }
-        let mut heard = token.events_since(0).await.until(|e| e["type"] == "ping").await;
+        // Those of before 0.7.0 are not there any more: `upgrades.rs`.
+        let first = token.call("event.list", json!({"since": 0})).await;
+        assert_eq!(first["reset"], !this, "its events are gone");
+        let since = if this { 0 } else { boot["seq"].as_i64().unwrap() - 1 };
+        let mut heard = token.events_since(since).await.until(|e| e["type"] == "ping").await;
         // Only on the stream: contract.md, section 7.
         heard.retain(|event| event["type"] != "presence");
-        assert_eq!(heard[0]["seq"], 1, "its events are gone");
-        let page = token.call("event.list", json!({"since": 0, "limit": 500})).await;
+        assert_eq!(heard[0]["seq"], since + 1);
+        let page = token.call("event.list", json!({"since": since, "limit": 500})).await;
         assert_eq!(page["items"].as_array().unwrap()[..], heard[..heard.len() - 1]);
     }
 }
@@ -198,11 +203,13 @@ async fn routes_are_the_table_plus_the_list() {
 
     let rows = spine("Routes outside the table");
     let listed = rows.iter().flat_map(|row| code(&row[0])).map(|route| route.split(' ').next_back().unwrap());
-    let mut list: BTreeSet<_> = listed.map(|path| path.replace("/api/*", "/api/{*rest}")).collect();
+    let mut list: BTreeSet<_> = listed.map(|path| path.replace("/*", "/{*rest}")).collect();
     for path in ROUTES_TO_COME {
         assert!(list.remove(path), "docs/architecture.md does not list {path} any more");
     }
-    list.extend(["/api/v1/{op}", "/api/", "/{workspace}/api/v1/{op}", "/{workspace}/api/"].map(String::from));
+    list.extend(
+        ["/api/v1/{op}", "/api/", "/files/", "/{workspace}/api/v1/{op}", "/{workspace}/api/"].map(String::from),
+    );
     assert_eq!(
         ours,
         list.iter().map(String::as_str).collect(),
@@ -461,4 +468,175 @@ fn openapi_is_current() {
     }
     let old = fs::read_to_string(&file).unwrap_or_default();
     assert!(old == moot_api::openapi(), "docs/openapi.json is not that of the operation table: run just gen");
+}
+
+/// Goes through every field with a name that is somewhere in a schema.
+fn each_field(schema: &Value, look: &mut impl FnMut(&str, &Value)) {
+    match schema {
+        Value::Object(all) => {
+            schema["properties"].as_object().into_iter().flatten().for_each(|(name, field)| look(name, field));
+            all.values().for_each(|one| each_field(one, look));
+        }
+        Value::Array(all) => all.iter().for_each(|one| each_field(one, look)),
+        _ => {}
+    }
+}
+
+/// The types that a field can have, but for `null`, and whether it is a list of them.
+fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
+    let mut types: BTreeSet<_> = field["type"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain([&field["type"]])
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(Value::as_str)
+        .collect();
+    types.extend(field["anyOf"].as_array().into_iter().flatten().flat_map(|one| types_of(one).0));
+    types.remove("null");
+    if types.contains("array") { (types_of(&field["items"]).0, true) } else { (types, false) }
+}
+
+/// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
+const NUMBERS: [&str; 24] = [
+    "after",
+    "around",
+    "before",
+    "counted_to",
+    "seq",
+    "since", // places
+    "count",
+    "days",
+    "limit",
+    "max_uses",
+    "member_count",
+    "mention_count",
+    "people_count",
+    "reply_count",
+    "retry_after",
+    "unread_count",
+    "uses", // how many
+    "height",
+    "max_message",
+    "max_upload",
+    "size",
+    "width", // how large
+    "from",
+    "to", // times, of a search
+];
+
+/// The fields whose name does not say what is in them: contract.md, section 1, "Names".
+fn wrong_names(document: &Value) -> BTreeSet<String> {
+    let mut wrong = BTreeSet::new();
+    each_field(document, &mut |name, field| {
+        let (types, many) = types_of(field);
+        // With text beside it, it is a thing by its id or by its name: `channel`.
+        let is_number = types.iter().eq(["integer"].iter());
+        let is_time = field["format"] == "unix-ms";
+        let is_id = is_number && !is_time;
+        let ends = |end: &str| name.ends_with(end);
+        let right = match name {
+            _ if name == "at" || ends("_at") => is_time,
+            _ if ends("url") => types.iter().eq(["string"].iter()),
+            _ if ends("_by") => is_id && !many,
+            _ if name == "id" || ends("_id") => !is_number || !many,
+            _ if ends("_ids") => is_id && many,
+            _ => !is_number || NUMBERS.contains(&name),
+        };
+        if !right {
+            wrong.insert(name.to_string());
+        }
+    });
+    wrong
+}
+
+#[test]
+fn names_have_the_form() {
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    assert!(wrong_names(&document).is_empty(), "contract.md, section 1, \"Names\": {:?}", wrong_names(&document));
+    let mut used = BTreeSet::new();
+    each_field(&document, &mut |name, _| _ = used.insert(name.to_string()));
+    let old: Vec<_> = NUMBERS.iter().filter(|name| !used.contains(**name)).collect();
+    assert!(old.is_empty(), "no field is called so any more: {old:?}");
+
+    // And it sees each of these.
+    let time = json!({"type": "integer", "format": "unix-ms"});
+    let (number, text) = (json!({"type": ["integer", "null"]}), json!({"type": "string"}));
+    for (name, field) in [
+        ("avatar", &number),
+        ("mentions", &json!({"type": "array", "items": number})),
+        ("file_id", &json!({"type": "array", "items": number})),
+        ("file_ids", &number),
+        ("open_at", &text),
+        ("created_at", &number),
+        ("expires", &time),
+        ("url", &number),
+        ("invited_by", &text),
+    ] {
+        let one = json!({"components": {"schemas": {"One": {"type": "object", "properties": {name: field}}}}});
+        assert_eq!(wrong_names(&one).into_iter().collect::<Vec<_>>(), [name]);
+    }
+}
+
+/// Where the document closes something that a server answers or sends: then one more of it would be a break.
+fn closed(document: &Value) -> Vec<String> {
+    fn look(at: &str, schema: &Value, document: &Value, seen: &mut BTreeSet<String>, wrong: &mut Vec<String>) {
+        if schema.get("enum").is_some() || schema["additionalProperties"] == false {
+            wrong.push(at.into());
+        }
+        // The type of an event that has a name: there is `OtherEvent` for the rest.
+        if schema.get("const").is_some() && !at.ends_with("Event.properties.type") {
+            wrong.push(at.into());
+        }
+        if let Some(name) = schema["$ref"].as_str().and_then(|to| to.strip_prefix("#/components/schemas/"))
+            && seen.insert(name.into())
+        {
+            look(name, &document["components"]["schemas"][name], document, seen, wrong);
+        }
+        match schema {
+            Value::Object(all) => {
+                all.iter().for_each(|(key, one)| look(&format!("{at}.{key}"), one, document, seen, wrong))
+            }
+            Value::Array(all) => all.iter().for_each(|one| look(at, one, document, seen, wrong)),
+            _ => {}
+        }
+    }
+    let (mut seen, mut wrong) = (BTreeSet::new(), Vec::new());
+    let answers =
+        document["paths"].as_object().unwrap().iter().flat_map(|(path, all)| {
+            all.as_object().unwrap().values().map(move |one| (path.as_str(), &one["responses"]))
+        });
+    let events = json!({"$ref": "#/components/schemas/Event"});
+    for (at, schema) in answers.chain([("events", &events)]) {
+        look(at, schema, document, &mut seen, &mut wrong);
+    }
+    assert!(
+        ["Done", "ApiError", "MessageCreatedEvent", "OtherEvent", "Channel"].iter().all(|name| seen.contains(*name))
+    );
+    wrong
+}
+
+#[test]
+fn no_list_is_closed() {
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    assert!(closed(&document).is_empty(), "contract.md, section 1, \"What can be added\": {:?}", closed(&document));
+    let schemas = &document["components"]["schemas"];
+    // What there is today is still to be read, and in an input there is nothing else.
+    assert!(schemas["ApiError"]["properties"]["code"]["x-values"].as_array().unwrap().contains(&json!("not_found")));
+    assert!(schemas["Channel"]["properties"]["kind"]["description"].as_str().unwrap().contains("`private`"));
+    assert_eq!(schemas["Presence"]["enum"], json!(["active", "away"]));
+
+    // And it sees each of these.
+    let list = json!({"type": "string", "enum": ["a", "b"]});
+    for (path, value) in [
+        ("/components/schemas/ReactionAddedEvent/properties/data/properties/emoji", list.clone()),
+        ("/components/schemas/ApiError/properties/code", list),
+        ("/components/schemas/Done", json!({"type": "object", "additionalProperties": false})),
+        ("/components/schemas/Channel/properties/kind", json!({"type": "string", "const": "public"})),
+    ] {
+        let mut broken = document.clone();
+        *broken.pointer_mut(path).unwrap() = value;
+        assert_eq!(closed(&broken).len(), 1, "{path}");
+    }
 }

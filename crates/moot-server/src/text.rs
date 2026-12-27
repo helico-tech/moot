@@ -196,10 +196,11 @@ pub fn numbered(handle: &str, n: u32) -> String {
 }
 
 /// The names that no workspace can have, because the server has them or will: contract.md, section 1, "Addresses".
-pub const OURS: [&str; 18] = [
+pub const OURS: [&str; 19] = [
     "account",
     "api",
     "assets",
+    "docs",
     "files",
     "healthz",
     "hooks",

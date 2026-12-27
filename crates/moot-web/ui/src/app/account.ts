@@ -25,7 +25,7 @@ export function useAccount(enabled = true) {
 export const hasNews = ({ unread, mention_count }: MyWorkspace) => unread || mention_count > 0;
 
 /** The workspace that this browser had last, of those that you are in. */
-export function lastOf({ account, workspaces: { items } }: Mine) {
+export function lastOf({ account, workspaces }: Mine) {
   const last = lastWorkspace(account.id);
-  return items.find(({ address }) => address === last);
+  return workspaces.find(({ address }) => address === last);
 }

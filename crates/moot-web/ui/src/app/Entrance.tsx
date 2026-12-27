@@ -16,7 +16,7 @@ import { useNewWorkspace } from "./later";
 /** `/`: on to the workspace that this browser had last, or to the only one. Else the list of yours, or that there is none. */
 export function Entrance() {
   const { data, error, isFetching, refetch } = useAccount(), { ask: newWorkspace, dialog, waits } = useNewWorkspace({});
-  const all = data?.workspaces.items ?? [];
+  const all = data?.workspaces ?? [];
   // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
   const [to, setTo] = useState<string | null>();
   if (data && to === undefined) setTo((all.length === 1 ? all[0] : lastOf(data))?.address ?? null);

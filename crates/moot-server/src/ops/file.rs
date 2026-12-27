@@ -1,4 +1,4 @@
-use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Nothing, OneFile, Role};
+use moot_api::{ApiError, DeleteFile, Done, ErrorCode, EventBody, File, OneFile, Role};
 
 use super::{Cx, invalid};
 use crate::store::{self, Out, Sent, Transaction};
@@ -8,7 +8,7 @@ pub async fn show(app: &App, cx: &Cx, input: OneFile) -> Result<File, ApiError> 
     Ok(find(app, cx.caller()?.id, input.file_id).await?.0)
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Nothing, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?, app.clock.now());
     let (me, admin) = (caller.id, caller.role != Role::Member);
     let app = app.clone();
@@ -21,7 +21,7 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Nothing, Ap
         if store::is_avatar(tx, file.id)? {
             return Err(invalid("This is somebody’s picture. Change it in their profile.").into());
         }
-        if input.unsent && file.message_id.is_some() {
+        if input.only_unsent && file.message_id.is_some() {
             return Err(ApiError::new(ErrorCode::Conflict, "This file is on a message now, so it stays.").into());
         }
         store::remove_file(tx, file.id)?;
@@ -46,7 +46,7 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Nothing, Ap
     let to_the_end = auth::to_the_end(async move {
         let sha256 = app.store.write(delete).await?;
         app.files.remove(&app.store, vec![sha256]).await;
-        Ok(Nothing {})
+        Ok(Done {})
     });
     to_the_end.await
 }

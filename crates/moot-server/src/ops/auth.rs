@@ -1,6 +1,6 @@
 use moot_api::{
-    Account, ApiError, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start, ToProvider,
-    UseProvider, UseSignInLink,
+    Account, ApiError, Done, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start,
+    ToProvider, UseProvider, UseSignInLink,
 };
 
 use super::Cx;
@@ -83,13 +83,13 @@ async fn enter(
     Ok(account)
 }
 
-pub async fn sessions(server: &Server, cx: &Cx, _: Nothing) -> Result<List<Session>, ApiError> {
+pub async fn list_sessions(server: &Server, cx: &Cx, _: Nothing) -> Result<List<Session>, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
     let items = server.accounts.read(move |tx| store::sessions(tx, &me, now)).await?;
     Ok(List { count: items.len() as u32, limit: store::SESSIONS, truncated: false, next_cursor: None, items })
 }
 
-pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Nothing, ApiError> {
+pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Done, ApiError> {
     let (me, now, id) = (cx.account()?.clone(), server.clock.now(), input.session_id);
     let current = id == me.session;
     let end = server.accounts.write(move |tx, out| {
@@ -108,10 +108,10 @@ pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> R
     if current {
         cx.browser.forget();
     }
-    Ok(Nothing {})
+    Ok(Done {})
 }
 
-pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, ApiError> {
+pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Done, ApiError> {
     let (session, id) = (cx.account()?.session, cx.account()?.id);
     let end = server.accounts.write(move |tx, out| {
         store::end_session(tx, session)?;
@@ -123,5 +123,5 @@ pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, Api
     end.await?;
     push::end_old(server).await;
     cx.browser.forget();
-    Ok(Nothing {})
+    Ok(Done {})
 }

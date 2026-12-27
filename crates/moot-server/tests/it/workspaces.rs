@@ -111,7 +111,7 @@ async fn a_file_is_that_of_the_workspace_that_is_asked() {
     for (client, whose) in [(&ada, "hers"), (&ben, "his")] {
         let id = client.upload("a.txt", "text/plain", whose.as_bytes()).await;
         assert_eq!(id, 1);
-        client.call("message.send", json!({"channel": "general", "files": [id]})).await;
+        client.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
     }
     let get = async |client: &Client, address: &str, id: i64| {
         let res = client.raw(client.request(Method::GET, &format!("/{address}/files/{id}/a.txt"))).await;
@@ -287,7 +287,7 @@ fn folders(s: &TestServer) -> Vec<String> {
 
 async fn workspaces_of(client: &Client) -> Vec<String> {
     let shown = client.call("account.show", nothing()).await;
-    let all = shown["workspaces"]["items"].as_array().unwrap().iter();
+    let all = shown["workspaces"].as_array().unwrap().iter();
     all.map(|one| one["address"].as_str().unwrap().to_string()).collect()
 }
 
@@ -345,7 +345,7 @@ mod between_two_databases {
             assert_eq!(folders(&s), if ready { vec!["1", "7", "8"] } else { vec!["1", "7"] });
             if ready {
                 assert_eq!(olga.fails("workspace.create", input.clone()).await.status, 409);
-                assert_eq!(olga.at("dock").call("client.boot", nothing()).await["workspace_id"], 8);
+                assert_eq!(olga.at("dock").call("client.boot", nothing()).await["workspace"]["id"], 8);
             } else {
                 assert_eq!(olga.at("dock").fails("client.boot", nothing()).await.message, NO_WORKSPACE);
                 // Its number was never used for anything that is left, and is not used again.

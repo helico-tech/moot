@@ -45,8 +45,8 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
         reply_user_ids: list(r, 11)?,
         files: list(r, 15)?.into_iter().map(files::with_url).collect(),
         reactions: list(r, 14)?,
-        mentions: list(r, 12)?,
-        notifies: list(r, 13)?,
+        named_user_ids: list(r, 12)?,
+        for_user_ids: list(r, 13)?,
     })
 }
 
@@ -214,7 +214,7 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
     let has_newer = there_is("AND m.id > ?2", items.last().map_or(place, |last| last.id))?;
     let count = items.len() as u32;
     let root = thread.map(|id| message(tx, id)).transpose()?;
-    Ok(MessagePage { items, count, limit, truncated: has_older || has_newer, has_older, has_newer, root })
+    Ok(MessagePage { items, count, limit, has_older, has_newer, root })
 }
 
 /// What to look for: contract.md, section 6, "Search queries".

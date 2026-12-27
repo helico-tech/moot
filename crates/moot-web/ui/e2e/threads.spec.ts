@@ -10,7 +10,7 @@ const field = (page: Page) => pane(page).getByRole("textbox", { name: "Reply in 
 const inPane = (page: Page) => pane(page).locator("[data-slot=message-text]");
 /** What stands below a message of the channel: "2 replies". */
 const line = (page: Page, text: string) => page.getByRole("main").getByRole("article").filter({ hasText: text }).getByRole("button", { name: /\d repl(y|ies)/ });
-const say = async (who: Person, text: string, thread?: number) => (await who.api("message.send", { channel: 1, text, thread })).id;
+const say = async (who: Person, text: string, thread?: number) => (await who.api("message.send", { channel: 1, text, thread_id: thread })).id;
 const row = (page: Page, name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
 
 test("E2-01 thread @webkit", async ({ server }) => {
@@ -146,7 +146,7 @@ test("a thread that does not load says so, and Try again shows it", async ({ ser
   await say(mia, "A question");
   await say(mia, "An answer", 1);
   const page = await mia.open("/c/1");
-  await page.route("**/api/v1/message.list", (route) => (route.request().postDataJSON().thread === 1 ? route.fulfill({ status: 500 }) : route.continue()));
+  await page.route("**/api/v1/message.list", (route) => (route.request().postDataJSON().thread_id === 1 ? route.fulfill({ status: 500 }) : route.continue()));
   await line(page, "A question").click();
   await expect(pane(page).getByRole("heading", { name: "Can’t load this thread" })).toBeVisible();
   await page.unrouteAll();
@@ -178,7 +178,7 @@ test("E2-09 phone thread @webkit", async ({ server }) => {
   await field(his).fill("on the phone");
   await pane(his).getByRole("button", { name: "Send to thread" }).tap();
   await expect(inPane(his)).toHaveText(["number 30", "a reply", "on the phone"]);
-  await expect.poll(async () => (await mia.api("message.list", { channel: 1, thread: 30 })).count).toBe(2);
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1, thread_id: 30 })).count).toBe(2);
   await pane(his).getByRole("button", { name: "Back to #general" }).tap();
   await expect(pane(his)).toHaveCount(0);
   await expect(line(his, "number 30")).toHaveAccessibleName(/^2 replies/);
@@ -333,12 +333,12 @@ test("who is not in the channel can read a thread, and join to answer", async ({
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const { id: channel } = await mia.api("channel.create", { name: "plans" });
   const { id } = await mia.api("message.send", { channel, text: "A plan" });
-  await mia.api("message.send", { channel, text: "A better one", thread: id });
+  await mia.api("message.send", { channel, text: "A better one", thread_id: id });
   const his = await ben.open(`/c/${channel}`), aside = his.getByRole("complementary", { name: "Thread in #plans" });
   await line(his, "A plan").click();
   await expect(aside.getByText("A better one")).toBeVisible();
   // No event tells him of this one, and joining does.
-  await mia.api("message.send", { channel, text: "The best one", thread: id });
+  await mia.api("message.send", { channel, text: "The best one", thread_id: id });
   await expect(aside.getByRole("textbox")).toHaveCount(0);
   // Beside the button of the channel it says what it is for, and is not a second primary one. Where it is alone it is that.
   const joins = aside.getByRole("button", { name: "Join channel to reply" }), look = () => joins.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -362,7 +362,7 @@ test("a thread in a direct message, with reactions and the profile of who answer
   const { id } = await mia.api("message.send", { channel, text: "Coffee?" });
   const hers = await mia.open(`/c/${channel}`), aside = hers.getByRole("complementary", { name: "Thread in Ben Okafor" });
   // Each reply is for the other one, as everything here is.
-  await ben.api("message.send", { channel, text: "Gladly", thread: id });
+  await ben.api("message.send", { channel, text: "Gladly", thread_id: id });
   await line(hers, "Coffee?").click();
   await expect(aside.locator("[data-slot=message-text]")).toHaveText(["Coffee?", "Gladly"]);
 

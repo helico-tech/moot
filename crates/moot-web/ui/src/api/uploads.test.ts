@@ -14,8 +14,8 @@ beforeEach(() => {
   deleted = [];
   sent = [];
   vi.stubGlobal("fetch", (url: string, { body }: { body: string }) => {
-    const { file_id, unsent } = JSON.parse(body) as { file_id: number; unsent?: boolean };
-    if (url.endsWith("/file.delete") && !(unsent && sent.includes(file_id))) deleted.push(file_id);
+    const { file_id, only_unsent } = JSON.parse(body) as { file_id: number; only_unsent?: boolean };
+    if (url.endsWith("/file.delete") && !(only_unsent && sent.includes(file_id))) deleted.push(file_id);
     return Promise.resolve(Response.json({}));
   });
   vi.stubGlobal("XMLHttpRequest", class {
@@ -31,7 +31,7 @@ beforeEach(() => {
       this.one = {
         name, stopped: false,
         part: (loaded) => this.upload.onprogress?.({ loaded, total: 1 }),
-        answer: () => this.end(200, { id: ++ids, name, url: `/files/${ids}/${name}` }),
+        answer: () => this.end(200, { id: ++ids, name, url: `/test/files/${ids}/${name}` }),
         refuse: (status) => this.end(status, { error: { code: "unavailable", message: "No." } }),
         lose: () => this.onerror(),
       };

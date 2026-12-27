@@ -17,11 +17,12 @@ pub struct NewFile {
     pub shown: Option<(u16, u16)>,
 }
 
-/// A `File` in JSON, but for its `url`: see [`with_url`]. A macro, so that it can stand in a constant.
+/// A `File` in JSON. In the place of its `url` stands the address of the workspace: see [`with_url`]. A macro, so that it can stand in a constant.
 macro_rules! file_json {
     () => {
         "json_object('id', f.id, 'user_id', f.user_id, 'message_id', f.message_id, 'name', f.name,
-    'type', f.type, 'size', f.size, 'width', f.width, 'height', f.height, 'url', '', 'created_at', f.created_at)"
+    'type', f.type, 'size', f.size, 'width', f.width, 'height', f.height,
+    'url', (SELECT address FROM workspace), 'created_at', f.created_at)"
     };
 }
 pub(super) use file_json;
@@ -31,12 +32,12 @@ const FILE: &str = file_json!();
 const AVATAR: &str = "EXISTS (SELECT 1 FROM users WHERE avatar_file_id = f.id)";
 
 pub(super) fn with_url(file: File) -> File {
-    File { url: file_url(file.id, &file.name), ..file }
+    File { url: file_url(&file.url, file.id, &file.name), ..file }
 }
 
-/// From the address of the workspace.
-pub(super) fn file_url(id: i64, name: &str) -> String {
-    format!("/files/{id}/{}", text::percent_encoded(name))
+/// From the root of the server. `address` is that of the workspace.
+pub(super) fn file_url(address: &str, id: i64, name: &str) -> String {
+    format!("/{address}/files/{id}/{}", text::percent_encoded(name))
 }
 
 fn file_of(r: &Row) -> rusqlite::Result<File> {

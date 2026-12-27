@@ -399,7 +399,7 @@ mod tests {
             size: 1,
             width: None,
             height: None,
-            url: "/files/1/x".into(),
+            url: "/harbour-bikes/files/1/x".into(),
             created_at: Time(0),
         };
         let message = |text: &str, files: &[&str]| Message {
@@ -417,8 +417,8 @@ mod tests {
             reply_user_ids: Vec::new(),
             files: files.iter().map(|name| file(name)).collect(),
             reactions: Vec::new(),
-            mentions: Vec::new(),
-            notifies: Vec::new(),
+            named_user_ids: Vec::new(),
+            for_user_ids: Vec::new(),
         };
         for (text, files, shown) in [
             ("", &["plan.pdf"][..], "Sent plan.pdf"),

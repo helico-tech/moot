@@ -134,8 +134,8 @@ test("E0-03 sign in and out", async ({ page, context, server, expectErrors }) =>
 
 test("E0-05 a deep link when signed out", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), { workspace } = await mia.api("client.boot", {});
-  const { id } = await mia.api("message.send", { channel: workspace.general_id, text: "Here it is" }); // one that is gone would leave the address
-  const link = server.at(`/c/${workspace.general_id}?m=${id}#here`);
+  const { id } = await mia.api("message.send", { channel: workspace.general_channel_id, text: "Here it is" }); // one that is gone would leave the address
+  const link = server.at(`/c/${workspace.general_channel_id}?m=${id}#here`);
   await passkeys(page, mia);
   expectErrors(/401/);
   await page.goto(link);
@@ -151,7 +151,7 @@ test("E0-05 a deep link when signed out", async ({ page, server, expectErrors })
 test("the address of a file when signed out leads to the sign-in page, and from there to the file", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), png = picture("rack.png", 60, 40);
   const shown = await mia.upload(png.name, png.mimeType, new Uint8Array(png.buffer)), saved = await mia.upload("parts.zip", "application/zip", "PK");
-  await mia.api("message.send", { channel: 1, files: [shown.id, saved.id] });
+  await mia.api("message.send", { channel: 1, file_ids: [shown.id, saved.id] });
   await passkeys(page, mia);
   expectErrors(/401/, /frame is sandboxed/);
   expect((await page.goto(server.at(shown.url)))!.status()).toBe(401);

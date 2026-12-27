@@ -48,7 +48,7 @@ const LONG = "The way to the fair: https://maps.example.com/route?from=harbour-b
 let ids = 0;
 const of = (text: string, minutes = 0, more: Partial<Unsent> = {}): Unsent => ({
   id: ++ids, channel_id: 1, user_id: 1, text, nonce: `${ids}`, created_at: NINE + minutes * MINUTE, edited_at: null, deleted_at: null,
-  thread_id: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [], ...more,
+  thread_id: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], named_user_ids: [], for_user_ids: [], files: [], ...more,
 });
 
 const PEOPLE = new Map([pictured, tom, priya, jonas, lucia, omar, maximiliane, bot].map((user) => [user.id, user]));
@@ -57,7 +57,7 @@ const by = (emoji: string, ...user_ids: number[]) => ({ emoji, user_ids }), all 
 const REACTIONS: Row[] = [
   { message: of("First order for the rack.", 0, { reactions: [by("🎉", tom.id)] }), author: tom },
   { message: of("One of them is yours, and one is long.", 0, { reactions: [by("🎉", ...all), by("👀", priya.id, jonas.id), by("все-за-это", tom.id)] }), author: priya },
-  { message: of("@mia as many as there can be.", 0, { mentions: [1], reactions: [..."👍😂🎉👀✅🙏💐🚲🍀💪🦆👏👋😢🔥🌧🥐🍲🚀☕"].map((emoji, i) => by(emoji, ...all.slice(i % 4, (i % 4) + 1 + (i % 3)))) }), author: jonas, forYou: true },
+  { message: of("@mia as many as there can be.", 0, { named_user_ids: [1], reactions: [..."👍😂🎉👀✅🙏💐🚲🍀💪🦆👏👋😢🔥🌧🥐🍲🚀☕"].map((emoji, i) => by(emoji, ...all.slice(i % 4, (i % 4) + 1 + (i % 3)))) }), author: jonas, forYou: true },
 ];
 
 /** Drawn here, for the kit has no server. A `url` of nothing does not load, and no film or sound does. */

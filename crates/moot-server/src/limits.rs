@@ -82,7 +82,7 @@ impl Limits {
             | "invite.use_provider"
             | "invite.join" => (Key::Link(from), LINK),
             "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
-            "search.messages" if let Some(caller) = caller => (Key::Searcher(caller.workspace, caller.id), SEARCHES),
+            "message.search" if let Some(caller) = caller => (Key::Searcher(caller.workspace, caller.id), SEARCHES),
             UPLOAD if let Some(caller) = caller => (Key::Uploader(caller.workspace, caller.id), FILES),
             _ => {
                 let whose = match (account, caller) {

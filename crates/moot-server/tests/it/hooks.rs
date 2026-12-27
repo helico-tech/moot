@@ -25,7 +25,7 @@ const NOTHING: &str = "There is nothing here.";
 pub async fn incoming(client: &Client, channel: Value) -> (String, i64) {
     let input = json!({"kind": "incoming", "name": "Deploys", "channel": channel});
     let made = client.call("webhook.create", input).await;
-    let path = made["url"].as_str().unwrap().splitn(4, '/').nth(3).unwrap();
+    let path = made["post_url"].as_str().unwrap().splitn(4, '/').nth(3).unwrap();
     (format!("/{path}"), made["webhook"]["user_id"].as_i64().unwrap())
 }
 

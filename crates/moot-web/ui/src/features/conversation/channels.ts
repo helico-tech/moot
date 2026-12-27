@@ -1,6 +1,7 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { call, type Schema, words } from "@/api/client";
 import { BOOT, type Boot, CHANNELS, putChannel } from "@/api/events";
+import type { Level } from "@/api/notify";
 import { useBoot } from "@/app/boot";
 import { toast } from "@/components/ui/toast";
 import { keep, kept } from "@/lib/kept";
@@ -29,7 +30,7 @@ export const presenceOf = ({ id, kind, deactivated_at }: Person, { active_user_i
   kind === "bot" || deactivated_at !== null ? undefined : active_user_ids.includes(id) ? "active" : "away";
 
 /** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". */
-export const nameOf = (channel: Channel, boot: Boot) => (channel.kind === "dm" ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
+export const nameOf = (channel: Channel, boot: Boot) => (channel.name === null ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
 
 /** Whether you can write there. Not in an archived channel, and not in a direct message where whoever else was in it is deactivated. */
 export const takesText = (channel: Channel, boot: Pick<Boot, "me" | "users">) =>
@@ -45,8 +46,11 @@ export const directs = ({ channels, me }: Boot, open?: string) => channels
 /** All of the sidebar, from top to bottom. */
 export const conversations = (boot: Boot, open?: string) => [...listed(boot), ...directs(boot, open)];
 
-/** What you hear of it: its own level, or else yours. */
-export const levelOf = ({ me }: Channel, boot: Boot) => me?.notify ?? boot.me.notify;
+const LEVELS: Record<Level, true> = { all: true, mentions: true, none: true }, isLevel = (one: string): one is Level => Object.hasOwn(LEVELS, one);
+/** What you hear of everything without a level of its own. */
+export const myLevel = ({ notify }: Boot["me"]) => (isLevel(notify) ? notify : "mentions");
+/** What you hear of it: its own level, or else yours. One that this version does not know counts as none of its own. */
+export const levelOf = ({ me }: Channel, boot: Boot) => (me && isLevel(me.notify) ? me.notify : myLevel(boot.me));
 
 /** How its row in the sidebar stands. One of which you hear nothing never says that something is new, though the server counts it. */
 export const stateOf = (channel: Channel, boot: Boot) => (levelOf(channel, boot) === "none" ? "quiet" : channel.me!.unread_count > 0 ? "unread" : "read");
@@ -75,7 +79,7 @@ export function useChannelsWith(known: Channel[], enabled: boolean) {
   const { data, isFetching, error, refetch } = useQuery({
     queryKey: CHANNELS,
     // shortcut: the first 1000 channels, get the next page when a workspace has more than that
-    queryFn: async ({ signal }) => (await call("channel.list", { archived: true, limit: 1000 }, signal)).items.filter(({ kind }) => kind === "public"),
+    queryFn: async ({ signal }) => (await call("channel.list", { include_archived: true, limit: 1000 }, signal)).items.filter(({ kind }) => kind === "public"),
     enabled,
   });
   // Of yours the events know more. Of the others they do not say who comes and goes: there the list does.
@@ -99,7 +103,7 @@ export async function join(qc: QueryClient, channel: Channel) {
     const now = qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel.id);
     putChannel(qc, { ...channel, ...now, member_count, me });
   };
-  place(channel.member_count + 1, { channel_id: channel.id, last_read_id: read, notify: null, unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to: read });
+  place(channel.member_count + 1, { channel_id: channel.id, last_read_id: read, notify: "default", unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to: read });
   try {
     putChannel(qc, await call("channel.join", { channel: channel.id }));
   } catch (error) {
@@ -119,5 +123,5 @@ export const setLast = (id: number) => keep("last", String(id));
 /** Where `/` leads: the conversation that was open last in this browser, or else `#general`, or else the first one. */
 export function lastConversation(boot: Boot) {
   const last = kept("last"), mine = boot.channels.filter(({ me }) => me);
-  return (mine.find(({ id }) => String(id) === last) ?? mine.find(({ id }) => id === boot.workspace.general_id) ?? listed(boot)[0])?.id;
+  return (mine.find(({ id }) => String(id) === last) ?? mine.find(({ id }) => id === boot.workspace.general_channel_id) ?? listed(boot)[0])?.id;
 }

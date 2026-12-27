@@ -150,7 +150,7 @@ mod update {
         let name_there = there.call("client.boot", nothing()).await["me"]["user"]["name"].clone();
 
         let picture = ada.upload("me.png", "image/png", b"\x89PNG\r\n\x1a\n").await;
-        let input = json!({"name": " Ada  Lovelace ", "status": "At the\nworkshop", "avatar": picture});
+        let input = json!({"name": " Ada  Lovelace ", "status": "At the\nworkshop", "avatar_id": picture});
         let me = ada.call("user.update", input).await;
         let mut expected = ada.call("client.boot", nothing()).await["me"].clone();
         assert_eq!(me, expected);
@@ -159,7 +159,7 @@ mod update {
             [
                 &json!("Ada Lovelace"),
                 &json!("At the workshop"),
-                &json!(format!("/files/{picture}/me.png")),
+                &json!(format!("/test/files/{picture}/me.png")),
                 &json!("mentions")
             ]
         );
@@ -318,7 +318,7 @@ mod update {
             (json!({"handle": "ada"}), "Change your handle in your account.", "handle"),
             (json!({"handle": "a b"}), "Use letters, numbers, dots, dashes and underscores.", "handle"),
             (
-                json!({"avatar": 1, "remove_avatar": true}),
+                json!({"avatar_id": 1, "remove_avatar": true}),
                 "Give a picture, or take it away. Not both.",
                 "remove_avatar",
             ),
@@ -340,7 +340,9 @@ mod update {
                 assert_eq!(e.field.as_deref(), Some("handle"));
             }
         }
-        for input in [json!({"notify": "some"}), json!({"role": "owner"}), json!({"avatar": "1"}), json!({"name": 1})] {
+        for input in
+            [json!({"notify": "some"}), json!({"role": "owner"}), json!({"avatar_id": "1"}), json!({"name": 1})]
+        {
             let e = ada.fails("user.update", input).await;
             assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
         }
@@ -518,7 +520,7 @@ mod deactivate {
         assert_eq!((&told[0]["data"]["user"], told[0]["seq"].as_i64()), (&user, Some(place + 1)));
 
         is(ben.fails("client.boot", nothing()).await, 404, NO_WORKSPACE);
-        assert_eq!(ben.call("account.show", nothing()).await["workspaces"]["count"], 0);
+        assert_eq!(ben.call("account.show", nothing()).await["workspaces"].as_array().unwrap().len(), 0);
         for client in [&token, &his] {
             is(client.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
         }
@@ -624,7 +626,7 @@ mod reactivate {
         let boot = ben.call("client.boot", nothing()).await;
         assert_eq!((&boot["me"]["user"], &user["role"]), (&user, &json!("admin")));
         assert_eq!(boot["channels"][0]["member_count"], 3);
-        assert_eq!(ben.call("account.show", nothing()).await["workspaces"]["count"], 1);
+        assert_eq!(ben.call("account.show", nothing()).await["workspaces"].as_array().unwrap().len(), 1);
         is(token.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
 
         // Once more: nothing happens.

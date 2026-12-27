@@ -1,4 +1,4 @@
-use moot_api::{ApiError, ErrorCode, Nothing, ToProvider, UseProvider};
+use moot_api::{ApiError, Done, ErrorCode, Nothing, ToProvider, UseProvider};
 
 use super::Cx;
 use super::passkey::{here, only_here};
@@ -31,21 +31,21 @@ pub async fn again(server: &Server, cx: &Cx, input: UseProvider) -> Result<ToPro
     }
 }
 
-pub async fn disconnect(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, ApiError> {
+pub async fn disconnect(server: &Server, cx: &Cx, _: Nothing) -> Result<Done, ApiError> {
     provider::of(server)?;
     let me = auth::fresh(server, cx).await?.clone();
     let (here, now) = (here(cx), server.clock.now());
     let gone = server.accounts.write(move |tx, out| {
         still_there(tx, &me, now)?;
         if store::connected_to(tx, me.id)?.is_none() {
-            return Ok(Nothing {});
+            return Ok(Done {});
         }
         if !store::passkeys(tx, &me, here.as_deref())?.iter().any(|one| one.works_here) {
             return Err(ApiError::new(ErrorCode::Conflict, "Make a passkey first.").into());
         }
         store::disconnect_from_provider(tx, me.id)?;
         only_here(tx, out, &me)?;
-        Ok(Nothing {})
+        Ok(Done {})
     });
     Ok(gone.await?)
 }

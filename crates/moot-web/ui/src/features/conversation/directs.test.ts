@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Boot } from "@/api/events";
 import { type Channel, conversations, directs, forYou, nameOf, nextUnread, stateOf } from "./channels";
 
-const place = (mention_count = 0) => ({ channel_id: 1, last_read_id: 0, notify: null, unread_count: mention_count, mention_count, unread_thread_ids: [], counted_to: 0 });
+const place = (mention_count = 0) => ({ channel_id: 1, last_read_id: 0, notify: "default", unread_count: mention_count, mention_count, unread_thread_ids: [], counted_to: 0 });
 const dm = (id: number, member_ids: number[], more: Partial<Channel> = {}): Channel => ({
   id, kind: "dm", name: null, topic: "", created_by: 1, created_at: id, archived_at: null, member_count: member_ids.length, member_ids, last_message_id: null, last_message_at: null, me: place(), ...more,
 });
@@ -23,8 +23,8 @@ test("they stand by their newest message, and an empty one only for who made it"
 });
 
 test("one of which I hear nothing says nothing, and its own level comes before mine", () => {
-  const at = (id: number, notify: "all" | "mentions" | "none" | null) => dm(id, [1, 2], { last_message_id: 10 - id, last_message_at: 10 - id, me: { ...place(id), notify } });
-  const all = [at(1, null), at(2, "none"), at(3, "all")], mine = boot(...all), quiet = { ...mine, me: { ...mine.me, notify: "none" as const } };
+  const at = (id: number, notify: "all" | "mentions" | "none" | "default") => dm(id, [1, 2], { last_message_id: 10 - id, last_message_at: 10 - id, me: { ...place(id), notify } });
+  const all = [at(1, "default"), at(2, "none"), at(3, "all")], mine = boot(...all), quiet = { ...mine, me: { ...mine.me, notify: "none" as const } };
   expect(all.map((one) => stateOf(one, mine))).toEqual(["unread", "quiet", "unread"]);
   expect(all.map((one) => stateOf(one, quiet))).toEqual(["quiet", "quiet", "unread"]);
   expect([forYou(mine), forYou(quiet)]).toEqual([4, 3]);

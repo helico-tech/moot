@@ -10,7 +10,7 @@ const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
 });
 const place = (channel_id: number, counted_to = 0): Schema<"Membership"> => ({
-  channel_id, last_read_id: counted_to, notify: null, unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to,
+  channel_id, last_read_id: counted_to, notify: "default", unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to,
 });
 /** As in an event: without `me`. */
 const channel = (id: number, name: string, member_count = 1): Schema<"Channel"> => ({
@@ -20,9 +20,8 @@ const direct = (id: number, member_ids: number[]): Schema<"Channel"> => ({ ...ch
 
 const mia = user(1, "Mia"), ben = user(2, "Ben");
 const start: Boot = {
-  workspace_id: 1,
   me: { user: mia, notify: "mentions" },
-  workspace: { name: "Test", general_id: 1, created_at: 1 },
+  workspace: { name: "Test", id: 1, address: "test", general_channel_id: 1, created_at: 1 },
   users: [mia],
   channels: [{ ...channel(1, "general"), me: place(1, 5) }],
   active_user_ids: [], seq: 5, version: "1.0.0", max_message: 8000, max_upload: 1,
@@ -37,8 +36,8 @@ function after(...events: Event[]) {
 }
 
 const workspace = { ...start.workspace, name: "Harbour Bikes" };
-const joined = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.joined", data: { channel, user_id, by_id: user_id } });
-const left = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.left", data: { channel, user_id, by_id: user_id } });
+const joined = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.joined", data: { channel, user_id, by_user_id: user_id } });
+const left = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.left", data: { channel, user_id, by_user_id: user_id } });
 const changed = (type: "channel.updated" | "channel.archived" | "channel.unarchived", channel: Schema<"Channel">): Event => ({ seq: 6, at: 1, type, data: { channel } });
 const read = (membership: Schema<"Membership">): Event => ({ seq: 7, at: 1, type: "read.updated", data: { membership } });
 
@@ -244,19 +243,19 @@ test("tries come further apart, and never all at the same time", () => {
 
 const said = (id: number, more: Partial<Schema<"Message">> = {}): Schema<"Message"> => ({
   id, channel_id: 1, user_id: 2, text: `number ${id}`, thread_id: null, nonce: null, created_at: id, edited_at: null, deleted_at: null,
-  reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [], ...more,
+  reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], named_user_ids: [], for_user_ids: [], files: [], ...more,
 });
 const created = (message: Schema<"Message">): Event => ({ seq: 100 + message.id, at: 1, type: "message.created", data: { message, thread: null } });
 const mine = ({ boot }: { boot: Boot }) => boot.channels[0]!.me!;
 
 test.each<[string, Partial<Schema<"Message">>, Partial<Schema<"Membership">>]>([
   ["by somebody else", {}, { unread_count: 1 }],
-  ["for me", { notifies: [1] }, { unread_count: 1, mention_count: 1 }],
-  ["for somebody else", { notifies: [2] }, { unread_count: 1 }],
-  ["of my own", { user_id: 1, notifies: [1] }, {}],
-  ["that is deleted by now", { deleted_at: 9, notifies: [1] }, {}],
+  ["for me", { for_user_ids: [1] }, { unread_count: 1, mention_count: 1 }],
+  ["for somebody else", { for_user_ids: [2] }, { unread_count: 1 }],
+  ["of my own", { user_id: 1, for_user_ids: [1] }, {}],
+  ["that is deleted by now", { deleted_at: 9, for_user_ids: [1] }, {}],
   ["in a thread", { thread_id: 3 }, {}],
-  ["in a thread, for me", { thread_id: 3, notifies: [1] }, { mention_count: 1, unread_thread_ids: [3] }],
+  ["in a thread, for me", { thread_id: 3, for_user_ids: [1] }, { mention_count: 1, unread_thread_ids: [3] }],
 ])("a message %s counts once, whether its event or an answer that has counted it comes first", (_, more, counts) => {
   const event = created(said(6, more)), now = { ...place(1, 5), counted_to: 6, ...counts };
   expect(mine(after(event))).toEqual(now);
@@ -266,7 +265,7 @@ test.each<[string, Partial<Schema<"Message">>, Partial<Schema<"Membership">>]>([
 });
 
 test("both counts stop at 100, and a thread is named once", () => {
-  const all = Array.from({ length: 120 }, (_, n) => created(said(6 + n, { thread_id: n % 2 ? 3 : null, notifies: [1] })));
+  const all = Array.from({ length: 120 }, (_, n) => created(said(6 + n, { thread_id: n % 2 ? 3 : null, for_user_ids: [1] })));
   expect(mine(after(...all))).toEqual({ ...place(1, 5), counted_to: 125, unread_count: 60, mention_count: 100, unread_thread_ids: [3] });
   expect(mine(after(...Array.from({ length: 120 }, (_, n) => created(said(6 + n)))))).toEqual({ ...place(1, 5), counted_to: 125, unread_count: 100 });
 });

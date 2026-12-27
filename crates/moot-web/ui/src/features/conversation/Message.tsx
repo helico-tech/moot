@@ -133,7 +133,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || ((text !== "" || edited_at !== null || message.files.length === 0) && <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>)}
+          : editor || ((text !== "" || edited_at !== null || message.files.length === 0) && <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.named_user_ids : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>)}
         {!gone && filing && message.files.length > 0 && <Reach value={inside}><Files message={message} live={live} {...filing} /></Reach>}
         {!gone && reacting && message.reactions.length > 0 && <Reach value={inside}><Reactions message={message} whose={whose} adds={does && writes} {...reacting} /></Reach>}
         <Reach value={inside}>{children}</Reach>

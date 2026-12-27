@@ -64,24 +64,24 @@ fn rule(id: &str) -> Rule {
         }
         "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
-        "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
+        "passkey.update" | "passkey.delete" => Rule::AccountWith("You have no such passkey."),
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
-        "auth.logout" | "auth.sessions" | "account.show" | "account.update" => Rule::Account,
+        "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" | "push.subscribe" | "token.create" => Rule::WithASession,
         "token.list" | "token.revoke" => Rule::OwnToken,
         // Themselves: who may change whom is in `ops/user.rs`.
         "user.update" => Rule::SignedIn,
         "client.boot" | "event.list" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
-        | "search.messages" | "push.key"
+        | "message.search" | "push.key"
         // Of one that is not theirs it says the same, and changes nothing: `ops/push.rs`.
         | "push.unsubscribe" => Rule::SignedIn,
         "presence.set" => Rule::Person,
         "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
         "user.set_role" | "webhook.create" => Rule::AdminWithASession,
         "webhook.list" | "webhook.delete" => Rule::Admin,
-        "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
+        "channel.show" | "channel.list_members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
         | "message.react" | "message.unreact" | "typing.start" => Rule::InChannel,
@@ -141,7 +141,7 @@ async fn every_operation_lets_in_who_may_call_it() {
             let (mut messages, mut files) = (Vec::new(), Vec::new());
             for channel in [public, secret].into_iter().filter(|_| of_file) {
                 let id = author.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
-                author.call("message.send", json!({"channel": channel, "files": [id]})).await;
+                author.call("message.send", json!({"channel": channel, "file_ids": [id]})).await;
                 files.push((channel, id));
             }
             for channel in [public, secret].into_iter().filter(|_| of_message) {
@@ -379,13 +379,12 @@ async fn a_private_channel_leaves_no_trace() {
     ada.call("channel.update", json!({"channel": id, "name": "merger", "topic": "Still nobody"})).await;
     ada.call("typing.start", json!({"channel": id})).await;
     let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.7 nobody").await;
-    let input = json!({"channel": id, "text": "Nobody hears this", "files": [file]});
+    let input = json!({"channel": id, "text": "Nobody hears this", "file_ids": [file]});
     let said = ada.call("message.send", input).await["id"].clone();
     ada.call("channel.add_member", json!({"channel": id, "user": dan.id})).await;
     assert_eq!(download(&dan, file).await.0, 200);
     ada.call("channel.remove_member", json!({"channel": id, "user": dan.id})).await;
-    let input =
-        json!({"channel": id, "text": "Nor this", "files": [ada.upload("nobody.txt", "text/plain", b"nobody").await]});
+    let input = json!({"channel": id, "text": "Nor this", "file_ids": [ada.upload("nobody.txt", "text/plain", b"nobody").await]});
     let second = ada.call("message.send", input).await;
     ada.call("file.delete", json!({"file_id": second["files"][0]["id"]})).await;
     ada.call("channel.archive", json!({"channel": id})).await;
@@ -413,12 +412,12 @@ async fn a_private_channel_leaves_no_trace() {
             assert_eq!((hidden.0, &hidden), (404, &download(client, 999).await), "it says that the file exists");
             let none = client.fails("file.show", json!({"file_id": 999})).await;
             assert_eq!(client.fails("file.show", json!({"file_id": file})).await, none);
-            assert_eq!(client.call("search.messages", json!({"query": "nobody hears"})).await["count"], 0);
+            assert_eq!(client.call("message.search", json!({"query": "nobody hears"})).await["count"], 0);
         }
     }
     assert_eq!(download(&s.nobody(), file).await.0, 401);
     assert_eq!(download(&ada, file).await.0, 200);
-    assert_eq!(ada.call("search.messages", json!({"query": "nobody hears"})).await["items"][0]["id"], said);
+    assert_eq!(ada.call("message.search", json!({"query": "nobody hears"})).await["items"][0]["id"], said);
 
     // And when she has left it, it is gone for her too: nobody can reach it any more.
     ada.call("channel.leave", json!({"channel": id})).await;
@@ -430,9 +429,9 @@ async fn a_private_channel_leaves_no_trace() {
     }
     let gone = ada.fails("message.show", json!({"message_id": said})).await;
     assert_eq!(gone, ada.fails("message.show", json!({"message_id": 999})).await);
-    assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
+    assert_eq!(ada.call("channel.list", json!({"include_archived": true})).await["count"], 1);
     assert_eq!(download(&ada, file).await.0, 404);
-    assert_eq!(ada.call("search.messages", json!({"query": "nobody hears"})).await["count"], 0);
+    assert_eq!(ada.call("message.search", json!({"query": "nobody hears"})).await["count"], 0);
 }
 
 /// Who was deactivated gets no file and brings none: the two routes outside the table ask who it is by themselves.
@@ -441,7 +440,7 @@ async fn the_files_are_closed_to_who_has_gone() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
     let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.4").await;
-    ada.call("message.send", json!({"channel": "general", "files": [file]})).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [file]})).await;
     assert_eq!(download(&s.member("ben").await, file).await.0, 200);
     let gus = s.gone("gus").await;
     let rows = async || s.ask("SELECT json(count(*)) FROM files").await;
@@ -502,16 +501,16 @@ async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], sai
         assert_eq!(json!(live.up_to_now().await), json!([]));
         let missed = outsider.events_since(0).await.until(|e| e["type"] == "ping").await;
         let boot = outsider.call("client.boot", nothing()).await;
-        let list = outsider.call("channel.list", json!({"archived": true})).await;
+        let list = outsider.call("channel.list", json!({"include_archived": true})).await;
         let mut answers = vec![json!(missed), boot, list];
         // What was said there is not found either, and one cannot look only there.
-        let search = async |input: Value| outsider.fails("search.messages", input).await;
+        let search = async |input: Value| outsider.fails("message.search", input).await;
         let none = search(json!({"query": "nobody", "channel": 999})).await;
         for channel in names {
             assert_eq!(search(json!({"query": "nobody", "channel": channel})).await, none);
         }
         for word in words {
-            let found = outsider.call("search.messages", json!({"query": word})).await;
+            let found = outsider.call("message.search", json!({"query": word})).await;
             assert_eq!(found["items"], json!([]), "a search finds {word}");
         }
         // Every tool that an agent has: the same words about it as about one that never was.

@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{Channel, Membership, Message, Notify, ThreadState, Time, User, Workspace};
 
@@ -15,12 +15,32 @@ pub struct Event {
     pub body: EventBody,
 }
 
+/// An event of a type that is not in this document: pass over it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct OtherEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
+    pub r#type: String,
+    pub at: Time,
+    pub data: Map<String, Value>,
+}
+
+// For the document only. Not `///`: it would stand there.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[schemars(inline)]
+#[expect(dead_code, reason = "nothing goes through it")]
+enum AnyEvent {
+    Event(Box<Event>),
+    Other(OtherEvent),
+}
+
 /// Some of the stored events, oldest first.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventPage {
     // So it never goes through `Event`.
-    /// Each as it was stored, also by an older version: it can have a type or fields that are not in this list
-    #[schemars(with = "Vec<Event>")]
+    /// Each as it was stored. One from before an upgrade can lack a field that came later.
+    #[schemars(with = "Vec<AnyEvent>")]
     pub items: Vec<Value>,
     pub count: u32,
     pub limit: u32,
@@ -65,12 +85,12 @@ pub enum EventBody {
     ChannelArchived { channel: Channel },
     #[serde(rename = "channel.unarchived")]
     ChannelUnarchived { channel: Channel },
-    /// `by_id` is who did it: the person who joined, or who added them.
+    /// `by_user_id` is who did it: the person who joined, or who added them.
     #[serde(rename = "member.joined")]
-    MemberJoined { channel: Channel, user_id: i64, by_id: i64 },
-    /// `by_id` is who did it: the person who left, or who took them out.
+    MemberJoined { channel: Channel, user_id: i64, by_user_id: i64 },
+    /// `by_user_id` is who did it: the person who left, or who took them out.
     #[serde(rename = "member.left")]
-    MemberLeft { channel: Channel, user_id: i64, by_id: i64 },
+    MemberLeft { channel: Channel, user_id: i64, by_user_id: i64 },
     /// Your own place in a channel.
     #[serde(rename = "read.updated")]
     ReadUpdated { membership: Membership },

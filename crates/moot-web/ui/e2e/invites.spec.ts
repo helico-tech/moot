@@ -477,7 +477,7 @@ test.describe("with the demo team", () => {
     await mia.api("token.create", { name: "deploys", user: "stock-bot" });
     await check(page, "token.list", "/settings/bots", "main", "button:text('New bot'), [data-slot=avatar], li [title], button:text('New token')");
     await check(page, "webhook.list", "/settings/webhooks", "main", "button:text('New webhook'), h2, li :is([data-slot=avatar], [title])");
-    await check(page, "channel.members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");
+    await check(page, "channel.list_members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");
     await check(nobody, "invite.show", url, "main", "h1, h1 + p, label, [data-slot=input], [data-slot=field] p, form > p, button[type=submit]");
     expect(mia.watch.take()).toEqual([]);
     await mia.close();

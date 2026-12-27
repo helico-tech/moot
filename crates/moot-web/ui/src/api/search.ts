@@ -2,9 +2,9 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { Output, Schema } from "./client";
 
 /** Where the cache keeps what a search found, with what was looked for behind it. */
-export const SEARCH = ["search.messages"] as const;
+export const SEARCH = ["message.search"] as const;
 
-export type Found = InfiniteData<Output<"search.messages">, string | undefined>;
+export type Found = InfiniteData<Output<"message.search">, string | undefined>;
 
 /** An edit or a delete, in what was found too: a page of results can stay open for long, and one comes back to it. */
 export const patchFound = (qc: QueryClient, message: Schema<"Message">) =>

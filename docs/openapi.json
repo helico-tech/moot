@@ -377,7 +377,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -400,9 +400,9 @@
         ]
       }
     },
-    "/api/v1/auth.sessions": {
+    "/api/v1/auth.list_sessions": {
       "post": {
-        "operationId": "auth.sessions",
+        "operationId": "auth.list_sessions",
         "summary": "Where you are signed in.",
         "tags": [
           "auth"
@@ -469,7 +469,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -860,9 +860,9 @@
         ]
       }
     },
-    "/api/v1/passkey.rename": {
+    "/api/v1/passkey.update": {
       "post": {
-        "operationId": "passkey.rename",
+        "operationId": "passkey.update",
         "summary": "Gives a passkey another name.",
         "tags": [
           "passkey"
@@ -872,7 +872,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RenamePasskey"
+                "$ref": "#/components/schemas/UpdatePasskey"
               }
             }
           }
@@ -906,9 +906,9 @@
         ]
       }
     },
-    "/api/v1/passkey.remove": {
+    "/api/v1/passkey.delete": {
       "post": {
-        "operationId": "passkey.remove",
+        "operationId": "passkey.delete",
         "summary": "Takes a passkey away, and signs out everywhere but here. One that works here is always left.",
         "tags": [
           "passkey"
@@ -918,7 +918,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RemovePasskey"
+                "$ref": "#/components/schemas/DeletePasskey"
               }
             }
           }
@@ -929,7 +929,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -1067,7 +1067,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -1827,7 +1827,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -2235,7 +2235,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -2253,7 +2253,7 @@
         }
       }
     },
-    "/{workspace}/api/v1/channel.members": {
+    "/{workspace}/api/v1/channel.list_members": {
       "parameters": [
         {
           "name": "workspace",
@@ -2265,7 +2265,7 @@
         }
       ],
       "post": {
-        "operationId": "channel.members",
+        "operationId": "channel.list_members",
         "summary": "Who is in a channel.",
         "tags": [
           "channel"
@@ -2388,7 +2388,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -2796,7 +2796,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -2916,7 +2916,7 @@
         }
       }
     },
-    "/{workspace}/api/v1/search.messages": {
+    "/{workspace}/api/v1/message.search": {
       "parameters": [
         {
           "name": "workspace",
@@ -2928,10 +2928,10 @@
         }
       ],
       "post": {
-        "operationId": "search.messages",
+        "operationId": "message.search",
         "summary": "Finds messages by their words, the newest first, in every channel that you can read.",
         "tags": [
-          "search"
+          "message"
         ],
         "requestBody": {
           "required": true,
@@ -3051,7 +3051,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3102,7 +3102,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3153,7 +3153,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3255,7 +3255,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3306,7 +3306,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3459,7 +3459,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3871,7 +3871,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Nothing"
+                  "$ref": "#/components/schemas/Done"
                 }
               }
             }
@@ -3895,7 +3895,7 @@
       "Nothing": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An input or an output without fields."
+        "description": "An input without fields."
       },
       "StartSetup": {
         "type": "object",
@@ -4039,13 +4039,12 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "account_id": {
+          "account": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int64",
-            "description": "Whom it signs in. Without it: you"
+            "description": "Whom it signs in: their handle, and never an id. Without it: you"
           }
         }
       },
@@ -4073,21 +4072,20 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "account_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Who it is, from the list"
+          "account": {
+            "type": "string",
+            "description": "Whose account it is: their handle, and never an id"
           },
           "server_admin": {
             "type": "boolean"
           }
         },
         "required": [
-          "account_id",
+          "account",
           "server_admin"
         ]
       },
-      "RenamePasskey": {
+      "UpdatePasskey": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -4106,7 +4104,7 @@
           "name"
         ]
       },
-      "RemovePasskey": {
+      "DeletePasskey": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -4241,13 +4239,13 @@
             ],
             "description": "What they are doing. An empty one takes the status away"
           },
-          "avatar": {
+          "avatar_id": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int64",
-            "description": "The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB"
+            "description": "A picture that you uploaded: its id. PNG, JPEG, GIF or WebP, at most 2 MB"
           },
           "remove_avatar": {
             "type": "boolean",
@@ -4420,7 +4418,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "archived": {
+          "include_archived": {
             "type": "boolean",
             "description": "Also the archived ones",
             "default": false
@@ -4573,19 +4571,29 @@
           "notify": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Notify"
+                "$ref": "#/components/schemas/Level"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Every message, only what is for you, or nothing. Without it: your level for all channels"
+            "description": "Every message, only what is for you, or nothing. With `default`, or without it: your level for all channels"
           }
         },
         "required": [
           "channel"
         ],
         "description": "What you want to hear of a channel."
+      },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "all",
+          "mentions",
+          "none",
+          "default"
+        ],
+        "description": "Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own."
       },
       "OpenDm": {
         "type": "object",
@@ -4616,7 +4624,7 @@
             "description": "What it says, in Markdown",
             "default": ""
           },
-          "thread": {
+          "thread_id": {
             "type": [
               "integer",
               "null"
@@ -4624,7 +4632,7 @@
             "format": "int64",
             "description": "A message's id: this answers it, in its thread"
           },
-          "files": {
+          "file_ids": {
             "type": "array",
             "items": {
               "type": "integer",
@@ -4653,7 +4661,7 @@
             "$ref": "#/components/schemas/ChannelRef",
             "description": "The channel's name, or its id"
           },
-          "thread": {
+          "thread_id": {
             "type": [
               "integer",
               "null"
@@ -4837,7 +4845,7 @@
             "type": "integer",
             "format": "int64"
           },
-          "unsent": {
+          "only_unsent": {
             "type": "boolean",
             "description": "Only when no message has it yet. One that was sent stays",
             "default": false
@@ -5062,7 +5070,20 @@
         "type": "object",
         "properties": {
           "code": {
-            "$ref": "#/components/schemas/ErrorCode"
+            "type": "string",
+            "description": "What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come.",
+            "x-values": [
+              "invalid",
+              "unauthorized",
+              "forbidden",
+              "not_found",
+              "conflict",
+              "gone",
+              "too_large",
+              "rate_limited",
+              "internal",
+              "unavailable"
+            ]
           },
           "message": {
             "type": "string",
@@ -5092,664 +5113,63 @@
           "retry_after"
         ]
       },
-      "ErrorCode": {
-        "type": "string",
-        "enum": [
-          "invalid",
-          "unauthorized",
-          "forbidden",
-          "not_found",
-          "conflict",
-          "gone",
-          "too_large",
-          "rate_limited",
-          "internal",
-          "unavailable"
-        ],
-        "description": "What went wrong. The list is closed."
-      },
-      "Event": {
+      "WebhookList": {
         "type": "object",
         "properties": {
-          "seq": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Webhook"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "format": "int64",
-            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
-          },
-          "at": {
-            "type": "integer",
-            "format": "unix-ms",
-            "description": "Unix milliseconds, UTC."
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
           }
         },
         "required": [
-          "at"
-        ],
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "workspace.updated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "workspace": {
-                    "$ref": "#/components/schemas/Workspace"
-                  }
-                },
-                "required": [
-                  "workspace"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "user.created"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "user": {
-                    "$ref": "#/components/schemas/User"
-                  }
-                },
-                "required": [
-                  "user"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "user.updated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "user": {
-                    "$ref": "#/components/schemas/User"
-                  }
-                },
-                "required": [
-                  "user"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "user.deactivated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "user": {
-                    "$ref": "#/components/schemas/User"
-                  }
-                },
-                "required": [
-                  "user"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "They are out of this workspace. What they wrote stays."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "message.created"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "message": {
-                    "$ref": "#/components/schemas/Message"
-                  },
-                  "thread": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/ThreadState"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "message",
-                  "thread"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "`thread` is there when it is a reply: what the thread is now."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "message.updated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "message": {
-                    "$ref": "#/components/schemas/Message"
-                  },
-                  "thread": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/ThreadState"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "message",
-                  "thread"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "message.deleted"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "message": {
-                    "$ref": "#/components/schemas/Message"
-                  },
-                  "thread": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/ThreadState"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "message",
-                  "thread"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "`message` is what is left of it."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "reaction.added"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "message_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "emoji": {
-                    "type": "string"
-                  },
-                  "user_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "channel_id",
-                  "message_id",
-                  "emoji",
-                  "user_id"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "reaction.removed"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "message_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "emoji": {
-                    "type": "string"
-                  },
-                  "user_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "channel_id",
-                  "message_id",
-                  "emoji",
-                  "user_id"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "channel.created"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel": {
-                    "$ref": "#/components/schemas/Channel"
-                  }
-                },
-                "required": [
-                  "channel"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "channel.updated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel": {
-                    "$ref": "#/components/schemas/Channel"
-                  }
-                },
-                "required": [
-                  "channel"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "channel.archived"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel": {
-                    "$ref": "#/components/schemas/Channel"
-                  }
-                },
-                "required": [
-                  "channel"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "channel.unarchived"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel": {
-                    "$ref": "#/components/schemas/Channel"
-                  }
-                },
-                "required": [
-                  "channel"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "member.joined"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel": {
-                    "$ref": "#/components/schemas/Channel"
-                  },
-                  "user_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "by_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "channel",
-                  "user_id",
-                  "by_id"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "`by_id` is who did it: the person who joined, or who added them."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "member.left"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel": {
-                    "$ref": "#/components/schemas/Channel"
-                  },
-                  "user_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "by_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "channel",
-                  "user_id",
-                  "by_id"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "`by_id` is who did it: the person who left, or who took them out."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "read.updated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "membership": {
-                    "$ref": "#/components/schemas/Membership"
-                  }
-                },
-                "required": [
-                  "membership"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "Your own place in a channel."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "notify.updated"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "notify": {
-                    "$ref": "#/components/schemas/Notify"
-                  },
-                  "membership": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/Membership"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "notify",
-                  "membership"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "What you hear of: your own level, and your place in the channel when it was about one."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "typing"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "channel_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "user_id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "channel_id",
-                  "user_id"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "Somebody writes in a channel. It goes to the others in it, and holds for 5 seconds. Never stored."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "presence"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "active_user_ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  }
-                },
-                "required": [
-                  "active_user_ids"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "Everybody who is there. It takes the place of the list before it. Never stored."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "ping"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "version": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "version"
-                ]
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "Everything up to `seq` has been sent. Never stored."
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "reset"
-              },
-              "data": {
-                "type": "object"
-              }
-            },
-            "required": [
-              "type",
-              "data"
-            ],
-            "description": "Call `client.boot` again. Never stored."
-          }
-        ],
-        "description": "One frame of `GET /api/v1/events`."
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
       },
       "Workspace": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On the server. What a browser keeps for this workspace is under it."
+          },
+          "address": {
+            "type": "string",
+            "description": "What stands behind the server's address: `harbour-bikes`."
+          },
           "name": {
             "type": "string"
           },
-          "general_id": {
+          "general_channel_id": {
             "type": "integer",
             "format": "int64",
             "description": "The channel where everyone starts."
@@ -5761,8 +5181,10 @@
           }
         },
         "required": [
+          "id",
+          "address",
           "name",
-          "general_id",
+          "general_channel_id",
           "created_at"
         ]
       },
@@ -5774,7 +5196,12 @@
             "format": "int64"
           },
           "kind": {
-            "$ref": "#/components/schemas/UserKind"
+            "type": "string",
+            "description": "Today: `human`, `bot`. More can come.",
+            "x-values": [
+              "human",
+              "bot"
+            ]
           },
           "handle": {
             "type": "string"
@@ -5783,7 +5210,13 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "type": "string",
+            "description": "Today: `owner`, `admin`, `member`. More can come.",
+            "x-values": [
+              "owner",
+              "admin",
+              "member"
+            ]
           },
           "status": {
             "type": "string",
@@ -5794,7 +5227,7 @@
               "string",
               "null"
             ],
-            "description": "From the workspace's address: `/files/12/anna.png`."
+            "description": "A path from the root of the server: `/harbour-bikes/files/12/anna.png`."
           },
           "created_at": {
             "type": "integer",
@@ -5822,13 +5255,6 @@
           "deactivated_at"
         ],
         "description": "A person or a bot, as everyone sees them."
-      },
-      "UserKind": {
-        "type": "string",
-        "enum": [
-          "human",
-          "bot"
-        ]
       },
       "Message": {
         "type": "object",
@@ -5922,21 +5348,21 @@
             },
             "description": "In the order each emoji was first used."
           },
-          "mentions": {
+          "named_user_ids": {
             "type": "array",
             "items": {
               "type": "integer",
               "format": "int64"
             },
-            "description": "Members named in the text, `@channel` written out."
+            "description": "Members named in the text, `@channel` written out: mark these."
           },
-          "notifies": {
+          "for_user_ids": {
             "type": "array",
             "items": {
               "type": "integer",
               "format": "int64"
             },
-            "description": "Everyone this message is for."
+            "description": "Everyone this message is for. Look here to know whether it is for you."
           }
         },
         "required": [
@@ -5954,8 +5380,8 @@
           "reply_user_ids",
           "files",
           "reactions",
-          "mentions",
-          "notifies"
+          "named_user_ids",
+          "for_user_ids"
         ]
       },
       "File": {
@@ -6008,7 +5434,7 @@
           },
           "url": {
             "type": "string",
-            "description": "From the workspace's address: `/files/12/plan.pdf`."
+            "description": "A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`."
           },
           "created_at": {
             "type": "integer",
@@ -6095,7 +5521,13 @@
             "format": "int64"
           },
           "kind": {
-            "$ref": "#/components/schemas/ChannelKind"
+            "type": "string",
+            "description": "Today: `public`, `private`, `dm`. More can come.",
+            "x-values": [
+              "public",
+              "private",
+              "dm"
+            ]
           },
           "name": {
             "type": [
@@ -6183,14 +5615,6 @@
           "last_message_at"
         ]
       },
-      "ChannelKind": {
-        "type": "string",
-        "enum": [
-          "public",
-          "private",
-          "dm"
-        ]
-      },
       "Membership": {
         "type": "object",
         "properties": {
@@ -6203,15 +5627,14 @@
             "format": "int64"
           },
           "notify": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Notify"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`null`: the level of `Me`."
+            "type": "string",
+            "description": "`default`: the level of `Me`. Today: `all`, `mentions`, `none`, `default`. More can come.",
+            "x-values": [
+              "all",
+              "mentions",
+              "none",
+              "default"
+            ]
           },
           "unread_count": {
             "type": "integer",
@@ -6260,7 +5683,7 @@
             "type": "boolean",
             "description": "Whether nobody has an account yet: the setup link makes the first one."
           },
-          "open_at": {
+          "open_url": {
             "type": [
               "string",
               "null"
@@ -6288,7 +5711,7 @@
         "required": [
           "version",
           "needs_setup",
-          "open_at",
+          "open_url",
           "provider",
           "demo"
         ]
@@ -6308,7 +5731,13 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "type": "string",
+            "description": "Today: `owner`, `admin`, `member`. More can come.",
+            "x-values": [
+              "owner",
+              "admin",
+              "member"
+            ]
           }
         },
         "required": [
@@ -6400,7 +5829,13 @@
             "type": "string"
           },
           "role": {
-            "$ref": "#/components/schemas/Role"
+            "type": "string",
+            "description": "Today: `owner`, `admin`, `member`. More can come.",
+            "x-values": [
+              "owner",
+              "admin",
+              "member"
+            ]
           },
           "unread": {
             "type": "boolean",
@@ -6435,6 +5870,10 @@
           "url"
         ],
         "description": "Where the browser goes next, to come to the login provider."
+      },
+      "Done": {
+        "type": "object",
+        "description": "It is done, and there is nothing to say."
       },
       "SessionList": {
         "type": "object",
@@ -6532,7 +5971,10 @@
             "description": "Whether you can sign in with the login provider of this server."
           },
           "workspaces": {
-            "$ref": "#/components/schemas/MyWorkspaceList",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyWorkspace"
+            },
             "description": "Those that you are in, by name."
           }
         },
@@ -6540,47 +5982,6 @@
           "account",
           "connected",
           "workspaces"
-        ]
-      },
-      "MyWorkspaceList": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MyWorkspace"
-            }
-          },
-          "count": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0,
-            "description": "The length of `items`."
-          },
-          "limit": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0,
-            "description": "The most there could be."
-          },
-          "truncated": {
-            "type": "boolean",
-            "description": "Whether more exist."
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Send it back as `cursor` for the next page. `null` on the last one."
-          }
-        },
-        "required": [
-          "items",
-          "count",
-          "limit",
-          "truncated",
-          "next_cursor"
         ]
       },
       "SignInLink": {
@@ -6594,11 +5995,16 @@
             "type": "integer",
             "format": "unix-ms",
             "description": "Unix milliseconds, UTC."
+          },
+          "handle": {
+            "type": "string",
+            "description": "Whom it signs in."
           }
         },
         "required": [
           "url",
-          "expires_at"
+          "expires_at",
+          "handle"
         ],
         "description": "A link that signs one browser in, once."
       },
@@ -6646,16 +6052,31 @@
       "ServerAccount": {
         "type": "object",
         "properties": {
-          "account": {
-            "$ref": "#/components/schemas/Account"
+          "id": {
+            "type": "integer",
+            "format": "int64"
           },
-          "workspace_ids": {
+          "handle": {
+            "type": "string",
+            "description": "The same in every workspace."
+          },
+          "name": {
+            "type": "string"
+          },
+          "server_admin": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "workspace_addresses": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             },
-            "description": "The workspaces that they are in."
+            "description": "Of the workspaces that they are in."
           },
           "last_used_at": {
             "type": [
@@ -6667,8 +6088,12 @@
           }
         },
         "required": [
-          "account",
-          "workspace_ids",
+          "id",
+          "handle",
+          "name",
+          "server_admin",
+          "created_at",
+          "workspace_addresses",
           "last_used_at"
         ],
         "description": "An account as whoever runs the server sees it."
@@ -6812,11 +6237,11 @@
           "name": {
             "type": "string"
           },
-          "member_count": {
+          "people_count": {
             "type": "integer",
             "format": "uint32",
             "minimum": 0,
-            "description": "People, not bots."
+            "description": "Bots are not counted."
           },
           "created_at": {
             "type": "integer",
@@ -6828,7 +6253,7 @@
           "id",
           "address",
           "name",
-          "member_count",
+          "people_count",
           "created_at"
         ],
         "description": "A workspace as whoever runs the server sees it: not what is in it."
@@ -6838,11 +6263,6 @@
         "properties": {
           "me": {
             "$ref": "#/components/schemas/Me"
-          },
-          "workspace_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "On the server. What a browser keeps for this workspace is under it."
           },
           "workspace": {
             "$ref": "#/components/schemas/Workspace"
@@ -6893,7 +6313,6 @@
         },
         "required": [
           "me",
-          "workspace_id",
           "workspace",
           "users",
           "channels",
@@ -6912,8 +6331,13 @@
             "$ref": "#/components/schemas/User"
           },
           "notify": {
-            "$ref": "#/components/schemas/Notify",
-            "description": "The level for channels without their own."
+            "type": "string",
+            "description": "The level for channels without their own. Today: `all`, `mentions`, `none`. More can come.",
+            "x-values": [
+              "all",
+              "mentions",
+              "none"
+            ]
           }
         },
         "required": [
@@ -6927,9 +6351,16 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Event"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Event"
+                },
+                {
+                  "$ref": "#/components/schemas/OtherEvent"
+                }
+              ]
             },
-            "description": "Each as it was stored, also by an older version: it can have a type or fields that are not in this list"
+            "description": "Each as it was stored. One from before an upgrade can lack a field that came later."
           },
           "count": {
             "type": "integer",
@@ -6964,6 +6395,36 @@
           "reset"
         ],
         "description": "Some of the stored events, oldest first."
+      },
+      "OtherEvent": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "type": {
+            "type": "string"
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "type",
+          "at",
+          "data"
+        ],
+        "description": "An event of a type that is not in this document: pass over it."
       },
       "UserList": {
         "type": "object",
@@ -7228,10 +6689,6 @@
             "minimum": 0,
             "description": "The most there could be."
           },
-          "truncated": {
-            "type": "boolean",
-            "description": "Whether more exist, before or after these."
-          },
           "has_older": {
             "type": "boolean"
           },
@@ -7254,7 +6711,6 @@
           "items",
           "count",
           "limit",
-          "truncated",
           "has_older",
           "has_newer",
           "root"
@@ -7421,7 +6877,7 @@
           "workspace_name": {
             "type": "string"
           },
-          "invited_by": {
+          "invited_by_name": {
             "type": "string",
             "description": "The name of the person who made it."
           },
@@ -7431,26 +6887,22 @@
             "description": "Unix milliseconds, UTC."
           },
           "me": {
-            "$ref": "#/components/schemas/Standing",
-            "description": "Whether the account that is signed in here is in the workspace already"
+            "type": "string",
+            "description": "Whether the account that is signed in here is in the workspace already Today: `none`, `in`, `out`. More can come.",
+            "x-values": [
+              "none",
+              "in",
+              "out"
+            ]
           }
         },
         "required": [
           "workspace_name",
-          "invited_by",
+          "invited_by_name",
           "expires_at",
           "me"
         ],
         "description": "What an invite link is for, as whoever has the link sees it."
-      },
-      "Standing": {
-        "type": "string",
-        "enum": [
-          "none",
-          "in",
-          "out"
-        ],
-        "description": "Where somebody stands with a workspace: never there, in it, or taken out of it."
       },
       "NewWebhook": {
         "type": "object",
@@ -7458,7 +6910,7 @@
           "webhook": {
             "$ref": "#/components/schemas/Webhook"
           },
-          "url": {
+          "post_url": {
             "type": [
               "string",
               "null"
@@ -7475,7 +6927,7 @@
         },
         "required": [
           "webhook",
-          "url",
+          "post_url",
           "secret"
         ],
         "description": "What it is used with is told only here."
@@ -7488,7 +6940,12 @@
             "format": "int64"
           },
           "kind": {
-            "$ref": "#/components/schemas/WebhookKind"
+            "type": "string",
+            "description": "Which way the messages go. Today: `incoming`, `outgoing`. More can come.",
+            "x-values": [
+              "incoming",
+              "outgoing"
+            ]
           },
           "name": {
             "type": "string"
@@ -7509,12 +6966,12 @@
             "format": "int64",
             "description": "Incoming: the bot that its messages are from."
           },
-          "url": {
+          "host": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Outgoing: where the events go."
+            "description": "Outgoing: where the events go. Never the whole address, which is often a secret."
           },
           "created_by": {
             "type": "integer",
@@ -7533,52 +6990,1016 @@
           "name",
           "channel_id",
           "user_id",
-          "url",
+          "host",
           "created_by",
           "created_at"
         ],
         "description": "Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to."
       },
-      "WebhookList": {
+      "WorkspaceUpdatedEvent": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Webhook"
-            }
+          "type": {
+            "type": "string",
+            "const": "workspace.updated"
           },
-          "count": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0,
-            "description": "The length of `items`."
+          "data": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "$ref": "#/components/schemas/Workspace"
+              }
+            },
+            "required": [
+              "workspace"
+            ]
           },
-          "limit": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0,
-            "description": "The most there could be."
-          },
-          "truncated": {
-            "type": "boolean",
-            "description": "Whether more exist."
-          },
-          "next_cursor": {
+          "seq": {
             "type": [
-              "string",
+              "integer",
               "null"
             ],
-            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
           }
         },
         "required": [
-          "items",
-          "count",
-          "limit",
-          "truncated",
-          "next_cursor"
+          "type",
+          "data",
+          "at"
         ]
+      },
+      "UserCreatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "user.created"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "$ref": "#/components/schemas/User"
+              }
+            },
+            "required": [
+              "user"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "UserUpdatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "user.updated"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "$ref": "#/components/schemas/User"
+              }
+            },
+            "required": [
+              "user"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "UserDeactivatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "user.deactivated"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "$ref": "#/components/schemas/User"
+              }
+            },
+            "required": [
+              "user"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "They are out of this workspace. What they wrote stays."
+      },
+      "MessageCreatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "message.created"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              },
+              "thread": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ThreadState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "message",
+              "thread"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "`thread` is there when it is a reply: what the thread is now."
+      },
+      "MessageUpdatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "message.updated"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              },
+              "thread": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ThreadState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "message",
+              "thread"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "MessageDeletedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "message.deleted"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              },
+              "thread": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ThreadState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "message",
+              "thread"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "`message` is what is left of it."
+      },
+      "ReactionAddedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "reaction.added"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "message_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "emoji": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "channel_id",
+              "message_id",
+              "emoji",
+              "user_id"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "ReactionRemovedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "reaction.removed"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "message_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "emoji": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "channel_id",
+              "message_id",
+              "emoji",
+              "user_id"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "ChannelCreatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "channel.created"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "ChannelUpdatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "channel.updated"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "ChannelArchivedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "channel.archived"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "ChannelUnarchivedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "channel.unarchived"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ]
+      },
+      "MemberJoinedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "member.joined"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              },
+              "user_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "by_user_id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "channel",
+              "user_id",
+              "by_user_id"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "`by_user_id` is who did it: the person who joined, or who added them."
+      },
+      "MemberLeftEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "member.left"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              },
+              "user_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "by_user_id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "channel",
+              "user_id",
+              "by_user_id"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "`by_user_id` is who did it: the person who left, or who took them out."
+      },
+      "ReadUpdatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "read.updated"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "membership": {
+                "$ref": "#/components/schemas/Membership"
+              }
+            },
+            "required": [
+              "membership"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "Your own place in a channel."
+      },
+      "NotifyUpdatedEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "notify.updated"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "notify": {
+                "type": "string",
+                "description": "Which messages somebody hears of. Today: `all`, `mentions`, `none`. More can come.",
+                "x-values": [
+                  "all",
+                  "mentions",
+                  "none"
+                ]
+              },
+              "membership": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Membership"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "notify",
+              "membership"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "What you hear of: your own level, and your place in the channel when it was about one."
+      },
+      "TypingEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "typing"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "user_id": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "channel_id",
+              "user_id"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "Somebody writes in a channel. It goes to the others in it, and holds for 5 seconds. Never stored."
+      },
+      "PresenceEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "presence"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "active_user_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            },
+            "required": [
+              "active_user_ids"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "Everybody who is there. It takes the place of the list before it. Never stored."
+      },
+      "PingEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "ping"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version"
+            ]
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "Everything up to `seq` has been sent. Never stored."
+      },
+      "ResetEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "reset"
+          },
+          "data": {
+            "type": "object"
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "type",
+          "data",
+          "at"
+        ],
+        "description": "Call `client.boot` again. Never stored."
+      },
+      "Event": {
+        "description": "One frame of `GET /api/v1/events`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/WorkspaceUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/UserCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/UserUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/UserDeactivatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/MessageCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/MessageUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/MessageDeletedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ReactionAddedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ReactionRemovedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChannelCreatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChannelUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChannelArchivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChannelUnarchivedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/MemberJoinedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/MemberLeftEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ReadUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/NotifyUpdatedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/TypingEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PresenceEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PingEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ResetEvent"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "workspace.updated": "#/components/schemas/WorkspaceUpdatedEvent",
+            "user.created": "#/components/schemas/UserCreatedEvent",
+            "user.updated": "#/components/schemas/UserUpdatedEvent",
+            "user.deactivated": "#/components/schemas/UserDeactivatedEvent",
+            "message.created": "#/components/schemas/MessageCreatedEvent",
+            "message.updated": "#/components/schemas/MessageUpdatedEvent",
+            "message.deleted": "#/components/schemas/MessageDeletedEvent",
+            "reaction.added": "#/components/schemas/ReactionAddedEvent",
+            "reaction.removed": "#/components/schemas/ReactionRemovedEvent",
+            "channel.created": "#/components/schemas/ChannelCreatedEvent",
+            "channel.updated": "#/components/schemas/ChannelUpdatedEvent",
+            "channel.archived": "#/components/schemas/ChannelArchivedEvent",
+            "channel.unarchived": "#/components/schemas/ChannelUnarchivedEvent",
+            "member.joined": "#/components/schemas/MemberJoinedEvent",
+            "member.left": "#/components/schemas/MemberLeftEvent",
+            "read.updated": "#/components/schemas/ReadUpdatedEvent",
+            "notify.updated": "#/components/schemas/NotifyUpdatedEvent",
+            "typing": "#/components/schemas/TypingEvent",
+            "presence": "#/components/schemas/PresenceEvent",
+            "ping": "#/components/schemas/PingEvent",
+            "reset": "#/components/schemas/ResetEvent"
+          }
+        }
       }
     },
     "securitySchemes": {

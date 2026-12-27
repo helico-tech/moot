@@ -132,12 +132,12 @@ test.describe("the people of a channel", () => {
 
   test("that do not come: say so, and try again", async ({ page, expectErrors }) => {
     expectErrors(/500/);
-    await page.route("**/api/v1/channel.members", (route) => route.fulfill({ status: 500 }));
+    await page.route("**/api/v1/channel.list_members", (route) => route.fulfill({ status: 500 }));
     await page.goto("/c/general/people");
     await expect(pane(page).getByRole("status", { name: "Loading" })).toBeVisible();
     await expect(pane(page).getByRole("heading", { name: "Can’t load these people" })).toBeVisible();
     await expect(chat(page)).toBeVisible();
-    await page.unroute("**/api/v1/channel.members");
+    await page.unroute("**/api/v1/channel.list_members");
     await button(page, "Try again").click();
     await expect(names(page)).toHaveCount(11);
     await expect(pane(page)).toBeFocused();

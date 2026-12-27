@@ -119,14 +119,20 @@ pub(super) fn remove_old_events(tx: &Transaction, now: Time) -> Result<()> {
 }
 
 /// One event far above the newest, and no other: whoever comes with a place from before gets a `reset`.
-pub(super) fn start_over(tx: &Transaction) -> Result<()> {
-    Ok(tx.execute_batch(
+pub fn start_over(tx: &Transaction) -> Result<()> {
+    // The copy that an upgrade makes is of an older version, and is for a moot of that one.
+    let workspace = if super::version(tx)? < 5 {
+        "'name', w.name, 'general_id', w.general_id, 'created_at', w.created_at"
+    } else {
+        "'id', w.server_id, 'address', w.address, 'name', w.name, 'general_channel_id', w.general_id, 'created_at', w.created_at"
+    };
+    Ok(tx.execute_batch(&format!(
         "INSERT INTO events (seq, at, type, payload)
            SELECT ifnull(max(e.seq), 0) + 1000000, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'workspace.updated',
-             json_object('workspace', json_object('name', w.name, 'general_id', w.general_id, 'created_at', w.created_at))
+             json_object('workspace', json_object({workspace}))
            FROM workspace w LEFT JOIN events e;
-         DELETE FROM events WHERE seq < (SELECT max(seq) FROM events);",
-    )?)
+         DELETE FROM events WHERE seq < (SELECT max(seq) FROM events);"
+    ))?)
 }
 
 /// The place of the newest event; 0 when there is none.

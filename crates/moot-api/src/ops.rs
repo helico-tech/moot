@@ -6,15 +6,15 @@ use serde_json::{Map, Value};
 
 use crate::{
     Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWebhook,
-    CreateWorkspace, DeleteFile, DeleteWebhook, EditMessage, EventPage, File, Finish, FinishPasskey, Invite,
-    InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens,
-    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite,
-    NewToken, NewWebhook, Nothing, OneChannel, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
-    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole,
-    SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush, ToProvider,
-    Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink,
-    User, Webhook, Workspace,
+    CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, EventPage, File, Finish,
+    FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers,
+    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneFile, OneMember, OneMessage, OneUser, OpenDm,
+    Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, SearchMessages,
+    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin,
+    SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush, ToProvider, Token,
+    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider,
+    UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -53,13 +53,13 @@ macro_rules! operations {
                 auth.demo(handle): Edit, Anyone, mcp: false, PickDemoPerson => Account;
                 /// Signs this browser out of all workspaces.
                 /// auth.logout {}
-                auth.logout(): Edit, Account, mcp: false, Nothing => Nothing;
+                auth.logout(): Edit, Account, mcp: false, Nothing => Done;
                 /// Where you are signed in.
-                /// auth.sessions {}
-                auth.sessions(): Query, Account, mcp: false, Nothing => List<Session>;
+                /// auth.list_sessions {}
+                auth.list_sessions(): Query, Account, mcp: false, Nothing => List<Session>;
                 /// Signs one of your browsers out of all workspaces. A sign-in link of yours stops working too.
                 /// auth.revoke_session {"session_id": 12}
-                auth.revoke_session(session_id): Destructive, Account, mcp: false, RevokeSession => Nothing;
+                auth.revoke_session(session_id): Destructive, Account, mcp: false, RevokeSession => Done;
                 /// Who you are, and your workspaces with what is new in each.
                 /// account.show {}
                 account.show(): Query, Account, mcp: false, Nothing => AccountShown;
@@ -67,14 +67,14 @@ macro_rules! operations {
                 /// account.update {"handle": "mia"}
                 account.update(handle): Edit, Account, mcp: false, UpdateAccount => Account;
                 /// Makes a link that signs one browser in, once, within an hour. The one before stops working.
-                /// account.sign_in_link {"account_id": 7}
-                account.sign_in_link(account_id): Edit, Account, mcp: false, MakeSignInLink => SignInLink;
+                /// account.sign_in_link {"account": "tom"}
+                account.sign_in_link(account): Edit, Account, mcp: false, MakeSignInLink => SignInLink;
                 /// Everyone with an account on this server, and which workspaces they are in.
                 /// account.list {}
                 account.list(): Query, ServerAdmin, mcp: false, ListAccounts => List<ServerAccount>;
                 /// Makes somebody a server admin, or takes it away. Then every open sign-in link of the server stops working.
-                /// account.set_admin {"account_id": 7, "server_admin": true}
-                account.set_admin(account_id, server_admin): Edit, ServerAdmin, mcp: false, SetServerAdmin => Account;
+                /// account.set_admin {"account": "tom", "server_admin": true}
+                account.set_admin(account, server_admin): Edit, ServerAdmin, mcp: false, SetServerAdmin => Account;
                 /// What the browser needs to make you one more passkey.
                 /// passkey.start {}
                 passkey.start(): Edit, Account, mcp: false, Nothing => Start;
@@ -85,11 +85,11 @@ macro_rules! operations {
                 /// passkey.list {}
                 passkey.list(): Query, Account, mcp: false, Nothing => List<Passkey>;
                 /// Gives a passkey another name.
-                /// passkey.rename {"passkey_id": 3, "name": "The old laptop"}
-                passkey.rename(passkey_id, name): Edit, Account, mcp: false, RenamePasskey => Passkey;
+                /// passkey.update {"passkey_id": 3, "name": "The old laptop"}
+                passkey.update(passkey_id, name): Edit, Account, mcp: false, UpdatePasskey => Passkey;
                 /// Takes a passkey away, and signs out everywhere but here. One that works here is always left.
-                /// passkey.remove {"passkey_id": 3}
-                passkey.remove(passkey_id): Destructive, Account, mcp: false, RemovePasskey => Nothing;
+                /// passkey.delete {"passkey_id": 3}
+                passkey.delete(passkey_id): Destructive, Account, mcp: false, DeletePasskey => Done;
                 /// The way to the login provider, to connect your account there: then you can sign in with it too.
                 /// provider.connect {"to": "/harbour-bikes/settings/account"}
                 provider.connect(): Edit, Account, mcp: false, UseProvider => ToProvider;
@@ -98,7 +98,7 @@ macro_rules! operations {
                 provider.again(): Edit, Account, mcp: false, UseProvider => ToProvider;
                 /// Forgets your account at the login provider, and signs out everywhere but here. A passkey is always left.
                 /// provider.disconnect {}
-                provider.disconnect(): Destructive, Account, mcp: false, Nothing => Nothing;
+                provider.disconnect(): Destructive, Account, mcp: false, Nothing => Done;
                 /// Every workspace: its name, its address and how many people are in it.
                 /// workspace.list {}
                 workspace.list(): Query, ServerAdmin, mcp: false, Nothing => List<ServerWorkspace>;
@@ -145,7 +145,7 @@ macro_rules! operations {
                 token.list(): Query, Member, mcp: false, ListTokens => List<Token>;
                 /// Takes an access token away. Whatever uses it stops working at once.
                 /// moot token revoke 3
-                token.revoke(token_id): Destructive, Member, mcp: false, RevokeToken => Nothing;
+                token.revoke(token_id): Destructive, Member, mcp: false, RevokeToken => Done;
                 /// Makes a channel, with you in it.
                 /// moot channel create plans --topic "What we build next"
                 channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;
@@ -169,16 +169,16 @@ macro_rules! operations {
                 channel.join(channel): Edit, Member, mcp: true, OneChannel => Channel;
                 /// Takes you out of a channel.
                 /// moot channel leave plans
-                channel.leave(channel): Edit, Member, mcp: true, OneChannel => Nothing;
+                channel.leave(channel): Edit, Member, mcp: true, OneChannel => Done;
                 /// Who is in a channel.
-                /// moot channel members general
-                channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
+                /// moot channel list-members general
+                channel.list_members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
                 /// Puts somebody in a channel that you are in. They can read all of its past.
                 /// moot channel add-member plans ben
                 channel.add_member(channel, user): Edit, Member, mcp: true, OneMember => Member;
                 /// Takes somebody out of a channel. You made it, or you are an admin.
                 /// moot channel remove-member plans ben
-                channel.remove_member(channel, user): Destructive, Member, mcp: true, OneMember => Nothing;
+                channel.remove_member(channel, user): Destructive, Member, mcp: true, OneMember => Done;
                 /// Marks what is in a channel as read, up to a message. It never goes back.
                 /// moot channel mark-read general
                 channel.mark_read(channel): Edit, Member, mcp: true, MarkRead => Membership;
@@ -202,7 +202,7 @@ macro_rules! operations {
                 message.edit(message_id, text): Edit, Member, mcp: true, EditMessage => Message;
                 /// Deletes a message for everyone. You wrote it, or you are an admin.
                 /// moot message delete 4210
-                message.delete(message_id): Destructive, Member, mcp: true, OneMessage => Nothing;
+                message.delete(message_id): Destructive, Member, mcp: true, OneMessage => Done;
                 /// Adds an emoji to a message, as you. Once it is there nothing changes.
                 /// moot message react 4210 🎉
                 message.react(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
@@ -210,29 +210,29 @@ macro_rules! operations {
                 /// moot message unreact 4210 🎉
                 message.unreact(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
                 /// Finds messages by their words, the newest first, in every channel that you can read.
-                /// moot search messages "bike rack" --channel plans
-                search.messages(query): Query, Member, mcp: true, SearchMessages => List<Message>;
+                /// moot message search "bike rack" --channel plans
+                message.search(query): Query, Member, mcp: true, SearchMessages => List<Message>;
                 /// One file: its name, its type, its size and where to download it.
                 /// moot file show 12
                 file.show(file_id): Query, Member, mcp: true, OneFile => File;
                 /// Deletes a file for everyone. You uploaded it, or you are an admin. A message that has nothing else goes with it.
                 /// moot file delete 12
-                file.delete(file_id): Destructive, Member, mcp: true, DeleteFile => Nothing;
+                file.delete(file_id): Destructive, Member, mcp: true, DeleteFile => Done;
                 /// Tells the others in a channel that you are writing there, for 5 seconds.
                 /// moot typing start general
-                typing.start(channel): Edit, Member, mcp: false, OneChannel => Nothing;
+                typing.start(channel): Edit, Member, mcp: false, OneChannel => Done;
                 /// Says whether you are there: active or away.
                 /// moot presence set away
-                presence.set(state): Edit, Member, mcp: false, SetPresence => Nothing;
+                presence.set(state): Edit, Member, mcp: false, SetPresence => Done;
                 /// The public key that a browser subscribes to this workspace's pushes with.
                 /// moot push key
                 push.key(): Query, Member, mcp: false, Nothing => PushKey;
                 /// Sends pushes to this browser, for as long as you are signed in there.
                 /// moot push subscribe --endpoint https://fcm.googleapis.com/fcm/send/… --p256dh BNc… --auth tBH…
-                push.subscribe(): Edit, Member, mcp: false, SubscribePush => Nothing;
+                push.subscribe(): Edit, Member, mcp: false, SubscribePush => Done;
                 /// Sends no more pushes to this browser.
                 /// moot push unsubscribe --endpoint https://fcm.googleapis.com/fcm/send/…
-                push.unsubscribe(): Edit, Member, mcp: false, UnsubscribePush => Nothing;
+                push.unsubscribe(): Edit, Member, mcp: false, UnsubscribePush => Done;
                 /// Makes a link that lets people in.
                 /// moot invite create --days 7 --max-uses 10
                 invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;
@@ -241,7 +241,7 @@ macro_rules! operations {
                 invite.list(): Query, Member, mcp: true, Nothing => List<Invite>;
                 /// Cancels an invite: nobody can join with it any more.
                 /// moot invite revoke 12
-                invite.revoke(invite_id): Destructive, Member, mcp: true, RevokeInvite => Nothing;
+                invite.revoke(invite_id): Destructive, Member, mcp: true, RevokeInvite => Done;
                 /// What an invite link is for.
                 /// moot invite show --token 6Yx…
                 invite.show(): Query, Anyone, mcp: false, ShowInvite => InviteShown;
@@ -265,7 +265,7 @@ macro_rules! operations {
                 webhook.list(): Query, Admin, mcp: false, Nothing => List<Webhook>;
                 /// Deletes a webhook. It stops at once, and what an incoming one wrote stays.
                 /// moot webhook delete 3
-                webhook.delete(webhook_id): Destructive, Admin, mcp: false, DeleteWebhook => Nothing;
+                webhook.delete(webhook_id): Destructive, Admin, mcp: false, DeleteWebhook => Done;
             }
         }
     };

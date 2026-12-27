@@ -29,7 +29,7 @@ export async function copyLink(channel: number) {
 export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd, waits }: Props) {
   const { id, name, topic, me, archived_at, member_count } = channel, secret = channel.kind === "private", to = `/c/${id}`, open = archived_at === null;
   const qc = useQueryClient(), navigate = useNavigate(), phone = usePhone(), away = useLeave("/"), [asks, setAsks] = useState<"leave" | "archive">(), answered = () => setAsks(undefined);
-  const general = id === boot.workspace.general_id, admin = isAdmin(boot);
+  const general = id === boot.workspace.general_channel_id, admin = isAdmin(boot);
 
   const leave = async () => {
     await call("channel.leave", { channel: id });

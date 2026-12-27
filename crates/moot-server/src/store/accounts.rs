@@ -62,13 +62,15 @@ pub fn all_accounts(tx: &Transaction, after: i64, most: u32) -> Result<Vec<Serve
                       (SELECT max(last_used_at) FROM sessions WHERE account_id = accounts.id)
                FROM accounts WHERE id > ?1 ORDER BY id LIMIT ?2";
     let one = |r: &Row| {
+        let Account { id, handle, name, server_admin, created_at } = account_of(r)?;
         let last_used_at = r.get::<_, Option<i64>>(5)?.map(Time);
-        Ok(ServerAccount { account: account_of(r)?, workspace_ids: Vec::new(), last_used_at })
+        let workspace_addresses = Vec::new();
+        Ok(ServerAccount { id, handle, name, server_admin, created_at, workspace_addresses, last_used_at })
     };
     let mut all =
         tx.prepare_cached(sql)?.query_map(params![after, most], one)?.collect::<rusqlite::Result<Vec<_>>>()?;
     for one in &mut all {
-        one.workspace_ids = super::workspaces_of(tx, one.account.id)?;
+        one.workspace_addresses = super::workspaces::addresses_of(tx, one.id)?;
     }
     Ok(all)
 }

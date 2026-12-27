@@ -5,7 +5,7 @@ import { useBack } from "@/app/connection";
 import type { Ask } from "@/app/later";
 import { IconButton } from "@/components/ui/icon-button";
 import { alone, Layer, Step, useLeaves } from "@/components/ui/layer";
-import { addressOf, download, type File, kindOf } from "@/lib/files";
+import { download, type File, kindOf } from "@/lib/files";
 import { openedFrom } from "@/lib/focus";
 import { moment, shortMoment } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
@@ -91,7 +91,7 @@ export function ImageViewer({ ref, message, file, author, onFile, onDelete, ques
               <div className="grid min-h-0 flex-1 grid-cols-[4rem_minmax(0,1fr)_4rem] grid-rows-[minmax(0,1fr)] items-center justify-items-center pb-4 max-sm:grid-rows-[minmax(0,1fr)_auto] max-sm:gap-y-2 max-sm:pb-2">
                 <div className="flex size-full min-h-0 items-center justify-center max-sm:col-span-3 sm:order-2 sm:col-start-2">
                   {lost === shown.id ? <p className="text-sm">Can’t show this file</p>
-                    : <img key={shown.id} src={addressOf(shown)} alt={shown.name} draggable={false} onError={() => setLost(shown.id)} className="max-h-full max-w-full rounded-sm object-contain" />}
+                    : <img key={shown.id} src={shown.url} alt={shown.name} draggable={false} onError={() => setLost(shown.id)} className="max-h-full max-w-full rounded-sm object-contain" />}
                 </div>
                 {count > 1 && <IconButton icon="chevron-left" label="Picture before" disabled={!before} onClick={() => go(before)} className={cn(BUTTON, "sm:order-1")} />}
                 {count > 1 && <span className="text-xs tabular-nums sm:sr-only">{at + 1} of {count}</span>}

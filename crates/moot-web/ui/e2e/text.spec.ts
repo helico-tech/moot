@@ -84,7 +84,7 @@ test("the messages are one stop for Tab, and what is in one comes after it @webk
   for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.at("/c/1?m=1")} #general`, "last"]) {
     const { id } = await mia.api("message.send", { channel: 1, text });
     if (/^(old|new) /.test(text)) await mia.api("message.react", { message_id: id, emoji: "🎉" });
-    if (/^(old|new) /.test(text)) await mia.api("message.send", { channel: 1, text: "a reply", thread: id });
+    if (/^(old|new) /.test(text)) await mia.api("message.send", { channel: 1, text: "a reply", thread_id: id });
   }
   const page = await mia.open("/c/1"), log = page.getByRole("log"), link = (name: string) => log.getByRole("link", { name });
   const below = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);

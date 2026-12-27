@@ -8,7 +8,7 @@ pub fn sample(id: &str) -> Value {
     match id {
         "server.info"
         | "auth.logout"
-        | "auth.sessions"
+        | "auth.list_sessions"
         | "account.show"
         | "workspace.list"
         | "client.boot"
@@ -32,10 +32,10 @@ pub fn sample(id: &str) -> Value {
         "auth.revoke_session" => json!({"session_id": 999_999}),
         "account.update" => json!({"handle": "a-new-one"}),
         "account.list" => json!({"limit": 2}),
-        "account.set_admin" => json!({"account_id": 1, "server_admin": true}),
+        "account.set_admin" => json!({"account": "olga", "server_admin": true}),
         "passkey.finish" => json!({"attempt": "nothing", "credential": {}, "name": "A test"}),
-        "passkey.rename" => json!({"passkey_id": 1, "name": "The old laptop"}),
-        "passkey.remove" => json!({"passkey_id": 1}),
+        "passkey.update" => json!({"passkey_id": 1, "name": "The old laptop"}),
+        "passkey.delete" => json!({"passkey_id": 1}),
         "invite.start" | "invite.use_provider" => json!({"token": "nothing", "handle": "ben", "name": "Ben Okafor"}),
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
         // The name it has: nothing changes.
@@ -51,10 +51,16 @@ pub fn sample(id: &str) -> Value {
         // Nobody has this one.
         "token.revoke" => json!({"token_id": 999_999}),
         "channel.create" => json!({"name": "plans"}),
-        "channel.list" => json!({"archived": true, "limit": 2}),
+        "channel.list" => json!({"include_archived": true, "limit": 2}),
         // For `channel.archive` and `channel.leave` this is the wrong one: whoever wants to see them work makes another.
-        "channel.show" | "channel.members" | "channel.archive" | "channel.unarchive" | "channel.join"
-        | "channel.leave" | "channel.mark_read" | "typing.start" => json!({"channel": "#general"}),
+        "channel.show"
+        | "channel.list_members"
+        | "channel.archive"
+        | "channel.unarchive"
+        | "channel.join"
+        | "channel.leave"
+        | "channel.mark_read"
+        | "typing.start" => json!({"channel": "#general"}),
         // For `channel.remove_member` it is the wrong one too.
         "channel.add_member" | "channel.remove_member" => json!({"channel": "#general", "user": "@olga"}),
         "channel.update" => json!({"channel": "#general", "topic": "News"}),
@@ -66,7 +72,7 @@ pub fn sample(id: &str) -> Value {
         "message.show" | "message.delete" => json!({"message_id": 1}),
         "message.edit" => json!({"message_id": 1, "text": "Hello again"}),
         "message.react" | "message.unreact" => json!({"message_id": 1, "emoji": "🎉"}),
-        "search.messages" => json!({"query": "hello", "limit": 2}),
+        "message.search" => json!({"query": "hello", "limit": 2}),
         // The first one that is uploaded.
         "file.show" | "file.delete" => json!({"file_id": 1}),
         "presence.set" => json!({"state": "active"}),

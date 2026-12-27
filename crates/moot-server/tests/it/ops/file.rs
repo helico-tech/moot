@@ -12,11 +12,11 @@ mod show {
         let mut events = ben.events().await;
         let loose = json!({
             "id": id, "user_id": ada.id, "message_id": null, "name": "plan.pdf", "type": "application/pdf", "size": 8,
-            "width": null, "height": null, "url": format!("/files/{id}/plan.pdf"), "created_at": s.clock().now(),
+            "width": null, "height": null, "url": format!("/test/files/{id}/plan.pdf"), "created_at": s.clock().now(),
         });
         assert_eq!(ada.call("file.show", json!({"file_id": id})).await, loose);
         assert!(events.up_to_now().await.is_empty(), "nobody hears of a file before it is sent");
-        let sent = ada.call("message.send", json!({"channel": "general", "text": "Here", "files": [id]})).await;
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Here", "file_ids": [id]})).await;
         for client in [&ada, &ben, &s.bot("bot").await] {
             let file = client.call("file.show", json!({"file_id": id})).await;
             assert_eq!((&file["message_id"], json!([file])), (&sent["id"], sent["files"].clone()));
@@ -30,7 +30,7 @@ mod show {
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         let (loose, hidden) = (ada.upload("a", "text/plain", b"a").await, ada.upload("b", "text/plain", b"b").await);
         let secret = s.private("secret", &[ada.id, ben.id]).await;
-        ada.call("message.send", json!({"channel": secret, "files": [hidden]})).await;
+        ada.call("message.send", json!({"channel": secret, "file_ids": [hidden]})).await;
         ben.call("file.show", json!({"file_id": hidden})).await;
         ben.call("channel.leave", json!({"channel": secret})).await;
         // Who left has no more access, and no admin has more than others.
@@ -74,7 +74,7 @@ mod delete {
         is(ada.fails("file.show", json!({"file_id": loose})).await, 404, "That file is gone.");
         assert!(his.up_to_now().await.is_empty(), "nobody has heard of it");
 
-        let sent = ada.call("message.send", json!({"channel": "general", "text": "Hi", "files": [one, two]})).await;
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Hi", "file_ids": [one, two]})).await;
         s.clock().advance(Duration::from_secs(60));
         ada.call("file.delete", json!({"file_id": one})).await;
         let heard = his.up_to_now().await;
@@ -91,7 +91,7 @@ mod delete {
 
         // Its text is enough to stay. Without one the message goes with its last file.
         ada.call("file.delete", json!({"file_id": two})).await;
-        let reply = json!({"channel": "general", "thread": sent["id"], "files": [alone]});
+        let reply = json!({"channel": "general", "thread_id": sent["id"], "file_ids": [alone]});
         let reply = ada.call("message.send", reply).await;
         assert_eq!(types(&his.up_to_now().await), ["message.updated", "message.created"]);
         ada.call("file.delete", json!({"file_id": alone})).await;
@@ -115,12 +115,12 @@ mod delete {
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
         let id = ada.upload("plan.txt", "text/plain", b"plan").await;
-        let sent = ada.call("message.send", json!({"channel": "general", "files": [id]})).await;
-        let input = json!({"file_id": id, "unsent": true});
+        let sent = ada.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
+        let input = json!({"file_id": id, "only_unsent": true});
         is(ada.fails("file.delete", input).await, 409, "This file is on a message now, so it stays.");
         assert_eq!(ada.call("message.show", json!({"message_id": sent["id"]})).await, sent);
         let loose = ada.upload("plan.txt", "text/plain", b"plan").await;
-        ada.call("file.delete", json!({"file_id": loose, "unsent": true})).await;
+        ada.call("file.delete", json!({"file_id": loose, "only_unsent": true})).await;
         is(ada.fails("file.show", json!({"file_id": loose})).await, 404, "That file is gone.");
     }
 
@@ -131,7 +131,7 @@ mod delete {
         let ada = s.member("ada").await;
         ada.call("channel.create", json!({"name": "plans"})).await;
         let id = ada.upload("plan.txt", "text/plain", b"plan").await;
-        ada.call("message.send", json!({"channel": "plans", "files": [id]})).await;
+        ada.call("message.send", json!({"channel": "plans", "file_ids": [id]})).await;
         ada.call("channel.archive", json!({"channel": "plans"})).await;
         s.admin("cleo").await.call("file.delete", json!({"file_id": id})).await;
         assert_eq!(ada.call("message.list", json!({"channel": "plans"})).await["count"], 0);
@@ -144,9 +144,9 @@ mod delete {
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         let (loose, sent) = (ada.upload("a", "text/plain", b"a").await, ada.upload("b", "text/plain", b"b").await);
         let hidden = ada.upload("c", "text/plain", b"c").await;
-        ada.call("message.send", json!({"channel": "general", "files": [sent]})).await;
+        ada.call("message.send", json!({"channel": "general", "file_ids": [sent]})).await;
         let secret = s.private("secret", &[ada.id]).await;
-        ada.call("message.send", json!({"channel": secret, "files": [hidden]})).await;
+        ada.call("message.send", json!({"channel": secret, "file_ids": [hidden]})).await;
         let only = "Only an admin can do this, or the person who uploaded it.";
         is(ben.fails("file.delete", json!({"file_id": sent})).await, 403, only);
         // Nor does an admin learn of what they cannot read.

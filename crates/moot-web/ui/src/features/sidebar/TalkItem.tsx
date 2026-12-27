@@ -10,7 +10,7 @@ export function TalkItem({ channel, boot, open }: Props) {
   const { id, name, me } = channel, direct = channel.kind === "dm", [one, ...more] = direct ? others(channel, boot) : [], unsent = useNotSent(boot.me.user.id).filter(({ channel_id }) => channel_id === id).length;
   return (
     <NavItem
-      name={direct ? nameOf(channel, boot) : name ?? ""}
+      name={name ?? nameOf(channel, boot)}
       icon={direct ? undefined : channelIcon(channel)}
       user={one}
       presence={one && more.length === 0 ? presenceOf(one, boot) : undefined}

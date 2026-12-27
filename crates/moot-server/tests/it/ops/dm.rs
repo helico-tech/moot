@@ -13,7 +13,7 @@ mod open {
 
         let dm = ada.call("dm.open", json!({"users": ["@ben"]})).await;
         let me = json!({
-            "channel_id": 2, "last_read_id": 0, "notify": null, "unread_count": 0, "mention_count": 0,
+            "channel_id": 2, "last_read_id": 0, "notify": "default", "unread_count": 0, "mention_count": 0,
             "unread_thread_ids": [], "counted_to": 0,
         });
         let mut expected = json!({
@@ -34,10 +34,10 @@ mod open {
         let say = async |text: &str| ada.call("message.send", json!({"channel": 2, "text": text})).await;
         for (text, named) in [("Lunch?", vec![]), ("@ben, @cara and @channel", vec![ben.id])] {
             let sent = say(text).await;
-            assert_eq!((&sent["mentions"], &sent["notifies"]), (&json!(named), &json!([ben.id])), "{text}");
+            assert_eq!((&sent["named_user_ids"], &sent["for_user_ids"]), (&json!(named), &json!([ben.id])), "{text}");
         }
         let edited = ada.call("message.edit", json!({"message_id": 1, "text": "Lunch at one?"})).await;
-        assert_eq!((&edited["mentions"], &edited["notifies"]), (&json!([]), &json!([ben.id])));
+        assert_eq!((&edited["named_user_ids"], &edited["for_user_ids"]), (&json!([]), &json!([ben.id])));
         let reasons = "SELECT json_group_array(reason) FROM mentions";
         assert_eq!(s.ask(reasons).await, json!(["dm", "user"]));
         let boot = ben.call("client.boot", nothing()).await;
@@ -50,7 +50,7 @@ mod open {
         let three = ada.call("dm.open", json!({"users": ["cara", ben.id]})).await;
         assert_eq!((&three["id"], &three["member_ids"]), (&json!(3), &json!([ada.id, ben.id, cara.id])));
         let sent = ada.call("message.send", json!({"channel": 3, "text": "All of us"})).await;
-        assert_eq!(sent["notifies"], json!([ben.id, cara.id]));
+        assert_eq!(sent["for_user_ids"], json!([ben.id, cara.id]));
         let with_bot = bot.call("dm.open", json!({"users": ["ada"]})).await;
         assert_eq!(with_bot["member_ids"], json!([ada.id, bot.id]));
         assert!(other.up_to_now().await.is_empty());
@@ -64,8 +64,8 @@ mod open {
         ada.call("dm.open", json!({"users": ["ben", "cara"]})).await;
         ada.call("message.send", json!({"channel": 2, "text": "Lunch?"})).await;
         cara.call("channel.mark_read", json!({"channel": 2})).await;
-        let reply = ben.call("message.send", json!({"channel": 2, "text": "@ada yes", "thread": 1})).await;
-        assert_eq!((&reply["mentions"], &reply["notifies"]), (&json!([ada.id]), &json!([ada.id, cara.id])));
+        let reply = ben.call("message.send", json!({"channel": 2, "text": "@ada yes", "thread_id": 1})).await;
+        assert_eq!((&reply["named_user_ids"], &reply["for_user_ids"]), (&json!([ada.id]), &json!([ada.id, cara.id])));
         let reasons = "SELECT json_group_object(user_id, reason) FROM mentions WHERE message_id = 2";
         assert_eq!(s.ask(reasons).await, json!({(ada.id.to_string()): "user", (cara.id.to_string()): "dm"}));
         let me = cara.call("channel.show", json!({"channel": 2})).await["me"].clone();
@@ -125,7 +125,7 @@ mod open {
             (&dm["id"], &dm["member_ids"], &json!(1))
         );
         let sent = ada.call("message.send", json!({"channel": dm["id"], "text": "Bye"})).await;
-        assert_eq!(sent["notifies"], json!([]));
+        assert_eq!(sent["for_user_ids"], json!([]));
 
         let e = ada.fails("dm.open", json!({"users": ["ben", "olga"]})).await;
         assert_eq!(e.code, "conflict");

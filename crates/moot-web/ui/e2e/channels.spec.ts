@@ -144,7 +144,7 @@ test("who closes Add people before the answer comes finds nothing of it in the n
 
 test("a channel that one joins from the page of all channels has every message, and so have its threads", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread });
+  const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread_id: thread });
   const root = (await say("one")).id;
   await say("first reply", root);
   const page = await ben.open(`/c/${id}/t/${root}`), pane = page.getByRole("complementary", { name: "Thread in #plans" });
@@ -172,7 +172,7 @@ test("a channel that one joins from the page of all channels has every message, 
 
 test("a channel that one joins and leaves at once has every message", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
-  const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread });
+  const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread_id: thread });
   const root = (await say("one")).id;
   await say("first reply", root);
   const page = await ben.open(`/c/${id}/t/${root}`), pane = page.getByRole("complementary", { name: "Thread in #plans" });

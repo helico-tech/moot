@@ -157,7 +157,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth.sessions": {
+    "/api/v1/auth.list_sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -167,7 +167,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Where you are signed in. */
-        post: operations["auth.sessions"];
+        post: operations["auth.list_sessions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -327,7 +327,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/passkey.rename": {
+    "/api/v1/passkey.update": {
         parameters: {
             query?: never;
             header?: never;
@@ -337,14 +337,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Gives a passkey another name. */
-        post: operations["passkey.rename"];
+        post: operations["passkey.update"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/passkey.remove": {
+    "/api/v1/passkey.delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -354,7 +354,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Takes a passkey away, and signs out everywhere but here. One that works here is always left. */
-        post: operations["passkey.remove"];
+        post: operations["passkey.delete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -845,7 +845,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/channel.members": {
+    "/{workspace}/api/v1/channel.list_members": {
         parameters: {
             query?: never;
             header?: never;
@@ -857,7 +857,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Who is in a channel. */
-        post: operations["channel.members"];
+        post: operations["channel.list_members"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1092,7 +1092,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/search.messages": {
+    "/{workspace}/api/v1/message.search": {
         parameters: {
             query?: never;
             header?: never;
@@ -1104,7 +1104,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Finds messages by their words, the newest first, in every channel that you can read. */
-        post: operations["search.messages"];
+        post: operations["message.search"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1457,7 +1457,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description An input or an output without fields. */
+        /** @description An input without fields. */
         Nothing: Record<string, never>;
         StartSetup: {
             /** @description What stands behind `#` in the setup link */
@@ -1517,11 +1517,8 @@ export interface components {
             handle: string;
         };
         MakeSignInLink: {
-            /**
-             * Format: int64
-             * @description Whom it signs in. Without it: you
-             */
-            account_id?: number | null;
+            /** @description Whom it signs in: their handle, and never an id. Without it: you */
+            account?: string | null;
         };
         ListAccounts: {
             /**
@@ -1534,14 +1531,11 @@ export interface components {
             cursor?: string | null;
         };
         SetServerAdmin: {
-            /**
-             * Format: int64
-             * @description Who it is, from the list
-             */
-            account_id: number;
+            /** @description Whose account it is: their handle, and never an id */
+            account: string;
             server_admin: boolean;
         };
-        RenamePasskey: {
+        UpdatePasskey: {
             /**
              * Format: int64
              * @description Its id, from the list
@@ -1550,7 +1544,7 @@ export interface components {
             /** @description The new name */
             name: string;
         };
-        RemovePasskey: {
+        DeletePasskey: {
             /**
              * Format: int64
              * @description Its id, from the list
@@ -1604,9 +1598,9 @@ export interface components {
             status?: string | null;
             /**
              * Format: int64
-             * @description The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB
+             * @description A picture that you uploaded: its id. PNG, JPEG, GIF or WebP, at most 2 MB
              */
-            avatar?: number | null;
+            avatar_id?: number | null;
             /**
              * @description Takes the picture away
              * @default false
@@ -1674,7 +1668,7 @@ export interface components {
              * @description Also the archived ones
              * @default false
              */
-            archived?: boolean;
+            include_archived?: boolean;
             /**
              * Format: uint32
              * @description How many at once, 1000 at most
@@ -1732,9 +1726,14 @@ export interface components {
         SetNotify: {
             /** @description The channel's name, or its id */
             channel: components["schemas"]["ChannelRef"];
-            /** @description Every message, only what is for you, or nothing. Without it: your level for all channels */
-            notify?: components["schemas"]["Notify"] | null;
+            /** @description Every message, only what is for you, or nothing. With `default`, or without it: your level for all channels */
+            notify?: components["schemas"]["Level"] | null;
         };
+        /**
+         * @description Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own.
+         * @enum {string}
+         */
+        Level: "all" | "mentions" | "none" | "default";
         OpenDm: {
             /** @description Their handles, or their ids: 1 to 8. You are in it anyway */
             users: components["schemas"]["UserRef"][];
@@ -1751,12 +1750,12 @@ export interface components {
              * Format: int64
              * @description A message's id: this answers it, in its thread
              */
-            thread?: number | null;
+            thread_id?: number | null;
             /**
              * @description Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
              * @default []
              */
-            files?: number[];
+            file_ids?: number[];
             /** @description Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message */
             nonce?: string | null;
         };
@@ -1767,7 +1766,7 @@ export interface components {
              * Format: int64
              * @description A message's id: its replies, and not the channel's own messages
              */
-            thread?: number | null;
+            thread_id?: number | null;
             /**
              * Format: int64
              * @description A message's id: the newest ones before it
@@ -1857,7 +1856,7 @@ export interface components {
              * @description Only when no message has it yet. One that was sent stays
              * @default false
              */
-            unsent?: boolean;
+            only_unsent?: boolean;
         };
         SetPresence: {
             /** @description Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open */
@@ -1943,7 +1942,8 @@ export interface components {
             error: components["schemas"]["ApiError"];
         };
         ApiError: {
-            code: components["schemas"]["ErrorCode"];
+            /** @description What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. */
+            code: string;
             /** @description One plain sentence that a person can act on. */
             message: string;
             /** @description The input at fault. */
@@ -1954,182 +1954,37 @@ export interface components {
              */
             retry_after: number | null;
         };
-        /**
-         * @description What went wrong. The list is closed.
-         * @enum {string}
-         */
-        ErrorCode: "invalid" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "gone" | "too_large" | "rate_limited" | "internal" | "unavailable";
-        /** @description One frame of `GET /api/v1/events`. */
-        Event: {
+        WebhookList: {
+            items: components["schemas"]["Webhook"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        Workspace: {
             /**
              * Format: int64
-             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             * @description On the server. What a browser keeps for this workspace is under it.
              */
-            seq?: number | null;
-            /**
-             * Format: unix-ms
-             * @description Unix milliseconds, UTC.
-             */
-            at: number;
-        } & ({
-            /** @constant */
-            type: "workspace.updated";
-            data: {
-                workspace: components["schemas"]["Workspace"];
-            };
-        } | {
-            /** @constant */
-            type: "user.created";
-            data: {
-                user: components["schemas"]["User"];
-            };
-        } | {
-            /** @constant */
-            type: "user.updated";
-            data: {
-                user: components["schemas"]["User"];
-            };
-        } | {
-            /** @constant */
-            type: "user.deactivated";
-            data: {
-                user: components["schemas"]["User"];
-            };
-        } | {
-            /** @constant */
-            type: "message.created";
-            data: {
-                message: components["schemas"]["Message"];
-                thread: components["schemas"]["ThreadState"] | null;
-            };
-        } | {
-            /** @constant */
-            type: "message.updated";
-            data: {
-                message: components["schemas"]["Message"];
-                thread: components["schemas"]["ThreadState"] | null;
-            };
-        } | {
-            /** @constant */
-            type: "message.deleted";
-            data: {
-                message: components["schemas"]["Message"];
-                thread: components["schemas"]["ThreadState"] | null;
-            };
-        } | {
-            /** @constant */
-            type: "reaction.added";
-            data: {
-                /** Format: int64 */
-                channel_id: number;
-                /** Format: int64 */
-                message_id: number;
-                emoji: string;
-                /** Format: int64 */
-                user_id: number;
-            };
-        } | {
-            /** @constant */
-            type: "reaction.removed";
-            data: {
-                /** Format: int64 */
-                channel_id: number;
-                /** Format: int64 */
-                message_id: number;
-                emoji: string;
-                /** Format: int64 */
-                user_id: number;
-            };
-        } | {
-            /** @constant */
-            type: "channel.created";
-            data: {
-                channel: components["schemas"]["Channel"];
-            };
-        } | {
-            /** @constant */
-            type: "channel.updated";
-            data: {
-                channel: components["schemas"]["Channel"];
-            };
-        } | {
-            /** @constant */
-            type: "channel.archived";
-            data: {
-                channel: components["schemas"]["Channel"];
-            };
-        } | {
-            /** @constant */
-            type: "channel.unarchived";
-            data: {
-                channel: components["schemas"]["Channel"];
-            };
-        } | {
-            /** @constant */
-            type: "member.joined";
-            data: {
-                channel: components["schemas"]["Channel"];
-                /** Format: int64 */
-                user_id: number;
-                /** Format: int64 */
-                by_id: number;
-            };
-        } | {
-            /** @constant */
-            type: "member.left";
-            data: {
-                channel: components["schemas"]["Channel"];
-                /** Format: int64 */
-                user_id: number;
-                /** Format: int64 */
-                by_id: number;
-            };
-        } | {
-            /** @constant */
-            type: "read.updated";
-            data: {
-                membership: components["schemas"]["Membership"];
-            };
-        } | {
-            /** @constant */
-            type: "notify.updated";
-            data: {
-                notify: components["schemas"]["Notify"];
-                membership: components["schemas"]["Membership"] | null;
-            };
-        } | {
-            /** @constant */
-            type: "typing";
-            data: {
-                /** Format: int64 */
-                channel_id: number;
-                /** Format: int64 */
-                user_id: number;
-            };
-        } | {
-            /** @constant */
-            type: "presence";
-            data: {
-                active_user_ids: number[];
-            };
-        } | {
-            /** @constant */
-            type: "ping";
-            data: {
-                version: string;
-            };
-        } | {
-            /** @constant */
-            type: "reset";
-            data: Record<string, never>;
-        });
-        Workspace: {
+            id: number;
+            /** @description What stands behind the server's address: `harbour-bikes`. */
+            address: string;
             name: string;
             /**
              * Format: int64
              * @description The channel where everyone starts.
              */
-            general_id: number;
+            general_channel_id: number;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -2140,13 +1995,15 @@ export interface components {
         User: {
             /** Format: int64 */
             id: number;
-            kind: components["schemas"]["UserKind"];
+            /** @description Today: `human`, `bot`. More can come. */
+            kind: string;
             handle: string;
             name: string;
-            role: components["schemas"]["Role"];
+            /** @description Today: `owner`, `admin`, `member`. More can come. */
+            role: string;
             /** @description Empty when it is not set. */
             status: string;
-            /** @description From the workspace's address: `/files/12/anna.png`. */
+            /** @description A path from the root of the server: `/harbour-bikes/files/12/anna.png`. */
             avatar_url: string | null;
             /**
              * Format: unix-ms
@@ -2159,8 +2016,6 @@ export interface components {
              */
             deactivated_at: number | null;
         };
-        /** @enum {string} */
-        UserKind: "human" | "bot";
         Message: {
             /**
              * Format: int64
@@ -2211,10 +2066,10 @@ export interface components {
             files: components["schemas"]["File"][];
             /** @description In the order each emoji was first used. */
             reactions: components["schemas"]["Reaction"][];
-            /** @description Members named in the text, `@channel` written out. */
-            mentions: number[];
-            /** @description Everyone this message is for. */
-            notifies: number[];
+            /** @description Members named in the text, `@channel` written out: mark these. */
+            named_user_ids: number[];
+            /** @description Everyone this message is for. Look here to know whether it is for you. */
+            for_user_ids: number[];
         };
         File: {
             /** Format: int64 */
@@ -2240,7 +2095,7 @@ export interface components {
             width: number | null;
             /** Format: uint32 */
             height: number | null;
-            /** @description From the workspace's address: `/files/12/plan.pdf`. */
+            /** @description A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`. */
             url: string;
             /**
              * Format: unix-ms
@@ -2273,7 +2128,8 @@ export interface components {
         Channel: {
             /** Format: int64 */
             id: number;
-            kind: components["schemas"]["ChannelKind"];
+            /** @description Today: `public`, `private`, `dm`. More can come. */
+            kind: string;
             /** @description Without `#`. `null` for a direct message. */
             name: string | null;
             topic: string;
@@ -2309,16 +2165,14 @@ export interface components {
             /** @description Left out in events, and when you are not a member. */
             me?: components["schemas"]["Membership"] | null;
         };
-        /** @enum {string} */
-        ChannelKind: "public" | "private" | "dm";
         /** @description Your own place in a channel. Nobody sees another person's. */
         Membership: {
             /** Format: int64 */
             channel_id: number;
             /** Format: int64 */
             last_read_id: number;
-            /** @description `null`: the level of `Me`. */
-            notify: components["schemas"]["Notify"] | null;
+            /** @description `default`: the level of `Me`. Today: `all`, `mentions`, `none`, `default`. More can come. */
+            notify: string;
             /**
              * Format: uint32
              * @description 100 means "100 or more".
@@ -2342,7 +2196,7 @@ export interface components {
             /** @description Whether nobody has an account yet: the setup link makes the first one. */
             needs_setup: boolean;
             /** @description The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there. */
-            open_at: string | null;
+            open_url: string | null;
             /** @description What the login provider is called, with which one can sign in too. `null` when there is none. */
             provider: string | null;
             /** @description Whom one can sign in as. `null`, but for `moot serve --demo`. */
@@ -2357,7 +2211,8 @@ export interface components {
             id: number;
             handle: string;
             name: string;
-            role: components["schemas"]["Role"];
+            /** @description Today: `owner`, `admin`, `member`. More can come. */
+            role: string;
         };
         /** @description What the browser needs to make a passkey, or to use one. */
         Start: {
@@ -2393,7 +2248,8 @@ export interface components {
             /** @description What stands behind the server's address: `harbour-bikes`. */
             address: string;
             name: string;
-            role: components["schemas"]["Role"];
+            /** @description Today: `owner`, `admin`, `member`. More can come. */
+            role: string;
             /** @description Whether one of your channels has something new, but for those of which you hear nothing. */
             unread: boolean;
             /**
@@ -2407,6 +2263,8 @@ export interface components {
             /** @description A path of this server. It works once, within 5 minutes, and in this browser only. */
             url: string;
         };
+        /** @description It is done, and there is nothing to say. */
+        Done: Record<string, never>;
         SessionList: {
             items: components["schemas"]["Session"][];
             /**
@@ -2453,24 +2311,7 @@ export interface components {
             /** @description Whether you can sign in with the login provider of this server. */
             connected: boolean;
             /** @description Those that you are in, by name. */
-            workspaces: components["schemas"]["MyWorkspaceList"];
-        };
-        MyWorkspaceList: {
-            items: components["schemas"]["MyWorkspace"][];
-            /**
-             * Format: uint32
-             * @description The length of `items`.
-             */
-            count: number;
-            /**
-             * Format: uint32
-             * @description The most there could be.
-             */
-            limit: number;
-            /** @description Whether more exist. */
-            truncated: boolean;
-            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
-            next_cursor: string | null;
+            workspaces: components["schemas"]["MyWorkspace"][];
         };
         /** @description A link that signs one browser in, once. */
         SignInLink: {
@@ -2481,6 +2322,8 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
+            /** @description Whom it signs in. */
+            handle: string;
         };
         ServerAccountList: {
             items: components["schemas"]["ServerAccount"][];
@@ -2501,9 +2344,19 @@ export interface components {
         };
         /** @description An account as whoever runs the server sees it. */
         ServerAccount: {
-            account: components["schemas"]["Account"];
-            /** @description The workspaces that they are in. */
-            workspace_ids: number[];
+            /** Format: int64 */
+            id: number;
+            /** @description The same in every workspace. */
+            handle: string;
+            name: string;
+            server_admin: boolean;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /** @description Of the workspaces that they are in. */
+            workspace_addresses: string[];
             /**
              * Format: unix-ms
              * @description When a session of theirs was last used, to the hour. `null`: they are signed in nowhere.
@@ -2574,9 +2427,9 @@ export interface components {
             name: string;
             /**
              * Format: uint32
-             * @description People, not bots.
+             * @description Bots are not counted.
              */
-            member_count: number;
+            people_count: number;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -2586,11 +2439,6 @@ export interface components {
         /** @description All that a client starts with, as it was at one moment. */
         Boot: {
             me: components["schemas"]["Me"];
-            /**
-             * Format: int64
-             * @description On the server. What a browser keeps for this workspace is under it.
-             */
-            workspace_id: number;
             workspace: components["schemas"]["Workspace"];
             /** @description Everyone, the deactivated too. */
             users: components["schemas"]["User"][];
@@ -2618,13 +2466,13 @@ export interface components {
         };
         Me: {
             user: components["schemas"]["User"];
-            /** @description The level for channels without their own. */
-            notify: components["schemas"]["Notify"];
+            /** @description The level for channels without their own. Today: `all`, `mentions`, `none`. More can come. */
+            notify: string;
         };
         /** @description Some of the stored events, oldest first. */
         EventPage: {
-            /** @description Each as it was stored, also by an older version: it can have a type or fields that are not in this list */
-            items: components["schemas"]["Event"][];
+            /** @description Each as it was stored. One from before an upgrade can lack a field that came later. */
+            items: (components["schemas"]["Event"] | components["schemas"]["OtherEvent"])[];
             /** Format: uint32 */
             count: number;
             /** Format: uint32 */
@@ -2638,6 +2486,20 @@ export interface components {
             seq: number;
             /** @description What came after `since` is not all there any more: call `client.boot`. */
             reset: boolean;
+        };
+        /** @description An event of a type that is not in this document: pass over it. */
+        OtherEvent: {
+            /** Format: int64 */
+            seq?: number | null;
+            type: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+            data: {
+                [key: string]: unknown;
+            };
         };
         UserList: {
             items: components["schemas"]["User"][];
@@ -2758,8 +2620,6 @@ export interface components {
              * @description The most there could be.
              */
             limit: number;
-            /** @description Whether more exist, before or after these. */
-            truncated: boolean;
             has_older: boolean;
             has_newer: boolean;
             /** @description The message that a thread hangs on. `null` for a channel. */
@@ -2837,25 +2697,20 @@ export interface components {
         InviteShown: {
             workspace_name: string;
             /** @description The name of the person who made it. */
-            invited_by: string;
+            invited_by_name: string;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
-            /** @description Whether the account that is signed in here is in the workspace already */
-            me: components["schemas"]["Standing"];
+            /** @description Whether the account that is signed in here is in the workspace already Today: `none`, `in`, `out`. More can come. */
+            me: string;
         };
-        /**
-         * @description Where somebody stands with a workspace: never there, in it, or taken out of it.
-         * @enum {string}
-         */
-        Standing: "none" | "in" | "out";
         /** @description What it is used with is told only here. */
         NewWebhook: {
             webhook: components["schemas"]["Webhook"];
             /** @description Incoming: where the other tool posts `{"text": "…"}`. */
-            url: string | null;
+            post_url: string | null;
             /** @description Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it. */
             secret: string | null;
         };
@@ -2863,7 +2718,8 @@ export interface components {
         Webhook: {
             /** Format: int64 */
             id: number;
-            kind: components["schemas"]["WebhookKind"];
+            /** @description Which way the messages go. Today: `incoming`, `outgoing`. More can come. */
+            kind: string;
             name: string;
             /**
              * Format: int64
@@ -2875,8 +2731,8 @@ export interface components {
              * @description Incoming: the bot that its messages are from.
              */
             user_id: number | null;
-            /** @description Outgoing: where the events go. */
-            url: string | null;
+            /** @description Outgoing: where the events go. Never the whole address, which is often a secret. */
+            host: string | null;
             /**
              * Format: int64
              * @description An outgoing one works for as long as this person is an admin.
@@ -2888,23 +2744,465 @@ export interface components {
              */
             created_at: number;
         };
-        WebhookList: {
-            items: components["schemas"]["Webhook"][];
+        WorkspaceUpdatedEvent: {
             /**
-             * Format: uint32
-             * @description The length of `items`.
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            count: number;
+            type: "workspace.updated";
+            data: {
+                workspace: components["schemas"]["Workspace"];
+            };
             /**
-             * Format: uint32
-             * @description The most there could be.
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
              */
-            limit: number;
-            /** @description Whether more exist. */
-            truncated: boolean;
-            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
-            next_cursor: string | null;
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
         };
+        UserCreatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "user.created";
+            data: {
+                user: components["schemas"]["User"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        UserUpdatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "user.updated";
+            data: {
+                user: components["schemas"]["User"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description They are out of this workspace. What they wrote stays. */
+        UserDeactivatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "user.deactivated";
+            data: {
+                user: components["schemas"]["User"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description `thread` is there when it is a reply: what the thread is now. */
+        MessageCreatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "message.created";
+            data: {
+                message: components["schemas"]["Message"];
+                thread: components["schemas"]["ThreadState"] | null;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        MessageUpdatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "message.updated";
+            data: {
+                message: components["schemas"]["Message"];
+                thread: components["schemas"]["ThreadState"] | null;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description `message` is what is left of it. */
+        MessageDeletedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "message.deleted";
+            data: {
+                message: components["schemas"]["Message"];
+                thread: components["schemas"]["ThreadState"] | null;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        ReactionAddedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reaction.added";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                message_id: number;
+                emoji: string;
+                /** Format: int64 */
+                user_id: number;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        ReactionRemovedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reaction.removed";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                message_id: number;
+                emoji: string;
+                /** Format: int64 */
+                user_id: number;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        ChannelCreatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "channel.created";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        ChannelUpdatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "channel.updated";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        ChannelArchivedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "channel.archived";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        ChannelUnarchivedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "channel.unarchived";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description `by_user_id` is who did it: the person who joined, or who added them. */
+        MemberJoinedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "member.joined";
+            data: {
+                channel: components["schemas"]["Channel"];
+                /** Format: int64 */
+                user_id: number;
+                /** Format: int64 */
+                by_user_id: number;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description `by_user_id` is who did it: the person who left, or who took them out. */
+        MemberLeftEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "member.left";
+            data: {
+                channel: components["schemas"]["Channel"];
+                /** Format: int64 */
+                user_id: number;
+                /** Format: int64 */
+                by_user_id: number;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description Your own place in a channel. */
+        ReadUpdatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "read.updated";
+            data: {
+                membership: components["schemas"]["Membership"];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description What you hear of: your own level, and your place in the channel when it was about one. */
+        NotifyUpdatedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "notify.updated";
+            data: {
+                /** @description Which messages somebody hears of. Today: `all`, `mentions`, `none`. More can come. */
+                notify: string;
+                membership: components["schemas"]["Membership"] | null;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description Somebody writes in a channel. It goes to the others in it, and holds for 5 seconds. Never stored. */
+        TypingEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "typing";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                user_id: number;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description Everybody who is there. It takes the place of the list before it. Never stored. */
+        PresenceEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "presence";
+            data: {
+                active_user_ids: number[];
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description Everything up to `seq` has been sent. Never stored. */
+        PingEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "ping";
+            data: {
+                version: string;
+            };
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description Call `client.boot` again. Never stored. */
+        ResetEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reset";
+            data: Record<string, never>;
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
+             */
+            seq?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+        };
+        /** @description One frame of `GET /api/v1/events`. */
+        Event: components["schemas"]["WorkspaceUpdatedEvent"] | components["schemas"]["UserCreatedEvent"] | components["schemas"]["UserUpdatedEvent"] | components["schemas"]["UserDeactivatedEvent"] | components["schemas"]["MessageCreatedEvent"] | components["schemas"]["MessageUpdatedEvent"] | components["schemas"]["MessageDeletedEvent"] | components["schemas"]["ReactionAddedEvent"] | components["schemas"]["ReactionRemovedEvent"] | components["schemas"]["ChannelCreatedEvent"] | components["schemas"]["ChannelUpdatedEvent"] | components["schemas"]["ChannelArchivedEvent"] | components["schemas"]["ChannelUnarchivedEvent"] | components["schemas"]["MemberJoinedEvent"] | components["schemas"]["MemberLeftEvent"] | components["schemas"]["ReadUpdatedEvent"] | components["schemas"]["NotifyUpdatedEvent"] | components["schemas"]["TypingEvent"] | components["schemas"]["PresenceEvent"] | components["schemas"]["PingEvent"] | components["schemas"]["ResetEvent"];
     };
     responses: never;
     parameters: never;
@@ -3197,7 +3495,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -3211,7 +3509,7 @@ export interface operations {
             };
         };
     };
-    "auth.sessions": {
+    "auth.list_sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -3263,7 +3561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -3541,7 +3839,7 @@ export interface operations {
             };
         };
     };
-    "passkey.rename": {
+    "passkey.update": {
         parameters: {
             query?: never;
             header?: never;
@@ -3550,7 +3848,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenamePasskey"];
+                "application/json": components["schemas"]["UpdatePasskey"];
             };
         };
         responses: {
@@ -3574,7 +3872,7 @@ export interface operations {
             };
         };
     };
-    "passkey.remove": {
+    "passkey.delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -3583,7 +3881,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RemovePasskey"];
+                "application/json": components["schemas"]["DeletePasskey"];
             };
         };
         responses: {
@@ -3593,7 +3891,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -3692,7 +3990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -4213,7 +4511,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -4493,7 +4791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -4507,7 +4805,7 @@ export interface operations {
             };
         };
     };
-    "channel.members": {
+    "channel.list_members": {
         parameters: {
             query?: never;
             header?: never;
@@ -4598,7 +4896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -4878,7 +5176,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -4962,7 +5260,7 @@ export interface operations {
             };
         };
     };
-    "search.messages": {
+    "message.search": {
         parameters: {
             query?: never;
             header?: never;
@@ -5053,7 +5351,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5088,7 +5386,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5123,7 +5421,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5193,7 +5491,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5228,7 +5526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5333,7 +5631,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5613,7 +5911,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Nothing"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */

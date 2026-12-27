@@ -30,7 +30,7 @@ async fn people(app: &App) -> Vec<String> {
 async fn the_other_workspace() {
     let server = server().await;
     let all = server.accounts.read(store::all_workspaces).await.unwrap();
-    let all: Vec<_> = all.iter().map(|one| (one.address.as_str(), one.name.as_str(), one.member_count)).collect();
+    let all: Vec<_> = all.iter().map(|one| (one.address.as_str(), one.name.as_str(), one.people_count)).collect();
     // Noor is in none any more, and the bot is no person.
     assert_eq!(all, [("harbour-bikes", "Harbour Bikes", 10), ("canal-rowing", "Canal Rowing Club", 3)]);
 
@@ -113,7 +113,7 @@ async fn the_team() {
     assert_eq!(accounts.await.unwrap(), expected);
 
     let general = app.store.read(|tx| {
-        let general = store::workspace(tx)?.general_id;
+        let general = store::workspace(tx)?.general_channel_id;
         Ok((store::channel(tx, general)?, store::channels_of(tx, 11)?))
     });
     let (general, of_noor) = general.await.unwrap();
@@ -272,7 +272,13 @@ async fn many_at_once() {
         let store = app.store.clone();
         tokio::spawn(async move {
             let write = store.write(move |_, out| {
-                let workspace = Workspace { name: i.to_string(), general_id: 1, created_at: Time(0) };
+                let workspace = Workspace {
+                    id: 1,
+                    address: "test".into(),
+                    name: i.to_string(),
+                    general_channel_id: 1,
+                    created_at: Time(0),
+                };
                 out.events.push(Sent {
                     channel_id: None,
                     user_id: None,
@@ -363,7 +369,7 @@ async fn the_webhooks() {
         .await
         .unwrap();
     let all: Vec<_> =
-        all.iter().map(|w| (w.name.as_str(), w.channel_id, w.user_id, w.url.as_deref(), w.created_by)).collect();
-    let (host, url) = ("status.harbour-bikes.example", "https://status.harbour-bikes.example/moot");
-    assert_eq!(all, [("Workshop bot", Some(deploys), Some(12), None, 1), (host, None, None, Some(url), 2)]);
+        all.iter().map(|w| (w.name.as_str(), w.channel_id, w.user_id, w.host.as_deref(), w.created_by)).collect();
+    let host = "status.harbour-bikes.example";
+    assert_eq!(all, [("Workshop bot", Some(deploys), Some(12), None, 1), (host, None, None, Some(host), 2)]);
 }

@@ -6,13 +6,13 @@ use crate::{Server, VERSION, store};
 
 pub async fn info(server: &Server, cx: &Cx, _: Nothing) -> Result<ServerInfo, ApiError> {
     let needs_setup = server.accounts.read(|tx| Ok(!store::has_accounts(tx)?)).await?;
-    let open_at = match cx.browser.site {
+    let open_url = match cx.browser.site {
         Some(_) => None,
         None => server.sites().first().map(Site::address),
     };
     let provider = server.provider.as_ref().map(|one| one.name().to_string());
     let demo = if server.demo { Some(people(server).await?) } else { None };
-    Ok(ServerInfo { version: VERSION.into(), needs_setup, open_at, provider, demo })
+    Ok(ServerInfo { version: VERSION.into(), needs_setup, open_url, provider, demo })
 }
 
 /// Each once, with their role in the oldest of their workspaces.

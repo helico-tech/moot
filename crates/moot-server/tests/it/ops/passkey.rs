@@ -169,7 +169,7 @@ mod list {
     }
 }
 
-mod rename {
+mod update {
     use serde_json::json;
 
     use crate::samples::sample;
@@ -180,7 +180,7 @@ mod rename {
     async fn works() {
         let s = TestServer::start().await;
         let (_, mut made, ada) = another(&s.member("ada").await, "Mine").await;
-        let renamed = ada.call("passkey.rename", json!({"passkey_id": made["id"], "name": " The  old one"})).await;
+        let renamed = ada.call("passkey.update", json!({"passkey_id": made["id"], "name": " The  old one"})).await;
         made["name"] = json!("The old one");
         assert_eq!(renamed, made);
         assert_eq!(ada.call("passkey.list", nothing()).await["items"], json!([made]));
@@ -188,13 +188,13 @@ mod rename {
 
     #[tokio::test]
     async fn refused() {
-        super::refused_without_a_session("passkey.rename", sample("passkey.rename")).await;
+        super::refused_without_a_session("passkey.update", sample("passkey.update")).await;
         let s = TestServer::start().await;
         let (_, hers, ada) = another(&s.member("ada").await, "Mine").await;
         // One of somebody else is one that is not there, for the server admin too.
-        let none = s.owner().fails("passkey.rename", json!({"passkey_id": 999, "name": "Mine now"})).await;
+        let none = s.owner().fails("passkey.update", json!({"passkey_id": 999, "name": "Mine now"})).await;
         assert_eq!((none.status, none.message.as_str()), (404, "You have no such passkey."));
-        let e = s.owner().fails("passkey.rename", json!({"passkey_id": hers["id"], "name": "Mine now"})).await;
+        let e = s.owner().fails("passkey.update", json!({"passkey_id": hers["id"], "name": "Mine now"})).await;
         assert_eq!(e, none);
         assert_eq!(ada.call("passkey.list", nothing()).await["items"][0]["name"], "Mine");
     }
@@ -204,16 +204,16 @@ mod rename {
         let s = TestServer::start().await;
         let (_, _, ada) = another(&s.member("ada").await, "Mine").await;
         for (name, message) in [("", "Enter a name."), (&"é".repeat(81), "Use at most 80 characters.")] {
-            let e = ada.fails("passkey.rename", json!({"passkey_id": 1, "name": name})).await;
+            let e = ada.fails("passkey.update", json!({"passkey_id": 1, "name": name})).await;
             assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, message, Some("name")));
         }
         for wrong in [nothing(), json!({"passkey_id": 1}), json!({"passkey_id": "1", "name": "x"})] {
-            assert_eq!(ada.fails("passkey.rename", wrong).await.code, "invalid");
+            assert_eq!(ada.fails("passkey.update", wrong).await.code, "invalid");
         }
     }
 }
 
-mod remove {
+mod delete {
     use moot_server::store::newest_seq;
     use serde_json::json;
 
@@ -238,7 +238,7 @@ mod remove {
         s.sign_in_token(&s.owner()).await;
         // Its own session stays, though it was opened with it.
         let again = sign_in(&s.nobody(), &phone).await;
-        again.call("passkey.remove", json!({"passkey_id": one["id"]})).await;
+        again.call("passkey.delete", json!({"passkey_id": one["id"]})).await;
         for client in [&on_phone, &on_laptop, &linked, &hidden, &ada] {
             assert_eq!(client.fails("client.boot", nothing()).await.status, 401);
         }
@@ -263,25 +263,25 @@ mod remove {
         let there = with_link(&s, &named, &ada).await;
         // The only one that works here, and one of another name with none of this one.
         for client in [&local, &there] {
-            let e = client.fails("passkey.remove", input.clone()).await;
+            let e = client.fails("passkey.delete", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (409, "conflict", LAST));
         }
         let (_, new, there) = another(&there, "New").await;
-        assert_eq!(there.fails("passkey.remove", json!({"passkey_id": new["id"]})).await.message, LAST);
-        there.call("passkey.remove", input).await;
+        assert_eq!(there.fails("passkey.delete", json!({"passkey_id": new["id"]})).await.message, LAST);
+        there.call("passkey.delete", input).await;
         assert_eq!(there.call("passkey.list", nothing()).await["count"], 1);
     }
 
     #[tokio::test]
     async fn refused() {
-        super::refused_without_a_session("passkey.remove", sample("passkey.remove")).await;
+        super::refused_without_a_session("passkey.delete", sample("passkey.delete")).await;
         let s = TestServer::start().await;
         let (_, one, ada) = another(&s.member("ada").await, "One").await;
         let (_, _, ada) = another(&ada, "Two").await;
         let (_, _, olga) = another(&s.owner(), "Hers").await;
-        let none = olga.fails("passkey.remove", json!({"passkey_id": 999})).await;
+        let none = olga.fails("passkey.delete", json!({"passkey_id": 999})).await;
         assert_eq!((none.status, none.message.as_str()), (404, "You have no such passkey."));
-        assert_eq!(olga.fails("passkey.remove", json!({"passkey_id": one["id"]})).await, none);
+        assert_eq!(olga.fails("passkey.delete", json!({"passkey_id": one["id"]})).await, none);
         assert_eq!(ada.call("passkey.list", nothing()).await["count"], 2);
     }
 
@@ -289,7 +289,7 @@ mod remove {
     async fn bad_input() {
         let s = TestServer::start().await;
         for wrong in [nothing(), json!({"passkey_id": "1"}), json!({"passkey_id": 1, "force": true})] {
-            assert_eq!(s.owner().fails("passkey.remove", wrong).await.code, "invalid");
+            assert_eq!(s.owner().fails("passkey.delete", wrong).await.code, "invalid");
         }
     }
 }

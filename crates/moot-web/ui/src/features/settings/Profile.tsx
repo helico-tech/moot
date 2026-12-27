@@ -53,7 +53,7 @@ function You() {
     if (!shown.name.trim()) return false;
     setSending(true);
     try {
-      const { user } = await call("user.update", { name, status, ...(picked ? { avatar: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
+      const { user } = await call("user.update", { name, status, ...(picked ? { avatar_id: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
       putUser(qc, user);
       // Else somebody went on meanwhile.
       setName((now) => (now === name ? undefined : now));

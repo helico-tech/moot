@@ -25,7 +25,8 @@ async fn quick_pings() -> TestServer {
 }
 
 fn event(channel_id: Option<i64>, user_id: Option<i64>, name: &str) -> Sent {
-    let workspace = Workspace { name: name.into(), general_id: 1, created_at: Time(0) };
+    let workspace =
+        Workspace { id: 1, address: "test".into(), name: name.into(), general_channel_id: 1, created_at: Time(0) };
     Sent { channel_id, user_id, body: EventBody::WorkspaceUpdated { workspace } }
 }
 
@@ -614,7 +615,7 @@ async fn ends_with_its_session() {
     // `auth.revoke_session`: from another browser, in both workspaces, and no other session.
     let lost = ada.with_session().await;
     let (mut here, mut there) = (lost.events().await, lost.at("other").events().await);
-    let all = lost.call("auth.sessions", nothing()).await;
+    let all = lost.call("auth.list_sessions", nothing()).await;
     let session = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
     ada_there.call("auth.revoke_session", json!({"session_id": session["id"]})).await;
     for stream in [&mut here, &mut there] {
@@ -642,7 +643,7 @@ async fn ends_with_its_session() {
     assert_eq!(streams.remove(0).closed().await, close(4401, "signed out"));
     assert!(streams[0].up_to_now().await.is_empty());
 
-    // `passkey.remove`: all others of the account, in both workspaces, but not the browser that asks. Also one that was opened with
+    // `passkey.delete`: all others of the account, in both workspaces, but not the browser that asks. Also one that was opened with
     // it and then used a link: nothing says any more that it was.
     let (dora, eli) = (s.member("dora").await, s.member("eli").await);
     other.member("dora").await;
@@ -656,7 +657,7 @@ async fn ends_with_its_session() {
         end.extend([client.events().await, client.at("other").events().await]);
     }
     let mut stay = [own.events().await, own.with_token().await.events().await, eli.events().await];
-    own.call("passkey.remove", json!({"passkey_id": lost["id"]})).await;
+    own.call("passkey.delete", json!({"passkey_id": lost["id"]})).await;
     for stream in &mut end {
         assert_eq!(stream.closed().await, close(4401, "signed out"));
     }

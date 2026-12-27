@@ -26,8 +26,13 @@ mod boot {
 
         let boot = ada.call("client.boot", nothing()).await;
         assert_eq!((&boot["me"]["notify"], &boot["me"]["user"]["status"]), (&json!("all"), &json!("At sea")));
-        assert_eq!(boot["workspace_id"], s.app.id);
-        assert_eq!((&boot["workspace"]["name"], &boot["workspace"]["general_id"]), (&json!("Test"), &json!(s.general)));
+        assert_eq!(
+            boot["workspace"],
+            json!({
+                "id": s.app.id, "address": "test", "name": "Test", "general_channel_id": s.general,
+                "created_at": boot["workspace"]["created_at"],
+            })
+        );
         let users = boot["users"].as_array().unwrap();
         let handles: Vec<_> = users.iter().map(|user| user["handle"].as_str().unwrap()).collect();
         assert_eq!(handles, ["olga", "ada", "bot", "gus"]);
@@ -49,7 +54,7 @@ mod boot {
         };
         assert_eq!(
             channels.iter().map(of).collect::<Vec<_>>(),
-            [json!(["general", null, 2, null, 0]), json!(["plans", 5, 1, "none", 7])]
+            [json!(["general", null, 2, "default", 0]), json!(["plans", 5, 1, "none", 7])]
         );
         let version = env!("CARGO_PKG_VERSION");
         assert_eq!(
