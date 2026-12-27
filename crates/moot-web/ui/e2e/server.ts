@@ -9,6 +9,12 @@ export const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/m
 /** The one that `just _no-ui` builds: moot without the web app. */
 const WITHOUT_UI = path.join(root, "target/debug/moot-no-ui");
 
+/**
+ * Where each server has its folder. On GitHub that is in memory: the disk there is busy for a while with what the build wrote, and
+ * moot waits for each flush, also for the last one when it stops. One server took over 12 seconds for that.
+ */
+const TEMP = process.env.CI && process.platform === "linux" ? "/dev/shm" : tmpdir();
+
 type Env = Record<string, string>;
 export type Serve = {
   /** `team`: the demo team, in memory. `empty`: a folder with nothing in it. `no-ui`: a binary built without the web app. */
@@ -45,7 +51,7 @@ export class Server {
   }
 
   static async start(serve: Serve = {}) {
-    const server = new Server(await mkdtemp(path.join(tmpdir(), "moot-")), serve);
+    const server = new Server(await mkdtemp(path.join(TEMP, "moot-")), serve);
     await mkdir(server.dir, { mode: 0o700 });
     await server.start();
     return server;

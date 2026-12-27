@@ -35,12 +35,15 @@ const HOUR = 3_600_000;
 
 /** `/settings/account`: what is the same in all workspaces of whoever is here. */
 export function Account() {
+  const passkeys = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal));
+  const sessions = useList<Session>(SESSIONS, (signal) => call("auth.sessions", {}, signal));
   return (
     <Content>
       <p className="mb-6 text-sm text-muted-foreground">The same in all your workspaces.</p>
       <Handle />
-      <Passkeys />
-      <Sessions />
+      <Passkeys list={passkeys} />
+      {/* Nobody knows how high the passkeys will be: what stands below them would jump when they come. */}
+      {passkeys.isFetched && <Sessions list={sessions} />}
     </Content>
   );
 }
@@ -89,7 +92,8 @@ const nothingOver = () => !document.querySelector(LAYERS);
 const useList = <T,>(queryKey: QueryKey, read: (signal: AbortSignal) => Promise<{ items: T[] }>) =>
   useQuery({ queryKey, queryFn: ({ signal }) => read(signal), refetchOnWindowFocus: "always" });
 
-type GroupProps<T> = { title: string; of: ReturnType<typeof useList<T>>; /** What could not be loaded. */ what: string; row: (one: T, all: T[]) => ReactNode; children?: ReactNode };
+type List<T> = ReturnType<typeof useList<T>>;
+type GroupProps<T> = { title: string; of: List<T>; /** What could not be loaded. */ what: string; row: (one: T, all: T[]) => ReactNode; children?: ReactNode };
 
 /** A heading, and the rows below it. */
 function Group<T>({ title, of: { data, error, refetch }, what, row, children }: GroupProps<T>) {
@@ -110,9 +114,9 @@ function Group<T>({ title, of: { data, error, refetch }, what, row, children }: 
   );
 }
 
-function Passkeys() {
+function Passkeys({ list }: { list: List<Passkey> }) {
   const qc = useQueryClient(), phone = usePhone(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id;
-  const list = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal)), { press, notice, restart, busy } = usePress();
+  const { press, notice, restart, busy } = usePress();
   // What was pressed. An item of a menu is gone by then, and the button of its menu had the focus before.
   const opener = useRef<Element>(null), back = () => openedFrom(opener.current), { fresh, dialog } = usePasskeyAgain(account, back);
   const [link, setLink] = useState<string>(), [shows, setShows] = useState(false), [making, setMaking] = useState(false);
@@ -248,9 +252,8 @@ function Rename({ one, open, onClose, back }: RenameProps) {
   );
 }
 
-function Sessions() {
+function Sessions({ list }: { list: List<Session> }) {
   const qc = useQueryClient(), phone = usePhone(), signOut = use(SignOutContext), [ending, setEnding] = useState<number>();
-  const list = useList<Session>(SESSIONS, (signal) => call("auth.sessions", {}, signal));
 
   const end = async ({ id, current }: Session) => {
     if (current) return signOut();

@@ -23,9 +23,14 @@ export const VERA: Who = { handle: "vera" };
 /** She was in it once, and is in no workspace now. */
 export const NOOR: Who = { handle: "noor" };
 
-/** Safari has passkeys, and Playwright's WebKit on Linux has none: moot would show "This browser can’t use passkeys" in place of its pages. No test tagged @webkit uses one. */
+/**
+ * Safari has passkeys, and Playwright's WebKit on Linux only a part of them: moot would show "This browser can’t use passkeys" in place
+ * of its pages. So whatever is there gives way. No test tagged @webkit uses a passkey.
+ */
 export async function likeSafari(context: BrowserContext) {
-  if (context.browser()?.browserType().name() === "webkit") await context.addInitScript(() => { window.PublicKeyCredential ??= { parseCreationOptionsFromJSON() {} } as unknown as typeof PublicKeyCredential; });
+  if (context.browser()?.browserType().name() === "webkit") await context.addInitScript(() => {
+    Object.defineProperty(window, "PublicKeyCredential", { configurable: true, writable: true, value: { parseCreationOptionsFromJSON() {} } });
+  });
 }
 
 /** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */

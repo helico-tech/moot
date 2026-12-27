@@ -1242,6 +1242,8 @@ npx playwright install chromium webkit
   the shell. The runs of the tests did not get longer by it.
 - Two pictures of one page at 2× differed by a shade at round corners in about one run of three. With
   `--disable-gpu-rasterization` 32 of 32 were the same, byte for byte.
+- On Linux moot takes WebKit for a browser without passkeys, also after `PublicKeyCredential ??= …`: so it is there, but without
+  `parseCreationOptionsFromJSON` (seen on GitHub, 2026-12-27). The tests put one of their own in its place (`likeSafari` in `e2e/person.ts`).
 - WebKit writes `Unhandled Promise Rejection: ` before the error of a promise that nobody caught. Chromium does not.
 - Without a viewport `<meta>` a page is 980 px wide on a phone with `isMobile`. A sample page needs it too.
 - `getBoundingClientRect()` of an SVG path leaves out its stroke: a dot drawn as `h.01` measures 0 × 0, a line has no height.

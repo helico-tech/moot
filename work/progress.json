@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T08:18:05.026Z",
+  "updated": "2026-12-27T09:08:50.759Z",
   "phase": "build",
-  "now": "M2.5: stories joined, ready for the gate",
+  "now": "M2.5 gate: the tests that failed on GitHub are fixed, waiting for GitHub",
   "milestones": [
     {
       "id": "M0",
@@ -268,11 +268,11 @@
       "id": "M2.5",
       "title": "Workspaces and passkeys",
       "version": "0.4.0",
-      "status": "doing",
+      "status": "review",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "fail",
         "design": "pending",
         "security": "pending"
       },
@@ -352,42 +352,42 @@
         {
           "id": "M3-01",
           "title": "Files on the server",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-02",
           "title": "Add files to a message",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-03",
           "title": "Files in a conversation",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-04",
           "title": "Search",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-06",
           "title": "A program to download",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-07",
           "title": "moot in a project folder",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": false
         },
@@ -417,7 +417,7 @@
         {
           "id": "M4-01",
           "title": "Your profile",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -475,7 +475,7 @@
         {
           "id": "M5-02",
           "title": "People and roles",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -663,6 +663,50 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T09:07:28.597Z",
+      "text": "M3-04 doing"
+    },
+    {
+      "at": "2026-12-27T09:05:06.185Z",
+      "text": "M3-07 review"
+    },
+    {
+      "at": "2026-12-27T09:03:19.586Z",
+      "text": "M4-01 doing"
+    },
+    {
+      "at": "2026-12-27T09:02:49.645Z",
+      "text": "M3-03 doing"
+    },
+    {
+      "at": "2026-12-27T09:01:25.824Z",
+      "text": "M3-02 doing"
+    },
+    {
+      "at": "2026-12-27T08:59:06.475Z",
+      "text": "M3-01 review"
+    },
+    {
+      "at": "2026-12-27T08:56:30.778Z",
+      "text": "M5-02 review"
+    },
+    {
+      "at": "2026-12-27T08:48:10.254Z",
+      "text": "M3-06 review"
+    },
+    {
+      "at": "2026-12-27T08:34:23.652Z",
+      "text": "M2.5 e2e fail"
+    },
+    {
+      "at": "2026-12-27T08:27:31.835Z",
+      "text": "M2.5 ci pass"
+    },
+    {
+      "at": "2026-12-27T08:18:23.593Z",
+      "text": "M2.5 review"
+    },
+    {
       "at": "2026-12-27T08:05:14.365Z",
       "text": "M3-07 doing"
     },
@@ -737,50 +781,6 @@
     {
       "at": "2026-12-26T10:42:28.633Z",
       "text": "M2 ci pass"
-    },
-    {
-      "at": "2026-12-26T09:47:23.341Z",
-      "text": "M2 e2e pass"
-    },
-    {
-      "at": "2026-12-26T09:44:15.871Z",
-      "text": "M2 ci pass"
-    },
-    {
-      "at": "2026-12-26T08:50:28.209Z",
-      "text": "M2 e2e pass"
-    },
-    {
-      "at": "2026-12-26T08:47:35.066Z",
-      "text": "M2 ci pass"
-    },
-    {
-      "at": "2026-12-26T08:47:00.048Z",
-      "text": "M2 review"
-    },
-    {
-      "at": "2026-12-26T08:46:41.650Z",
-      "text": "M2: the stories are joined; ci, e2e, all screens and the speed budgets pass"
-    },
-    {
-      "at": "2026-12-26T08:36:06.187Z",
-      "text": "M2-07 done"
-    },
-    {
-      "at": "2026-12-26T08:26:01.958Z",
-      "text": "M2 doing"
-    },
-    {
-      "at": "2026-12-26T08:10:29.702Z",
-      "text": "M2-07 blocked: see the run report"
-    },
-    {
-      "at": "2026-12-26T08:02:46.540Z",
-      "text": "M2-04 done"
-    },
-    {
-      "at": "2026-12-26T07:32:28.512Z",
-      "text": "M2-06 done"
     }
   ]
 }
