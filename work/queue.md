@@ -62,3 +62,4 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |
 | M5-09 | [With the keyboard of a phone open, the newest message is sometimes not in view](issues/keyboard-hides-the-newest.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
+| M5-09 | [The test of the login provider sometimes meets its own restart](issues/provider-test-restarts.md) |
