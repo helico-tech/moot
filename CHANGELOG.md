@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-27)
+
 ### When you upgrade
 
 - **From 0.4.0** everything comes along: accounts, passkeys, channels and messages, and the search finds the old messages too. Put the new program in the place of the old one, or pull the new image, and start moot again: the README has the commands.

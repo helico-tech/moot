@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T16:48:05.459Z",
+  "updated": "2026-12-27T17:25:49.122Z",
   "phase": "build",
-  "now": "M3 gate: ci, e2e and shots pass",
+  "now": "Releasing 0.5.0: pushing the commit",
   "milestones": [
     {
       "id": "M0",
@@ -666,6 +666,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T17:24:13.672Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T17:14:46.597Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T17:03:37.260Z",
+      "text": "M3 e2e fail"
+    },
+    {
+      "at": "2026-12-27T16:50:06.570Z",
+      "text": "M3 ci pass"
+    },
+    {
       "at": "2026-12-27T16:48:05.458Z",
       "text": "M3-05 doing"
     },
@@ -768,22 +784,6 @@
     {
       "at": "2026-12-27T11:49:38.040Z",
       "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T11:39:59.440Z",
-      "text": "M2.5 e2e fail"
-    },
-    {
-      "at": "2026-12-27T11:30:03.338Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T11:29:54.543Z",
-      "text": "M5-10 review"
-    },
-    {
-      "at": "2026-12-27T11:05:19.712Z",
-      "text": "M5-08 review"
     }
   ]
 }
