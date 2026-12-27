@@ -48,5 +48,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
 | M3 | [A late answer reaches a dialog that was closed and opened again](issues/late-answers.md) |
 | M5-02, M4-01 | [A bot cannot be edited or deactivated in the app](issues/edit-a-bot.md) |
+| M5-09 | [Bots offers a token for the bot of a webhook, and the server refuses it](issues/bot-of-a-webhook.md) |
+| M5-09 | [The skill for Claude Code does not name the search](issues/search-in-the-skill.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |

@@ -454,7 +454,8 @@ test.describe("with the demo team", () => {
     };
     await check(page, "invite.list", "/settings/invites", "main", "button:text('New invite'), li [title]");
     await check(page, "token.list", "/settings/tokens", "main", "button:text('New token'), li [title]");
-    await mia.api("token.create", { name: "deploys", user: "workshop-bot" });
+    await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
+    await mia.api("token.create", { name: "deploys", user: "stock-bot" });
     await check(page, "token.list", "/settings/bots", "main", "button:text('New bot'), [data-slot=avatar], li [title], button:text('New token')");
     await check(page, "webhook.list", "/settings/webhooks", "main", "button:text('New webhook'), h2, li :is([data-slot=avatar], [title])");
     await check(page, "channel.members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");

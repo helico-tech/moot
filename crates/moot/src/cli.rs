@@ -416,6 +416,29 @@ mod tests {
         }
     }
 
+    /// An agent types them as they stand there. What is in angle brackets is an id.
+    #[test]
+    fn every_command_of_the_skill() {
+        let skill = include_str!("../../../skills/moot/SKILL.md");
+        let mut in_block = false;
+        let mut commands = Vec::new();
+        for line in skill.lines() {
+            match line.starts_with("```") {
+                true => in_block = !in_block,
+                false if in_block => commands.push(line.split(" #").next().unwrap().split(" <<").next().unwrap()),
+                false => commands.extend(line.split('`').skip(1).step_by(2)),
+            }
+        }
+        commands.retain(|command| command.starts_with("moot "));
+        assert!(commands.len() > 12, "{commands:?}");
+        for command in commands {
+            let typed = words(command).into_iter().map(|word| if word.starts_with('<') { "1" } else { word });
+            if let Err(e) = crate::command().try_get_matches_from(typed) {
+                assert_eq!(e.kind(), clap::error::ErrorKind::DisplayHelp, "{command}: {e}");
+            }
+        }
+    }
+
     /// The table of contract.md, section 1, "Errors".
     #[test]
     fn every_error_has_the_status_and_exit_code_of_the_contract() {

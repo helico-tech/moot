@@ -387,6 +387,12 @@ async fn mcp_tools_are_the_flagged_operations() {
     };
     let ours: Vec<_> = OPS.iter().filter(|op| op.mcp).map(tool).collect();
     assert_eq!(json!(mcp.list_all_tools().await.unwrap()), json!(ours));
+
+    let page = doc("design/contract.md");
+    let quote =
+        page.split("It gives these instructions, word for word:\n\n").nth(1).unwrap().split("\n\n").next().unwrap();
+    let words: Vec<_> = quote.lines().map(|line| line.strip_prefix("> ").unwrap()).collect();
+    assert_eq!(mcp.peer_info().unwrap().instructions.as_deref(), Some(words.join(" ").as_str()));
 }
 
 #[test]

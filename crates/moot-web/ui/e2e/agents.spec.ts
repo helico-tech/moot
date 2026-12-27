@@ -55,6 +55,27 @@ test("a token that is revoked ends what watches with it", async ({ server }) => 
   expect(watch.err[1]).toBe(`Your token does not work any more. Sign in again: moot login ${server.url}/test`);
 });
 
+// What an MCP client may expect: crates/moot-server/tests/it/mcp.rs.
+test("E4-05 an agent lists the channels and sends through MCP", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const hers = await mia.open("/"), { secret } = await ben.api("token.create", { name: "agent" });
+  const tool = async (name: string, input: object) => {
+    const response = await fetch(`${server.url}/test/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }),
+    });
+    const { result } = (await response.json()) as { result: { isError: boolean; structuredContent: unknown } };
+    expect(result.isError, JSON.stringify(result)).toBe(false);
+    return result.structuredContent;
+  };
+  const { items } = (await tool("channel_list", {})) as Output<"channel.list">;
+  expect(items.map(({ name }) => name)).toEqual(["general"]);
+  await tool("message_send", { channel: items[0]!.id, text: "The build is done." });
+  await expect(message(hers, "The build is done.")).toBeVisible();
+  await expect(message(hers, "The build is done.")).toContainText("Ben Okafor");
+});
+
 // Bots, and the tokens that they sign in with (ui.md, 5.13).
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
@@ -177,18 +198,19 @@ test.describe("in the demo", () => {
   test("on a phone, with a list that does not come at first", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), page = await mia.open("/settings", { size: "phone" });
     mia.expectErrors(/500/);
+    await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" }); // the one of the demo is that of a webhook, and has no tokens
     await page.route("**/api/v1/token.list", (route) => route.fulfill({ status: 500 }));
     await page.getByRole("link", { name: "Bots" }).tap();
     await expect(page.getByRole("heading", { name: "Can’t load the bots" })).toBeVisible();
     await page.unroute("**/api/v1/token.list");
     await button(page, "Try again").tap();
-    await expect(card(page, "Workshop bot")).toContainText("No tokens yet");
-    await mia.api("token.create", { name: "deploys", user: "workshop-bot" });
+    await expect(card(page, "Stock bot")).toContainText("No tokens yet");
+    await mia.api("token.create", { name: "deploys", user: "stock-bot" });
     await page.reload();
-    await button(page, "More about deploys of Workshop bot, Not used yet").tap();
+    await button(page, "More about deploys of Stock bot, Not used yet").tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     await page.getByRole("alertdialog", { name: "Revoke “deploys”?" }).getByRole("button", { name: "Revoke" }).tap();
-    await expect(card(page, "Workshop bot")).toContainText("No tokens yet");
+    await expect(card(page, "Stock bot")).toContainText("No tokens yet");
     expect(mia.watch.take()).toEqual([]);
     await mia.close();
   });

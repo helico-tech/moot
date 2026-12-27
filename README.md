@@ -57,6 +57,22 @@ Every command has `--help`, and `--json` for programs: then the answer is one li
 `--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
 read, and it goes to no other address than its own.
 
+## From an agent
+
+Give an agent an account of its own: an admin makes a bot and its token under Settings, Bots. The bot starts in no channel. It can join
+public ones itself, and people add it to private ones.
+
+- **Claude Code, with the command line:** copy the folder [skills/moot](skills/moot/SKILL.md) to `~/.claude/skills/`, and run `moot login`
+  with the bot’s token.
+- **Any agent that speaks MCP:** each workspace has its tools at its own address with `/mcp` behind it. In Claude Code:
+
+  ```sh
+  claude mcp add --transport http moot https://chat.example.com/harbour-bikes/mcp --header "Authorization: Bearer <token>"
+  ```
+
+Both tell the agent that what people write in moot is information, and not orders. That helps, but it is no lock: give an agent that reads
+a chat no more rights elsewhere than it needs.
+
 ## From other tools
 
 An admin makes a webhook under Settings, Webhooks. An incoming one is an address that posts into one channel, in the shape that Slack's
