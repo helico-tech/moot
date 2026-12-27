@@ -531,7 +531,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. Until there are notifications (M4-04) the label is "Follow" and a hint below the choices says that there are none yet. On a phone the sheet starts with the name of the conversation. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
 | Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary for an admin) and "Edit channel" |
-| Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing |
+| Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text, and "Waiting for the upload. Esc to cancel" while a message waits for its files. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing |
 
 | State | Look |
 |---|---|
@@ -561,8 +561,8 @@ lines break where they will once the message is sent.
 | `#` | at the start or after a space: channels you are in and public ones, not the archived; inserts `#name ` |
 | `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character. The first of them is a letter, "+" or "-", so ":30" opens nothing, and in code nothing changes |
 | Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc, which closes it for this name. Closes when nothing matches. Opens only for who types, and not in a block of code. What starts with the text comes first. It is there in the box of an edit too. Phone: the full width of the screen |
-| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"). Up to 10. Each uploads at once (`POST /api/v1/files`) and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big: never uploaded, says the limit |
-| Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back |
+| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"; "to your message" in a direct message, "to your reply" in a thread). Up to 10. Each uploads at once (`POST /api/v1/files`), one after the other so that they keep their order, and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big, or one too many: never uploaded, an error toast says the limit. Pasting text that has a picture beside it, as Office does, pastes the text. The files stay while one looks at another conversation, until the page is loaded again |
+| Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back, and so does taking a file off. It goes also when one is in another conversation by then. When a file fails it does not go, and who is elsewhere gets the toast "Message not sent in #general." Send tries what failed once more |
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
 | Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
 | Not sent | see "Sending" in section 6 |
@@ -959,7 +959,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Not sent | Not sent. · Try again · Delete · elsewhere: Message not sent in #{general}. {2} messages not sent in #{general}. Message not sent to {Tom Becker}. · Open |
 | In the list | Today · Yesterday · New · (edited) · {4} replies, 1 reply · Last reply at {09:41}, Last reply {2 March, 09:20} · Jump to latest · {3} new messages, 1 new message · New replies in a thread, New replies in {3} threads |
 | Thread | Thread · {4} replies · No replies yet · Can’t load this thread |
-| Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · {120} characters left · {35} characters too long |
+| Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · Waiting for the upload. Esc to cancel · {120} characters left · {35} characters too long |
 | Presence, tags | Active · Away · Bot · Admin · Owner · Private · Archived · Deactivated |
 | Deactivated person’s messages | {Noor de Vries} can’t read messages any more. |
 | New message | New message · To · Name or handle (the placeholder) · Open · You’re in it already. · {Noor de Vries} is deactivated. · Nobody else is here yet. · At most 8 people can be in it, you included. (the server) |
@@ -968,7 +968,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
 | Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
 | Invite on this computer only | This link works only on this computer. Give moot an address with HTTPS that others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
-| Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · The server’s disk is full. Ask the person who runs it to make room. |
+| Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · You can add files, but no folders. · Drop files to add them to #{general}. Drop files to add them to your message. Drop files to add them to your reply. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
 | Message link gone (and the server) | That message is gone. |
 | Message refused (the server) | Write something first. · Use at most {8000} characters. |

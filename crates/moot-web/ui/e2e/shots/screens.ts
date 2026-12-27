@@ -2,6 +2,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
+import { bytes, give, picture } from "../given";
 import { type Passkey, passkeys, stranger, under } from "../passkey";
 import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, VERA, type Who } from "../person";
 import type { Serve } from "../server";
@@ -531,6 +532,28 @@ export const screens: Screen[] = [
   // A draft: put there all at once it would make the box grow without a key, and that counts as a jump when the empty box was drawn already.
   { id: "composer/text", path: "/c/general", reach: async (page) => { await box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes."); await page.reload(); await box(page).waitFor(); } },
   { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
+  {
+    id: "composer/files",
+    path: "/c/workshop",
+    // One of them breaks, and the browser says that 40 % of the next one is on its way, and then nothing more.
+    before: async (page) => {
+      await page.route("**/api/v1/files?name=frame-plan*", (route) => route.abort());
+      await page.addInitScript(() => {
+        const { send } = XMLHttpRequest.prototype;
+        XMLHttpRequest.prototype.send = function (body) {
+          if (body instanceof File && body.name.startsWith("first")) this.upload.dispatchEvent(new ProgressEvent("progress", { lengthComputable: true, loaded: 40, total: 100 }));
+          else send.call(this, body);
+        };
+      });
+    },
+    reach: async (page) => {
+      await box(page, "workshop").fill("The new rack, and the plan of the frame.");
+      await page.locator("input[type=file]").setInputFiles([picture("rack-at-the-harbour.png", 640, 480), bytes("frame-plan-of-the-long-one-version-7.pdf", 1_240_000, "application/pdf"), bytes("first ride.mp4", 18_400_000, "video/mp4")]);
+      await page.locator("[role=progressbar][aria-valuenow='40']").waitFor();
+    },
+    allow: [/ERR_FAILED/],
+  },
+  { id: "composer/drop", path: "/c/general", reach: async (page) => { await give(page.getByRole("main"), ["dragenter"], [bytes("plan.pdf", 10)]); await page.getByText("Drop files to add them to #general").waitFor(); } },
   ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"], ["emoji", ":ta"]] as const).map(([state, text]): Screen => ({
     id: `composer/${state}`,
     path: "/c/general",

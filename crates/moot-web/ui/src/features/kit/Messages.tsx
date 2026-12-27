@@ -1,6 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import type { Message as Of } from "@/api/messages";
 import type { Unsent } from "@/api/unsent";
+import type { Upload } from "@/api/uploads";
 import type { Face } from "@/components/ui/avatar";
 import { ComposerBox } from "@/features/conversation/Composer";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
@@ -99,10 +100,17 @@ const THREADS: [Of, Face[], boolean][] = [
   [of("", 0, { deleted_at: NINE + MINUTE, reply_count: 2, last_reply_at: NINE + 5 * MINUTE }), [maximiliane, tom], false],
 ];
 
+/** Files on their way, there, and not. */
+const UPLOADS = ([
+  ["frame-plan.pdf", 1_240_000, "application/pdf", { part: 0.4 }],
+  ["the-workshop-as-it-was-in-spring-before-we-painted-it.jpeg", 3_800_000, "image/jpeg", { part: 1 }],
+  ["ride.mp4", 48_000_000, "video/mp4", { part: 0, failed: true }],
+] as const).map(([name, size, type, state], i): Upload => ({ key: i, source: { name, size, type } as File, ...state, ...(state.part === 1 && { file: { id: i, user_id: 1, message_id: null, name, size, type, width: null, height: null, url: "", created_at: NINE } }) }));
+
 /** One that one can type in. It has no server. */
-function Write({ name, text: first, limit = 8000 }: { name: string; text: string; limit?: number }) {
-  const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first);
-  return <ComposerBox box={box} boot={{ max_message: limit }} to={`#${name}`} text={text} onText={setText} onSubmit={() => setText("")} />;
+function Write({ name, text: first, limit = 8000, uploads = [], busy = false }: { name: string; text: string; limit?: number; uploads?: Upload[]; busy?: boolean }) {
+  const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first), none = () => {};
+  return <ComposerBox box={box} boot={{ max_message: limit }} to={`#${name}`} text={text} onText={setText} onSubmit={() => setText("")} uploads={uploads} busy={busy} onAdd={none} onAgain={none} onRemove={none} />;
 }
 function Edit({ text: first }: { text: string }) {
   const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first), back = () => setText(first);
@@ -117,7 +125,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-/** `/kit/messages`: what a conversation is made of. Files come with their milestone. */
+/** `/kit/messages`: what a conversation is made of. */
 export default function Messages() {
   return (
     <main className="mx-auto max-w-260 py-8">
@@ -155,6 +163,8 @@ export default function Messages() {
           <Write name="website" text={"The van leaves at eight.\nWho comes along?"} />
           <Write name="ideas" text="Nearly as long as it can be." limit={60} />
           <Write name="random" text="This is longer than it can be." limit={18} />
+          <Write name="workshop" text="The plan, and how it looks." uploads={UPLOADS} />
+          <Write name="photography" text="Goes when they are in." uploads={UPLOADS.slice(0, 1)} busy />
         </div>
       </Part>
       <Part title="Loading"><ConversationSkeleton /></Part>

@@ -387,7 +387,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E2-09 W phone thread | open a thread, reply, Back | full screen; returns to the same place in the channel (within 2 px) |
 | E2-10 keyboard only | move to a message, react, open its thread, reply, Esc | works; focus returns to that message |
 
-**E3: `e2e/files.spec.ts`, `search.spec.ts`**
+**E3: `e2e/uploads.spec.ts`, `files.spec.ts`, `search.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
