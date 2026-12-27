@@ -891,6 +891,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/typing.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tells the others in a channel that you are writing there, for 5 seconds. */
+        post: operations["typing.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/presence.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Says whether you are there: active or away. */
+        post: operations["presence.set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/invite.create": {
         parameters: {
             query?: never;
@@ -1340,6 +1378,15 @@ export interface components {
             /** Format: int64 */
             file_id: number;
         };
+        SetPresence: {
+            /** @description Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open */
+            state: components["schemas"]["Presence"];
+        };
+        /**
+         * @description Whether somebody is there. Bots have none.
+         * @enum {string}
+         */
+        Presence: "active" | "away";
         CreateInvite: {
             /**
              * Format: uint32
@@ -1401,7 +1448,7 @@ export interface components {
         Event: {
             /**
              * Format: int64
-             * @description The place to resume from. Not on `reset`.
+             * @description The place to resume from. Not on `typing`, `presence` and `reset`.
              */
             seq?: number | null;
             /**
@@ -1528,6 +1575,21 @@ export interface components {
             data: {
                 notify: components["schemas"]["Notify"];
                 membership: components["schemas"]["Membership"] | null;
+            };
+        } | {
+            /** @constant */
+            type: "typing";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                user_id: number;
+            };
+        } | {
+            /** @constant */
+            type: "presence";
+            data: {
+                active_user_ids: number[];
             };
         } | {
             /** @constant */
@@ -3843,6 +3905,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["File"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "typing.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "presence.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPresence"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
                 };
             };
             /** @description Not done */

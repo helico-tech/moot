@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { call, type Schema, words } from "@/api/client";
 import { CHANNELS, MEMBERS } from "@/api/events";
@@ -19,7 +19,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
-import { nameOf, useChannel } from "@/features/conversation/channels";
+import { nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
 import { usePhone } from "@/lib/phone";
 import { useMembers } from "./members";
@@ -41,10 +41,15 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
   const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false), phone = usePhone();
 
+  // Who is there comes first, and who looks is there. While somebody points at a row, or is on one, no other takes its place.
+  const { active_user_ids: active } = boot, [first, setFirst] = useState(active);
+  useEffect(() => { if (!box.current!.matches(":hover, :focus-within, :has([data-popup-open])")) setFirst(active); }, [active]);
+
   // Who is in a direct message never changes.
-  const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", first = !fixed && (general || (!!channel.me && channel.archived_at === null));
+  const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", adds = !fixed && (general || (!!channel.me && channel.archived_at === null));
+  const top = ({ id }: Person) => Number(id === me.user.id || first.includes(id));
   const inside = new Set(data?.items.map(({ user_id }) => user_id));
-  const people = users.filter(({ id }) => inside.has(id)).sort((a, b) => a.name.localeCompare(b.name));
+  const people = users.filter(({ id }) => inside.has(id)).sort((a, b) => top(b) - top(a) || a.name.localeCompare(b.name));
   const found = people.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted));
 
   const runs = !general && !fixed && (isAdmin(boot) || channel.created_by === me.user.id);
@@ -89,7 +94,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
         </div>
       )}
       <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 max-sm:px-1">
-        {first && (
+        {adds && (
           <ul>
             <ListRow
               start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground">{inviting || adding ? <Spinner /> : <Icon name="plus" className="max-sm:size-5" />}</span>}
@@ -114,12 +119,12 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
               <ListRow
                 key={user.id}
                 to={`/c/${channel.id}/u/${user.id}`}
-                start={<Avatar user={user} />}
+                start={<Avatar user={user} presence={presenceOf(user, boot)} />}
                 title={user.name}
-                tags={user.kind === "bot" && <Tag>Bot</Tag>}
+                tags={user.kind === "bot" ? <Tag>Bot</Tag> : <span className="sr-only">{presenceOf(user, boot)}</span>}
                 text={`@${user.handle}`}
                 actions={runs && user.id !== me.user.id && more(user)}
-                lined={first}
+                lined={adds}
                 className="group/person"
               />
             ))}

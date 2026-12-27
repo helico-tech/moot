@@ -172,6 +172,8 @@ async fn sigterm() {
         let mut request = format!("ws://{}/harbour-bikes/api/v1/events", server.addr).into_client_request().unwrap();
         request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
         let (mut stream, _) = connect_async(request).await.unwrap();
+        let Some(Ok(Message::Text(there))) = stream.next().await else { panic!("no presence") };
+        assert!(there.contains(r#""type":"presence""#), "{there}");
         let Some(Ok(Message::Text(ping))) = stream.next().await else { panic!("no ping") };
         let ping: Value = serde_json::from_str(&ping).unwrap();
         assert_eq!((&ping["type"], &ping["at"]), (&"ping".into(), &now.into()));

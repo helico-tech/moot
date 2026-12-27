@@ -24,6 +24,10 @@ export function others({ member_ids }: Channel, { me, users }: Pick<Boot, "me" |
   return ids.flatMap((id) => users.find((user) => user.id === id) ?? []);
 }
 
+/** Whether somebody is there. Bots and the deactivated have no presence. */
+export const presenceOf = ({ id, kind, deactivated_at }: Person, { active_user_ids }: Pick<Boot, "active_user_ids">) =>
+  kind === "bot" || deactivated_at !== null ? undefined : active_user_ids.includes(id) ? "active" : "away";
+
 /** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". */
 export const nameOf = (channel: Channel, boot: Boot) => (channel.kind === "dm" ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
 

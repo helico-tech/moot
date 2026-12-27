@@ -82,6 +82,9 @@ async fn hold_a_reader(store: &Arc<Store>) -> mpsc::Sender<()> {
 async fn missed(client: &Client, since: i64) -> (Vec<Value>, i64) {
     let mut all = client.events_since(since).await.until(|e| e["type"] == "ping").await;
     let ping = all.pop().unwrap();
+    // Who is there comes last, right before the first ping.
+    let there = json!({"type": "presence", "at": ping["at"], "data": {"active_user_ids": []}});
+    assert_eq!(all.pop().unwrap(), there);
     assert_eq!(ping["data"]["version"], env!("CARGO_PKG_VERSION"));
     (all, ping["seq"].as_i64().unwrap())
 }
@@ -184,11 +187,11 @@ async fn without_since_the_place_is_the_newest_event() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
     let mut events = ada.stream("").await;
-    assert_eq!(events.frame().await.unwrap()["seq"], 0);
+    assert_eq!(events.next("ping").await["seq"], 0);
     tell(&s, "one").await;
     assert_eq!(names(&[events.frame().await.unwrap()]), ["one"]);
     let mut events = ada.stream("").await;
-    assert_eq!(events.frame().await.unwrap()["seq"], 1);
+    assert_eq!(events.next("ping").await["seq"], 1);
 }
 
 /// 20 writers at once, and 20 clients that connect meanwhile and have 2 000 older events to read first.
@@ -207,7 +210,7 @@ async fn nothing_falls_between_the_stored_and_the_live_events() {
             tokio::task::yield_now().await;
         }
         let mut events = ada.events_since(0).await.until(|e| e["type"] != "ping" && e["seq"] == 2200).await;
-        events.retain(|e| e["type"] != "ping");
+        events.retain(|e| !["presence", "ping"].contains(&e["type"].as_str().unwrap()));
         assert_eq!(seqs(&events), (1..=2200).collect::<Vec<_>>(), "connected at event {start}");
     };
     tokio::join!(join_all((0..20).map(|_| write())), join_all((0..20).map(|i| read(2000 + i * 9))));
@@ -238,9 +241,7 @@ async fn boot_then_stream_misses_nothing() {
         let mut ids: Vec<_> = page["items"].as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect();
         if newest < 200 {
             let live = stream.until(|e| e["data"]["message"]["id"] == 200).await;
-            ids.extend(
-                live.iter().filter(|e| e["type"] != "ping").map(|e| e["data"]["message"]["id"].as_i64().unwrap()),
-            );
+            ids.extend(live.iter().filter_map(|e| e["data"]["message"]["id"].as_i64()));
         }
         assert_eq!(ids, (1..=200).collect::<Vec<_>>(), "it started at event {start}");
     };

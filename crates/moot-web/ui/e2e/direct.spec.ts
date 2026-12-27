@@ -28,7 +28,7 @@ test("E2-04 direct message @webkit", async ({ server }) => {
   await expect(rows(his)).toHaveCount(0); // it is open, and nothing is in it yet
   await send(hers, "Coffee?");
   const first = hers.url();
-  await expect(rows(his)).toHaveAccessibleName("Mia Larsen, 1 new for you");
+  await expect(rows(his)).toHaveAccessibleName("Mia Larsen, 1 new for you, active");
   await expect(his).toHaveTitle("(1) #general · Test");
 
   await hers.goto("/c/1/people");
@@ -53,7 +53,7 @@ test("E2-04 direct message @webkit", async ({ server }) => {
   // It is there for those who are in it, and for nobody else.
   await rows(his).nth(1).click();
   await expect(message(his, "Coffee?")).toBeVisible();
-  await expect(rows(his).nth(1)).toHaveAccessibleName("Mia Larsen");
+  await expect(rows(his).nth(1)).toHaveAccessibleName("Mia Larsen, active");
   await other.goto(first);
   await expect(other.getByRole("heading", { name: "There’s nothing here for you" })).toBeVisible();
   await expect(rows(other)).toHaveCount(1);
@@ -93,7 +93,7 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   // What is unread stands first in the empty palette.
   const { channels } = await ben.api("client.boot", {}), id = channels.find(({ kind }) => kind === "dm")!.id;
   await ben.api("message.send", { channel: id, text: "Hello" });
-  await expect(rows(page).first()).toHaveAccessibleName("Ben Okafor, 1 new for you");
+  await expect(rows(page).first()).toHaveAccessibleName("Ben Okafor, 1 new for you, away");
   await keys.press("ControlOrMeta+K");
   await expect(page.getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText(/Ben Okafor/);
   await find.fill("#");
@@ -286,7 +286,7 @@ test("the sidebar has the newest fifteen and all that is unread", async ({ serve
   }
   const page = await mia.open("/c/1");
   await expect(rows(page)).toHaveCount(16);
-  await expect(rows(page).last()).toHaveAccessibleName("Ann, 1 new for you");
+  await expect(rows(page).last()).toHaveAccessibleName("Ann, 1 new for you, away");
   await group(page).getByRole("button", { name: "Show 2 more" }).click();
   await expect(rows(page)).toHaveCount(18);
   await expect(rows(page).nth(15)).toBeFocused();

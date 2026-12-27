@@ -423,7 +423,7 @@ mod finish {
         let joined = ("member.joined".to_string(), json!({"channel": channel, "user_id": 2, "by_id": 2}));
         let read = ("read.updated".to_string(), json!({"membership": place}));
         let mut events = ben.events_since(seq).await.until(|e| e["type"] == "ping").await;
-        events.pop();
+        events.truncate(events.len() - 2); // who is there, and the ping
         assert_eq!(told(&events), [created.clone(), joined.clone(), read]);
         assert_eq!(told(&hers.up_to_now().await), [created, joined]);
         assert_eq!(sign_in(&s.nobody(), &key).await.id, ben.id);

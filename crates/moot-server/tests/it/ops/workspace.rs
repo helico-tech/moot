@@ -105,7 +105,7 @@ mod create {
         let channels = boot["channels"].as_array().unwrap();
         assert_eq!((channels.len(), &channels[0]["name"]), (1, &json!("general")));
         let mut events = there.events_since(0).await.until(|e| e["type"] == "ping").await;
-        events.pop();
+        events.truncate(events.len() - 2); // who is there, and the ping
         let first = ["workspace.updated", "user.created", "channel.created", "member.joined", "read.updated"];
         assert_eq!(types(&events), first);
         // A setup link makes the same: `setup.finish` tests these events in full.

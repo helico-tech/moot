@@ -1,14 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { call } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
 import { IconButton } from "@/components/ui/icon-button";
 import { focusPage, pageOf } from "@/lib/focus";
 import { keep, kept } from "@/lib/kept";
 import { pressed } from "@/lib/keys";
-import { onTouch } from "@/lib/phone";
+import { onTouch, usePhone } from "@/lib/phone";
 import { type Channel, nameOf } from "./channels";
 import { EmojiPicker } from "./EmojiPicker";
+import { Typing, useTypists } from "./Typing";
 import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
 
@@ -27,6 +29,9 @@ type Props = {
   onEditLast: () => boolean;
 };
 
+/** The others hear that somebody writes this often at most, in ms. */
+const TELL = 3_000;
+
 /** Where a message stays that is not sent. */
 export const draftKey = (channel: number, thread?: number) => (thread === undefined ? `draft.${channel}` : `draft.${channel}.${thread}`);
 /** A text that has lost its place, after what is there. */
@@ -38,6 +43,14 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   const draft = draftKey(id, thread), [text, setText] = useState(() => kept(draft) ?? "");
   const { shown } = measure(text, boot), completing = useCompletions(box, channel, boot);
   const type = (now: string) => { setText(now); keep(draft, now); };
+  // Of a thread nobody hears.
+  const typists = useTypists(id, boot), told = useRef(-Infinity);
+  const onText = (now: string) => {
+    type(now);
+    if (thread !== undefined || !now.trim() || Date.now() - told.current < TELL) return;
+    told.current = Date.now();
+    void call("typing.start", { channel: id }).catch(() => {}); // the next letter says it again
+  };
   useImperativeHandle(ref, () => ({
     take: (more) => {
       const page = pageOf(box.current), on = document.activeElement;
@@ -62,13 +75,14 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
     if (!text && pressed(event, "Up") && onEditLast()) event.preventDefault();
   };
 
-  return <ComposerBox box={box} boot={boot} to={nameOf(channel, boot)} inThread={thread !== undefined} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
+  return <ComposerBox box={box} boot={boot} to={nameOf(channel, boot)} inThread={thread !== undefined} text={text} onText={onText} typists={thread === undefined ? typists : undefined} onSubmit={submit} onKey={onKey} completing={completing} />;
 }
 
-type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & { /** "#general", "Tom Becker" */ to: string; inThread?: boolean };
+type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & { /** "#general", "Tom Becker" */ to: string; inThread?: boolean; /** The names of who else writes here. */ typists?: string[] };
 
 /** What it looks like. `onSubmit` comes only with a text that can go. */
-export function ComposerBox({ to, inThread = false, text, onSubmit, ...props }: BoxProps) {
+export function ComposerBox({ to, inThread = false, typists = [], text, onSubmit, ...props }: BoxProps) {
+  const phone = usePhone(), typing = typists.length > 0 && <Typing who={typists} />;
   const { shown, left } = measure(text, props.boot), ready = shown !== "" && left >= 0, submit = () => { if (ready) onSubmit(); };
   const insert = (what: (before: string) => string) => {
     const field = props.box.current!;
@@ -77,7 +91,9 @@ export function ComposerBox({ to, inThread = false, text, onSubmit, ...props }: 
   };
   const [picking, setPicking] = useState(false);
   return (
-    <div className="shrink-0 px-(--gutter) max-sm:pb-2">
+    <div className="relative shrink-0 px-(--gutter) max-sm:pb-2">
+      {/* A phone has no line below: there it lies over the end of the list, and moves nothing. */}
+      {phone && typing && <div className="absolute inset-x-0 bottom-full flex h-6 items-center bg-background px-(--gutter) text-xs text-faint">{typing}</div>}
       <WriteBox
         {...props}
         label={inThread ? "Reply in thread" : `Message ${to}`}
@@ -86,7 +102,8 @@ export function ComposerBox({ to, inThread = false, text, onSubmit, ...props }: 
         onSubmit={submit}
         // On a phone the line lies over it, so that its 44 px are all for the button.
         className="max-sm:flex-row max-sm:items-end max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
-        below={text && !onTouch() && <p>Shift+Enter for a new line</p>}
+        start={!phone && typing}
+        below={text && !onTouch() && <p className="shrink-0">Shift+Enter for a new line</p>}
         lineClass="max-sm:hidden"
       >
         <div className="flex shrink-0 justify-between sm:px-2 sm:pb-1.5">

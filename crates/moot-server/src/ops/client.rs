@@ -5,6 +5,7 @@ use crate::{App, VERSION, store, text};
 
 pub async fn boot(app: &App, cx: &Cx, _: Nothing) -> Result<Boot, ApiError> {
     let (me, workspace_id, max_upload) = (cx.caller()?.id, app.id, app.max_upload);
+    let active_user_ids = app.active();
     // In one transaction: whatever is not in here has a later `seq`, and comes on the stream.
     let boot = app.store.read(move |tx| {
         Ok(Boot {
@@ -13,7 +14,7 @@ pub async fn boot(app: &App, cx: &Cx, _: Nothing) -> Result<Boot, ApiError> {
             workspace: store::workspace(tx)?,
             users: store::users(tx, 0, u32::MAX)?,
             channels: store::channels_of(tx, me)?,
-            active_user_ids: Vec::new(), // nobody tells yet whether they are there
+            active_user_ids,
             seq: store::newest_seq(tx)?,
             version: VERSION.into(),
             max_message: text::MAX_MESSAGE as u32,

@@ -10,8 +10,8 @@ use crate::{
     ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
     OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
     RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
-    SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
-    UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
+    SetNotify, SetPresence, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite,
+    StartSetup, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -173,6 +173,12 @@ macro_rules! operations {
                 /// One file: its name, its type, its size and where to download it.
                 /// moot file show 12
                 file.show(file_id): Query, Member, mcp: true, OneFile => File;
+                /// Tells the others in a channel that you are writing there, for 5 seconds.
+                /// moot typing start general
+                typing.start(channel): Edit, Member, mcp: false, OneChannel => Nothing;
+                /// Says whether you are there: active or away.
+                /// moot presence set away
+                presence.set(state): Edit, Member, mcp: false, SetPresence => Nothing;
                 /// Makes a link that lets people in.
                 /// moot invite create --days 7 --max-uses 10
                 invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;
