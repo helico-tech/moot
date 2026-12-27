@@ -1,5 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{Channel, Membership, Message, Notify, ThreadState, Time, User, Workspace};
 
@@ -12,6 +13,22 @@ pub struct Event {
     pub at: Time,
     #[serde(flatten)]
     pub body: EventBody,
+}
+
+/// Some of the stored events, oldest first.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct EventPage {
+    /// Each as it was stored, also when an older version did that: so it never goes through [`Event`].
+    #[schemars(with = "Vec<Event>")]
+    pub items: Vec<Value>,
+    pub count: u32,
+    pub limit: u32,
+    /// Whether there are more after `seq`.
+    pub truncated: bool,
+    /// The next `since`. It moves on, also when nothing was for you.
+    pub seq: i64,
+    /// What came after `since` is not all there any more: call `client.boot`.
+    pub reset: bool,
 }
 
 /// The type of an event, and its `data`.

@@ -7,16 +7,17 @@ mod ops;
 mod types;
 
 pub use error::{ApiError, ErrorBody, ErrorCode};
-pub use event::{Event, EventBody};
+pub use event::{Event, EventBody, EventPage};
 pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Scope, Who};
 pub use types::{
-    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateChannel, CreateInvite, CreateWorkspace,
-    DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts,
-    ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneMember, OneMessage, OpenDm,
-    Passkey, PickDemoPerson, ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role,
-    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
-    ShowUser, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time, UpdateAccount, UpdateChannel,
-    UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
+    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateChannel, CreateInvite, CreateToken,
+    CreateWorkspace, DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
+    ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
+    Me, Member, Membership, Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, NewToken, Nothing, Notify,
+    OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, Reaction, RemovePasskey,
+    RenamePasskey, RevokeInvite, RevokeSession, RevokeToken, Role, SendMessage, ServerAccount, ServerInfo,
+    ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Standing, Start,
+    StartInvite, StartSetup, ThreadState, Time, Token, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink,
+    User, UserKind, UserRef, Workspace,
 };

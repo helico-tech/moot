@@ -2,7 +2,7 @@
 //! `user.list` in a workspace.
 
 use std::error::Error;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -13,24 +13,89 @@ use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 
 use crate::args::{self, kebab};
+use crate::login::Logins;
 use crate::serve::workspace_url;
+use crate::show::{self, Names, plain};
 
 /// The operations that are commands.
 fn all() -> impl Iterator<Item = &'static Op> {
     OPS.iter().filter(|op| op.cli())
 }
 
-/// Adds a command for each of them, under its noun, and the flag that says which workspace they ask.
+/// Where a server listens when nobody says something else.
+pub const HERE: &str = "http://localhost:8484";
+
+/// What people type all day: an operation under a short name.
+struct Short {
+    name: &'static str,
+    about: &'static str,
+    example: &'static str,
+    id: &'static str,
+    /// What goes without a flag, in order. The other fields have the flags that they have in the operation.
+    positional: &'static [&'static str],
+}
+
+const SHORT: &[Short] = &[
+    Short {
+        name: "send",
+        about: "Writes a message in a channel, or to somebody: @ben",
+        example: "moot send general \"The new rack is in.\"\n         git log -1 | moot send @ben -",
+        id: "message.send",
+        positional: &["channel", "text"],
+    },
+    Short {
+        name: "log",
+        about: "The newest messages of a channel, or one thread. What the server itself says is in moot logs",
+        example: "moot log general --limit 20",
+        id: "message.list",
+        positional: &["channel"],
+    },
+    Short {
+        name: "channels",
+        about: "Every public channel, and the private ones and direct messages that you are in",
+        example: "moot channels",
+        id: "channel.list",
+        positional: &[],
+    },
+    // Comes with its operation, in M3-04.
+    Short {
+        name: "find",
+        about: "The messages with these words, the newest first",
+        example: "moot find summer fair",
+        id: "search.messages",
+        positional: &["query"],
+    },
+];
+
+fn short(name: &str) -> Option<(&'static Short, &'static Op)> {
+    let short = SHORT.iter().find(|short| short.name == name)?;
+    Some((short, all().find(|op| op.id == short.id)?))
+}
+
+/// Adds a command for each of them, under its noun, and the short ones, and the flag that says which workspace they ask.
 pub fn add_operations(root: Command) -> Command {
     let server = Arg::new("server")
         .long("server")
         .global(true)
         .value_name("url")
         .value_parser(workspace_url)
-        .default_value("http://localhost:8484")
         .display_order(100)
-        .help("The workspace that a command asks: https://chat.example.com/harbour-bikes");
+        .help(format!(
+            "The workspace that a command asks: https://chat.example.com/harbour-bikes [default: that of the last moot login, \
+             or {HERE}]"
+        ));
     let mut root = root.arg(server);
+    for (short, op) in SHORT.iter().filter_map(|one| short(one.name)) {
+        let mut command = command(op, short.name, short.positional)
+            .about(short.about)
+            .after_help(format!("Example: {}", short.example))
+            .display_order(0);
+        // Words, and nobody has to put them in quotes.
+        if op.id == "search.messages" {
+            command = command.mut_arg("query", |query| query.num_args(1..));
+        }
+        root = root.subcommand(command);
+    }
     for op in all() {
         let Some((noun, verb)) = op.id.split_once('.') else { continue };
         if root.find_subcommand(noun).is_none() {
@@ -39,18 +104,21 @@ pub fn add_operations(root: Command) -> Command {
             root =
                 root.subcommand(Command::new(noun).about(about).subcommand_required(true).arg_required_else_help(true));
         }
-        root = root.mut_subcommand(noun, |c| c.subcommand(command(op, verb)));
+        root = root.mut_subcommand(noun, |c| c.subcommand(command(op, &kebab(verb), op.positional)));
     }
     root
 }
 
-fn command(op: &Op, verb: &str) -> Command {
-    let json = Arg::new("json").long("json").action(ArgAction::SetTrue).help("One compact line, for programs");
-    Command::new(kebab(verb))
+pub fn as_json(help: &'static str) -> Arg {
+    Arg::new("json").long("json").action(ArgAction::SetTrue).help(help)
+}
+
+fn command(op: &Op, name: &str, positional: &[&str]) -> Command {
+    Command::new(name.to_string())
         .about(op.summary())
         .after_help(format!("Example: {}", op.example()))
-        .args(args::from_schema(&op.input_schema(), op.positional))
-        .arg(json)
+        .args(args::from_schema(&op.input_schema(), positional))
+        .arg(as_json("One compact line, for programs"))
 }
 
 fn find(noun: &str, verb: &str) -> Option<&'static Op> {
@@ -58,71 +126,160 @@ fn find(noun: &str, verb: &str) -> Option<&'static Op> {
     all().find(|op| op.id == id)
 }
 
-/// Runs `moot <noun> <verb>`: the answer goes to stdout, what went wrong to stderr.
-pub fn run(noun: &str, args: &ArgMatches) -> ExitCode {
-    let Some((verb, args)) = args.subcommand() else { return ExitCode::FAILURE };
-    let Some(op) = find(noun, verb) else { return ExitCode::FAILURE };
+/// Runs `moot <noun> <verb>`, or a short one: the answer goes to stdout, what went wrong to stderr.
+pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
+    let (op, args) = match (short(name), args.subcommand()) {
+        (Some((_, op)), _) => (op, args),
+        (None, Some((verb, args))) => match find(name, verb) {
+            Some(op) => (op, args),
+            None => return ExitCode::FAILURE,
+        },
+        (None, None) => return ExitCode::FAILURE,
+    };
     let as_json = args.get_flag("json");
-    let Some((server, workspace)) = args.get_one::<(String, Option<String>)>("server") else {
-        return ExitCode::FAILURE;
-    };
-    let url = match (op.scope, workspace) {
-        (Scope::Server, _) => server.clone(),
-        (Scope::Workspace, Some(workspace)) => format!("{server}/{workspace}"),
-        (Scope::Workspace, None) => {
-            let text = format!("Say which workspace: --server {server}/<workspace>");
-            return Failure::here(ErrorCode::Invalid, text).print(as_json);
+    let done = wait_for(async {
+        let client = Client::new(address(op.scope, args)?, None)?.signed_in(op.scope)?;
+        let mut input = args::to_input(&op.input_schema(), args);
+        // The one field that can be long.
+        if input["text"] == "-" {
+            input["text"] = stdin()?.into();
         }
-    };
-    let input = args::to_input(&op.input_schema(), args);
-
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-    let done = runtime.map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()));
-    match done.and_then(|runtime| runtime.block_on(call(&url, op.id, &input))) {
-        Ok(output) => {
-            let text = if as_json { output.to_string() } else { format!("{output:#}") };
-            // Not `println!`, which panics when the reader is gone: `moot user list | head -1`.
-            let _ = writeln!(std::io::stdout(), "{text}");
+        if name == "send"
+            && let Some(handle) = input["channel"].as_str().filter(|channel| channel.starts_with('@'))
+        {
+            input["channel"] = client.call("dm.open", &json!({"users": [handle]})).await?["id"].take();
+        }
+        let output = client.call(op.id, &input).await?;
+        if as_json {
+            return Ok((show::json(&output) + "\n", None));
+        }
+        let names = match op.id {
+            "client.boot" => Names::of(&output),
+            // Without them it shows the ids.
+            _ if show::has_ids(&output) => {
+                client.call("client.boot", &json!({})).await.map(|boot| Names::of(&boot)).unwrap_or_default()
+            }
+            _ => Names::default(),
+        };
+        Ok((show::people(op.id, &output, &names), show::more(&output)))
+    });
+    match done {
+        Ok((text, note)) => {
+            // Not `print!`, which panics when the reader is gone: `moot user list | head -1`.
+            let mut out = std::io::stdout();
+            let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+            note.into_iter().for_each(log);
             ExitCode::SUCCESS
         }
         Err(failure) => failure.print(as_json),
     }
 }
 
-async fn call(server: &str, id: &str, input: &Value) -> Result<Value, Failure> {
-    let away = |e: reqwest::Error| {
-        let mut cause: &dyn Error = &e;
-        while let Some(deeper) = cause.source() {
-            cause = deeper;
-        }
-        let text = format!("Can’t reach moot at {server}: {cause}. Is it running? --server names another one.");
-        Failure::here(ErrorCode::Unavailable, text)
+/// Where an operation goes: contract.md, section 1, "Which server a command means".
+pub fn address(scope: Scope, args: &ArgMatches) -> Result<String, Failure> {
+    let stored = || Ok::<_, Failure>(Logins::load()?.last().and_then(|url| workspace_url(url).ok()));
+    let (server, workspace) = match args.get_one::<(String, Option<String>)>("server") {
+        Some(typed) => typed.clone(),
+        None => stored()?.unwrap_or((HERE.into(), None)),
     };
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        // moot never sends one, and it could lead to another server.
-        .redirect(Policy::none())
-        .build()
-        .map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?;
-    let answer = client.post(format!("{server}/api/v1/{id}")).json(input).send().await.map_err(away)?;
-    let status = answer.status();
-    let body = answer.bytes().await.map_err(away)?;
-    if status == 200
-        && let Ok(output) = serde_json::from_slice(&body)
-    {
-        return Ok(output);
-    }
-    Err(match serde_json::from_slice(&body) {
-        Ok(ErrorBody { error }) => Failure { error, status: Some(status.as_u16()) },
-        // Such as the page of a proxy that stands in front of a moot that is down.
-        Err(_) => {
-            let code = if status.is_server_error() { ErrorCode::Unavailable } else { ErrorCode::Internal };
-            let text = format!("What answers at {server} is not moot (status {status}). --server names another one.");
-            Failure::here(code, text)
+    match (scope, workspace) {
+        (Scope::Server, _) => Ok(server),
+        (Scope::Workspace, Some(workspace)) => Ok(format!("{server}/{workspace}")),
+        (Scope::Workspace, None) => {
+            let text = format!("Say which workspace: --server {server}/<workspace>");
+            Err(Failure::here(ErrorCode::Invalid, text))
         }
-    })
+    }
 }
 
+/// All of stdin. More than a message can have is for the server to refuse.
+fn stdin() -> Result<String, Failure> {
+    let (mut text, most) = (String::new(), 1 << 20);
+    let read = std::io::stdin().lock().take(most).read_to_string(&mut text);
+    read.map_err(|e| Failure::here(ErrorCode::Invalid, format!("Cannot read the text from stdin: {e}")))?;
+    Ok(text)
+}
+
+/// Runs to its end what asks a server.
+pub fn wait_for<T>(work: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    runtime.map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?.block_on(work)
+}
+
+/// Asks one workspace, or the server.
+pub struct Client {
+    http: reqwest::Client,
+    pub url: String,
+    pub token: Option<String>,
+}
+
+impl Client {
+    pub fn new(url: String, token: Option<String>) -> Result<Self, Failure> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            // moot never sends one, and it could lead to another server, with the token.
+            .redirect(Policy::none())
+            .build()
+            .map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?;
+        Ok(Self { http, url, token })
+    }
+
+    /// With what `moot login` stored for this workspace. To the server a token is nobody, so it gets none.
+    pub fn signed_in(self, scope: Scope) -> Result<Self, Failure> {
+        let token = match scope {
+            Scope::Server => None,
+            Scope::Workspace => Logins::load()?.token(&self.url).map(str::to_string),
+        };
+        Ok(Self { token, ..self })
+    }
+
+    /// The token was good once.
+    pub fn ended(&self) -> String {
+        format!("Your token does not work any more. Sign in again: moot login {}", self.url)
+    }
+
+    pub async fn call(&self, id: &str, input: &Value) -> Result<Value, Failure> {
+        let Self { http, url, token } = self;
+        let away = |e: reqwest::Error| {
+            let mut cause: &dyn Error = &e;
+            while let Some(deeper) = cause.source() {
+                cause = deeper;
+            }
+            let text = format!("Can’t reach moot at {url}: {cause}. Is it running? --server names another one.");
+            Failure::here(ErrorCode::Unavailable, text)
+        };
+        let mut request = http.post(format!("{url}/api/v1/{id}")).json(input);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        let answer = request.send().await.map_err(away)?;
+        let status = answer.status();
+        let body = answer.bytes().await.map_err(away)?;
+        if status == 200
+            && let Ok(output) = serde_json::from_slice(&body)
+        {
+            return Ok(output);
+        }
+        Err(match serde_json::from_slice(&body) {
+            Ok(ErrorBody { error }) => {
+                let failure = Failure { error, status: Some(status.as_u16()) };
+                match (failure.code(), token) {
+                    (ErrorCode::Unauthorized, None) => failure.saying(format!("Sign in first: moot login {url}")),
+                    (ErrorCode::Unauthorized, Some(_)) => failure.saying(self.ended()),
+                    _ => failure,
+                }
+            }
+            // Such as the page of a proxy that stands in front of a moot that is down.
+            Err(_) => {
+                let code = if status.is_server_error() { ErrorCode::Unavailable } else { ErrorCode::Internal };
+                let text = format!("What answers at {url} is not moot (status {status}). --server names another one.");
+                Failure::here(code, text)
+            }
+        })
+    }
+}
+
+/// What a command could not do, and why.
 pub struct Failure {
     error: ApiError,
     /// `None`: it is not from the server.
@@ -134,31 +291,38 @@ impl Failure {
         Self { error: ApiError::new(code, message), status: None }
     }
 
+    pub fn code(&self) -> ErrorCode {
+        self.error.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.error.message
+    }
+
+    /// Whether the same may work later.
+    pub fn is_for_now(&self) -> bool {
+        exit(self.error.code) == 6
+    }
+
+    /// The same, in words for a terminal.
+    pub fn saying(mut self, message: String) -> Self {
+        self.error.message = message;
+        self
+    }
+
     pub fn print(&self, as_json: bool) -> ExitCode {
         let ApiError { code, message, field, .. } = &self.error;
         let exit = exit(*code);
         if as_json {
             let error = json!({
-                "code": code, "message": message, "field": field, "status": self.status, "retryable": exit == 6,
+                "code": code, "message": message, "field": field, "status": self.status, "retryable": self.is_for_now(),
             });
-            log(plain(&json!({ "error": error }).to_string()));
+            log(show::json(&json!({ "error": error })));
         } else {
             log(plain(message));
         }
         ExitCode::from(exit)
     }
-}
-
-/// Text of others as one line that does nothing to the terminal: control characters, and those that turn the direction of
-/// what follows, become escapes. JSON stays JSON: it has them inside its strings only.
-// shortcut: for what went wrong only, use it for all output with M5-04
-fn plain(text: &str) -> String {
-    let acts = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let mut plain = String::with_capacity(text.len());
-    for c in text.chars() {
-        if acts(c) { plain.push_str(&format!("\\u{:04x}", u32::from(c))) } else { plain.push(c) }
-    }
-    plain
 }
 
 fn exit(code: ErrorCode) -> u8 {
@@ -204,8 +368,9 @@ mod tests {
         root.build();
         root.clone().debug_assert();
 
-        let made_by_hand = ["serve", "setup-link", "sign-in-link", "help"];
-        let nouns = root.get_subcommands().filter(|noun| !made_by_hand.contains(&noun.get_name()));
+        let made_by_hand = ["serve", "setup-link", "sign-in-link", "login", "watch", "help"];
+        let is_noun = |name: &str| !made_by_hand.contains(&name) && short(name).is_none();
+        let nouns = root.get_subcommands().filter(|noun| is_noun(noun.get_name()));
         let commands: BTreeSet<_> = nouns
             .flat_map(|noun| noun.get_subcommands().map(move |verb| (noun.get_name(), verb.get_name())))
             .filter(|(_, verb)| *verb != "help")
@@ -232,14 +397,23 @@ mod tests {
         }
     }
 
+    /// The short ones are the same operations, with a flag for every field that has no place.
     #[test]
-    fn an_error_does_nothing_to_the_terminal() {
-        let hostile = "a\u{1b}[2J\r\nb\u{9b}2J\u{202e}c\u{2066}d“é”\u{7f}";
-        let escaped = "a\\u001b[2J\\u000d\\u000ab\\u009b2J\\u202ec\\u2066d“é”\\u007f";
-        assert_eq!(plain(hostile), escaped);
-        let json = plain(&json!({ "message": hostile }).to_string());
-        assert!(!json.contains(|c: char| c.is_control() || c == '\u{202e}' || c == '\u{2066}'), "{json:?}");
-        assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), json!({ "message": hostile }));
+    fn short_forms() {
+        let mut root = crate::command();
+        root.build();
+        for (name, typed, id) in [
+            ("send", "moot send general hi --thread 3", "message.send"),
+            ("send", "moot send @ben -", "message.send"),
+            ("log", "moot log #general --thread 3 --limit 5 --json", "message.list"),
+            ("channels", "moot channels --archived", "channel.list"),
+        ] {
+            let args = root.clone().try_get_matches_from(typed.split(' ')).unwrap();
+            assert_eq!((args.subcommand_name(), short(name).unwrap().1.id), (Some(name), id));
+        }
+        for wrong in ["moot send", "moot send general two words", "moot log", "moot channels general"] {
+            assert!(root.clone().try_get_matches_from(wrong.split(' ')).is_err(), "{wrong}");
+        }
     }
 
     /// The table of contract.md, section 1, "Errors".

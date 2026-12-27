@@ -38,6 +38,7 @@ export class Server {
   #ended?: Promise<string>;
   #link = Promise.withResolvers<string>();
   #log = "";
+  #follow: ChildProcess[] = [];
 
   private constructor(home: string, { kind = "empty", env = {} }: Serve) {
     this.#home = home;
@@ -137,19 +138,32 @@ export class Server {
     await this.start(env);
   }
 
-  /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. */
-  cli(args: string[]) { return this.#run(["--server", this.url + this.workspace, ...args]); }
+  /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. With this on stdin. */
+  cli(args: string[], stdin = "") { return this.#run(["--server", this.url + this.workspace, ...args], stdin); }
 
-  #run(args: string[]) {
+  /** The same for a command that goes on, `watch`: its lines on stdout and stderr so far, and its exit code when it ends. */
+  follow(args: string[]) {
+    const child = spawn(this.#binary, ["--server", this.url + this.workspace, ...args], { env: this.#env, stdio: ["ignore", "pipe", "pipe"] });
+    this.#follow.push(child);
+    const [out, err]: [string[], string[]] = [[], []];
+    createInterface({ input: child.stdout }).on("line", (line) => out.push(line));
+    createInterface({ input: child.stderr }).on("line", (line) => err.push(line));
+    return { out, err, ended: new Promise<number | null>((resolve) => child.on("close", resolve)) };
+  }
+
+  #run(args: string[], stdin = "") {
     return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-      execFile(this.#binary, args, { env: this.#env }, (error, stdout, stderr) => {
+      const child = execFile(this.#binary, args, { env: this.#env }, (error, stdout, stderr) => {
         resolve({ code: error ? Number(error.code ?? -1) : 0, stdout, stderr });
       });
+      child.stdin?.on("error", () => {}); // it ended without reading
+      child.stdin?.end(stdin);
     });
   }
 
   /** The end: also takes the folder away. */
   async remove() {
+    for (const child of this.#follow) child.kill();
     try { await this.stop(); } finally { await rm(this.#home, { recursive: true, force: true }); }
   }
 }

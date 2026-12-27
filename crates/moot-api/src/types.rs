@@ -351,6 +351,26 @@ pub struct NewInvite {
     pub url: String,
 }
 
+/// What a program signs in with, in this workspace only. The secret itself is told once, when it is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Token {
+    pub id: i64,
+    /// Whom it acts as.
+    pub user_id: i64,
+    pub name: String,
+    pub created_by: i64,
+    pub created_at: Time,
+    /// To the hour. `null`: never.
+    pub last_used_at: Option<Time>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NewToken {
+    pub token: Token,
+    /// What the program sends: `Authorization: Bearer moot_…`. It is told only here.
+    pub secret: String,
+}
+
 /// What an invite link is for, as whoever has the link sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct InviteShown {
@@ -710,6 +730,21 @@ pub struct SetNotify {
     pub notify: Option<Notify>,
 }
 
+/// How many events are read when nobody says so.
+fn hundred() -> u32 {
+    100
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListEvents {
+    /// The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
+    pub since: Option<i64>,
+    /// How many at once, 500 at most
+    #[serde(default = "hundred")]
+    pub limit: u32,
+}
+
 /// For what needs nothing but the message.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -786,4 +821,27 @@ pub struct StartInvite {
     pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateToken {
+    /// What it is for, such as "laptop"
+    pub name: String,
+    /// A bot, when it is for one. Only an admin can do that
+    pub user: Option<UserRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListTokens {
+    /// A bot, to see its tokens. Only an admin can do that
+    pub user: Option<UserRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeToken {
+    /// Its id, from the list
+    pub token_id: i64,
 }

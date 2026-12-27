@@ -5,11 +5,13 @@ mod auth;
 mod channel;
 mod client;
 mod dm;
+mod event;
 mod invite;
 mod message;
 mod passkey;
 mod server;
 mod setup;
+mod token;
 mod user;
 mod workspace;
 

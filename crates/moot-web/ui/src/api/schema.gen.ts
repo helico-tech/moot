@@ -397,6 +397,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/event.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What happened after a place, for you to see. Without a place: where to start from. */
+        post: operations["event.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/workspace.update": {
         parameters: {
             query?: never;
@@ -448,6 +467,63 @@ export interface paths {
         put?: never;
         /** One person or bot. */
         post: operations["user.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes an access token: a program that has it acts as you, in this workspace. It is told only once. */
+        post: operations["token.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Your access tokens, and when each was last used. */
+        post: operations["token.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes an access token away. Whatever uses it stops working at once. */
+        post: operations["token.revoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1088,6 +1164,19 @@ export interface components {
             /** @description 2 to 32 small letters, digits and dashes. It cannot be changed later */
             address: string;
         };
+        ListEvents: {
+            /**
+             * Format: int64
+             * @description The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
+             */
+            since?: number | null;
+            /**
+             * Format: uint32
+             * @description How many at once, 500 at most
+             * @default 100
+             */
+            limit?: number;
+        };
         UpdateWorkspace: {
             /** @description The new name */
             name: string;
@@ -1108,6 +1197,23 @@ export interface components {
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        CreateToken: {
+            /** @description What it is for, such as "laptop" */
+            name: string;
+            /** @description A bot, when it is for one. Only an admin can do that */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        ListTokens: {
+            /** @description A bot, to see its tokens. Only an admin can do that */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        RevokeToken: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            token_id: number;
+        };
         CreateChannel: {
             /** @description Letters, numbers, dashes and underscores */
             name: string;
@@ -1962,8 +2068,71 @@ export interface components {
             /** @description The level for channels without their own. */
             notify: components["schemas"]["Notify"];
         };
+        /** @description Some of the stored events, oldest first. */
+        EventPage: {
+            /** @description Each as it was stored, also when an older version did that: so it never goes through [`Event`]. */
+            items: components["schemas"]["Event"][];
+            /** Format: uint32 */
+            count: number;
+            /** Format: uint32 */
+            limit: number;
+            /** @description Whether there are more after `seq`. */
+            truncated: boolean;
+            /**
+             * Format: int64
+             * @description The next `since`. It moves on, also when nothing was for you.
+             */
+            seq: number;
+            /** @description What came after `since` is not all there any more: call `client.boot`. */
+            reset: boolean;
+        };
         UserList: {
             items: components["schemas"]["User"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        NewToken: {
+            token: components["schemas"]["Token"];
+            /** @description What the program sends: `Authorization: Bearer moot_…`. It is told only here. */
+            secret: string;
+        };
+        /** @description What a program signs in with, in this workspace only. The secret itself is told once, when it is made. */
+        Token: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Whom it acts as.
+             */
+            user_id: number;
+            name: string;
+            /** Format: int64 */
+            created_by: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description To the hour. `null`: never.
+             */
+            last_used_at: number | null;
+        };
+        TokenList: {
+            items: components["schemas"]["Token"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -2877,6 +3046,41 @@ export interface operations {
             };
         };
     };
+    "event.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListEvents"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "workspace.update": {
         parameters: {
             query?: never;
@@ -2969,6 +3173,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewToken"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListTokens"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
                 };
             };
             /** @description Not done */
