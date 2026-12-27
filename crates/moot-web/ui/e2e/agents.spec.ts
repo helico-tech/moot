@@ -400,7 +400,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await expect(shown(page, "Signing secret")).toHaveText(/^[\w-]{43}$/);
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();
-    await expect(rows(page, "Outgoing")).toHaveText(["127.0.0.1Made by youDelete"]); // and not the whole address: that is often a secret
+    await expect(rows(page, "Outgoing")).toHaveText([/^127\.0\.0\.1Made by you, \d+\s\w+, .*Delete$/]); // and not the whole address: that is often a secret
 
     await send(chat, "The build is done.");
     await expect.poll(texts).toContain("The build is done.");
@@ -425,6 +425,23 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
   }
 });
 
+test("two outgoing webhooks to one host are told apart, also when one is deleted", async ({ server }) => {
+  const mia = await server.setup();
+  const make = (name?: string) => mia.api("webhook.create", { kind: "outgoing", url: "http://127.0.0.1:9/a", name });
+  await make("Build board");
+  await make("Status page");
+  await make();
+  const page = await mia.open("/settings/webhooks"), when = /\d+\s\w+, \d+:\d\d/.source;
+  await expect(rows(page, "Outgoing")).toHaveText([
+    new RegExp(`^Build board127\\.0\\.0\\.1 · Made by you, ${when}`), new RegExp(`^Status page127\\.0\\.0\\.1 · Made by you, ${when}`), new RegExp(`^127\\.0\\.0\\.1Made by you, ${when}`),
+  ]);
+  await rows(page, "Outgoing").getByRole("button", { name: "Delete Status page, 127.0.0.1 · Made by you" }).click();
+  const asks = page.getByRole("alertdialog", { name: "Delete “Status page”?" });
+  await expect(asks).toHaveAccessibleDescription(new RegExp(`^Made by you, ${when}.*\\. Events are no longer sent to 127\\.0\\.0\\.1\\.$`));
+  await asks.getByRole("button", { name: "Delete" }).click();
+  await expect(rows(page, "Outgoing")).toHaveText([/^Build board/, /^127/]);
+});
+
 test.describe("the webhooks of the demo", () => {
   test.use({ serve: { kind: "team" } });
   const HOST = "status.harbour-bikes.example";
@@ -440,7 +457,7 @@ test.describe("the webhooks of the demo", () => {
     await rows(page, "Outgoing").getByRole("button", { name: `More about ${HOST}, Made by Tom Becker` }).tap();
     await page.getByRole("menuitem", { name: "Delete" }).tap();
     const asks = page.getByRole("alertdialog", { name: `Delete “${HOST}”?` });
-    await expect(asks).toHaveAccessibleDescription(`Events are no longer sent to ${HOST}.`);
+    await expect(asks).toHaveAccessibleDescription(new RegExp(`^Made by Tom Becker, .+\\. Events are no longer sent to ${HOST}\\.$`));
     await asks.getByRole("button", { name: "Delete" }).tap();
     await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
     await asks.getByRole("button", { name: "Delete" }).tap();

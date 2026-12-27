@@ -2703,7 +2703,7 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
-            /** @description Whether the account that is signed in here is in the workspace already Today: `none`, `in`, `out`. More can come. */
+            /** @description Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come. */
             me: string;
         };
         /** @description What it is used with is told only here. */

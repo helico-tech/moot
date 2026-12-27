@@ -558,8 +558,7 @@ mod tests {
         }
     }
 
-    /// The copy is that of the last time, and what a crash left in the middle of one is no trouble.
-    /// It is for a moot of that version, which knows the workspace by the names of then.
+    /// The copy is for a moot of that version, which knows the workspace by the names of then.
     #[test]
     fn a_copy_speaks_as_its_version() {
         let dir = tempfile::tempdir().unwrap();
@@ -574,6 +573,7 @@ mod tests {
         assert_eq!(fields, ["name", "general_id", "created_at"]);
     }
 
+    /// The copy is that of the last time, and what a crash left in the middle of one is no trouble.
     #[test]
     fn an_earlier_copy_gives_way() {
         let dir = tempfile::tempdir().unwrap();

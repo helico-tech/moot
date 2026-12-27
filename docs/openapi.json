@@ -6888,7 +6888,7 @@
           },
           "me": {
             "type": "string",
-            "description": "Whether the account that is signed in here is in the workspace already Today: `none`, `in`, `out`. More can come.",
+            "description": "Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come.",
             "x-values": [
               "none",
               "in",

@@ -455,7 +455,7 @@ pub struct InviteShown {
     /// The name of the person who made it.
     pub invited_by_name: String,
     pub expires_at: Time,
-    /// Whether the account that is signed in here is in the workspace already
+    /// Whether the account that is signed in here is in the workspace already.
     pub me: Standing,
 }
 

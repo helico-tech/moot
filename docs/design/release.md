@@ -1136,7 +1136,8 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
 - **From 0.3.0 or older to 0.4.0 or newer nothing is carried over**: moot starts new. What was there is moved, untouched, to
   `before-0.4.0/` in the data folder ([contract.md](contract.md#a-folder-from-before-040)). To look at it:
   `moot serve --data <folder>/before-0.4.0` with a moot from before 0.4.0. To be rid of it, delete that folder.
-- Open tabs reconnect and offer to reload ([ui.md](ui.md)).
+- Open tabs reconnect and offer to reload ([ui.md](ui.md)). From before 0.7.0 to 0.7.0 or newer they also say that something
+  broke, because the answers have other names: Reload helps, and the text that somebody was writing is still there.
 - Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5. With systemd: put the
   new program in the place of the old one with `install`, then `systemctl restart moot`. In a project folder: `moot stop`, then
   `moot start`; until then it goes on with the old program, and `moot status` says so.

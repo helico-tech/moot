@@ -6,14 +6,14 @@ What changed for people who use or host moot. Newest first.
 
 ### When you upgrade
 
-- **Many names in the API have changed, so that they can stay from now on.** Who only uses the web app sees nothing of it. A script, an agent or a program of yours needs the new ones: no old name works any more. All of them, old and new, are in [section 12 of the plan](work/full-api.md#12-names-and-shapes), and the rules are in [contract.md](docs/design/contract.md#names). These you meet first:
+- **Many names in the API have changed, so that they can stay from now on.** Who only uses the web app has to load it again, and that is all. A script, an agent or a program of yours needs the new ones: no old name works any more. All of them, old and new, are in [section 12 of the plan](work/full-api.md#12-names-and-shapes), and the rules are in [contract.md](docs/design/contract.md#names). These you meet first:
   - `search.messages` is `message.search`, `channel.members` is `channel.list_members`, `auth.sessions` is `auth.list_sessions`, `passkey.rename` is `passkey.update` and `passkey.remove` is `passkey.delete`.
   - To send or list messages: `thread` is `thread_id`, and `files` is `file_ids`. In a message, `notifies` is `for_user_ids` and `mentions` is `named_user_ids`. On the command line: `--thread-id`, `--file-ids` and `--include-archived`.
   - The address of a file or a picture has the workspace in it, `/harbour-bikes/files/12/plan.pdf`: join it to the address of the server.
   - A workspace says its own id and address. `account.sign_in_link` and `account.set_admin` take a handle, and no number.
 - More values, fields and types of events can come in an answer: a program passes over what it does not know.
 - `docs` is not a name for a new workspace any more.
-- The events of every workspace start over once: a program that asks for what it missed gets a `reset`, and calls `client.boot` again. Browsers do that by themselves. A message that a browser could not send yet, with its files, is still sent.
+- The events of every workspace start over once: a program that asks for what it missed gets a `reset`, and calls `client.boot` again. The web app does that by itself once it is the new one. A page that is open during the upgrade is still the old one, and says that something broke: press Reload there. The text that you were writing is still there; files that you had added to it you add again. A message that a browser could not send yet, with its files, is still sent.
 
 ### What is new
 

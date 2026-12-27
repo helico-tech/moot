@@ -19,6 +19,7 @@ import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
 import { channelIcon, useChannels } from "@/features/conversation/channels";
 import { openedFrom } from "@/lib/focus";
+import { shortMoment } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
 import { Content } from "./Content";
@@ -61,13 +62,18 @@ export function Webhooks() {
     qc.setQueryData<Output<"webhook.list">>(WEBHOOKS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
   };
 
+  const maker = (one: Webhook) => boot.users.find(({ id }) => id === one.created_by);
+  /** Tells two apart that have the same name, or the same host. */
+  const made = (one: Webhook) => `Made by ${one.created_by === boot.me.user.id ? "you" : (maker(one)?.name ?? "somebody")}, ${shortMoment(one.created_at)}`;
   const row = (one: Webhook) => {
-    const maker = boot.users.find(({ id }) => id === one.created_by), channel = channels.find(({ id }) => id === one.channel_id), bot = boot.users.find(({ id }) => id === one.user_id);
-    const incoming = one.kind === "incoming", title = incoming ? one.name : one.host ?? one.name, by = one.created_by === boot.me.user.id ? "you" : (maker?.name ?? "somebody");
+    const by = maker(one), channel = channels.find(({ id }) => id === one.channel_id), bot = boot.users.find(({ id }) => id === one.user_id);
+    const incoming = one.kind === "incoming", { name: title } = one;
+    // Who gave an outgoing one no name finds its host there.
+    const place = incoming ? channel && `#${channel.name} · ` : one.host !== title && `${one.host} · `;
     // The server says nothing of a private channel that you are not in but its id.
-    const text = !incoming ? `Made by ${by}` : channel ? `#${channel.name}` : loaded || mine(one.channel_id) ? "In a private channel" : " ";
+    const text = !incoming ? `${place || ""}${made(one)}` : channel ? `#${channel.name}` : loaded || mine(one.channel_id) ? "In a private channel" : " ";
     // They know its address, or its secret.
-    const wrong = maker && (!runsIt(maker) || maker.deactivated_at !== null) ? `${incoming && channel ? `#${channel.name} · ` : ""}Stopped, because ${maker.name} is no longer an admin. Make a new one.` : undefined;
+    const wrong = by && (!runsIt(by) || by.deactivated_at !== null) ? `${place || ""}Stopped, because ${by.name} is no longer an admin. Make a new one.` : undefined;
     const named = `${title}, ${wrong ?? text}`; // two can have the same name
     const ask = ({ currentTarget }: MouseEvent) => { opener.current = phone ? document.getElementById(`webhook-${one.id}`) : currentTarget; setOne(one); setAsks(true); };
     return (
@@ -75,7 +81,6 @@ export function Webhooks() {
         key={one.id}
         start={incoming && <Avatar user={bot ?? { id: one.id, name: one.name, kind: "bot" }} />}
         title={title}
-        // Its path tells two at one host apart.
         whole={!incoming && phone}
         text={text}
         wrong={wrong}
@@ -112,7 +117,7 @@ export function Webhooks() {
       {one && (
         <Ask
           title={`Delete “${one.name}”?`}
-          text={one.kind === "incoming" ? "Its address stops working at once." : `Events are no longer sent to ${one.host}.`}
+          text={one.kind === "incoming" ? "Its address stops working at once." : `${made(one)}. Events are no longer sent to ${one.host}.`}
           verb="Delete"
           open={asks}
           onClose={() => setAsks(false)}
