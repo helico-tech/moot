@@ -6,6 +6,7 @@ mod auth;
 mod channel;
 mod client;
 mod dm;
+pub(crate) mod file;
 mod invite;
 mod message;
 mod passkey;
@@ -19,16 +20,17 @@ use std::pin::Pin;
 
 use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
-    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers,
-    ListMessages, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace,
-    NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage,
-    RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
-    StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    ErrorCode, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels,
+    ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, Op, OpenDm, Passkey,
+    PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope,
+    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
+    ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink,
+    User, Who, Workspace,
 };
 use serde_json::Value;
 
-use crate::auth::{Asks, Browser, Caller, Key, SignedIn, no_workspace, sign_in_first, touch};
+use crate::auth::{Asks, Browser, Caller, Key, SignedIn, sign_in_first, touch};
 use crate::passkeys::{self, Site};
 use crate::{App, Server, Shared};
 pub(crate) use workspace::first_things;
@@ -56,8 +58,7 @@ impl Cx {
 
     /// Who they are in this workspace.
     pub fn caller(&self) -> Result<&Caller, ApiError> {
-        let Asks { account, caller } = &self.asks;
-        caller.as_ref().ok_or_else(|| if account.is_some() { no_workspace() } else { sign_in_first() })
+        self.asks.caller()
     }
 
     /// For what a leaked token must not reach.

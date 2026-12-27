@@ -2277,6 +2277,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/file.show": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "file.show",
+        "summary": "One file: its name, its type, its size and where to download it.",
+        "tags": [
+          "file"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/invite.create": {
       "parameters": [
         {
@@ -3179,6 +3230,15 @@
             "format": "int64",
             "description": "A message's id: this answers it, in its thread"
           },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Ids of files that you uploaded and have not sent yet, 10 at most. With one the text may be empty",
+            "default": []
+          },
           "nonce": {
             "type": [
               "string",
@@ -3294,6 +3354,19 @@
         "required": [
           "message_id",
           "emoji"
+        ]
+      },
+      "OneFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "file_id"
         ]
       },
       "CreateInvite": {

@@ -1795,10 +1795,11 @@ nobody but the sender.
 |---|---|
 | no `name`, or an empty body | `invalid` |
 | over the limit: a `Content-Length` that says so, or counted while reading | `too_large`, "plan.pdf is too big. The limit is 50 MB."; the connection closes |
-| the connection breaks | nothing is kept |
+| the connection breaks, or nothing comes for 30 seconds | nothing is kept. How long all of it takes does not matter: a large file on a slow line needs its time |
 | the disk fills up | `unavailable`, with the message of section 1; the part in `files/tmp` is removed at once |
 
-The limit is `MOOT_MAX_UPLOAD` in bytes, 50 000 000 by default. The body is streamed to
+The limit is `MOOT_MAX_UPLOAD` in bytes, 50 000 000 by default; `serve` does not start with anything but a number over 0. The body is
+streamed to
 `files/tmp/<random>` and hashed on the way, never held in memory. Then it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
 file.
@@ -1826,7 +1827,8 @@ said. If not: the request's `Content-Type`, unless it is missing, malformed, or 
 
 **Download.** `GET /files/{id}/{name}`, checked like `file.show`. `{name}` is only for people: any name gives
 the file. Errors have the JSON error body. A single `Range` is answered with 206, a bad one with 416: Safari
-plays no video without it. `If-None-Match` gives 304.
+plays no video without it. More than one range gets the whole file. With `If-Range`, a range counts only when the `ETag` is that one.
+`If-None-Match` gives 304. No rate limit counts it, and it does not move `last_used_at`.
 
 | Header | Value |
 |---|---|
