@@ -374,6 +374,7 @@ fn same_origin(headers: &HeaderMap) -> bool {
 ```rust
 // moot-server/src/auth.rs; `App.url` is `MOOT_URL`
 /// The one name that fits this request: a page on plain HTTP can set `moot_session`, but not `__Host-` names.
+/// From 0.5.0 the plain one has the port of `Host` behind it: contract.md, section 6, "Lifetimes and secrets".
 pub fn cookie_name(app: &App, headers: &HeaderMap) -> &'static str {
     let ours = app.url.as_deref().and_then(|u| u.strip_prefix("https://"));
     let https = text(headers, "x-forwarded-proto") == Some("https")
