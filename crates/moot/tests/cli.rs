@@ -27,6 +27,16 @@ use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 #[path = "../../moot-server/tests/it/passkey.rs"]
 #[allow(dead_code)] // what only those tests ask of it
 mod passkey;
+/// One input per operation.
+#[path = "../../moot-server/tests/it/samples.rs"]
+mod samples;
+/// A login provider.
+#[path = "../../moot-server/tests/it/small.rs"]
+#[allow(dead_code)]
+mod small;
+
+#[path = "cli/private.rs"]
+mod private;
 
 /// `moot` with a home folder of its own, where it also works, and none of the settings of whoever runs the tests.
 fn moot(home: &Path) -> Command {
@@ -77,6 +87,16 @@ impl Server {
             .unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut server = Self { child, stdout, addr: String::new(), setup_link: None, log };
+        if env.contains(&("MOOT_LOG_FORMAT", "json")) {
+            // A machine reads it: then stdout is empty.
+            until("the server is ready", || {
+                let log = fs::read_to_string(&server.log).unwrap();
+                let ready = log.lines().find_map(|line| line.split_once("\"address\":\"")?.1.split_once('"'));
+                server.addr = ready.map(|(addr, _)| addr.into()).unwrap_or_default();
+                ready.is_some()
+            });
+            return server;
+        }
         let line = server.line();
         let port = line.strip_prefix("Listening on http://localhost:").and_then(|l| l.strip_suffix('\n'));
         let log = || fs::read_to_string(&server.log).unwrap_or_default();

@@ -50,7 +50,9 @@ crates/moot-server/tests/it/
   workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
   passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
   signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
-  provider.rs    a small login provider, and signing in with it: section 9.8
+  small.rs       a small login provider
+  provider.rs    signing in with it: section 9.8
+  numbers.rs     the number of a request, its one line in the log, and wrong keys
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 
@@ -236,6 +238,8 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `settings_of_the_log` (M5.3) | each value of `log` and `log_format`, as an option, a variable and in the file of a project: which lines there are. With JSON every line is an object and stdout is empty. A wrong one ends `serve` with exit 2 and names what is allowed |
 | `a_log_that_nobody_reads` (M5.3) | stderr is full from the first line on: messages go on being sent, and the end takes a second longer and no more |
 | `the_journal` (M5.3) | `JOURNAL_STREAM` that is stderr: the level stands in front of each line in both forms, and the time is left to the journal. One that is another file: a usual line |
+| `nothing_private_is_logged` (M5.3) | [log 6](log.md#6-privacy): every row and step of the table with a mark in each field, MCP, each route, a webhook both ways, a push, the login provider, databases that are broken, wrong keys, at `debug`, in text and in JSON. No mark, secret or home folder is in the log, and each thing that happened has its line. It is in `tests/cli/private.rs`, and `just private` runs it on a release build. A new operation is in it by itself; a new way in or out goes into `other_ways` |
+| `how_slow_is_slow` (M5.3) | `MOOT_LOG_SLOW` of 1 ms, off and an hour: whether there is an `http.slow` |
 | `settings_of_0_5_0` (M5.3) | only `.moot/settings`; both files; a `config.toml` without `addr` beside it; and `settings` is the same to the byte after each command |
 | `the_secret_of_the_login_provider` (M5.3) | from a file with a line end, an empty one, one with two lines, one that is not there, that moot cannot read, that everybody can read; both variables; as an option and as a line. It is in no output |
 | `another_version` (M3) | the test holds the lock itself, with the address of a small server of its own that says another version, beside a `server.db` whose `user_version` it sets one back: `status` and `start` say to stop and start, `sign-in-link` too, and nothing changes the database |
@@ -1151,6 +1155,8 @@ Times are for an Apple silicon laptop. A budget changes only with a line in the 
 The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. A
 pull request waits 5½ minutes (measured at the end of M1; the browser tests take longest). The goal is to stay under 10. That the milestone's gates (`ci`,
 `e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
+
+**The log of a release** is tried there too: the job `rust` ends with `just private`, because what libraries write at `debug` is left out of a release build only.
 
 **Where moot is installed** is tried there and nowhere else, because it needs Linux. `deploy/docker/smoke.sh` starts the image as it is, with a
 file mounted, with that file by its name, with a wrong one, and with a secret that it cannot read and then can. `deploy/systemd/smoke.sh` types

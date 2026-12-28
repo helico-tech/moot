@@ -492,8 +492,8 @@ mod deactivate {
     use serde_json::{Value, json};
 
     use crate::access::NO_WORKSPACE;
-    use crate::ops::push::Browser;
     use crate::ops::{is, types};
+    use crate::samples::Browser;
     use crate::server::{TestServer, nothing};
 
     const DEVICE: &str = "https://fcm.googleapis.com/fcm/send/";

@@ -17,35 +17,12 @@ use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
+use web_push_native::decrypt;
 use web_push_native::jwt_simple::prelude::*;
-use web_push_native::{decrypt, p256::SecretKey, p256::elliptic_curve::sec1::ToSec1Point};
 
 use super::refused_without_a_session;
-use crate::samples::sample;
+use crate::samples::{Browser, sample};
 use crate::server::{Client, Options, TestServer, Workspace, nothing};
-
-/// The keys of a browser, and where its pushes go.
-#[derive(Clone)]
-pub struct Browser {
-    secret: SecretKey,
-    auth: [u8; 16],
-    endpoint: String,
-}
-
-impl Browser {
-    pub fn at(endpoint: &str) -> Self {
-        Self { secret: SecretKey::from_slice(&[7; 32]).unwrap(), auth: [9; 16], endpoint: endpoint.into() }
-    }
-
-    fn p256dh(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.secret.public_key().to_sec1_point(false).as_bytes())
-    }
-
-    /// What `push.keep` takes.
-    pub fn input(&self) -> Value {
-        json!({"endpoint": self.endpoint, "p256dh": self.p256dh(), "auth": URL_SAFE_NO_PAD.encode(self.auth)})
-    }
-}
 
 /// A push as it came in, opened.
 #[derive(Debug)]

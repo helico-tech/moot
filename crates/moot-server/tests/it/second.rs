@@ -34,7 +34,7 @@ async fn all_of(store: &Arc<Store>) -> String {
 }
 
 /// Who calls it, with what. It changes something, but for what says so in the test below. A row without a line here fails.
-async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Value) {
+async fn case(id: &str, s: &TestServer, small: &crate::small::Small) -> (Client, Value) {
     let (olga, ada) = (s.owner(), s.member("ada").await);
     s.member("ben").await;
     let plans = json!({"channel": "plans"});
@@ -135,7 +135,7 @@ async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Val
             json!({"webhook_id": made["webhook"]["id"]})
         }
         "push.unsubscribe" => {
-            let browser = crate::ops::push::Browser::at("https://fcm.googleapis.com/fcm/send/olga");
+            let browser = crate::samples::Browser::at("https://fcm.googleapis.com/fcm/send/olga");
             olga.call("push.keep", browser.input()).await;
             nothing()
         }

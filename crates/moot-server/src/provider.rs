@@ -310,8 +310,11 @@ impl From<store::Error> for Why {
     }
 }
 
-/// Back to a page, which says why.
+/// Back to a page, which says why. What a person did there is a line here: the others have theirs.
 fn back(page: &str, why: Why) -> String {
+    if !matches!(why, Why::Failed | Why::Unreachable) {
+        event::auth::not_signed_in { with: "provider", reason: why.word() }.log();
+    }
     format!("{page}{}provider={}", if page.contains('?') { '&' } else { '?' }, why.word())
 }
 
