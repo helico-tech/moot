@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T17:22:31.735Z",
+  "updated": "2026-12-28T17:30:51.180Z",
   "phase": "build",
   "now": "Verify the six database and upload combinations through the binary. Live S3 and Azure checks require disposable private targets and permission.",
   "milestones": [
@@ -766,8 +766,8 @@
         {
           "id": "M5.5-05",
           "title": "Verify the six combinations",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Integrated on lane/M5.5-all at 5ee6fed4. Real CLI passkey setup, send, download and restart passed on both databases with local uploads. CI: 1,471 passed. Apple Silicon package built and extracted. Four cloud cases await authorized resources.",
           "ui": false
         },
         {
@@ -868,6 +868,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-28T17:30:51.180Z",
+      "text": "M5.5-05 doing: Integrated on lane/M5.5-all at 5ee6fed4. Real CLI passkey setup, send, download and restart passed on both databases with local uploads. CI: 1,471 passed. Apple Silicon package built and extracted. Four cloud cases await authorized resources."
+    },
     {
       "at": "2026-12-28T17:22:31.708Z",
       "text": "M5.5-09 done: Integrated on lane/M5.5-all at 27293a60 with database and upload examples. Compose passed config, HTTPS, persistence and optional mounts on GitHub in runs 52336251363 and 52338748878."
@@ -983,10 +987,6 @@
     {
       "at": "2026-12-28T13:47:34.117Z",
       "text": "M5.3-01 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
-    },
-    {
-      "at": "2026-12-28T13:47:34.094Z",
-      "text": "M5.3-11 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
     }
   ]
 }
