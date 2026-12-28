@@ -3,6 +3,7 @@
 mod args;
 mod background;
 mod cli;
+mod config;
 mod files;
 mod help;
 mod links;
@@ -26,6 +27,7 @@ fn command() -> Command {
     // The operations first: clap then sees when a command made by hand has the name of a noun.
     let root = cli::add_operations(root)
         .subcommand(serve::command())
+        .subcommand(config::command())
         .subcommands(background::commands())
         .subcommand(links::setup_command())
         .subcommand(links::sign_in_command())
@@ -38,7 +40,8 @@ fn command() -> Command {
 }
 
 /// The commands about a process or a folder on this machine. They ask no server, so nobody can say which one.
-const ASK_NO_SERVER: [&str; 8] = ["serve", "setup-link", "sign-in-link", "init", "start", "stop", "status", "logs"];
+const ASK_NO_SERVER: [&str; 9] =
+    ["serve", "config", "setup-link", "sign-in-link", "init", "start", "stop", "status", "logs"];
 
 fn main() -> ExitCode {
     let args = match command().try_get_matches() {
@@ -56,6 +59,7 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(failure) => failure.print(false),
         },
+        "config" => config::run(args),
         "setup-link" => links::setup(args),
         "sign-in-link" => links::sign_in(args),
         "login" => login::run(args, login::login),

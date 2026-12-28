@@ -1,0 +1,377 @@
+//! Which file has the settings, what counts of it, and `moot config`, which shows that. docs/design/settings.md, sections 3 to 6.
+
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{self, Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Arg, ArgMatches, Command};
+use moot_api::ErrorCode;
+use moot_server::log;
+use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Sources, quoted, variable};
+
+use crate::cli::Failure;
+use crate::help;
+use crate::project::{Project, Where, server_in};
+use crate::show::plain;
+
+/// The data folder of the OS, from the home folder.
+const DATA: &str = if cfg!(target_os = "macos") { "Library/Application Support/moot" } else { ".local/share/moot" };
+/// The one of whoever runs moot, from the home folder.
+const OWN: &str = ".config/moot/config.toml";
+const OF_THE_MACHINE: &str = "/etc/moot/config.toml";
+
+/// What a command needs of the settings.
+#[derive(Clone, Copy, PartialEq)]
+pub enum For {
+    /// All of them.
+    Serve,
+    /// All of them, to look at.
+    Show,
+    /// Where the server is.
+    Link,
+}
+
+/// The settings that `setup-link` and `sign-in-link` need.
+const OF_A_LINK: [&str; 3] = ["addr", "data", "url"];
+
+pub fn command() -> Command {
+    let command = Command::new("config").about("Show the settings that count, and where each came from");
+    let details = "It is about a server that you start from here. It prints a file that says the same, and says what is wrong in yours. \
+                   It starts nothing and writes nothing.";
+    let command = command.args(options(|setting| setting.name == "data"));
+    help::page(command, details, &["moot config", "moot config --config ~/.config/moot/config.toml"], false)
+}
+
+/// `--config`, and one for each of these settings.
+pub fn options(which: impl Fn(&Setting) -> bool) -> Vec<Arg> {
+    let config =
+        Arg::new("config").long("config").value_name("file").help("The file with the settings [env: MOOT_CONFIG]");
+    let one = |setting: &Setting| {
+        let default = match (setting.name, setting.default) {
+            ("data", _) => format!(" [default: ~/{DATA}]"),
+            (_, "") => String::new(),
+            (_, default) => format!(" [default: {default}]"),
+        };
+        Arg::new(setting.key()).long(setting.option()).value_name(setting.form).help(format!(
+            "{} [env: {}]{default}",
+            setting.help,
+            setting.variable()
+        ))
+    };
+    [config].into_iter().chain(ALL.iter().filter(|setting| which(setting)).map(one)).collect()
+}
+
+/// Those of the commands that make a link.
+pub fn options_of_a_link() -> Vec<Arg> {
+    options(|setting| OF_A_LINK.contains(&setting.name))
+}
+
+/// The one file that is read.
+enum Which {
+    /// Its name as somebody wrote it.
+    File(String),
+    Project(Project),
+    None,
+}
+
+/// What counts.
+pub struct Found {
+    pub config: Config,
+    pub place: Where,
+    /// The file, for people.
+    file: Option<String>,
+    shown: Shown,
+}
+
+fn wrong(text: impl Into<String>) -> Failure {
+    Failure::here(ErrorCode::Invalid, text)
+}
+
+/// Says all of it but the last, which the failure has.
+pub fn all_wrong(mut all: Vec<String>) -> Failure {
+    let last = all.pop().unwrap_or_default();
+    all.iter().for_each(|line| log(plain(line)));
+    wrong(last)
+}
+
+fn env(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(name)
+}
+
+/// First which file, and then for each setting: option, variable, file, default.
+pub fn find(args: &ArgMatches, what: For) -> Result<Found, Failure> {
+    let typed = |name: &str| args.try_get_one::<String>(name).ok().flatten().cloned();
+    let is_demo = what == For::Serve && args.get_flag("demo");
+    // It reads no file, and never touches the data of anybody.
+    let which = if is_demo { Which::None } else { which(typed("config"), typed("data").is_some())? };
+    let (file, lines, project) = match which {
+        Which::File(file) => (Some(file.clone()), read(Path::new(&file), &file, false)?, None),
+        Which::Project(project) => {
+            let (file, lines) = project.settings()?;
+            (Some(file.display().to_string()), lines, Some(project))
+        }
+        Which::None => (None, Lines::new(), None),
+    };
+    if let Some(project) = project.as_ref().filter(|_| what != For::Link) {
+        passed_over(project, what);
+    }
+    let from = Sources {
+        typed: &|setting| typed(&setting.key()),
+        env: &|name| env(name).filter(|_| project.is_none()),
+        wants: &|setting| what != For::Link || OF_A_LINK.contains(&setting.name),
+        whole: &whole,
+        open: &|file| secret(file, what),
+    };
+    let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    let data = match (&project, &config.data) {
+        _ if is_demo => PathBuf::new(),
+        (Some(project), _) => project.data(),
+        (None, Some(data)) => data.clone(),
+        (None, None) => home()?.join(DATA),
+    };
+    let place = Where {
+        data,
+        addr: config.addr.0.clone(),
+        addr_is_typed: typed("addr").is_some(),
+        url: config.url.as_ref().map(|url| url.0.clone()),
+        project,
+    };
+    Ok(Found { config, place, file, shown })
+}
+
+fn home() -> Result<PathBuf, Failure> {
+    std::env::home_dir().ok_or_else(|| wrong("There is no home folder. Say where the data is: --data <folder>"))
+}
+
+/// The table of settings.md, section 3. `data`: whether that is typed.
+fn which(config: Option<String>, data: bool) -> Result<Which, Failure> {
+    if let Some(file) = config {
+        if file.is_empty() {
+            return Err(wrong("--config is empty."));
+        }
+        return named(file, "--config");
+    }
+    if data {
+        return Ok(Which::None);
+    }
+    let set = |name| variable(&env, name).map_err(wrong);
+    if let Some(project) = Project::find()? {
+        // moot does not guess which one somebody means.
+        let other = match (set("MOOT_CONFIG")?, set("MOOT_DATA")?) {
+            (Some(file), _) => Some(("MOOT_CONFIG", "--config", file)),
+            (None, Some(data)) if !is_same(Path::new(&data), &project.data()) => Some(("MOOT_DATA", "--data", data)),
+            _ => None,
+        };
+        return match other.map(|(name, option, value)| (name, option, quoted(&value))) {
+            Some((name, option, value)) => Err(wrong(format!(
+                "This folder has a moot of its own, and {name} names {value}. Say which one you mean: {option} {value}, or for \
+                 this folder: env -u {name} moot …"
+            ))),
+            None => Ok(Which::Project(project)),
+        };
+    }
+    if let Some(file) = set("MOOT_CONFIG")? {
+        return named(file, "MOOT_CONFIG");
+    }
+    let own = std::env::home_dir().map(|home| home.join(OWN));
+    let mut all = own.into_iter().chain([OF_THE_MACHINE.into()]);
+    // One that cannot be looked at is there, and stops moot when it is read.
+    let is_there = |file: &PathBuf| match fs::symlink_metadata(file) {
+        Err(e) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+        Ok(_) => true,
+    };
+    Ok(all.find(is_there).map_or(Which::None, |file| Which::File(file.display().to_string())))
+}
+
+/// That of a project would bring its port, and leave its data.
+fn named(file: String, by: &str) -> Result<Which, Failure> {
+    let whole = path::absolute(&file).unwrap_or_else(|_| file.clone().into());
+    if whole.parent().is_some_and(Project::is_one) {
+        return Err(wrong(format!("{file} is the file of a project. Go to that folder, and leave {by} out.")));
+    }
+    Ok(Which::File(file))
+}
+
+/// The data folder of a project is not there before the first start, and the folder around it is.
+fn is_same(one: &Path, other: &Path) -> bool {
+    let real = |path: &Path| {
+        let path = path::absolute(path).unwrap_or_else(|_| path.into());
+        path.canonicalize()
+            .ok()
+            .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+            .unwrap_or(path)
+    };
+    real(one) == real(other)
+}
+
+/// In a project no variable counts. Whoever has some set may wonder.
+fn passed_over(project: &Project, what: For) {
+    let mut names = Vec::new();
+    let mut options = Vec::new();
+    for setting in ALL {
+        for name in setting.variables() {
+            let Some(text) = env(&name) else { continue };
+            let is_agreed = setting.name == "data" && is_same(Path::new(&text), &project.data());
+            if !is_agreed && !text.to_string_lossy().trim().is_empty() {
+                names.push(name);
+                options.push(format!("--{}", setting.option()));
+            }
+        }
+    }
+    if names.is_empty() {
+        return;
+    }
+    let what_to_do = match (what, options.len()) {
+        (For::Serve, 1) => format!(" Type it: {}", options.concat()),
+        (For::Serve, _) => {
+            options.dedup();
+            format!(" Type them: {}", options.join(" "))
+        }
+        _ => String::new(),
+    };
+    let names = settings::list(&names);
+    log(format_args!("In a project variables do not count, so moot passes over {names}.{what_to_do}"));
+}
+
+/// What a file says. `shown`: its name, for people. All that is wrong with it is told.
+pub fn read(file: &Path, shown: &str, project: bool) -> Result<Lines, Failure> {
+    let text = match fs::metadata(file) {
+        Ok(about) if about.is_dir() => {
+            return Err(wrong(format!(
+                "{shown} is a folder. Docker makes one when the file is not there on the host."
+            )));
+        }
+        Ok(about) if !about.is_file() => return Err(wrong(format!("{shown} is no file."))),
+        // One byte more, and it is too large.
+        Ok(_) => File::open(file).and_then(|file| {
+            let mut text = Vec::new();
+            file.take(settings::LONGEST as u64 + 1).read_to_end(&mut text).map(|_| text)
+        }),
+        Err(e) => Err(e),
+    };
+    let text = text.map_err(|e| match e.kind() {
+        ErrorKind::NotFound => wrong(format!("{shown} is not there.")),
+        ErrorKind::PermissionDenied => {
+            // It counts for everybody on the machine, also for who only wants to try moot.
+            let own = if shown == OF_THE_MACHINE { " For a moot of your own: moot serve --data <folder>" } else { "" };
+            wrong(format!("{}{own}", cannot_read(shown)))
+        }
+        _ => wrong(format!("Cannot read {shown}: {e}")),
+    })?;
+    settings::parse(&text, project)
+        .map_err(|all| all_wrong(all.into_iter().map(|why| format!("{shown}{why}")).collect()))
+}
+
+fn cannot_read(file: &str) -> String {
+    format!("moot cannot read {file}. It runs as {}. Give the file to that user.", user())
+}
+
+/// Who runs this process, as `id` says it: std does not know. The name is missing in a container that got only a number.
+pub fn user() -> String {
+    let id = |what| {
+        let out = std::process::Command::new("id").arg(what).output().ok().filter(|out| out.status.success())?;
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_string())
+    };
+    match (id("-un"), id("-u")) {
+        (Some(name), Some(number)) => format!("the user {name} ({number})"),
+        (None, Some(number)) => format!("the user {number}"),
+        _ => "another user".into(),
+    }
+}
+
+/// A path from the folder where moot runs, and in a file from the home folder.
+fn whole(text: &str, in_file: bool) -> Result<String, String> {
+    let path = match text.strip_prefix("~/").filter(|_| in_file) {
+        Some(rest) => std::env::home_dir().ok_or("there is no home folder")?.join(rest),
+        None => path::absolute(text).map_err(|e| e.to_string())?,
+    };
+    path.into_os_string().into_string().map_err(|_| "this is no text that moot can read (UTF-8)".into())
+}
+
+/// Whether others can read it. In a container, where the secrets stand there, there are none.
+fn is_everybodys(file: &str, mode: u32) -> bool {
+    mode & 0o004 != 0 && !Path::new(file).starts_with("/run/secrets")
+}
+
+/// The secret in this file. Nothing here says what stands in it.
+fn secret(file: &str, what: For) -> Result<Option<String>, String> {
+    let read = || {
+        let open = File::open(file)?;
+        if is_everybodys(file, open.metadata()?.permissions().mode()) {
+            log(plain(&format!(
+                "Everybody on this machine can read {file}, which has a secret in it. Type: chmod 600 {file}"
+            )));
+        }
+        let mut text = Vec::new();
+        open.take(settings::LONGEST as u64).read_to_end(&mut text).map(|_| text)
+    };
+    let text = match read() {
+        Ok(text) => text,
+        // Whoever only looks need not be who runs moot, and that folder is there only while the service runs.
+        Err(e)
+            if what == For::Show
+                && (e.kind() == ErrorKind::PermissionDenied || Path::new(file).starts_with("/run/credentials")) =>
+        {
+            log(plain(&format!("Only whoever runs moot can read {file}, so nobody looked at what is in it.")));
+            return Ok(None);
+        }
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(cannot_read(file)),
+        Err(e) => return Err(format!("cannot read {file}: {e}")),
+    };
+    let text = String::from_utf8(text).map_err(|_| format!("{file} is no text that moot can read (UTF-8)"))?;
+    match text.trim_end() {
+        "" => Err(format!("{file} is empty")),
+        text => Ok(Some(text.into())),
+    }
+}
+
+/// `moot config`.
+pub fn run(args: &ArgMatches) -> ExitCode {
+    let found = match find(args, For::Show) {
+        Ok(found) => found,
+        Err(failure) => return failure.print(false),
+    };
+    let place = &found.place;
+    let mut page = match &found.file {
+        Some(file) => format!("# {}\n", plain(file)),
+        None => "# No file\n".into(),
+    };
+    page.push_str("# For a moot that is started from this terminal. One that runs can have others.\n");
+    page.push_str(&settings::print(&found.shown, &place.data, place.project.is_some()));
+    let is_known =
+        |name: &str| name == "MOOT_CONFIG" || ALL.iter().any(|setting| setting.variables().any(|one| one == name));
+    let mut others: Vec<_> = std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+    others.retain(|name| name.starts_with("MOOT_") && !is_known(name));
+    others.sort_unstable();
+    for name in others {
+        let meant = settings::like_variable(&name).map_or_else(String::new, |one| format!(" Did you mean {one}?"));
+        page.push_str(&format!("# {} is no setting.{meant}\n", plain(&name)));
+    }
+    let _ = io::stdout().write_all(page.as_bytes());
+    // Not when it cannot be looked at: that is not what somebody asked.
+    if server_in(&place.data).is_ok_and(|held| held.is_some()) {
+        log("A moot runs there. It can have other settings.");
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Kubernetes and Docker give it 0644 there.
+    #[test]
+    fn who_can_read_a_secret() {
+        for (file, mode, is) in [
+            ("/etc/moot/oidc-secret", 0o644, true),
+            ("/etc/moot/oidc-secret", 0o640, false),
+            ("/etc/moot/oidc-secret", 0o600, false),
+            ("/run/secrets/oidc", 0o644, false),
+            ("/run/secrets-of-mine/oidc", 0o644, true),
+        ] {
+            assert_eq!(is_everybodys(file, mode), is, "{file} {mode:o}");
+        }
+    }
+}

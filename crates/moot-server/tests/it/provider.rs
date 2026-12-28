@@ -791,10 +791,10 @@ fn what_a_host_can_write() {
     }
     for issuer in ["id.example.com", "http://id.example.com", "http://localhost.example.com", "ftp://localhost", ""] {
         let e = of(issuer, "Harbour ID").err().unwrap();
-        assert_eq!(e, "MOOT_OIDC_ISSUER: write it like https://id.example.com", "{issuer}");
+        assert_eq!(e, "write it like https://id.example.com", "{issuer}");
     }
-    for name in ["é".repeat(41), "a\nb".into()] {
-        assert_eq!(of("https://id.example.com", &name).err().unwrap(), "MOOT_OIDC_NAME: use at most 40 characters.");
+    for name in ["é".repeat(41), "a\nb".into(), " ".into()] {
+        assert_eq!(of("https://id.example.com", &name).err().unwrap(), "use 1 to 40 characters");
     }
     assert_eq!(of("https://id.example.com", &format!(" {} ", "é".repeat(40))).unwrap().name(), "é".repeat(40));
 }

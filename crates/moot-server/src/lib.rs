@@ -17,6 +17,7 @@ mod passkeys;
 pub mod provider;
 mod push;
 mod questions;
+pub mod settings;
 pub mod store;
 mod text;
 pub mod time;
@@ -51,7 +52,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Clone)]
 pub struct Settings {
     pub clock: Clock,
-    /// `MOOT_URL`: the address people open, without a slash at the end.
+    /// The setting `url`: the address people open, without a slash at the end.
     pub url: Option<String>,
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
@@ -62,9 +63,9 @@ pub struct Settings {
     pub names: Option<hooks::Names>,
     /// From which address the machine sends to that of an outgoing webhook. `None`: as the machine says. Only a test has its own.
     pub from: Option<hooks::SendsFrom>,
-    /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
+    /// The setting `max_upload`: the most bytes in one file.
     pub max_upload: u64,
-    /// `MOOT_OIDC_…`: where people can sign in too.
+    /// The settings `oidc_…`: where people can sign in too.
     pub provider: Option<Provider>,
 }
 

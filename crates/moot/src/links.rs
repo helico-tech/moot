@@ -11,12 +11,13 @@ use moot_server::{Settings, auth, folder};
 use tokio::runtime;
 
 use crate::cli::Failure;
+use crate::config::{self, For, options_of_a_link};
 use crate::help;
 use crate::project::Where;
-use crate::serve::where_it_is;
 
 pub fn setup_command() -> Command {
-    let command = Command::new("setup-link").about("Create the link that sets up a new server").args(where_it_is());
+    let command =
+        Command::new("setup-link").about("Create the link that sets up a new server").args(options_of_a_link());
     let details = "For whoever runs the server, on its own machine. Earlier links stop working.";
     help::page(command, details, &["moot setup-link --url https://chat.example.com"], false)
 }
@@ -26,14 +27,14 @@ pub fn sign_in_command() -> Command {
     let command = Command::new("sign-in-link").about("Create a link that signs somebody in, once");
     let details =
         "For whoever runs the server, on its own machine. It works for an hour, and the one before stops working.";
-    let command = command.arg(handle).args(where_it_is());
+    let command = command.arg(handle).args(options_of_a_link());
     help::page(command, details, &["moot sign-in-link tom --url https://chat.example.com"], false)
 }
 
 /// The link goes to stdout, on a line of its own.
 pub fn setup(args: &ArgMatches) -> ExitCode {
     let done = || Failure::here(ErrorCode::Conflict, "moot is already set up.");
-    print(Where::of(args).and_then(|place| new_setup_link(&place)?.ok_or_else(done)))
+    print(config::find(args, For::Link).and_then(|found| new_setup_link(&found.place)?.ok_or_else(done)))
 }
 
 /// `None` when there is nothing to set up.
@@ -58,7 +59,7 @@ pub fn sign_in(args: &ArgMatches) -> ExitCode {
         made.await.map_err(failed)?.ok_or(nobody)?;
         Ok(format!("{home}/link#{token}"))
     };
-    print(Where::of(args).and_then(|place| make(&place, link)))
+    print(config::find(args, For::Link).and_then(|found| make(&found.place, link)))
 }
 
 /// Works beside a running server: a new link changes nothing that a stream tells of.

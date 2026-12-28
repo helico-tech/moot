@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::ErrorCode;
+use moot_server::settings::{ALL, Setting};
 use moot_server::{VERSION, auth, log};
 use serde_json::{Value, json};
 
@@ -20,7 +21,7 @@ use crate::cli::{self, Address, Client, Failure};
 use crate::help;
 use crate::links;
 use crate::project::{Held, Project, Where, cannot_use, first_line, is_taken};
-use crate::serve::{LISTENING, OIDC, home};
+use crate::serve::{LISTENING, home};
 use crate::show::plain;
 
 /// How long `stop` waits.
@@ -91,10 +92,10 @@ fn init() -> Result<(), Failure> {
     };
     let project = Project::checked(folder)?;
     make(&project.folder.join(".gitignore"), 0o666, || Ok("*\n".into()))?;
-    make(&project.settings(), 0o600, || Ok(format!("MOOT_ADDR=127.0.0.1:{}\n", free_port(&here)?)))?;
+    make(&project.file(), 0o600, || Ok(format!("addr = \"127.0.0.1:{}\"\n", free_port(&here)?)))?;
     let addr = project.address()?;
     say(&format!("The moot of this project is in {}", project.folder.display()));
-    say(&format!("moot start runs it at {}", home(None, &addr.to_string())));
+    say(&format!("moot start runs it at {}", home(None, &addr)));
     if is_new {
         log(
             "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and network shares, and put .moot in \
@@ -139,7 +140,7 @@ fn start() -> Result<(), Failure> {
             None => {
                 if let Some(home) = launch(&project)? {
                     say(&format!("moot runs at {home}"));
-                    match links::new_setup_link(&Where::project(project)) {
+                    match Where::project(project).and_then(|place| links::new_setup_link(&place)) {
                         Ok(Some(link)) => say(&format!("Set up moot: {link}")),
                         Ok(None) => {}
                         // It runs all the same.
@@ -178,7 +179,7 @@ fn launch(project: &Project) -> Result<Option<String>, Failure> {
     let mut serve = std::process::Command::new(&program);
     serve.arg("serve").current_dir(project.folder.parent().unwrap_or(&project.folder));
     // Whoever has these in a shell means another server.
-    for name in ["MOOT_DATA", "MOOT_ADDR", "MOOT_URL"].into_iter().chain(OIDC) {
+    for name in ALL.iter().flat_map(Setting::variables).chain(["MOOT_CONFIG".into()]) {
         serve.env_remove(name);
     }
     serve.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log.try_clone().map_err(failed)?);

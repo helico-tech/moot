@@ -39,7 +39,26 @@ const MAX_SUBJECT: usize = 255;
 type Client =
     CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
 
-/// `MOOT_OIDC_…`. Not `Debug`: it has a secret.
+/// The address of a provider, as somebody wrote it: `https://`, or `http://localhost` for a try.
+pub fn issuer(text: &str) -> Result<IssuerUrl, String> {
+    let is_good = |url: &IssuerUrl| match url.url().scheme() {
+        "https" => true,
+        scheme => scheme == "http" && url.url().host_str() == Some("localhost"),
+    };
+    let wrong = || "write it like https://id.example.com".to_string();
+    IssuerUrl::new(text.into()).ok().filter(is_good).ok_or_else(wrong)
+}
+
+/// What stands on the button, without the space around it.
+pub fn name(text: &str) -> Result<String, String> {
+    let name = text.trim();
+    match name.is_empty() || name.chars().count() > 40 || name.contains(char::is_control) {
+        true => Err("use 1 to 40 characters".into()),
+        false => Ok(name.into()),
+    }
+}
+
+/// The settings `oidc_…`. Not `Debug`: it has a secret.
 #[derive(Clone)]
 pub struct Provider {
     issuer: IssuerUrl,
@@ -53,16 +72,8 @@ pub struct Provider {
 
 impl Provider {
     pub fn new(issuer: &str, id: &str, secret: &str, name: &str) -> Result<Self, String> {
-        let name = name.trim();
-        if name.chars().count() > 40 || name.chars().any(char::is_control) {
-            return Err("MOOT_OIDC_NAME: use at most 40 characters.".into());
-        }
-        let wrong = "MOOT_OIDC_ISSUER: write it like https://id.example.com";
-        let url = IssuerUrl::new(issuer.into()).map_err(|_| wrong)?;
-        let https = url.url().scheme() == "https";
-        if !https && !(url.url().scheme() == "http" && url.url().host_str() == Some("localhost")) {
-            return Err(wrong.into());
-        }
+        let (issuer, name) = (self::issuer(issuer)?, self::name(name)?);
+        let https = issuer.url().scheme() == "https";
         let http = reqwest::Client::builder()
             .user_agent(format!("moot/{VERSION}"))
             .timeout(PATIENCE)
@@ -71,10 +82,10 @@ impl Provider {
             .https_only(https)
             .build();
         Ok(Self {
-            issuer: url,
+            issuer,
             id: ClientId::new(id.into()),
             secret: ClientSecret::new(secret.into()),
-            name: name.into(),
+            name,
             http: Http(http.map_err(|e| format!("Cannot ask a login provider: {}", in_full(&e)))?),
             said: Default::default(),
         })

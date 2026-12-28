@@ -477,12 +477,18 @@ fn a_wrong_setting_is_a_usage_error() {
         assert_eq!(out.status.code(), Some(2), "{url}");
         assert!(text(out.stderr).contains("write it like https://chat.example.com"), "{url}");
     }
-    for most in ["", "0", "-1", "50 MB", "50000000000000000000"] {
+    for most in ["0", "-1", "50 TB", "50000000000000000000"] {
         let mut serve = moot(home.path());
         let out = must_end(serve.args(["serve", "--addr", "127.0.0.1:0"]).env("MOOT_MAX_UPLOAD", most));
-        assert_eq!(out.status.code(), Some(1), "{most:?}");
-        assert!(text(out.stderr).contains("Write MOOT_MAX_UPLOAD as a number of bytes, like 50000000."), "{most:?}");
+        let why = "MOOT_MAX_UPLOAD: write it like 50MB, 2GB, or as a number of bytes\n";
+        assert_eq!((out.status.code(), text(out.stderr).as_str()), (Some(2), why), "{most:?}");
     }
+    let out = must_end(moot(home.path()).args(["serve", "--demo", "--config", "x.toml"]));
+    assert_eq!(out.status.code(), Some(2), "the demo reads no file");
+    // One that a compose file left empty is none. Only the demo starts without a folder.
+    let empty = [("MOOT_MAX_UPLOAD", ""), ("MOOT_URL", ""), ("MOOT_OIDC_NAME", " ")];
+    drop(Server::start_ready(home.path(), &["--demo"], &empty));
+    fs::remove_file(home.path().join("log")).unwrap();
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0, "it made something");
 }
 
@@ -2542,9 +2548,11 @@ impl Project {
         assert_eq!(self.run(args), (Some(code), String::new(), format!("{line}\n")), "{args:?}");
     }
 
-    /// The port in `settings`.
+    /// The port in `config.toml`.
     fn port(&self) -> u16 {
-        self.read("settings").strip_prefix("MOOT_ADDR=127.0.0.1:").unwrap().trim_end().parse().unwrap()
+        let text = self.read("config.toml");
+        let addr = text.lines().find_map(|line| line.strip_prefix("addr = \"127.0.0.1:")).unwrap();
+        addr.strip_suffix('"').unwrap().parse().unwrap()
     }
 
     /// Runs `moot start` where nothing runs: the server, and the setup link while nobody has set it up.
@@ -2630,12 +2638,12 @@ async fn project_folder() {
     assert_eq!(note, warning);
     assert!((20_000..30_000).contains(&shop.port()));
     let mode = |name: &str| fs::metadata(shop.file(name)).unwrap().permissions().mode() & 0o777;
-    assert_eq!((mode(""), mode("settings"), shop.read(".gitignore").as_str()), (0o700, 0o600, "*\n"));
-    let settings = shop.read("settings");
+    assert_eq!((mode(""), mode("config.toml"), shop.read(".gitignore").as_str()), (0o700, 0o600, "*\n"));
+    let settings = shop.read("config.toml");
     fs::remove_file(shop.file(".gitignore")).unwrap();
     // A second time only what is missing.
     assert_eq!(shop.run(&["init"]), (Some(0), same, String::new()));
-    assert_eq!((shop.read("settings"), shop.read(".gitignore").as_str()), (settings, "*\n"));
+    assert_eq!((shop.read("config.toml"), shop.read(".gitignore").as_str()), (settings, "*\n"));
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
 
     // Nothing runs yet.
@@ -2650,9 +2658,11 @@ async fn project_folder() {
 
     // What a shell has for another server counts for none of it. The login provider alone would stop it here: it needs all four.
     let env = [
+        ("MOOT_CONFIG", "elsewhere.toml"),
         ("MOOT_DATA", "elsewhere"),
         ("MOOT_ADDR", "127.0.0.1:9"),
         ("MOOT_URL", "https://chat.example.com"),
+        ("MOOT_MAX_UPLOAD", "nothing"),
         ("MOOT_OIDC_NAME", "Harbour ID"),
     ];
     let (server, link) = shop.start_with(&env);
@@ -2714,19 +2724,18 @@ async fn project_folder() {
     assert_eq!((needs_setup(&shop, &[]), needs_setup(&other, &[])), (false, true));
     // `--server` comes before `.moot`.
     assert!(needs_setup(&shop, &["--server", &at_other.url()]) && !needs_setup(&other, &["--server", &server.url()]));
-    // `--data`, then `MOOT_DATA`, then `.moot`; and with `.moot` only what is typed counts of the rest.
+    // `--data`, then `.moot`; and with `.moot` only what is typed counts of the rest. `in_a_project` has more.
     let link = |args: &[&str], env: &[(&str, &Path)]| {
         let out = other.moot(&[&["setup-link"], args].concat()).envs(env.iter().copied()).output().unwrap();
         let link = text(out.stdout) + &text(out.stderr);
         link.split_once("/setup#").map_or(link.clone(), |(start, _)| start.into())
     };
     let away = home.path().join("away");
-    let none = format!("There is no moot in {}. Is the server using another one? Pass --data.\n", away.display());
     let env = [("MOOT_ADDR", Path::new("127.0.0.1:9")), ("MOOT_URL", Path::new("https://chat.example.com"))];
     assert_eq!(link(&[], &env), at_other.url());
     assert_eq!(link(&["--addr", "127.0.0.1:9"], &env), "http://localhost:9");
     assert_eq!(link(&["--url", "https://a.example.com"], &env), "https://a.example.com");
-    assert_eq!(link(&[], &[("MOOT_DATA", &away)]), none);
+    assert!(link(&[], &[("MOOT_DATA", &away)]).contains("Say which one you mean: --data "));
     assert_eq!(link(&["--data", named.to_str().unwrap()], &[("MOOT_DATA", &away)]), "http://localhost:8484");
     // What is asked on this machine does not go through a proxy.
     let proxy = [("http_proxy", "http://127.0.0.1:1"), ("ALL_PROXY", "http://127.0.0.1:1")];
@@ -2950,16 +2959,16 @@ async fn project_folder_with_its_port_taken() {
     let first = shop.port();
     for addr in ["0.0.0.0", "[::1]"] {
         let _program = TcpListener::bind(format!("{addr}:{first}")).unwrap();
-        shop.write("settings", &format!("MOOT_ADDR=127.0.0.1:{first}\n"));
+        shop.write("config.toml", &format!("addr = \"127.0.0.1:{first}\"\n"));
         let (code, stdout, stderr) = shop.run(&["start"]);
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "{addr}");
         let why = format!("Another program has port {first}. End that one, or change the port in ");
         assert!(stderr.lines().last().unwrap().starts_with(&why), "{addr}: {stderr}");
-        assert!(stderr.contains(shop.file("settings").to_str().unwrap()), "{stderr}");
+        assert!(stderr.contains(shop.file("config.toml").to_str().unwrap()), "{stderr}");
         let out = must_end(&mut shop.moot(&["serve"]));
         assert!(out.status.code() == Some(1) && text(out.stderr).contains(&why), "{addr}");
 
-        fs::remove_file(shop.file("settings")).unwrap();
+        fs::remove_file(shop.file("config.toml")).unwrap();
         assert_eq!(shop.run(&["init"]).0, Some(0));
         assert_ne!(shop.port(), first, "{addr}");
     }
@@ -2971,7 +2980,8 @@ async fn project_folder_with_its_port_taken() {
 async fn a_strange_project_folder() {
     let home = tempfile::tempdir().unwrap();
     let shop = Project::with_moot(home.path(), "shop");
-    let commands: [&[&str]; 8] = [
+    let commands: [&[&str]; 9] = [
+        &["config"],
         &["init"],
         &["start"],
         &["stop"],
@@ -2986,6 +2996,7 @@ async fn a_strange_project_folder() {
     fs::create_dir_all(shop.file("data/workspaces/1/files/tmp")).unwrap();
     // Where moot writes, reads or removes something, and where nothing of it is.
     for name in [
+        "config.toml",
         "settings",
         "moot.log",
         "moot.log.1",
@@ -3051,7 +3062,57 @@ async fn a_strange_project_folder() {
     }
     fs::set_permissions(shop.file(""), fs::Permissions::from_mode(0o700)).unwrap();
 
-    // `settings` that would lead away from this machine, or nowhere.
+    // Each key that would lead away from here, by name. And nothing was opened, written or sent.
+    let config = shop.file("config.toml").display().to_string();
+    let secret = home.path().join("secret");
+    fs::write(&secret, "not-a-real-secret").unwrap();
+    let listens = TcpListener::bind("127.0.0.1:0").unwrap();
+    listens.set_nonblocking(true).unwrap();
+    let issuer = format!("http://localhost:{}", listens.local_addr().unwrap().port());
+    let port = shop.port();
+    let away = [
+        ("data", elsewhere.to_str().unwrap()),
+        ("url", "https://chat.example.com"),
+        ("oidc_issuer", &issuer),
+        ("oidc_client_id", "moot"),
+        ("oidc_client_secret_file", secret.to_str().unwrap()),
+        ("oidc_name", "Harbour ID"),
+    ];
+    let mut text = format!("addr = \"127.0.0.1:{port}\"\n");
+    let mut why = String::new();
+    for (i, (key, value)) in away.into_iter().enumerate() {
+        text.push_str(&format!("{key} = \"{value}\"\n"));
+        let option = key.replace('_', "-");
+        why.push_str(&format!(
+            "{config}, line {}: the file of a project cannot have {key}: it may have come with somebody else's files. Type \
+             --{option}\n",
+            i + 2
+        ));
+    }
+    let before: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
+    let address = "in a project the address must be on this machine and have a port, like 127.0.0.1:20417";
+    for (text, why) in [
+        (text, why.trim_end().to_string()),
+        ("addr = \"203.0.113.9:80\"\n".into(), format!("{config}, line 1: addr: {address}")),
+        ("\naddr = \"0.0.0.0:20417\"\n".into(), format!("{config}, line 2: addr: {address}")),
+        (
+            String::new(),
+            format!("{config}: addr is missing. Write where moot listens, like addr = \"127.0.0.1:20417\""),
+        ),
+    ] {
+        shop.write("config.toml", &text);
+        for command in [&["init"][..], &["config"], &["start"], &["serve"], &["setup-link"], &["sign-in-link", "mia"]] {
+            shop.fails(command, 2, &why);
+        }
+        assert_eq!(shop.read("config.toml"), text);
+    }
+    let after: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
+    assert_eq!(after, before, "it made something");
+    assert!(listens.accept().is_err(), "somebody asked the provider");
+    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not to be changed");
+    fs::remove_file(shop.file("config.toml")).unwrap();
+
+    // `settings` of 0.5.0 that would lead away from this machine, or nowhere.
     let settings = shop.file("settings").display().to_string();
     let address = "the address must be on this machine and have a port, as in MOOT_ADDR=127.0.0.1:20417.";
     for (text, why) in [
@@ -3060,14 +3121,14 @@ async fn a_strange_project_folder() {
         ("", " has no MOOT_ADDR. Remove it, and moot init writes a new one.".into()),
     ] {
         shop.write("settings", text);
-        for command in [&["init"][..], &["start"], &["serve"]] {
+        for command in [&["init"][..], &["start"], &["serve"], &["config"]] {
             shop.fails(command, 2, &format!("{settings}{why}"));
         }
         assert_eq!(shop.read("settings"), text);
     }
     fs::remove_file(shop.file("settings")).unwrap();
     for command in [&["start"][..], &["serve"]] {
-        shop.fails(command, 2, &format!("{settings} is missing. moot init writes it."));
+        shop.fails(command, 2, &format!("{config} is missing. moot init writes it."));
     }
 
     // A program that has the port. What a server that was killed left in the lock counts for nothing.
@@ -3161,16 +3222,19 @@ async fn a_login_provider_needs_all_its_settings() {
         assert!(!out.status.success() && out.stdout.is_empty() && !said.contains(SECRET), "{said}");
         said
     };
-    let needs =
-        "A login provider needs MOOT_OIDC_ISSUER, MOOT_OIDC_CLIENT_ID, MOOT_OIDC_CLIENT_SECRET and MOOT_OIDC_NAME.";
+    let needs = "A login provider needs oidc_issuer, oidc_client_id, oidc_client_secret_file and oidc_name.";
+    let key = |name: &str| match name {
+        "MOOT_OIDC_CLIENT_SECRET" => "oidc_client_secret_file".into(),
+        name => name.trim_start_matches("MOOT_").to_lowercase(),
+    };
     for (i, (missing, _)) in all.into_iter().enumerate() {
         let mut some = all.to_vec();
         some.remove(i);
-        assert_eq!(fails(&some), format!("{needs} Not set: {missing}.\n"));
+        assert_eq!(fails(&some), format!("{needs} Not set: {}.\n", key(missing)));
         some.push((missing, " "));
-        assert_eq!(fails(&some), format!("{needs} Not set: {missing}.\n"), "an empty one is none");
+        assert_eq!(fails(&some), format!("{needs} Not set: {}.\n", key(missing)), "an empty one is none");
     }
-    let two = "MOOT_OIDC_ISSUER, MOOT_OIDC_CLIENT_SECRET and MOOT_OIDC_NAME";
+    let two = "oidc_issuer, oidc_client_secret_file and oidc_name";
     assert_eq!(fails(&all[1..2]), format!("{needs} Not set: {two}.\n"));
     let mut wrong = all;
     wrong[0].1 = "http://id.example.com";
@@ -3193,4 +3257,392 @@ async fn a_login_provider_needs_all_its_settings() {
     assert_eq!(provider(&[], &all).await, "Harbour ID");
     assert_eq!(provider(&[], &[]).await, json!(null));
     assert_eq!(provider(&["--demo"], &all).await, json!(null));
+}
+
+/// Runs it to its end with these variables: the exit code, stdout and stderr.
+fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
+    let out = moot.envs(env.iter().copied()).output().unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// settings.md, section 3: the five rows, each against all below it, with a server of its own behind each.
+#[tokio::test]
+async fn which_file() {
+    let home = tempfile::tempdir().unwrap();
+    let shop = Project::with_moot(home.path(), "shop");
+    let home = &shop.home;
+    let folder = |name: &str| home.join(name).display().to_string();
+    let file = |name: &str| {
+        let text = format!("data = \"~/{name}\"\nurl = \"https://{name}.example.com\"\n");
+        let file = if name == "machine" { ".config/moot/config.toml".into() } else { format!("{name}.toml") };
+        fs::create_dir_all(home.join(".config/moot")).unwrap();
+        fs::write(home.join(&file), text).unwrap();
+        folder(&file)
+    };
+    let (named, variable) = (file("named"), file("variable"));
+    file("machine");
+    // Whoever starts it says it in the same way.
+    let at_named = Server::start(home, &["--config", &named], &[]);
+    let at_typed = Server::start(home, &["--data", &folder("typed")], &[]);
+    let (at_project, _) = shop.start();
+    let at_variable = Server::start(home, &[], &[("MOOT_CONFIG", &variable)]);
+    let at_machine = Server::start(home, &[], &[]);
+    let of_the_file = |name: &str| format!("https://{name}.example.com");
+
+    let env = [("MOOT_CONFIG", variable.as_str())];
+    let in_project = ["shop/src/deep", ""];
+    let all: [(&dyn Listens, _, &[&str], &[_], _); 8] = [
+        (&at_named, of_the_file("named"), &["--config", &named], &env, in_project[0]),
+        (&at_typed, "http://localhost:8484".into(), &["--data", &folder("typed")], &env, in_project[0]),
+        (&at_project, at_project.url(), &[], &[], in_project[0]),
+        (&at_variable, of_the_file("variable"), &[], &env, in_project[1]),
+        (&at_machine, of_the_file("machine"), &[], &[], in_project[1]),
+        // Both are typed: the file counts, and the folder that somebody typed.
+        (&at_typed, of_the_file("named"), &["--config", &named, "--data", &folder("typed")], &env, in_project[0]),
+        // A variable beats the file, and only what is typed means that there is none.
+        (&at_typed, of_the_file("machine"), &[], &[("MOOT_DATA", &folder("typed"))], in_project[1]),
+        (
+            &at_named,
+            "https://typed.example.com".into(),
+            &["--url", "https://typed.example.com", "--config", &named],
+            &[("MOOT_URL", "https://no.example.com")],
+            in_project[1],
+        ),
+    ];
+    for (server, url, args, env, place) in all {
+        let mut moot = moot(home);
+        let (code, link, stderr) = run_in(moot.arg("setup-link").args(args).current_dir(home.join(place)), env);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?} {env:?}");
+        let (at, token) = link.trim_end().split_once("/setup#").unwrap();
+        assert_eq!(at, url, "{args:?} {env:?}");
+        let input = json!({
+            "token": token, "workspace_name": "Harbour Bikes", "workspace_address": "harbour-bikes", "handle": "mia",
+            "name": "Mia Larsen",
+        });
+        let body = input.to_string();
+        let of = reqwest::Client::new().post(format!("http://{}/api/v1/setup.start", server.addr())).body(body);
+        let of = of.header("content-type", "application/json").header("host", server.url().replace("http://", ""));
+        assert_eq!(of.send().await.unwrap().status(), 200, "it is of another server: {args:?} {env:?}");
+    }
+
+    // The image has MOOT_DATA, and somebody names a file with only `url` in it: it stays with its data.
+    let only = home.join("only.toml");
+    fs::write(&only, "url = \"https://only.example.com\"\n").unwrap();
+    let typed = folder("typed");
+    let (_, shown, stderr) = run_in(moot(home).args(["config", "--config"]).arg(&only), &[("MOOT_DATA", &typed)]);
+    assert!(shown.starts_with(&format!("# {}\n# For a moot that is started from this terminal. ", only.display())));
+    assert!(shown.contains(&format!("\ndata = \"{typed}\"")) && shown.contains(" # MOOT_DATA\n"), "{shown}");
+    assert!(shown.contains("\nurl = \"https://only.example.com\"") && shown.contains("  # line 1\n"), "{shown}");
+    assert_eq!(stderr, "A moot runs there. It can have other settings.\n");
+
+    // One that is named has to be there, and be a file. So has that of the machine, when something is in its place.
+    let own = home.join(".config/moot/config.toml");
+    let none = folder("none.toml");
+    let missing = format!("{none} is not there.\n");
+    for (args, env) in [(&["--config", none.as_str()][..], &[][..]), (&[], &[("MOOT_CONFIG", none.as_str())])] {
+        for command in ["serve", "setup-link", "config"] {
+            let out = run_in(moot(home).arg(command).args(args), env);
+            assert_eq!(out, (Some(2), String::new(), missing.clone()), "{command}");
+        }
+    }
+    fs::remove_file(&own).unwrap();
+    std::os::unix::fs::symlink(home.join("none.toml"), &own).unwrap();
+    let missing = format!("{} is not there.\n", own.display());
+    assert_eq!(run(home, &["config"]), (Some(2), String::new(), missing));
+    fs::remove_file(&own).unwrap();
+    fs::create_dir(&own).unwrap();
+    let a_folder = format!("{} is a folder. Docker makes one when the file is not there on the host.\n", own.display());
+    assert_eq!(run(home, &["serve"]), (Some(2), String::new(), a_folder));
+    fs::remove_dir(&own).unwrap();
+    fs::write(&own, "").unwrap();
+    fs::set_permissions(&own, fs::Permissions::from_mode(0o000)).unwrap();
+    let (code, _, stderr) = run(home, &["setup-link"]);
+    assert!(
+        code == Some(2) && stderr.starts_with(&format!("moot cannot read {}. It runs as ", own.display())),
+        "{stderr}"
+    );
+    // For a try of one's own.
+    assert_eq!(run(home, &["setup-link", "--data", &folder("typed")]).0, Some(0));
+    fs::remove_file(&own).unwrap();
+    // What is empty leads nowhere, and never to the usual folder.
+    for name in ["MOOT_DATA", "MOOT_CONFIG"] {
+        for command in ["serve", "setup-link", "config"] {
+            let why = format!(
+                "{name} is there and empty. Write a path in it, or run moot without it: env -u {name} moot …\n"
+            );
+            assert_eq!(run_in(moot(home).arg(command), &[(name, "")]), (Some(2), String::new(), why), "{command}");
+        }
+    }
+    assert!(!home.join("Library").exists() && !home.join(".local").exists(), "the usual folder was made");
+}
+
+/// settings.md, section 3: no variable counts there, and moot does not guess which server somebody means.
+#[tokio::test]
+async fn in_a_project() {
+    let home = tempfile::tempdir().unwrap();
+    let shop = Project::with_moot(home.path(), "shop");
+    let (server, _) = shop.start();
+    let away = shop.home.join("away").display().to_string();
+    let here = shop.file("data").display().to_string();
+    let own = shop.file("config.toml").display().to_string();
+    let four: [&[&str]; 4] =
+        [&["serve", "--addr", "127.0.0.1:0"], &["setup-link"], &["sign-in-link", "mia"], &["config"]];
+    let which = |name: &str, option: &str, value: &str| {
+        format!(
+            "This folder has a moot of its own, and {name} names \"{value}\". Say which one you mean: {option} \"{value}\", or \
+             for this folder: env -u {name} moot …\n"
+        )
+    };
+    for (env, why) in [
+        (("MOOT_DATA", away.as_str()), which("MOOT_DATA", "--data", &away)),
+        (("MOOT_DATA", "data"), which("MOOT_DATA", "--data", "data")),
+        (("MOOT_CONFIG", "/x.toml"), which("MOOT_CONFIG", "--config", "/x.toml")),
+        (("MOOT_CONFIG", own.as_str()), which("MOOT_CONFIG", "--config", &own)),
+        (
+            ("MOOT_DATA", ""),
+            "MOOT_DATA is there and empty. Write a path in it, or run moot without it: env -u MOOT_DATA moot …\n"
+                .into(),
+        ),
+    ] {
+        for command in four {
+            assert_eq!(run_in(&mut shop.moot(command), &[env]), (Some(2), String::new(), why.clone()), "{command:?}");
+        }
+        // They are about the project and nothing else.
+        let url = server.url();
+        let (code, status, stderr) = run_in(&mut shop.moot(&["status"]), &[env]);
+        assert!(code == Some(0) && status.contains(&url) && !stderr.contains("MOOT_"), "{status}{stderr}");
+        let already = (Some(0), format!("moot already runs at {url}\n"), String::new());
+        assert_eq!(run_in(&mut shop.moot(&["start"]), &[env]), already);
+        assert_eq!(run_in(&mut shop.moot(&["logs"]), &[env]).2, "");
+    }
+    // The same folder is no question, whatever way it is written.
+    let same = [("MOOT_DATA", here.as_str()), ("MOOT_URL", "https://chat.example.com")];
+    let (code, link, stderr) = run_in(&mut shop.moot(&["setup-link"]), &same);
+    assert!(code == Some(0) && link.starts_with(&server.url()) && stderr.is_empty(), "{link}{stderr}");
+    assert_eq!(run_in(&mut shop.moot(&["setup-link"]), &[("MOOT_DATA", "../../.moot/data")]).0, Some(0));
+
+    let (code, shown, stderr) = run_in(&mut shop.moot(&["config"]), &same);
+    let passes = "In a project variables do not count, so moot passes over MOOT_URL.";
+    let note = "A moot runs there. It can have other settings.";
+    assert_eq!((code, stderr), (Some(0), format!("{passes}\n{note}\n")));
+    assert!(shown.starts_with(&format!("# {own}\n")) && shown.contains("  # line 1\n"), "{shown}");
+    assert!(shown.contains(&format!("# data = \"{here}\" # always in a project\n")), "{shown}");
+    assert!(!shown.contains("chat.example.com"), "{shown}");
+    let again = shop.home.join("again.toml");
+    fs::write(&again, &shown).unwrap();
+    let (code, twice, _) = run(&shop.home, &["config", "--config", again.to_str().unwrap()]);
+    let addr = format!("\naddr = \"127.0.0.1:{}\"", shop.port());
+    assert!(code == Some(0) && twice.contains(&addr) && shown.contains(&addr), "{twice}");
+
+    // The file of a project has the port of it, and not the data.
+    for (args, by) in [(&["--config", own.as_str()][..], "--config"), (&["--config", "config.toml"], "--config")] {
+        for command in four {
+            let mut moot = shop.moot(command);
+            let (code, _, stderr) = run_in(moot.args(args).current_dir(shop.file("")), &[]);
+            let why = format!("{} is the file of a project. Go to that folder, and leave {by} out.\n", args[1]);
+            assert_eq!((code, stderr), (Some(2), why), "{command:?}");
+        }
+    }
+    let why = format!("{own} is the file of a project. Go to that folder, and leave MOOT_CONFIG out.\n");
+    assert_eq!(run_in(moot(&shop.home).arg("config"), &[("MOOT_CONFIG", &own)]), (Some(2), String::new(), why));
+
+    // `serve` says it too, and has an option for each.
+    shop.says(&["stop"], "moot stopped.");
+    shop.write("config.toml", "addr = \"127.0.0.1:20417\"\nmax_upload = 1000\n");
+    let env = [
+        ("MOOT_URL", "https://chat.example.com"),
+        ("MOOT_MAX_UPLOAD", "nothing"),
+        ("MOOT_OIDC_CLIENT_SECRET", "not-a-real-secret"),
+        ("MOOT_OIDC_NAME", " "),
+    ];
+    // At an address that nobody has here, so it ends.
+    let out = must_end(shop.moot(&["serve", "--addr", "203.0.113.9:1"]).envs(env));
+    let log = text(out.stderr);
+    let passes = "In a project variables do not count, so moot passes over MOOT_URL, MOOT_MAX_UPLOAD and \
+                  MOOT_OIDC_CLIENT_SECRET. Type them: --url --max-upload --oidc-client-secret-file\n";
+    assert!(log.starts_with(passes) && log.contains("Cannot listen on 203.0.113.9:1"), "{log}");
+    assert!(!log.contains("not-a-real-secret"), "{log}");
+}
+
+/// What is wrong in a file is told at once, and by `serve` and `start` as by `config`.
+#[test]
+fn a_wrong_file() {
+    let home = tempfile::tempdir().unwrap();
+    let shop = Project::with_moot(home.path(), "shop");
+    let file = shop.home.join("new.toml");
+    fs::write(&file, "adress = \"a:1\"\nmax_upload = 5.5\n\u{1b} = 1\ndatta = \"/d\"\n").unwrap();
+    let said = |out: (Option<i32>, String, String), file: &str| {
+        assert_eq!((out.0, out.1.as_str()), (Some(2), ""), "{}", out.2);
+        let lines: Vec<_> = out.2.lines().map(str::to_string).collect();
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert_eq!(lines[0], format!("{file}, line 1: \"adress\" is no setting. Did you mean addr?"));
+        assert_eq!(lines[1], format!("{file}, line 2: max_upload: write the value in quotes"));
+        assert!(lines[2].starts_with(&format!("{file}, line 3: this is no TOML: ")), "{lines:?}");
+        assert!(lines[3].starts_with(&format!("{file}, line 4: \"datta\" is no setting. ")), "{lines:?}");
+        assert!(!out.2.contains('\u{1b}'));
+    };
+    for command in ["config", "serve", "setup-link"] {
+        // The name as somebody typed it.
+        said(run(&shop.home, &[command, "--config", "new.toml"]), "new.toml");
+    }
+    fs::copy(&file, shop.file("config.toml")).unwrap();
+    let before: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
+    for command in ["config", "serve", "start", "setup-link"] {
+        said(shop.run(&[command]), shop.file("config.toml").to_str().unwrap());
+    }
+    let after: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
+    assert_eq!(after, before, "it made something");
+    // Those are about what runs, and not about what starts next.
+    shop.fails(&["status"], 6, NOT_HERE);
+    shop.says(&["stop"], "moot does not run here.");
+
+    // A variable that is no setting is a note, and no error.
+    let env = [("MOOT_ADRR", "x"), ("MOOT_PORT", "tcp://10.0.0.11:8484"), ("MOOT_MAX_UPLOAD", "")];
+    let (code, shown, stderr) = run_in(moot(&shop.home).arg("config"), &env);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(shown.starts_with("# No file\n"), "{shown}");
+    let end = "# MOOT_ADRR is no setting. Did you mean MOOT_ADDR?\n# MOOT_PORT is no setting.\n";
+    assert!(shown.ends_with(end) && shown.contains("# max_upload = \"50MB\"  "), "{shown}");
+    assert!(shown.lines().all(|line| line.starts_with('#')), "nobody set anything: {shown}");
+    let made: Vec<_> = fs::read_dir(&shop.home).unwrap().map(|one| one.unwrap().file_name()).collect();
+    assert_eq!(made.len(), 2, "it made something: {made:?}");
+}
+
+/// A project that `moot init` of 0.5.0 to 0.7.0 made goes on as it was.
+#[tokio::test]
+async fn settings_of_0_5_0() {
+    let home = tempfile::tempdir().unwrap();
+    let shop = Project::with_moot(home.path(), "shop");
+    let port = shop.port();
+    let old = format!("# mine\n  MOOT_ADDR=127.0.0.1:{port}\r\n");
+    shop.write("settings", &old);
+    fs::remove_file(shop.file("config.toml")).unwrap();
+    let url = format!("http://localhost:{port}");
+
+    let (code, made, _) = shop.run(&["init"]);
+    assert!(code == Some(0) && made.ends_with(&format!("moot start runs it at {url}\n")), "{made}");
+    let (code, shown, stderr) = shop.run(&["config"]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(shown.starts_with(&format!("# {}\n", shop.file("settings").display())), "{shown}");
+    assert!(shown.contains(&format!("\n{:<48} # line 2\n", format!("addr = \"127.0.0.1:{port}\""))), "{shown}");
+    let (code, started, stderr) = shop.run(&["start"]);
+    assert!(code == Some(0) && started.starts_with(&format!("moot runs at {url}\n")) && stderr.is_empty(), "{started}");
+    assert!(shop.run(&["setup-link"]).1.starts_with(&url));
+    shop.says(&["stop"], "moot stopped.");
+    assert!(shop.run(&["setup-link"]).1.starts_with(&url), "also when it does not run");
+    assert!(!shop.file("config.toml").exists(), "only a project that has neither gets one");
+
+    // The new one counts, and the old one is not read.
+    shop.write("settings", "nothing that anybody can read");
+    shop.write("config.toml", "addr = \"127.0.0.1:20417\"\nmax_upload = \"1GB\"\n");
+    assert!(shop.run(&["init"]).1.ends_with("moot start runs it at http://localhost:20417\n"));
+    // Without an address it says which one was there: links in messages have it in them.
+    shop.write("settings", &old);
+    shop.write("config.toml", "max_upload = \"1GB\"\n");
+    let why = format!(
+        "{}: addr is missing. settings has it: addr = \"127.0.0.1:{port}\"",
+        shop.file("config.toml").display()
+    );
+    for command in [&["init"][..], &["config"], &["start"], &["serve"], &["setup-link"]] {
+        shop.fails(command, 2, &why);
+    }
+    assert_eq!(shop.read("settings"), old);
+}
+
+/// settings.md, section 5. It is in no output, whatever is wrong with it.
+#[test]
+fn the_secret_of_the_login_provider() {
+    const SECRET: &str = "not-a-real-secret";
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let (secret, file) = (home.join("secret"), home.join("moot.toml"));
+    let write = |text: &[u8], mode: u32| {
+        let _ = fs::remove_file(&secret);
+        fs::write(&secret, text).unwrap();
+        fs::set_permissions(&secret, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let settings = |path: &str| {
+        let provider =
+            "oidc_issuer = \"https://id.example.com\"\noidc_client_id = \"moot\"\noidc_name = \"Harbour ID\"\n";
+        let text = format!("data = \"~/data\"\n{provider}oidc_client_secret_file = \"{path}\"\n");
+        fs::write(&file, text).unwrap();
+    };
+    settings("~/secret");
+    // It starts with it, and what it says before that.
+    let serve = |env: &[(&str, &str)]| {
+        let server = Server::start(&home, &["--config", file.to_str().unwrap()], env);
+        let log = fs::read_to_string(&server.log).unwrap();
+        assert!(!log.contains(SECRET), "{log}");
+        log
+    };
+    // It does not start: why.
+    let fails = |command: &str, env: &[(&str, &str)]| {
+        let mut moot = moot(&home);
+        let (code, stdout, why) =
+            run_in(moot.args([command, "--config"]).arg(&file).env("MOOT_ADDR", "127.0.0.1:0"), env);
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{why}");
+        assert!(!why.contains(SECRET), "{why}");
+        why
+    };
+    let (key, shown) = ("oidc_client_secret_file", secret.display());
+    write(format!("{SECRET}\r\n\n").as_bytes(), 0o600);
+    assert_eq!(serve(&[]).lines().count(), 1, "nothing but where its data is");
+    write(SECRET.as_bytes(), 0o644);
+    let note =
+        format!("Everybody on this machine can read {shown}, which has a secret in it. Type: chmod 600 {shown}\n");
+    assert!(serve(&[]).starts_with(&note));
+
+    for (text, why) in [
+        (&b" \n"[..], format!("{key}: {shown} is empty\n")),
+        (b"not-a-real-secret\nand more", format!("{key}: the secret has to be one line\n")),
+        (b"not-a-real-secret\xff", format!("{key}: {shown} is no text that moot can read (UTF-8)\n")),
+    ] {
+        write(text, 0o600);
+        for command in ["serve", "config"] {
+            assert_eq!(fails(command, &[]), why);
+        }
+    }
+    write(SECRET.as_bytes(), 0o000);
+    let why = fails("serve", &[]);
+    assert!(why.starts_with(&format!("{key}: moot cannot read {shown}. It runs as the user ")), "{why}");
+    assert!(why.ends_with("). Give the file to that user.\n"), "{why}");
+    // Whoever only looks need not be who runs moot.
+    let look = |env: &[(&str, &str)]| run_in(moot(&home).args(["config", "--config"]).arg(&file), env);
+    let (code, page, note) = look(&[]);
+    assert!(code == Some(0) && page.contains("\noidc_client_secret_file = \"~/secret\""), "{page}");
+    assert_eq!(note, format!("Only whoever runs moot can read {shown}, so nobody looked at what is in it.\n"));
+    // And a link needs none.
+    let link = run_in(moot(&home).args(["setup-link", "--config"]).arg(&file), &[]);
+    assert_eq!((link.0, link.2.as_str()), (Some(0), ""));
+
+    fs::remove_file(&secret).unwrap();
+    for command in ["serve", "config"] {
+        assert!(fails(command, &[]).starts_with(&format!("{key}: cannot read {shown}: No such file")));
+    }
+    // Below this there is nobody else, and there is none here.
+    settings("/run/credentials/moot.service/oidc");
+    assert_eq!(look(&[]).0, Some(0));
+    assert!(fails("serve", &[]).starts_with(&format!("{key}: cannot read /run/credentials/moot.service/oidc: ")));
+
+    // The variable of 0.7.0 beats the file, and is never shown.
+    let direct = ("MOOT_OIDC_CLIENT_SECRET", SECRET);
+    serve(&[direct]);
+    let (code, page, stderr) = look(&[direct]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    let line = "# oidc_client_secret_file                        # MOOT_OIDC_CLIENT_SECRET, not shown\n";
+    assert!(page.contains(line) && !page.contains(SECRET), "{page}");
+    let both = [direct, ("MOOT_OIDC_CLIENT_SECRET_FILE", "/x")];
+    let why = "MOOT_OIDC_CLIENT_SECRET_FILE and MOOT_OIDC_CLIENT_SECRET are both set. Take one away.\n";
+    for command in ["serve", "config"] {
+        assert_eq!(fails(command, &both), why);
+    }
+
+    // It is no option, and not in the file.
+    let (code, _, why) = run(&home, &["serve", "--oidc-client-secret", SECRET]);
+    assert!(code == Some(2) && !why.contains(SECRET), "{why}");
+    fs::write(&file, format!("oidc_client_secret = \"{SECRET}\"\n")).unwrap();
+    for command in ["serve", "config"] {
+        let start = format!("{}, line 1: no secret stands in this file. ", file.display());
+        assert!(fails(command, &[]).starts_with(&start));
+    }
 }

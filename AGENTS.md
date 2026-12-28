@@ -12,7 +12,7 @@ just dev      # the server on :8585 with demo data and Vite on :5173, both reloa
 just ci       # fmt, clippy -D warnings, cargo test, contract checks, tsc, vitest, the UI build
 just e2e      # Playwright against the real binary; its WebKit part runs only on Linux, so on GitHub
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
-just gen      # rewrites docs/openapi.json, docs/api-examples.json and ui/src/api/schema.gen.ts
+just gen      # rewrites docs/openapi.json, docs/api-examples.json, the block in settings.md and ui/src/api/schema.gen.ts
 just speed    # the speed budgets, on a release binary
 just site     # from M6. The product site: fresh pictures, then photograph and scan it
 just program  # the program to download, for this kind of machine, into target/programs/
@@ -70,7 +70,7 @@ no service to start.
 - **The web app is thin.** It reads the cache and calls operations. Components come from
   `components/ui/`; colours, type and spacing come from tokens. A missing piece goes into
   `components/ui/`, not into a feature.
-- **Generated files are never edited by hand:** `docs/openapi.json`, `docs/api-examples.json`, `schema.gen.ts`. Run `just gen`. `docs/openapi-released.json` is
+- **Generated files are never edited by hand:** `docs/openapi.json`, `docs/api-examples.json`, the block in `docs/design/settings.md`, `schema.gen.ts`. Run `just gen`. `docs/openapi-released.json` is
   that of the last release: only the release script writes it.
 - **What is in the document stays.** [What stays](docs/design/contract.md#what-stays) says what may change, and a test compares with the last
   release. Before 1.0.0 a change that it finds goes into the changelog, under "Changed for programs", by name.

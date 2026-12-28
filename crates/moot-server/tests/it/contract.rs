@@ -77,6 +77,25 @@ fn only_store_names_rusqlite() {
     assert!(wrong.is_empty(), "SQL belongs in moot-server/src/store, but these name rusqlite: {wrong:?}");
 }
 
+/// ADR 0010: the table of settings names the variables, and beside it are only `MOOT_CONFIG` and those of the tests.
+#[test]
+fn only_the_table_reads_a_variable() {
+    let mut all = Vec::new();
+    files(&crates(), &mut all);
+    let ours = |path: &&PathBuf| path.extension().is_some_and(|e| e == "rs") && path.iter().any(|part| part == "src");
+    let mut looked_at = 0;
+    for path in all.iter().filter(ours) {
+        let text = fs::read_to_string(path).unwrap();
+        for line in text.split("#[cfg(test)]\nmod ").next().unwrap().lines().filter(|line| line.contains("env::var")) {
+            looked_at += 1;
+            let is_a_test = line.contains("\"MOOT_TEST_");
+            let is_of_us = line.contains("MOOT") || !line.contains('"');
+            assert!(is_a_test || !is_of_us || path.ends_with("moot/src/config.rs"), "{}: {line}", path.display());
+        }
+    }
+    assert!(looked_at > 3);
+}
+
 /// How many files the migrations of this kind have.
 fn known(kind: &str) -> usize {
     fs::read_dir(crates().join("moot-server/migrations").join(kind)).unwrap().count()

@@ -42,6 +42,31 @@ A row has the check, what to write, the default, an example, and whether a proje
 one can copy: take the `#` away before a line and change it. Never by hand: `just gen` writes it.
 
 <!-- just gen: the settings -->
+```toml
+# Where moot listens. Without it 127.0.0.1:8484. A project must have it, with an address of this machine.
+#addr = "127.0.0.1:9000"
+
+# The folder where moot keeps everything. Without it that of the system.
+#data = "/srv/moot"
+
+# The address that people open, when HTTPS is in front.
+#url = "https://chat.example.com"
+
+# The most that one file can have. Without it 50MB. A project can have it.
+#max_upload = "100MB"
+
+# The login provider, to the letter as it writes its own address.
+#oidc_issuer = "https://id.example.com"
+
+# What the login provider calls this moot.
+#oidc_client_id = "moot"
+
+# The file with the secret that the login provider gave.
+#oidc_client_secret_file = "~/.config/moot/oidc-secret"
+
+# What stands on the button, after "Sign in with".
+#oidc_name = "Harbour ID"
+```
 <!-- end -->
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
