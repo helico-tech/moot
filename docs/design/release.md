@@ -649,8 +649,7 @@ How it works:
 - `brew services run moot` runs moot now, not at each sign-in to the Mac. launchd starts it again if it stops. It listens
   on `127.0.0.1:8484`. It keeps its data where `moot serve` by hand does, `~/Library/Application Support/moot`, so
   `moot setup-link` and `moot backup` find it without `--data`.
-- The service sets `MOOT_LOG_FILE`. It beats `log_file` in `config.toml`, and moot says so at the start. A terminal does not see that
-  variable, so give `moot logs` the file by name. launchd catches stdout and stderr in `moot.out.log`, including the reason a start failed.
+- The service sets `MOOT_LOG_FILE`. It beats `log_file` in `config.toml`, and moot says so at the start. launchd catches stdout and stderr in `moot.out.log`, including the reason a start failed.
 - The last two lines of the test fit 0.3.0 and 0.4.0: a page at `127.0.0.1` goes to `localhost` from 0.4.0 on, and `moot.db` is
   then no longer at the top. So the tap gets them before the release of 0.4.0 (M2.5-08), as a commit of its own, and the release
   script goes on changing two lines only.
@@ -671,7 +670,7 @@ How it works:
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
 | `GET /healthz/full` | 200 and `ok`, or 503 and `not well` if the disk is full or a database cannot be written. Use for alerts, never to restart moot: people can still read. |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
-| `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url`, their variables and a `.moot` like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
+| `setup-link`, `sign-in-link <handle>`, `backup <folder>` | use the same settings as `serve` (`--config`, `--data`, `--url`, their variables and defaults; for the links also `--addr`) and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
 ### What the owner types
 
@@ -699,7 +698,7 @@ brew services stop moot && brew services run moot
 | To | Type |
 |---|---|
 | See if it runs | `brew services info moot` |
-| Read the log | `moot logs -f --file "$(brew --prefix)/var/log/moot/moot.log"` |
+| Read the log | `tail -F "$(brew --prefix)/var/log/moot/moot.log"` |
 | When moot does not start, look here | `tail "$(brew --prefix)/var/log/moot.out.log"`. launchd tries again every 10 seconds, so the reason is there many times |
 | See the settings | `moot config` |
 | Stop it | `brew services stop moot` |
@@ -1139,6 +1138,9 @@ The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI
 
 Where it can run, and what each place needs, is in [hosting.md](hosting.md). This section is for whoever has a machine of their own.
 
+`moot serve` runs in the foreground. To keep it running, use Homebrew, systemd or Docker. Check the process with
+`brew services info moot`, `systemctl status moot` or `docker ps -a`. In a terminal, Ctrl+C stops it cleanly.
+
 ### The data folder
 
 | Installed with | Data | Log |
@@ -1147,7 +1149,6 @@ Where it can run, and what each place needs, is in [hosting.md](hosting.md). Thi
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 | `moot.service` (0.5.0) | `/var/lib/moot` | `journalctl -u moot` |
-| `moot init` in a project (0.5.0) | `.moot/data` there | `.moot/moot.log`, and `moot logs -f` |
 
 It holds `server.db`, `nowhere.db` (empty, and new at each start), `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/` (`<id>.new/` while it is being made); beside each database a
 `-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`. Everything is in it: accounts, the public halves of
@@ -1158,19 +1159,23 @@ The folder must be on a local disk, not on a network share or in a synced folder
 
 ### Find a line in the log
 
-When somebody gives you the number under an error, look for it on the machine that runs moot:
+A server admin can check the running server with `moot server check` and look up a request number with
+`moot server list-problems --request 7k2m9xqd`. Both need a server token that may manage. Sign in with
+`moot login https://chat.example.com`, using your server's address. If your last workspace is on another server, add
+`--server https://chat.example.com` to each check.
+
+Even when moot has stopped, you can search the logs on the host. Replace `7k2m9xqd` with the number under the error:
 
 | Where | Find the number |
 |---|---|
-| A project | `moot logs 7k2m9xqd` |
-| Homebrew | `moot logs --file "$(brew --prefix)/var/log/moot/moot.log" 7k2m9xqd` |
+| `log_file = "/var/log/moot/moot.log"` | `grep -F 7k2m9xqd /var/log/moot/moot.log*` |
+| Homebrew | `grep -F 7k2m9xqd "$(brew --prefix)/var/log/moot/moot.log"*` |
 | systemd | `journalctl -u moot -o cat \| grep 7k2m9xqd` |
 | Docker Compose | `docker compose logs --no-log-prefix moot \| grep 7k2m9xqd` |
 | `docker run --name moot` | `docker logs moot 2>&1 \| grep 7k2m9xqd` |
 | Kubernetes (from 0.9.0) | `kubectl logs moot-0 \| grep 7k2m9xqd`. After a restart try again with `--previous`. Each shows only the newest file, usually 10 MB at most |
 
-By hand, `moot serve` writes to the terminal. With `log_file` in `config.toml`, `moot logs` reads that file and the older ones.
-In a project the file is always `.moot/moot.log`. With Homebrew, [the service](#5-homebrew) sets the file. In all three cases
+By hand, `moot serve` writes to the terminal. With `log_file` in `config.toml` or the file set by [Homebrew](#5-homebrew),
 moot keeps up to five files, 50 MB together unless you set `log_size`. It begins a new one at a fifth of that size or a new month,
 and removes files last written more than 60 days ago.
 
@@ -1178,8 +1183,8 @@ and removes files last written more than 60 days ago.
 [The compose file](#7-docker) does the same for moot and Caddy. With systemd, Kubernetes and Cloudflare, choose how long to keep logs
 in the journal, the kubelet or Cloudflare, respectively.
 
-`moot logs --level warn --since 2h` shows recent warnings and errors. It reads text and JSON, also from a pipe with `--file -`.
-[More examples](log.md#moot-logs) and [what to do about each line](log.md#11-the-events).
+To find recent warnings and errors with systemd, use `journalctl -u moot -p warning --since '2 hours ago'`.
+[What each line means and what to do](log.md#11-the-events).
 
 ### The settings
 
@@ -1196,7 +1201,6 @@ max_upload = "100MB"
 | Docker | `/etc/moot/config.toml` in the container, mounted | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
 | By hand | `~/.config/moot/config.toml` | start it again |
 | `moot.service` | `/etc/moot/config.toml` | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
-| `moot init` in a project | `.moot/config.toml` | `moot stop`, then `moot start` |
 
 **With `moot.service` it needs one line more: `data = "/var/lib/moot"`.** The unit tells that only to the service. Without the line
 `moot setup-link` and `moot sign-in-link`, as root, look in root's home folder and find no moot. Do not type `--data` in its place: then moot
@@ -1276,8 +1280,6 @@ backups and has no schedule of its own. Every night at three, with cron:
 0 3 * * * /opt/homebrew/bin/moot backup --data "$HOME/Library/Application Support/moot" "$HOME/backups/moot-$(date +\%F)"
 ```
 
-It names the data folder, because a `.moot` in the home folder would be the one that counts there.
-
 With Docker, in the folder of the compose file:
 
 ```sh
@@ -1341,7 +1343,7 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
 
   A workspace that was deleted after the upgrade is there again. When its folder is gone already, the old moot does not start and says
   that its data is missing: the same second line takes its row out.
-- **A project that 0.8.0 made** (`moot init`) and that goes back to 0.7.0 needs the file of that version too: `.moot/settings`, with one
+- **Going back from 0.8.0 to 0.7.0:** a project made with 0.8.0 needs the 0.7.0 file too: `.moot/settings`, with one
   line that has the port of `.moot/config.toml`, such as `MOOT_ADDR=127.0.0.1:20417`. One that an older moot made still has it. Everywhere
   else an older moot does not read `config.toml`: give it the same settings as variables.
 - A database that is missing stops the start as well: moot never makes an empty one in its place
@@ -1356,28 +1358,7 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
 - Open tabs reconnect and offer to reload ([ui.md](ui.md)). From before 0.7.0 to 0.7.0 or newer they also say that something
   broke, because the answers have other names: Reload helps, and the text that somebody was writing is still there.
 - Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5. With systemd: put the
-  new program in the place of the old one with `install`, then `systemctl restart moot`. In a project folder: `moot stop`, then
-  `moot start`; until then it goes on with the old program, and `moot status` says so.
-
-### A moot for one project
-
-```sh
-cd ~/code/shop
-moot init          # makes .moot here, with a port of its own. Git does not see it
-moot start         # in the background. It prints the address, and the setup link the first time
-moot status        # in this folder or any below it
-moot logs -f       # Ctrl+C leaves the server alone
-moot stop
-```
-
-It is for the people at this computer: it listens on `localhost` only, and does not come back after a restart. Several run beside
-each other and beside the one of Homebrew. For a team take one of the other ways on this page.
-
-- `git clean -dfx` removes `.moot`, and with it every message.
-- Not in a synced folder (iCloud, also its Desktop and Documents, or Dropbox) and not on a network share: that can damage the data.
-- Git skips `.moot`, other tools do not. Put it in `.dockerignore`, and leave it out when you copy or pack the project.
-
-The rules are in [contract.md](contract.md#in-a-project-folder).
+  new program in the place of the old one with `install`, then `systemctl restart moot`.
 
 ### HTTPS in front
 
@@ -1585,9 +1566,8 @@ At most two screens. It says only what works in the newest release.
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
 | Run it for your team | the program to download (0.5.0), the button for Cloudflare once the native deployment ships, and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
-| In a project folder | from 0.5.0: `moot init`, `moot start`, `moot stop`, what each does in half a line, and the three warnings of section 8, "A moot for one project". Until 0.7.0 also that commands which need a login, such as `moot message send`, come with 0.7.0 |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
-| Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; "From a program" with the `curl` line of the document and a link to `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
+| Use it from a program | `moot login <url>/<workspace>`, `moot send`, `moot watch`; the MCP address; "From a program" with the `curl` line of the document and a link to `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
 | Work on it | `just dev`, `just ci`, then AGENTS.md and architecture.md |
 | Status | the version, what is coming (work/queue.md), CHANGELOG.md |

@@ -134,7 +134,7 @@ A wrong site has no key, so it takes from that bucket and is not counted as gues
 | CLI | on stderr, "Something went wrong on the server. Number 7k2m9xqd". With `--json` the field `request`, for every error |
 | MCP | `request` in the error of the tool |
 | A tool that posts to `/hooks/…` | the same header and field |
-| The host | the number in the search field of the page "How it is", `moot server list-problems --request 7k2m9xqd`, or the log ([where](#moot-logs)) |
+| The host | the number in the search field of the page "How it is", `moot server list-problems --request 7k2m9xqd`, or the log ([where](release.md#find-a-line-in-the-log)) |
 
 **Which numbers can be found.** Of a failure that is a bug: all, up to 60 a minute, and the last 20 of each kind after that. Of `unavailable`: the first in the log, and the last 20 of each kind in "How it is". Of a refusal and of what went well: only while `http=debug` is on.
 
@@ -160,8 +160,6 @@ Six rows of [the table of settings](settings.md#2-the-table). Each is an option 
 So `log_slow` is also `--log-slow` and `MOOT_LOG_SLOW`.
 
 - The table reads them and checks sizes, times and levels. A wrong word ends `serve` with exit 2 and says what is allowed. Never silence: `"pish" is no part. There are server, http, …`.
-- **`.moot/config.toml`** takes `log`, `log_format`, `log_size`, `log_slow`, and `metrics` with a loopback address. In a project the variables of the shell do not count. An option does.
-  **Not `log_file`:** the file is `.moot/moot.log` unless you type `serve --log-file` yourself. A `.moot` that came with somebody else's project must not make moot write elsewhere.
 - `RUST_LOG` is not read. It would reach the libraries.
 - At the start there is a `server.setting` warning when something looks wrong, such as metrics on an address that the whole internet reaches, a variable that beats a line in the file, a secret that others can read, or a variable that is nearly a setting ([settings 3 and 5](settings.md#3-the-order)). Not for `0.0.0.0`: in a container that is the right one, and a warning that is always there teaches people not to read warnings.
 
@@ -174,7 +172,7 @@ Without a file every line goes to stderr. `serve --demo` always uses stderr, eve
 With a file, moot writes `moot.log`, and `moot.log.1` to `.4`: each a fifth of the size, mode 0600, in a folder that moot makes with 0700. The chat never waits for the log: a thread of its own writes.
 
 - **A new file at a fifth of the size, and with each new month.** A file that nobody has written in for 60 days goes. **So no line is older than three months**, on a quiet server too. Without that 50 MB would be ten years on a small team, with everybody's sign-ins in it.
-- **What is there at the start counts.** When a file is too large, moot keeps the newest whole lines that fit. A file that others could read gets 0600. Give the log a name of its own: moot refuses links and files that do not look like moot logs.
+- **What is there at the start counts.** When a file is too large, moot keeps the newest whole lines that fit. A file that others could read gets 0600. Give the log a name of its own: moot refuses links and files that do not look like its own log.
 - **When the file cannot be written**, moot says so once on stderr, goes on there, and tries again each minute. It keeps the last 200 lines. When there is room again it writes `server.log_away since=…`, then those 200. Half a line is cut off, so no line is broken.
   With Homebrew stderr is a file on the same disk, so there the 200 lines are what is left of that evening.
 - **When somebody removes the file**, the first thing people do on a full disk, moot sees within a minute that it is another file than its own, lets go of it, and makes a new one. The space comes back.
@@ -183,47 +181,31 @@ With a file, moot writes `moot.log`, and `moot.log.1` to `.4`: each a fifth of t
 |---|---|---|
 | `moot serve` in a terminal | stderr | nothing to keep. With a file too, both |
 | Homebrew | the formula sets `MOOT_LOG_FILE` to `var/log/moot/moot.log`, **a new name**. It beats `log_file` in `config.toml`, and the start says so. What launchd itself catches goes to `moot.out.log`: a few lines a start. Release 5 names that file for when moot does not start | moot. The old `var/log/moot.log` stays as it is; the CHANGELOG says to remove it, and one's own newsyslog rule with it |
-| `.moot` | `.moot/moot.log` | moot. The rename at `moot start` goes |
 | Docker | stderr | Docker does not by itself. Our compose file gets `max-size: 10m`, `max-file: 5`, and the page for hosts says it for `docker run` |
 | systemd | stderr, to the journal | the journal. How long it keeps is the host's choice, here and in the next two: release 8 says so |
 | Kubernetes | stderr. The chart sets `json` | the kubelet |
 | Cloudflare | `console.log` of the same fields | Cloudflare. Only the level counts there |
 
 **The setup link** makes whoever has it the first server admin. Under Docker, systemd, Kubernetes and Homebrew stdout is the log, so there that secret would lie in the log, and go to wherever logs are collected. **So `serve` prints it only at a terminal.** Else it writes `server.waits_for_setup`: "Nobody has set up this moot yet. moot setup-link makes the link."
-`moot start` prints it too, because it makes the link itself. For the others it is one command: `docker exec moot moot setup-link`, `kubectl exec moot-0 -- moot setup-link`.
-With `json`, no terminal and no project, `Listening on …` is not printed either, so that each line is JSON. Only a start that fails ends with a sentence for a person, after its line.
+For example, use `docker exec moot moot setup-link` or `kubectl exec moot-0 -- moot setup-link`.
+With `json` and no terminal, `Listening on …` is not printed either, so that each line is JSON. Only a start that fails ends with a sentence for a person, after its line.
 
-### `moot logs`
+### Searching the log
 
-It reads the files of this project, the older ones too. Without a project it reads `log_file`, when `config.toml` names one. `--file <path>` reads any other, and `--file -` reads what another program pipes in.
+Search by request number or event name. With `log_file = "/var/log/moot/moot.log"`, the `*` includes older files:
 
-```
-moot logs 7k2m9xqd                       # each word must be in the line
-moot logs push.failed workspace=1        # also when the file is JSON
-moot logs --level warn --since 2h        # a counted line fits when its end or its since does
-moot logs -f                             # follows, over a restart and over a turn of the file
-moot logs -n 50                          # the last 50. 200 if not said
+```sh
+grep -F 7k2m9xqd /var/log/moot/moot.log*
+grep -F push.failed /var/log/moot/moot.log*
+tail -F /var/log/moot/moot.log
 ```
 
-Lines that it cannot read, such as those of an older moot, are shown when no filter is given and passed over otherwise. Control characters and signs that turn the direction are shown as escapes, with `--file` too: the file may be somebody else's.
-
-**Else there is a file only with Homebrew and `.moot`.** With Homebrew the path is in the formula, and a terminal does not see that. So this page, release 8 and `moot logs --help` have this table, and without a file `moot logs` prints the fitting line of it instead of an error:
-
-| moot runs in | Find the number |
-|---|---|
-| a project | `moot logs 7k2m9xqd` |
-| Homebrew | `moot logs --file "$(brew --prefix)/var/log/moot/moot.log" 7k2m9xqd` |
-| systemd | `journalctl -u moot -o cat \| grep 7k2m9xqd` |
-| Docker | `docker compose logs --no-log-prefix moot \| grep 7k2m9xqd` |
-| Kubernetes | `kubectl logs moot-0 \| grep 7k2m9xqd`, and after a restart once more with `--previous`. It gives only the newest file, 10 MB at most: with `http=debug` that is soon gone |
-
-`grep` is everywhere, and a number is on one line. Who has moot on that machine can pipe it into `moot logs --file - --level warn --since 2h`.
-
-It is about a file on this machine, so it stays a command and no operation, as contract 1 has it.
+Without a file, look in the terminal or use the process manager. [Where to look for each installation](release.md#find-a-line-in-the-log).
 
 ## 3. How the server is
 
-The admin page, `moot server check`, the offline `moot status` report and the optional metrics page use the same numbers.
+The admin page, `moot server check` and the optional metrics page use the same numbers. For the check and the list of problems,
+use a server admin's token that may manage. Sign in with `moot login https://chat.example.com`, using your server's address.
 
 ### Five operations
 
@@ -273,9 +255,8 @@ workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action
 
 `wrong` has: `disk_low`, `disk_full`, `not_writable` (a write failed for another reason), `no_https`, `push_fails`, `webhook_fails`, `webhook_busy`, `provider_fails`, `log_not_written`, `last_stop_unclean`.
 
-**Without an account, or when signing in needs a disk that is full:** `moot status --data /data`. Each minute moot writes the text of `server.check` and the last 20 problems into `server.state` in the data folder, 0600. That file is made at the start with 16 KB and always overwritten in place, never made anew.
-On a full APFS disk that went well 200 times of 200, where a new file got no room. The command also looks at the disk itself and says how old the answer is. So whoever comes in with `docker exec` or `kubectl exec` has it, also after a crash and also when they are nobody in moot, as with `moot sign-in-link`.
-`moot status` is about the program on this machine, like `serve`; it is in the closed list of contract 1 already, and gets `--data` and `--config`. In a project, and where a `config.toml` names the folder, it needs neither. It is no way around the rule that all three can do the same: what it shows is what `server.check` shows.
+**The server's own record.** Each minute moot writes the text of `server.check` and the last 20 problems into `server.state`
+in the data folder, mode 0600. It reserves 16 KB at the start and overwrites the file in place, so it can still write on a full disk.
 
 **`webhook.list`** shows workspace admins the last success (`arrived_at`), the last failure (`failed_at`, `reason`) and how many went through in the last hour (`last_hour`), in either direction. `waiting` counts events still to go out. `token.list` has `last_hour` too.
 
@@ -292,7 +273,7 @@ server.hour  The last hour, in numbers. requests=412 failed=0 slowest_ms=88.0 sl
 
 `pushes` and `webhooks` count attempts, including failures but not skipped pushes. `webhooks_waiting` counts events still to go out. `open` counts open event streams, not files. `free` is available space on the data disk in bytes. `memory` is resident memory in bytes, only when Linux reports it.
 
-Quiet hours get no line, except for one every 24 hours. `moot logs server.hour` shows the history of the whole server, not of a person or workspace.
+Quiet hours get no line, except for one every 24 hours. Search the log for `server.hour` to see the history of the whole server, not of a person or workspace.
 
 ### When it goes wrong
 
@@ -465,7 +446,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 | `server.starting` | info | moot starts. | `version`, `process`, `place` | `place`: the file with the settings and the data folder that count. `process`: the number to end it by, when it hangs |  |
 | `server.ready` | info | moot is ready. | `version`, `address`, `workspaces`, `ms` | Nothing. `ms` is long after an upgrade |  |
 | `server.not_started` | error | moot could not start. | `reason`, `folder` | The sentence behind the line says why. `reason`: `settings` (a setting is wrong), `folder` (moot cannot use the data folder), `in_use` (another moot has it), `port` (another program has the port, or the address is not of this machine), `data` (the databases), `other` |  |
-| `server.stopping` | info | moot stops. | `reason` | `reason`: `signal` (Ctrl+C, or what runs moot stopped it), `told` (`moot stop`), `folder_gone` (somebody removed or moved the `.moot`) |  |
+| `server.stopping` | info | moot stops. | `reason` | `reason`: `signal` (Ctrl+C or the process manager stopped moot) |  |
 | `server.stopped` | info | moot has stopped. | `ms`, `up_seconds` | Nothing. A stop that has no such line was cut off from outside: give moot 10 seconds |  |
 | `server.cut_off` | warn | Stopping took too long, and something was cut off. Nothing that was saved is lost. | `what`, `connections`, `streams` | `what`: `clients` (a request or a page did not end in 8 seconds) or `databases` (they did not close in 9.5 seconds, often because of a slow disk). The next start puts right what is left |  |
 | `server.unclean_stop` | warn | The last run did not end well: a crash, a kill, or the power. | `started` | In Kubernetes `kubectl describe pod` says it (`OOMKilled`), with systemd `journalctl -u moot`, on a Mac the Console app |  |

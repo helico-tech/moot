@@ -4,14 +4,13 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{ArgMatches, Command};
-use moot_api::{ErrorCode, Scope, Who};
+use moot_api::{ErrorCode, Scope};
 use moot_server::time;
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
 use crate::help;
 use crate::login::{Logins, is_server, url_of};
-use crate::project::Project;
 use crate::serve::workspace_url;
 use crate::show::{self, plain};
 
@@ -37,8 +36,7 @@ pub fn run(args: &ArgMatches) -> ExitCode {
 /// One token of this computer, as its own server tells about it.
 #[derive(Default)]
 struct Login {
-    /// `None`: a command does not know where to go.
-    address: Option<String>,
+    address: String,
     handle: Option<String>,
     name: Option<String>,
     may: Option<String>,
@@ -54,50 +52,25 @@ struct All {
 
 async fn all(args: &ArgMatches) -> Result<All, Failure> {
     let logins = Logins::load()?;
-    // Asked side by side: one that is away takes its time.
-    let mut asked = Vec::new();
-    let current = match goes_to(args, &logins) {
-        Ok(None) => None,
-        Ok(Some(address)) => {
-            let url = address.url.clone();
-            asked.push(tokio::spawn(ask(address)));
-            Some(Ok(url))
-        }
-        Err(failure) => Some(Err(failure)),
-    };
-    let current_url = current.as_ref().and_then(|current| current.as_ref().ok());
-    let is_other = |url: &&str| current_url.is_none_or(|current| !current.eq_ignore_ascii_case(url));
-    let others: Vec<_> = logins.urls().filter(is_other).map(str::to_string).collect();
-    if others.is_empty() && current_url.is_none_or(|url| logins.token(url).is_none()) {
+    let typed = args.get_one::<(String, Option<String>)>("server").map(url_of);
+    let current = typed.as_deref().or_else(|| logins.last());
+    if logins.is_empty() {
         return Err(match current {
-            Some(Err(failure)) => Failure::here(ErrorCode::Unauthorized, failure.message()),
-            Some(Ok(url)) => Failure::here(ErrorCode::Unauthorized, sign_in(&url)),
+            Some(url) => Failure::here(ErrorCode::Unauthorized, sign_in(url)),
             None => cli::nobody(Scope::Workspace),
         });
     }
-    asked.extend(others.into_iter().map(|url| tokio::spawn(ask(url.into()))));
+    // Asked side by side: one that is away takes its time.
+    let others = logins.urls().filter(|url| current.is_none_or(|here| !here.eq_ignore_ascii_case(url)));
+    let asked: Vec<_> =
+        current.into_iter().chain(others).map(|url| tokio::spawn(ask(url.to_string().into()))).collect();
     let mut answers = Vec::new();
     for one in asked {
         answers.push(one.await.map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?);
     }
     let mut answers = answers.into_iter();
-    let current = match current {
-        Some(Err(failure)) => Some(Login { problem: Some(failure.message().into()), ..Login::default() }),
-        Some(Ok(_)) => answers.next(),
-        None => None,
-    };
+    let current = current.and_then(|_| answers.next());
     Ok(All { current, others: answers.collect() })
-}
-
-/// Where a command of a workspace goes. Or one of the server, when somebody named that, or signed in to nothing else.
-fn goes_to(args: &ArgMatches, logins: &Logins) -> Result<Option<Address>, Failure> {
-    if let Some(typed) = args.get_one::<(String, Option<String>)>("server") {
-        return Ok(Some(url_of(typed).into()));
-    }
-    if Project::find()?.is_some() {
-        return cli::address(Scope::Workspace, Who::Member, args).map(Some);
-    }
-    Ok(logins.last().map(|last| last.to_string().into()))
 }
 
 fn sign_in(url: &str) -> String {
@@ -108,10 +81,9 @@ fn sign_in(url: &str) -> String {
 /// Asks this one server for its own login, with its own token.
 async fn ask(address: Address) -> Login {
     let url = address.url.clone();
-    let known = Login { address: Some(url.clone()), ..Login::default() };
     match who(address).await {
-        Ok(login) => Login { address: known.address, ..login },
-        Err(failure) => Login { problem: Some(failure.message().into()), ..known },
+        Ok(login) => Login { address: url, ..login },
+        Err(failure) => Login { address: url, problem: Some(failure.message().into()), ..Login::default() },
     }
 }
 
@@ -159,7 +131,7 @@ impl Login {
     }
 
     fn url(&self) -> String {
-        plain(self.address.as_deref().unwrap_or_default())
+        plain(&self.address)
     }
 }
 
@@ -181,10 +153,9 @@ impl All {
 
     fn people(&self) -> String {
         let mut text = match &self.current {
-            Some(login) => match &login.address {
-                Some(url) => format!("{}\nCommands go to {}\n{}", login.line(), plain(url), self.its_server(url)),
-                None => format!("{}\n", login.line()),
-            },
+            Some(login) => {
+                format!("{}\nCommands go to {}\n{}", login.line(), login.url(), self.its_server(&login.address))
+            }
             None => "No command goes anywhere by itself. Say where with --server, or sign in again with moot login.\n"
                 .into(),
         };

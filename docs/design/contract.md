@@ -100,7 +100,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | **`member_count` counts people and bots, `people_count` only people** | |
 | **`last_hour` is how often in the last hour** | of a token how many calls, of a webhook how many posts or events arrived. It is kept in memory, so after a start it counts from there |
 | **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
-| **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` does not: `moot status` asks servers of older versions for it. `delete` is for good, `revoke` ends a key |
+| **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` keeps its older name. `delete` is for good, `revoke` ends a key |
 | **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
 
 The places `before`, `after`, `around`, `since`, `seq` and `counted_to` are numbers too: a place in the messages or in the events, where
@@ -536,7 +536,7 @@ is an operation.
 | Step | Where | Of |
 |---|---|---|
 | `setup.start`, `setup.finish` | server | the page `/setup`. In a terminal: `moot setup-link` |
-| `auth.start`, `auth.finish`, `auth.use_provider`, `auth.demo` | server | the page `/login`. In a terminal: `moot login` |
+| `auth.start`, `auth.finish`, `auth.use_provider`, `auth.demo` | server | the page `/login`. In a terminal: `moot login <url>` |
 | `auth.use_link` | server | the page `/link`. In a terminal: `moot sign-in-link` |
 | `passkey.start`, `passkey.finish` | server | `passkey.create` |
 | `provider.start` | server | `provider.connect` |
@@ -599,14 +599,14 @@ In section 4 an input in angle brackets is positional in the CLI; every other on
 | `moot channels` | `channel.list` |
 | `moot download <file-id> [path]` | `file.download` |
 
-The first page of `moot help` has seven titles: Chat; People and workspaces; Bots and tools; Signing in; This server; This project; For
+The first page of `moot help` has six titles: Chat; People and workspaces; Bots and tools; Signing in; This server; For
 programs. The help of a command shows its details, its arguments with their defaults and maxima, its examples, and under "With every
 command" `--server` and `--json`.
 
 `--server <url>` says which workspace or server a command asks, before or after the command: `https://chat.example.com/harbour-bikes`,
-or `https://chat.example.com`. When nobody says it, a [project folder](#in-a-project-folder) decides, and then the last login. A command
-that asks no server has no `--server` and refuses it (exit 2): `serve`, `config`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`,
-`status` and `logs`.
+or `https://chat.example.com`. It takes precedence over the saved login. Without it, the last login decides, never the folder you are in.
+`serve`, `config`, `setup-link` and `sign-in-link` use [local settings](settings.md#3-the-order) and refuse `--server` (exit 2).
+A command never uses a proxy for `localhost` or another loopback address, whether typed, saved or in an invite link.
 
 | | |
 |---|---|
@@ -615,7 +615,7 @@ that asks no server has no `--server` and refuses it (exit 2): `serve`, `config`
 | The last login was signed out and that of a server is left, for a command of the server | "Say which server: --server https://chat.example.com", with ", or --server …" for each other one, exit 2 |
 | Nobody is signed in at that workspace | "Sign in first: moot login https://chat.example.com/harbour-bikes", exit 3 |
 | A server without a workspace, for a command of a workspace | "Say which workspace: --server https://chat.example.com/<workspace>", exit 2 |
-| Nobody said where, for a command of the server that needs nobody signed in | `http://localhost:8484` |
+| `moot server info` only, with no `--server` and no saved logins | asks `http://localhost:8484` without signing in |
 
 **The key follows the row.** An operation of a workspace gets the token of that workspace. One of the server asks the server's part of the same
 address and gets the token kept for exactly that. Without one it says "Sign in to the server first: moot login https://chat.example.com",
@@ -648,15 +648,17 @@ with them.
 An answer without fields prints "Done." on stderr, and with `--json` `{}` on stdout. A command line that is wrong gives one sentence, and
 "moot send --help shows how." with the command that was meant.
 
-**Made by hand** are only the commands about a process, a folder or a login on this computer. A test holds the list: `serve`,
-`config`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
+**Made by hand** are only the commands about running moot, a login on this computer and the event stream. A test holds the list:
+`serve`, `config`, `setup-link`, `sign-in-link`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
 None of them has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on the whole tree.
 
+`moot serve` runs the server in the foreground. Use a process manager such as systemd or Docker to keep it running and restart it.
 `moot config` prints the settings that count for a server started from this terminal, each with where it came from, in the form of a
 `config.toml`. It starts and writes nothing. When something in the file is wrong it says all of it and exits 2. The file, the names and the order
 are in [settings.md](settings.md).
 
-`moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`, and for a bot `…/settings/bots`), reads one from the terminal
+`moot login` needs an address, given directly or with `--server`. If the two addresses disagree, `login` and `logout` stop before asking for a token or contacting either server. `moot login <url>/<workspace>` prints where a token is made
+(`<url>/<workspace>/settings/tokens`, and for a bot `…/settings/bots`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
 command line has no passkey. They are kept in `$XDG_CONFIG_HOME/moot/logins.json` (`~/.config/moot/logins.json`, on macOS too): one token for
 each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only. When it no longer works, the message says what to type: "Your token does not work any more. Sign in again: moot login <url>/<workspace>".
@@ -666,15 +668,14 @@ is, and keeps it beside the others. It becomes the last login only when there wa
 of the other kind is seen before it is sent: "This is a token of a workspace. Say which: moot login https://chat.example.com/<workspace>", or "This is
 a token of the server. Sign in to that: moot login https://chat.example.com", exit 2.
 
-`moot logout [<url>[/<workspace>]]` ends the token at the server and forgets it here; without an address the one that commands of a workspace go
-to, and else the last login. When the server does not answer it forgets it all the same, says on stderr "moot forgot it here. It could not end it there: revoke it at
+`moot logout [<url>[/<workspace>]]` ends the token at the server and forgets it here. Without an address it uses the last login.
+When the server does not answer it forgets it all the same, says on stderr "moot forgot it here. It could not end it there: revoke it at
 <page>", and exits 0. After it there is no last login when it was that one, and no other login takes its place.
 
-`moot whoami` shows who you are where a command without `--server` goes, what the token may do and until when, and below it your
+`moot whoami` shows who you are at the address given with `--server` or at your last login, what the token may do and until when, and below it your
 other logins. When commands go to a workspace, and you are signed in to its server too, it also says "Commands of the server go to https://chat.example.com". It asks each server for its own login only: `client.boot` and `token.list`, or `account.show` and `account.list_tokens`. One that does not answer, or whose
 token has ended, says so in its line. It exits 3 when there is no login at all. With `--json` it is one object: `current` and `others`, each with `address`, `handle`,
-`name`, `may`, `manage_until`, `problem`. `current` is null when there is no last login. In a project folder that has no only workspace, or no login
-there, its `problem` says so.
+`name`, `may`, `manage_until`, `problem`. `current` is null when there is no `--server` and no last login.
 
 `moot watch` prints what happens from now on, until Ctrl+C: one line of JSON for each stored event, the same object that `event.list`
 gives. `--mentions` prints only what is for you ([who a message is for](#who-a-message-is-for)). It is a client by the rules of
@@ -690,165 +691,8 @@ For people an answer is a table, or one field per line; ids of people and channe
 `[file 12: plan.pdf]`, and above them `(edited)` and the reactions, `[👍 2, 🎉 1]`. A list that goes on says on stderr which flag gives the rest.
 
 `moot server check` prints the `report` of [server.check](#server-setup). With `--json` it prints the whole answer.
-On the server's own machine, `moot status` reads `server.state` in the data folder without an account, even after the server stopped.
-It shows the last report and the last 20 problems, says how old they are and checks the disk itself. Give `--data <folder>` or
-`--config <file>`, or neither in a project or where `config.toml` names the folder. See [How the server is](log.md#3-how-the-server-is).
-
-### Reading the server log
-
-`moot logs` reads the [log](log.md#2-the-settings) on this machine. In a project it reads `.moot/moot.log`. Elsewhere it reads
-`log_file` from the settings. With no file set it says where to look instead. `--file <path>` names another file and `--file -`
-reads a pipe. It reads the older files too, `moot.log.4` first, and shows the last 200 matching lines in order.
-
-- `moot logs 7k2m9xqd` looks for a request. `moot logs push.failed workspace=1` looks for both, in text or JSON.
-- `--level warn` shows warnings and errors. `--since 2h` looks back two hours. For a line that counts, either its time or its
-  `since` can be in that time. A line that moot cannot read is shown only without filters.
-- `-n 50` shows the last 50 matches. `-f` or `--follow` goes on until Ctrl+C, over new files and restarts. The server does not notice.
-
-The lines go to stdout. Control characters and signs that turn the direction are shown as escapes: the file may be somebody else's.
-With no matches it says “No line fits.” on stderr and exits 0. A missing file is exit 4.
-
-### In a project folder
-
-From 0.5.0 ([M3-07](../../work/epics/M3-files-and-search.md#m3-07-moot-in-a-project-folder)). `moot init` makes the folder `.moot`
-where one is. From then on that folder and every folder below it have a moot of their own, beside the one of Homebrew and those of
-other projects. moot looks for `.moot` as git looks for `.git`: here, then one folder up, to the top; the nearest counts. A folder
-that cannot be looked into has none. **Without a `.moot` nothing in this section applies**, and moot never makes one by itself.
-
-```
-.moot/                0700
-  .gitignore          *        so git sees nothing of it, this file included
-  config.toml         0600     addr = "127.0.0.1:20417"
-  data/               0700     the data folder of section 2; the first start makes it
-  moot.log            0600     what the server says, and moot.log.1 to moot.log.4, the older files
-  stop                0600     which server has to stop; `moot stop` makes it
-```
-
-| Command | Does | Exit |
-|---|---|---|
-| `moot init` | makes `.moot` in the working folder and prints the folder and the address. It starts nothing. In a `.moot` that is there already it makes only what is missing, changes nothing, and prints the same | 0 |
-| `moot start` | starts the server in the background, waits until it listens, prints `moot runs at http://localhost:20417`, and `Set up moot: <link>` while nobody has. When it runs already: `moot already runs at …`, and on stderr when that is another version, as `status` does | 0; 1 when it did not start, with what it said |
-| `moot stop` | stops it and waits for that. When none runs it says so | 0; 6 when it still runs after 15 seconds |
-| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask. It also reads `server.state` when present, as [above](#on-the-command-line) | 0; 6 when it does not run, is starting or stopping, or does not answer |
-| `moot logs` | [reads the server log](#reading-the-server-log), here `moot.log` and the older files | 0; 4 when there is none yet |
-
-When `init` makes the folder it says on stderr: "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and
-network shares, and put .moot in .dockerignore." Two computers with one database damage it, and an image that somebody pushes would
-have every message in it.
-
-Without a `.moot` the commands `start` and `stop` say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
-They add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot" for `stop`.
-They are for the `.moot` only and take no `--data`, `--addr`, `--url` or `--server`: with one they do nothing and exit
-2. Else `moot stop --server …` would stop another one than was said.
-
-They are not operations, and never become any: they are about a process on this machine. Before `start` there is no server to ask,
-and nobody who can reach a server over the network should be able to stop it. They are in the list of
-[commands made by hand](#on-the-command-line).
-
-**Which server a command means.** The first that is there:
-
-| | `serve`, `setup-link`, `sign-in-link`, `config`, `backup` | The commands of the table |
-|---|---|---|
-| 1 | `--config` or `--data` | `--server` |
-| 2 | `.moot` | `.moot` |
-| 3 | `MOOT_DATA`, the file of `MOOT_CONFIG` or of the machine, or else the data folder of the OS | the last login |
-
-- A data folder and its settings belong together. With `--config` or `--data` nothing of `.moot` counts. With `.moot` its file
-  counts and no variable does: whoever has those in a shell means another server. `serve` and `config` name the ones that they pass over. What
-  is typed always counts. [settings.md, section 3](settings.md#3-the-order) has the whole order.
-- **When `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project,** nobody can say which server is meant, so the
-  commands of the first column stop, exit 2: "This folder has a moot of its own, and MOOT_DATA names "/srv/team". Say which one you mean: --data
-  "/srv/team", or for this folder: env -u MOOT_DATA moot …". `init`, `start`, `stop`, `status` and `logs` go on: in a project they ignore those variables.
-- A [login provider](#a-login-provider) is not for a project. For a try, `serve` in the terminal has the options.
-- `serve` in such a folder runs its server in the terminal; `moot stop` and `moot status` work for that one too. One that was started
-  with `--data .moot/data` is found as well, but does not hear `moot stop`. `serve --demo` does not look for a `.moot`.
-- **Where a command goes** is in `data/moot.lock` while a server holds it ([section 2](#2-tables)): the address where that server
-  really listens. `config.toml` only says where the next one will. So nothing goes to another program that has the port. When nobody
-  holds the lock a command sends nothing: "moot does not run here. moot start starts it.", exit 6. The same without an address in
-  it: "moot is starting or stopping here. Try again.", exit 6. An address that is not loopback, which only a typed `--addr` gives, is
-  not used either: "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000", exit 6. A command connects to
-  `127.0.0.1` as it is written, and says `localhost`.
-- A command never asks a server on this machine through a proxy, whatever `HTTP_PROXY` says: not the one of the project, and not one
-  at `localhost` or another loopback address that somebody typed, signed in to or has an invite link of.
-- `setup-link` and `sign-in-link` take that address too, and that of `config.toml` when no server runs. When the data is older than the
-  program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
-- **The workspace** is not in the settings. A command that needs one, and `moot login` without an address, take the only one there is.
-  When the server has more they say the address of each: "Say which workspace: --server http://localhost:20417/shop, or --server
-  http://localhost:20417/studio", exit 2. When it has none: "Nobody has set up this moot yet. moot setup-link makes the link.", exit 4. With people and no workspace: "There is no
-  workspace here. Sign in with moot login http://localhost:20417, then run moot workspace create.", exit 4.
-  The command reads that from `server.db`, also when a server of another version runs (`store::workspaces_in`); no server tells it to
-  somebody who is not signed in.
-- **`moot login` without an address** signs in to that workspace, and its token is kept under `http://localhost:20417/<workspace>` with
-  the others. It does not become the last login, so commands in other folders go where they went. With the address of a workspace it does.
-- **Its server** one signs in to with its address: `moot login http://localhost:20417`. That never becomes the last login. Each command of the
-  server in this folder then goes there, whatever login is the last.
-
-**The settings** are in `config.toml`, with the names of [settings.md](settings.md#2-the-table). It must have `addr`, a loopback address with a
-port, and can have what the table there allows a project. Anything else is a usage error (exit 2) that names the file and the line. So is a
-file without `addr`, and one that is missing, "moot init writes it.": moot never takes the default address instead, which is that of
-the Homebrew one. `init` writes `config.toml` last.
-
-**`settings`, the file of 0.5.0 to 0.7.0,** counts where there is no `config.toml`. It has lines `NAME=value`; empty lines and lines with `#` are
-skipped. There is one name, `MOOT_ADDR`, by the same rule. moot never writes, changes or removes it, and `init` makes no `config.toml`
-beside it. When both are there it is not read, but for one thing: a `config.toml` without `addr` is an error that says which one `settings` has.
-
-A moot that others use has a name, HTTPS
-and something that starts it again: that is Homebrew, Docker or systemd ([release.md](release.md#8-running-it-for-real)), or
-`moot serve --url …` in the folder.
-
-**The port.** `init` takes the first free one from a place between 20000 and 29999 that follows from the path of the folder, so
-projects that are stopped rarely get the same. Free means that nobody answers: a connection to 127.0.0.1 and one to [::1] both fail,
-because `localhost` is both. One that hangs for a second counts as taken. To bind the port is no test: on macOS that succeeds beside a
-program that listens on all addresses, as many development servers do, and takes its visitors away. The numbers are
-below those that macOS and Linux give out by themselves. The port then stays: links have it in them. `serve` with a `.moot` looks
-in the same way just before it binds. When another program has the port it says so, names the file, and exits 1, and so
-does `start`. moot never takes another one by itself.
-
-**How it starts.** `start` runs its own program (`std::env::current_exe`) as `moot serve` in the folder of `.moot`, without
-`MOOT_CONFIG` and the variables of the settings, with nothing on stdin, stdout and stderr together in a pipe, and `process_group(0)`: safe
-Rust, and enough for Ctrl+C and a closed terminal not to reach it. Only `serve` opens `moot.log`, after taking the data lock. It writes `Listening on …` to the pipe when
-every database is open and the port is its own: then `start` is done. When the pipe ends without that line, the process has ended,
-and `start` prints what it said to a person, without the lines of the log in front of it. There is no time limit, because a new version may have much to change in the data;
-Ctrl+C ends only the waiting. When another server holds the lock and has no address yet, `start` waits until it has one, or until the
-lock is free and it can start its own. `start` then makes the setup link itself, as `setup-link` does, so none is in the log. Before the
-first start `setup-link` says to run `moot start`. The server does not come back after a restart of the machine.
-
-**How it stops.** Nothing sends a signal or uses the number of a process, so no process of somebody else can ever be hit. The
-lock on `data/moot.lock` says whether a server runs: the system lets go of it when the process ends, however that went. The first line
-in it is new at each start. `stop` writes that line into the file `stop`, and waits until the lock is free or the line is another
-one; then it removes the file. After 15 seconds it gives up and leaves the file, so a server that was busy still stops. A server with a
-`.moot` looks twice a second, and does what it does for `SIGTERM` when `stop` has its line. So a `stop` that is late or was left behind
-never stops a server that was started after it. The server also stops when `data/moot.lock` is not there or has another first line:
-somebody removed or moved the project, and perhaps made a new one there at once. When it cannot read the file for another reason it
-goes on. Who only looks takes the lock as a shared one and lets go of it at once; so `serve` tries for a second before it says that
-another moot has the folder. The first line of the log, `server.starting`, has the number of the process, for a person whose server hangs.
-
-**The log.** `serve` turns the files by size and by month, as it does outside a project ([log, section 2](log.md#2-the-settings)).
-
-**Versions.** `start` with a newer moot does what `serve` does: a copy, then the migrations ([release.md](release.md#upgrades)).
-With an older one it is refused, and `start` says why. A server that runs goes on with the program it was started with.
-
-**What moot trusts.** A `.moot` may come with somebody else's repository. So:
-
-- moot uses it only when all of this holds. Otherwise every command that would use it stops, exit 2, and says what it saw. It
-  never tells anybody to remove a folder that may be their own.
-
-  | It must | Else |
-  |---|---|
-  | have no bit of 0077. What git checks out normally has 0755, but so has one's own after an unpacked copy | "Others can look into <folder>/.moot, so moot does not use it. If you made it: chmod -R go= '<folder>/.moot'. If it came with somebody else's files, do not use it: say which server you mean with --server or --data." |
-  | be a real folder | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is not a folder, so moot does not use it." |
-  | belong to who runs moot: `MetadataExt::uid` matches the effective user id, even when the disk is full | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
-  | have only real files and folders in it, at any depth. A link could lead to somebody's own files, which the clean-up would remove, or to the data of another moot; a named pipe would hold whoever opens it | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is no file and no folder, so moot does not use this .moot." |
-
-- That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
-  token away from this machine. The address is loopback or refused, a public one, another data folder and a login provider are refused by name, and it never holds a
-  token: those are in the config folder of the person, each for one address.
-- The names in its database lead nowhere else: a file of moot is called by its sha256, 64 characters of `0-9a-f`. In any other name moot
-  neither reads nor removes anything, whatever path it is, and says so in the log ([section 7](#7-files)).
-- What it cannot tell: that the data in such a folder was made by somebody else, who may have put webhooks in it (from M5-07). Then
-  `start` prints no setup link, and you have no account there. Stop it, and do not use that folder.
-
-macOS and Linux. moot does not run on Windows; in WSL it is Linux, with the project on the disk of WSL.
+It and `moot server list-problems --request 7k2m9xqd` need a running server and a server admin's token that may manage.
+Otherwise check the process manager and [search the log](release.md#find-a-line-in-the-log).
 
 ### For agents
 
@@ -934,13 +778,11 @@ disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON`,
 0.5.0 `secure_delete=ON`: what is deleted is overwritten in the file ([below](#deleting-a-message)).
 The use of a session or token and the result of an incoming webhook are noted with `synchronous=NORMAL`: a power cut may take those notes back.
 
-**One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
-prints `Another moot is already using <folder>.` and exits 1 (from 0.5.0 after it has tried for a second). From 0.5.0 it writes in
-that file, for the commands of a [project folder](#in-a-project-folder). Before opening the databases it writes a first line with a
-random id and the start time. When it listens it adds a second line with the address. It removes the address as it begins to stop,
-and the first line when it has finished. A line counts only with its line end. A first line with a time left from the previous run
-means `server.unclean_stop`. A command never uses the address while nobody holds the lock. `backup`, `setup-link` and `sign-in-link` run beside
-the server and do not take it. `serve` makes the folder with mode 0700. A folder that is already there keeps
+**One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. If another process holds it,
+`serve` tries for a second, then prints `Another moot is already using <folder>.` and exits 1. The system releases the lock
+when the process ends. A start time left in the file from the previous run means `server.unclean_stop`.
+`backup`, `setup-link` and `sign-in-link` run beside the server and do not take the lock.
+`serve` makes the folder with mode 0700. A folder that is already there keeps
 its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes the file of a new database before
 SQLite opens it; SQLite gives `-wal` and `-shm` the mode of the main file.
 
@@ -2684,9 +2526,8 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
 
 - What the server asks for: a discoverable credential, user verification `required`, no attestation; the user id is the account's
   16 random bytes, the name their handle, the display name their name. At `localhost` the name has the port behind it, from 0.5.0:
-  `mia (localhost:20417)`. A browser offers the passkeys of every port of `localhost` in one list, and there may be a moot per
-  project. For somebody who has an account, the passkeys that work
-  here are in `excludeCredentials`.
+  `mia (localhost:8484)`. A browser offers the passkeys of every port of `localhost` in one list.
+  For somebody who has an account, the passkeys that work here are in `excludeCredentials`.
 - What it checks: the challenge, the origin (scheme, host and port), the host name, the signature, user verification, and that the
   credential is new or belongs to the account that the answer names.
 - **An attempt** is what `start` keeps: in memory, for 5 minutes, for one `finish` of the same operation, successful or not. It
@@ -2817,7 +2658,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 | Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour, without waiting for the disk: a power cut can take that back, and the next request notes it again. When that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed; a person's also 90 days after its last use. It [may do](#what-a-token-may-do) as much as was chosen when it was made, in its workspace; in another one it is unknown. Use moves `last_used_at` at most once an hour: a call, a download, and a stream at its start and with each ping |
 | Token of the server | `moot_server_` + 43 characters, `Authorization: Bearer` | removed; 90 days after its last use; or until its person removes a passkey or disconnects the login provider. It [works at the server only](#a-token-of-the-server) |
-| Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot setup-link` makes one. So does `moot start`, and `moot serve` in a terminal, at each start while there is no account. Only the latest works |
+| Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot setup-link` makes one. So does `moot serve` in a terminal at each start while there is no account. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
 | Sign-in link | `<url>/link#<token>` | 1 hour, or 10 minutes when a token asked for it; one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |

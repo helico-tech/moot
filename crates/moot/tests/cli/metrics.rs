@@ -26,21 +26,15 @@ async fn a_taken_metrics_port_ends_the_start() {
 }
 
 #[tokio::test]
-async fn a_projects_metrics_port_must_be_free_on_localhost() {
+async fn metrics_from_the_settings_file() {
     let home = tempfile::tempdir().unwrap();
-    let project = Project::with_moot(home.path(), "shop");
-    let held = TcpListener::bind("[::1]:0").unwrap();
-    let port = held.local_addr().unwrap().port();
-    let config = format!("addr = \"127.0.0.1:{}\"\nmetrics = \"127.0.0.1:{port}\"\n", project.port());
-    project.write("config.toml", &config);
-    let (code, _, why) = project.run(&["start"]);
-    assert_eq!(code, Some(1));
-    assert!(why.contains(&format!("Another program has port {port}.")), "{why}");
-    drop(held);
-    project.start_with(&[("MOOT_METRICS", "ignored")]);
-    let answer = reqwest::get(format!("http://127.0.0.1:{port}/metrics")).await.unwrap();
+    let addr = address();
+    fs::write(home.path().join("config.toml"), format!("metrics = \"{addr}\"\n")).unwrap();
+    let args = ["--config", "config.toml", "--data", "data"];
+    let server = Server::start_ready(home.path(), &args, &[]);
+    let answer = reqwest::get(format!("http://{addr}/metrics")).await.unwrap();
     assert!(answer.text().await.unwrap().contains("moot_requests_total"));
-    assert_eq!(project.run(&["stop"]).0, Some(0));
+    assert!(server.end("-TERM").await.0.success());
 }
 
 #[tokio::test]

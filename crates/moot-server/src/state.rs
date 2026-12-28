@@ -1,4 +1,4 @@
-//! The last report for `moot status`. A new file may need space just when somebody needs the report.
+//! The last server health report. A new file may need space just when somebody needs the report.
 
 use std::fs::File;
 use std::io;
@@ -24,7 +24,7 @@ fn invalid() -> io::Error {
     io::Error::other("This is not a complete moot report.")
 }
 
-/// Check the open file, not just its name. A project may have come with a file of somebody else's.
+/// Check the open file, not just its name, before updating it in place.
 fn open(data: &Path, write: bool) -> io::Result<File> {
     let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let folder = openat(CWD, data, flags | OFlags::DIRECTORY | OFlags::RDONLY, Mode::empty())?;

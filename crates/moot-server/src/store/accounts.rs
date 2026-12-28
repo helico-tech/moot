@@ -1,13 +1,12 @@
 //! The server's database: the people, and what they are signed in with.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 pub use moot_api::Account;
 use moot_api::{ApiError, ErrorCode, ServerAccount, Session, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
-use super::{Result, look_into, version};
+use super::Result;
 use crate::auth::{OpenSession, SignedIn, With};
 use crate::provider::Identity;
 
@@ -175,12 +174,6 @@ pub fn disconnect_from_provider(tx: &Transaction, id: i64) -> Result<()> {
 /// Whether anyone has an account: then moot is set up.
 pub fn has_accounts(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |r| r.get(0))?)
-}
-
-/// The same from a file that nothing has opened yet: see [`super::workspaces_in`].
-pub fn has_accounts_in(file: &Path) -> Result<bool> {
-    let conn = look_into(file)?;
-    Ok(version(&conn)? != 0 && conn.query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |r| r.get(0))?)
 }
 
 // shortcut: reads every account, look up only those that a workspace asks for when a server has tens of thousands

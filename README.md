@@ -59,7 +59,7 @@ at the name where it was made.
    moot-0.8.0-x86_64-linux/moot serve --config config.toml
    ```
 
-   That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the lines at the
+   `moot serve` runs in the foreground. To keep it running with systemd, as a user of its own, follow the lines at the
    top of `moot.service` in the same folder. Do that before you open the setup link: with systemd moot keeps its data in
    `/var/lib/moot`, and starts empty there. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
    `aarch64-macos`, and `shasum -a 256 -c` checks it; use `curl`, because macOS stops what a browser downloaded.
@@ -81,7 +81,7 @@ There is [such a line for each way](docs/design/release.md#the-settings) to inst
 one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
 new passkey. Then make a link for each of the others, in the server settings.
 
-[Running it for real](docs/design/release.md#8-running-it-for-real) has the rest: backups, upgrades and a checklist.
+Keep the data on a local disk, not in a synced folder or on a network share. [Running it for real](docs/design/release.md#8-running-it-for-real) has the rest: backups, upgrades and a checklist.
 
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
@@ -90,9 +90,16 @@ http://localhost:8484 and pick who you want to be.
 
 If an error shows a number, copy it and tell a server admin what you were trying to do. As an admin, open **Server settings → How it is**. You can look up the number under **Last problems**, see what needs attention and log more for a while.
 
-From a terminal, run `moot server check`. Even when moot has stopped or you cannot sign in, `moot status --data /data` shows the last report. Replace `/data` with your data folder. In a project, just run `moot status`.
+From a terminal, sign in as a server admin with a **server token that may manage**. Make it at `/account/tokens` on your server.
 
-To find the number in the log, use `moot logs 7k2m9xqd` in a project. With Docker look in `docker logs moot`, with systemd in `journalctl -u moot`, and with Homebrew in `$(brew --prefix)/var/log/moot/moot.log`. [How to search each log](docs/design/release.md#find-a-line-in-the-log).
+```sh
+moot login https://chat.example.com
+moot server check --server https://chat.example.com
+moot server list-problems --server https://chat.example.com --request 7k2m9xqd
+```
+
+If you cannot sign in or the server does not answer, check `docker ps -a` or `systemctl status moot`. Search the log for the number
+with `docker logs moot 2>&1 | grep 7k2m9xqd` or `journalctl -u moot | grep 7k2m9xqd`. [Where to look with other installations](docs/design/release.md#find-a-line-in-the-log).
 
 For a [bug report](https://github.com/helico-tech/moot/issues/new/choose), include the steps, what you expected and what happened. **Copy for a bug report** gives the same text as `moot server check`, without names or setting values. Do not paste the whole log, your settings or a sign-in link.
 
@@ -116,8 +123,12 @@ moot watch --mentions                               # each new message for you, 
 Every command has `--help`, with examples, and `--json` for programs: then the answer is one line. `moot help` lists the rest:
 everything that you can do in the web app has a command. What gives somebody power, such as an invite or a new token, you allow in the
 browser: the command prints a link, and goes on when you said yes.
-`--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
-read, and it goes to no other address than its own. `moot whoami` shows your logins and what each may do, and `moot logout` ends one.
+
+Always give `login` a workspace or server address. `--server <url>` picks one for a single command. Otherwise commands use your
+saved login, no matter which folder you are in. With no `--server` and no saved logins, only `moot server info` asks
+`http://localhost:8484` without signing in.
+The token stays in `~/.config/moot`, in a file that only you can read, and it goes to no other address than its own.
+`moot whoami` shows your logins and what each may do, and `moot logout` ends one.
 
 Your account and the server itself have a token of their own, which opens no workspace. Make it at `/account/tokens` on your server:
 
@@ -132,8 +143,8 @@ moot workspace create Workshop workshop              # for a server admin, with 
 Give an agent an account of its own: an admin makes a bot and its token under Settings, Bots. The token can read, or also write. The bot starts in no channel. It can join
 public ones itself, and people add it to private ones.
 
-- **Claude Code, with the command line:** copy the folder [skills/moot](skills/moot/SKILL.md) to `~/.claude/skills/`, and run `moot login`
-  with the bot’s token.
+- **Claude Code, with the command line:** copy the folder [skills/moot](skills/moot/SKILL.md) to `~/.claude/skills/`, and run
+  `moot login https://chat.example.com/harbour-bikes` with the bot’s token and your workspace address.
 - **Any agent that speaks MCP:** each workspace has its tools at its own address with `/mcp` behind it. In Claude Code, where the first line
   waits until you paste the token and press Enter, so that it does not stay in the history of your shell:
 
@@ -200,24 +211,6 @@ change: a program of yours that calls moot needs [the new ones](CHANGELOG.md#cha
 
 **From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
 the data folder.
-
-## In a project folder
-
-A moot for one project, for the people at this computer. It has data and a port of its own, beside every other moot there.
-
-```sh
-moot init     # makes .moot in this folder. Git does not see it
-moot start    # runs it in the background, and prints the address and the setup link
-moot stop     # stops it. The messages stay
-```
-
-`moot status` says whether it runs, and `moot logs -f` shows what the server says; all of them also work in the folders below. So does
-the [command line](#from-the-command-line): `moot login`, without an address, signs you in there, and after that `moot channels` and the others
-go to the moot of the project. It does not start again by itself after a restart of the computer.
-
-- `git clean -dfx` removes `.moot`, and with it every message.
-- Do not use it in a synced folder (iCloud, also its Desktop and Documents, or Dropbox) or on a network share: that can damage the data.
-- Put `.moot` in `.dockerignore`, and leave it out when you copy or pack the project: git skips it, other tools do not.
 
 ## What it will be
 

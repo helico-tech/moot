@@ -8,11 +8,10 @@ use moot_api::{ErrorCode, NOUNS, Title};
 use crate::cli::Failure;
 
 /// The commands of the first page that are not a noun, in the order of the page: made by hand, or a short form.
-pub const BESIDE_THE_NOUNS: [(Title, &[&str]); 4] = [
+pub const BESIDE_THE_NOUNS: [(Title, &[&str]); 3] = [
     (Title::Chat, &["read", "search", "send", "channels", "watch", "download"]),
     (Title::SigningIn, &["login", "logout", "whoami"]),
     (Title::Server, &["serve", "config", "setup-link", "sign-in-link"]),
-    (Title::Project, &["init", "start", "stop", "status", "logs"]),
 ];
 
 const SERVER: &str = "      --server <url>  Ask this workspace or server, not that of your last login";

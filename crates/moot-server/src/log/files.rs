@@ -27,11 +27,6 @@ fn month(at: SystemTime) -> (i64, i64) {
     (year, month)
 }
 
-/// `moot logs` can read older logs too. A file in a project may have come from somebody else.
-pub fn read_file(path: &Path) -> io::Result<File> {
-    regular(path, false)
-}
-
 fn regular(path: &Path, append: bool) -> io::Result<File> {
     let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32;
     let file = OpenOptions::new().read(true).append(append).custom_flags(flags).open(path)?;

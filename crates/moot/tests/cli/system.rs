@@ -9,6 +9,7 @@ async fn unclean_stop() {
     let start = || Server::start_ready(home.path(), &["--data", data.to_str().unwrap()], &[]);
     let first = start();
     let mark = fs::read_to_string(data.join("moot.lock")).unwrap();
+    assert_eq!(mark.lines().count(), 1, "only the crash marker belongs in the lock");
     let when = mark.lines().next().unwrap().split_once(' ').unwrap().1;
     let started = moot_api::Time(when.parse().unwrap());
     let (status, _, log) = first.end("-KILL").await;
@@ -71,13 +72,13 @@ async fn killed_while_stopping() {
     let setup = open_setup_link(&server, server.setup_link.as_deref().unwrap()).await;
     let cookie = setup.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap();
     let key = token(&server, cookie).await;
-    // This stream will not answer its close, so the server waits after taking out the address.
+    // This stream will not answer its close, so the server waits for it while stopping.
     let mut request = format!("ws://{}/harbour-bikes/api/v1/events", server.addr).into_client_request().unwrap();
     request.headers_mut().insert("authorization", format!("Bearer {key}").parse().unwrap());
     let (mut stream, _) = connect_async(request).await.unwrap();
     assert!(matches!(stream.next().await, Some(Ok(Message::Text(_)))));
     assert!(signal(&server.child.id().to_string(), "-TERM"));
-    until("the address is gone", || fs::read_to_string(data.join("moot.lock")).unwrap().lines().count() == 1);
+    until("the server is stopping", || fs::read_to_string(&server.log).unwrap().contains(" server.stopping "));
     assert_eq!(server.end("-KILL").await.0.code(), None);
     let log = Server::start_ready(home.path(), &args, &[]).stop_and_read();
     assert_eq!(log.matches("server.unclean_stop").count(), 1, "{log}");
@@ -204,7 +205,7 @@ async fn open_files() {
 
 /// The first check is already on disk when moot says it is listening. No account or running server needed.
 #[tokio::test]
-async fn offline_status() {
+async fn the_last_health_report() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let data = home.join("private-folder");
@@ -220,42 +221,24 @@ async fn offline_status() {
     let demo = Server::start_ready(home, &["--data", data.to_str().unwrap(), "--demo"], &[]);
     demo.stop_and_read();
     assert_eq!(fs::read(&path).unwrap(), before);
-    File::open(&path).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(120)).unwrap();
-    let explicit = ["status", "--data", data.to_str().unwrap()];
-    for args in [&["status"][..], &explicit, &["status", "--config", file.to_str().unwrap()]] {
-        let (code, stdout, stderr) = run(home, args);
-        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?}");
-        for word in
-            ["Disk now:", "seconds ago", "~/.config/moot/config.toml", "line 1", "line 2", "--max-upload", "MOOT_ADDR"]
-        {
-            assert!(stdout.contains(word), "no {word} in {stdout}");
-        }
-        let age = stdout.split_once("Last report (").unwrap().1.split_once(' ').unwrap().0;
-        assert!(age.parse::<u64>().unwrap() >= 120);
-        for private in ["private-folder", "private-url", "123MB", "127.0.0.1", home.to_str().unwrap()] {
-            assert!(!stdout.contains(private), "{stdout}");
-        }
+    let (_, report) = moot_server::state::read(&data).unwrap();
+    for word in ["~/.config/moot/config.toml", "line 1", "line 2", "--max-upload", "MOOT_ADDR"] {
+        assert!(report.contains(word), "no {word} in {report}");
+    }
+    for private in ["private-folder", "private-url", "123MB", "127.0.0.1", home.to_str().unwrap()] {
+        assert!(!report.contains(private), "{report}");
     }
     let config = run(home, &["config"]).1;
     assert!(config.lines().nth(1).unwrap().ends_with(": moot server check"));
     let again = Server::start_ready(home, &["--config", file.to_str().unwrap()], &[]);
-    let (code, report, _) = run(home, &explicit);
-    assert_eq!(code, Some(0));
+    let (_, report) = moot_server::state::read(&data).unwrap();
     assert!(report.contains("--config") && report.contains("server.unclean_stop"), "{report}");
     assert!(!report.contains("--max-upload"));
     assert_eq!(fs::metadata(&path).unwrap().ino(), saved.ino());
     again.stop_and_read();
-    // No other settings count here, not even a missing file with a secret.
-    fs::write(&file, format!("data = \"{}\"\noidc_client_secret_file = \"/missing\"\n", data.display())).unwrap();
-    let shop = Project::with_moot(home, "shop");
-    assert_eq!(shop.run(&["status", "--config", file.to_str().unwrap()]).0, Some(0));
-    assert_eq!(shop.run(&explicit).0, Some(0));
-    shop.fails(&["status"], 6, NOT_HERE);
-    // Not even an escape sequence in an unrelated file can reach the terminal.
     fs::write(&path, "private-marker\x1b[2J").unwrap();
-    let (code, stdout, stderr) = run(home, &explicit);
-    assert_eq!((code, stdout.as_str()), (Some(1), ""));
-    assert!(stderr.contains("server.state") && !stderr.contains("private-marker") && !stderr.contains('\x1b'));
+    let error = moot_server::state::read(&data).unwrap_err().to_string();
+    assert!(!error.contains("private-marker") && !error.contains('\x1b'));
 }
 
 #[tokio::test]

@@ -36,8 +36,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use moot_api::{Number, Time};
 
 use crate::time::{DAY, civil};
+pub use files::LogFile;
 use files::Output;
-pub use files::{LogFile, read_file};
 pub(crate) use request::inside;
 pub use request::{
     Access, HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,

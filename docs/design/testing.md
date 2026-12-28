@@ -204,8 +204,7 @@ event, which shows that no lock or writer died.
 ### 2.7 CLI tests
 
 `crates/moot/tests/cli.rs` runs the built `moot` (`CARGO_BIN_EXE_moot`) against its own
-`moot serve --addr 127.0.0.1:0`, with `HOME`, `XDG_CONFIG_HOME` and from M3 the working folder in the temporary folder: else a `.moot` in the
-checkout of whoever runs the tests would count. It gets somebody signed in with
+`moot serve --addr 127.0.0.1:0`, with `HOME`, `XDG_CONFIG_HOME`, data and the working folder in a temporary folder. It gets somebody signed in with
 `moot sign-in-link` and `auth.use_link`.
 
 | Test | Asserts |
@@ -228,21 +227,18 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
 | `says_who_cannot_sign_in` (M2.5) | on `0.0.0.0` without an https `MOOT_URL`, and with a `MOOT_URL` where no passkey can work, it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on; at no other time it says either |
 | `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message of both workspaces sent before the call, and its files; a `since` from before gets a `reset` |
-| `project_folder` (M3) | `init`, `start` from a folder below, `status`, `logs -f`, `stop`, each also a second time; two projects and a `serve --data` beside each other, and each command reaches its own; after `kill -9` it starts again with everything there; a `stop` left behind stops nothing, and a `stop` that waits does not stop the next server; the port taken, once by a program on 0.0.0.0 and once by one on [::1] only, for `init` and for `start`; the project removed while it runs, and removed and made again at once: the old server ends both times; `serve --addr` in the folder: `status` and commands find it; after `chmod -R go+rX` it is refused, and after the `chmod` in the message everything is still there; the order of `--data`, `.moot` and `--server` |
-| `a_strange_project_folder` (M3) | each refusal of contract.md, "What moot trusts"; no command sends a byte to a program that listens on the port of the project while no moot runs there, nor while the lock is held and has no address. Each key that the file of a project cannot have, by name: nothing is made, and nobody asks the provider in it |
+| Hosting (M5.5) | `init`, `start`, `stop`, `status` and `logs` are rejected. A `.moot` here or above changes neither hosting settings nor the target of an explicit or saved login. `login` requires an address. |
 | `which_file` (M5.3) | the five rows of settings.md, section 3, with a server of its own behind each: the setup link is of that one. A file that is named and not there, a folder in its place, one that cannot be read; an empty `MOOT_DATA` and `MOOT_CONFIG` |
 | `the_two_places` (M5.3) | the file in the home folder, that of the machine, and both; a folder in the place of each, and one that cannot be read, which says how to try moot all the same; one below another `XDG_CONFIG_HOME` is named and not read. A debug build takes the file of the machine from `MOOT_TEST_ETC` |
-| `what_the_start_says_of_the_settings` (M5.3) | a usual start names its file and says no more; a variable that beats a line, one with the same value, one with a typing mistake and one of Kubernetes; a file that everybody can write. `setup-link` says none of it. In a project the log names its file |
-| `in_a_project` (M5.3) | `MOOT_DATA` with another folder, the same one and empty, `MOOT_CONFIG`, `--config` with the project's own file: `status`, `setup-link` and `serve` never mean two servers. What `serve` and `config` say about the other variables |
+| `what_the_start_says_of_the_settings` (M5.3) | a usual start names its file and says no more; a variable that beats a line, one with the same value, one with a typing mistake and one of Kubernetes; a file that everybody can write. `setup-link` says none of it. |
 | `a_wrong_file` (M5.3) | four mistakes are four lines, with `config`, `serve`, `start` and `setup-link`, and nothing is made |
-| `settings_of_the_log` (M5.3) | each value of `log` and `log_format`, as an option, a variable and in the file of a project: which lines there are. With JSON every line is an object and stdout is empty. A wrong one ends `serve` with exit 2 and names what is allowed |
+| `settings_of_the_log` (M5.3) | each value of `log` and `log_format`, as an option, a variable and in the settings file: which lines there are. With JSON every line is an object and stdout is empty. A wrong one ends `serve` with exit 2 and names what is allowed |
 | `a_log_that_nobody_reads` (M5.3) | stderr is full from the first line on: messages go on being sent, and the end takes a second longer and no more |
 | `the_journal` (M5.3) | `JOURNAL_STREAM` that is stderr: the level stands in front of each line in both forms, and the time is left to the journal. One that is another file: a usual line |
 | `nothing_private_is_logged` (M5.3) | [log 6](log.md#6-privacy): every row and step of the table with a mark in each field, MCP, each route, a webhook both ways, a push, the login provider, databases that are broken, wrong keys, at `debug`, in text and in JSON. No mark, secret or home folder is in the log, and each thing that happened has its line. It is in `tests/cli/private.rs`, and `just private` runs it on a release build. A new operation is in it by itself; a new way in or out goes into `other_ways` |
 | `how_slow_is_slow` (M5.3) | `MOOT_LOG_SLOW` of 1 ms, off and an hour: whether there is an `http.slow` |
-| `settings_of_0_5_0` (M5.3) | only `.moot/settings`; both files; a `config.toml` without `addr` beside it; and `settings` is the same to the byte after each command |
 | `the_secret_of_the_login_provider` (M5.3) | from a file with a line end, an empty one, one with two lines, one that is not there, that moot cannot read, that everybody can read; both variables; as an option and as a line. It is in no output |
-| `another_version` (M3) | the test holds the lock itself, with the address of a small server of its own that says another version, beside a `server.db` whose `user_version` it sets one back: `status` and `start` say to stop and start, `sign-in-link` too, and nothing changes the database |
+| Local administration | A link command must not upgrade a database beside a running server. |
 | `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
 
 ### 2.8 MCP test
@@ -987,7 +983,7 @@ drive a terminal.
 | a file taken off a message in one tab after another tab has sent it | it stays on the message |
 | a download that nobody reads | the connection ends, and one that is read slowly comes whole |
 | the words of a deleted message and the name of its file, in the bytes of `moot.db` after a stop | not there |
-| a link or a named pipe anywhere in a `.moot`, also deep in `data/` | every command that would use it exits 2 and changes nothing (`cli.rs`) |
+| an untrusted `.moot` in this folder or above it | commands ignore it and leave its contents alone (`cli.rs`) |
 
 ### 9.4 Requests from other sites
 
