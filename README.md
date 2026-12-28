@@ -170,6 +170,9 @@ Without Docker, put the new program in the place of the old one and start it aga
 changes, beside it. From 0.5.0 and later everybody stays signed in. From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in
 once more with the passkey they have.
 
+The [changelog](CHANGELOG.md) says what is new, what to know before you upgrade, and how to go back. With 0.7.0 many names in the API
+change: a program of yours that calls moot needs [the new ones](CHANGELOG.md#changed-for-programs).
+
 **From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
 the data folder.
 
@@ -201,6 +204,7 @@ go to the moot of the project. It does not start again by itself after a restart
 ## Read more
 
 - [Vision](docs/vision.md) and [architecture](docs/architecture.md)
+- [What changed in each version](CHANGELOG.md)
 - [What comes when](work/queue.md)
 - [How to work on it](AGENTS.md)
 
