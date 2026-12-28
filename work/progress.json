@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T15:53:17.642Z",
+  "updated": "2026-12-28T16:30:35.998Z",
   "phase": "build",
-  "now": "0.9.0: serve-only hosting and selectable storage on lane/M5.5-all.",
+  "now": "Verify hosting on Linux, prepare PostgreSQL. Live S3 and Azure checks need disposable private resources.",
   "milestones": [
     {
       "id": "M0",
@@ -752,8 +752,8 @@
         {
           "id": "M5.5-03",
           "title": "Local files, AWS S3 and Azure Blob Storage",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Implementation integrated on lane/M5.5-all at 58b30e35. Full local CI passed; live S3 and Azure credentials, rotation and cleanup checks still required.",
           "ui": false
         },
         {
@@ -869,6 +869,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T16:30:35.974Z",
+      "text": "M5.5-03 doing: Implementation integrated on lane/M5.5-all at 58b30e35. Full local CI passed; live S3 and Azure credentials, rotation and cleanup checks still required."
+    },
+    {
       "at": "2026-12-28T15:53:17.641Z",
       "text": "M5.5-08 done: Integrated on lane/M5.5-all at 984a9a21. 67 CLI tests and full CI passed after review."
     },
@@ -983,10 +987,6 @@
     {
       "at": "2026-12-28T10:35:38.805Z",
       "text": "M5 released as v0.7.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-28T09:38:42.803Z",
-      "text": "M5 e2e pass"
     }
   ]
 }
