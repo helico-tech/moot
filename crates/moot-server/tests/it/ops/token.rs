@@ -204,6 +204,20 @@ mod create {
     async fn a_session_that_ends_meanwhile() {
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
+        ends_before_issue(&s, ada, json!({"name": "laptop"})).await;
+        assert_eq!(s.ask("SELECT json(count(*)) FROM tokens").await, 0);
+
+        let ben = s.admin("ben").await;
+        s.bot("stock").await;
+        let input = json!({"name":"deploy", "user":"stock"});
+        ben.call("token.create", input.clone()).await;
+        let before = s.owner().call("workspace.list_actions", nothing()).await;
+        ends_before_issue(&s, ben, input).await;
+        assert_eq!(s.owner().call("workspace.list_actions", nothing()).await, before);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM tokens").await, 2);
+    }
+
+    async fn ends_before_issue(s: &TestServer, who: Client, input: serde_json::Value) {
         let (holds, held) = mpsc::channel::<()>();
         let (go, wait) = mpsc::channel::<()>();
         let store = s.app.store.clone();
@@ -216,15 +230,14 @@ mod create {
             write.await.unwrap();
         });
         tokio::task::spawn_blocking(move || held.recv().unwrap()).await.unwrap();
-        let client = ada.clone();
-        let asked = tokio::spawn(async move { client.fails("token.create", json!({"name": "laptop"})).await });
+        let client = who.clone();
+        let asked = tokio::spawn(async move { client.fails("token.create", input).await });
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(!asked.is_finished(), "it was refused before it wanted to write");
-        ada.call("auth.logout", nothing()).await;
+        who.call("auth.logout", nothing()).await;
         go.send(()).unwrap();
         writer.await.unwrap();
         is(asked.await.unwrap(), 401, "Sign in to go on.");
-        assert_eq!(s.ask("SELECT json(count(*)) FROM tokens").await, 0);
     }
 
     /// Those that were there went with it, and this one would come back when they do.

@@ -221,7 +221,10 @@ fn told(log: &str) -> Vec<String> {
     let told = log.lines().filter_map(|line| {
         assert!(is_line(line), "{line:?} in {log}");
         let (event, rest) = line[31..].split_once(' ').unwrap();
-        if usual.iter().any(|one| one == event) {
+        // The helper makes links with the local command. Those have no request number; the link tests check them.
+        if usual.iter().any(|one| one == event)
+            || (event == "action.done" && (rest.contains(" op=setup-link ") || rest.contains(" op=sign-in-link ")))
+        {
             return None;
         }
         let what =
@@ -232,7 +235,7 @@ fn told(log: &str) -> Vec<String> {
 }
 
 /// The first line of `actions` of every server that somebody set up.
-const SET_UP: &str = "op=setup.finish by=1 on=workspace id=1 via=web";
+const SET_UP: &str = "op=setup.finish by=1 on=account id=1 via=web";
 
 /// What was done, of what the log says. Each has the number of its request, which is another one each time.
 fn actions(log: &str) -> Vec<String> {
@@ -301,7 +304,13 @@ async fn sigterm() {
         let setup = server_link.split_once('#').unwrap().1;
         assert!(!log.contains(&token) && !log.contains(setup), "{log}");
         // The end waits for its lines.
-        let last: Vec<_> = log.lines().rev().take(2).map(|line| line[31..].split(" ms=").next().unwrap()).collect();
+        let last: Vec<_> = log
+            .lines()
+            .rev()
+            .filter(|line| !line.contains(" op=setup-link "))
+            .take(2)
+            .map(|line| line[31..].split(" ms=").next().unwrap())
+            .collect();
         assert_eq!(last, ["server.stopped   moot has stopped.", "server.stopping  moot stops. reason=signal"]);
         for db in ["server.db-wal", "workspaces/1/moot.db-wal"] {
             assert!(!data.join(db).exists(), "a database was not closed: {db}");
@@ -495,7 +504,7 @@ async fn a_folder_from_before_0_4_0() {
     let told = told(&log);
     let rest: Vec<_> = told[1..].iter().map(|line| numberless(line)).collect();
     let signed_in = "auth.signed_in Signed in. account=1 with=passkey op=setup.finish via=web";
-    assert_eq!((told[0].as_str(), rest), (old_data, vec![signed_in, &format!("action.done Done. {SET_UP}")]));
+    assert_eq!((told[0].as_str(), rest), (old_data, vec![&format!("action.done Done. {SET_UP}"), signed_in]));
     assert!(fs::read(aside.join("moot.db")).unwrap() == fs::read(old).unwrap());
     let (_, _, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
     assert!(!log.contains("before 0.4.0"), "it did something at the second start: {log}");
@@ -1683,7 +1692,7 @@ async fn asks_first() {
     };
     assert_eq!((is_archived("old-notes-2"), is_archived("old-notes")), (true, false));
 
-    // The log says what a token did that destroys, or what only one that may manage can: what it hit, and never a text or a secret.
+    // The workspace, and never the log, says what a token did.
     let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
     let token: Value = post(&server, "token.create", &cookie, input.to_string()).await.json().await.unwrap();
     login(home, &format!("{}/harbour-bikes", server.url()), token["secret"].as_str().unwrap());
@@ -1693,18 +1702,11 @@ async fn asks_first() {
     assert_eq!(run(home, &["user", "create-bot", "stock-bot", "Stock Bot"]).0, Some(0));
     assert_eq!(run(home, &["webhook", "list"]).0, Some(0));
     let log = fs::read_to_string(&server.log).unwrap();
-    let did = |op: &str, token: i64, on: &str| format!("op={op} by=1 token={token} on={on} workspace=1 via=cli");
-    let all = [
-        SET_UP.into(),
-        did("message.delete", 1, "message id=1"),
-        did("message.delete", 1, "message id=2"),
-        did("channel.archive", 1, "channel id=3"),
-        did("channel.archive", 2, "channel id=2"),
-        did("channel.unarchive", 2, "channel id=2"),
-        did("user.create_bot", 2, "user id=2"),
-    ];
-    // And nothing of `webhook list`, which only reads.
-    assert_eq!(actions(&log), all);
+    assert_eq!(actions(&log), [SET_UP]);
+    let (code, shown, _) = run(home, &["workspace", "list-actions", "--user", "mia"]);
+    assert_eq!(code, Some(0));
+    assert!(shown.contains("created the bot “Stock Bot”, with the token “clean-up”"), "{shown}");
+    assert!(!shown.contains("rack") && !shown.contains("deleted a message"));
     assert!(
         !log.contains("rack") && !log.contains("Stock Bot") && !log.contains("money") && !log.contains("moot_"),
         "{log}"
@@ -1729,14 +1731,7 @@ async fn a_busy_token_hides_nothing() {
     assert_eq!(post(&server, "workspace.create", &cookie, input).await.status(), 200);
     assert_eq!(post(&server, "account.sign_in_link", &cookie, "{}".into()).await.status(), 200);
     let (_, _, log) = server.end("-TERM").await;
-    let (busy, others): (Vec<_>, Vec<_>) = actions(&log).into_iter().partition(|line| line.contains(" token=2 "));
-    assert_eq!(busy, vec!["op=workspace.update by=1 token=2 on=workspace id=1 workspace=1 via=api"; times]);
-    let did = [
-        SET_UP,
-        "op=workspace.create by=1 on=workspace id=2 via=web",
-        "op=account.sign_in_link by=1 on=account id=1 via=web",
-    ];
-    assert_eq!(others, did);
+    assert_eq!(actions(&log), [SET_UP, "op=workspace.create by=1 on=workspace id=2 via=web"]);
 }
 
 /// What an action was done to, where the number in the answer is of something else, or where two are named.
@@ -1761,12 +1756,16 @@ async fn what_an_action_was_done_to() {
     let (code, _, stderr) = run(home, &["invite", "join", link["url"].as_str().unwrap()]);
     assert_eq!(code, Some(0), "{stderr}");
     let log = fs::read_to_string(&server.log).unwrap();
-    let did = [
-        SET_UP,
-        "op=channel.remove_member by=1 token=1 on=user id=2 workspace=1 via=cli",
-        "op=invite.join by=1 token=1 on=workspace id=1 via=cli",
-    ];
-    assert_eq!(actions(&log), did);
+    assert_eq!(actions(&log), [SET_UP]);
+    let list = made("workspace.list_actions", json!({})).await;
+    let action = &list["items"][2];
+    assert_eq!(action["op"], "channel.remove_member");
+    assert_eq!(action["target_id"], 2);
+    assert_eq!(action["channel_id"], 2);
+    assert!(action["sentence"].as_str().unwrap().contains("out of #website"));
+    let (code, shown, _) = run(home, &["server", "list-actions"]);
+    assert_eq!(code, Some(0));
+    assert!(shown.contains("made a setup link") && shown.contains("set up this server"), "{shown}");
 }
 
 /// Also what fails before it is known who asks, or in what is no operation.
@@ -1920,12 +1919,12 @@ async fn asks_a_person() {
     assert_eq!(code, Some(3), "{shown}");
     assert!(shown.ends_with("Somebody said no to this in the browser.\n"), "{shown}");
 
-    // The log says who allowed what to which token, and none of the secrets.
+    // The action says which token asked, and the server log says nothing about the workspace.
     let log = fs::read_to_string(&server.log).unwrap();
-    let by = |on: &str| format!("by=1 token=2 on={on} workspace=1 via=web");
-    let did =
-        [SET_UP.into(), format!("op=token.create {}", by("user id=1")), format!("op=invite.create {}", by("invite"))];
-    assert_eq!(actions(&log), did);
+    assert_eq!(actions(&log), [SET_UP]);
+    let (code, shown, _) = run(home, &["workspace", "list-actions"]);
+    assert_eq!(code, Some(0));
+    assert!(shown.contains("Allow for the token “laptop”"), "{shown}");
     for secret in [secret, question, link, token] {
         assert!(!log.contains(secret), "{log}");
     }
@@ -2310,6 +2309,7 @@ async fn setup_link() {
     assert_eq!(run(home.path(), &["setup-link", folder[0], folder[1]]), done);
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
+    assert_eq!(log.matches("Done. op=setup-link on=server").count(), 6, "{log}");
     assert!([first, second, last].iter().all(|link| !log.contains(link.split_once('#').unwrap().1)), "{log}");
     // Set up, it says nothing of a link any more.
     let (_, stdout, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
@@ -2350,13 +2350,25 @@ async fn sign_in_link() {
     assert_eq!(post(&server, "client.boot", &cookie, "{}".into()).await.status(), 200);
     assert_eq!(sign_in(&link).await.status(), 404);
 
-    // One that is made in the app: the log says who made it and for whom, and no more.
+    // The owner sees both made from the command line, but not the one she makes herself.
     let own: Value = post(&server, "account.sign_in_link", &cookie, "{}".into()).await.json().await.unwrap();
     let own = own["url"].as_str().unwrap().split_once("/link#").unwrap().1.to_string();
+    let mine: Value = post(&server, "account.show", &cookie, "{}".into()).await.json().await.unwrap();
+    let links = mine["sign_in_links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert!(links.iter().all(|one| one["by_id"].is_null() && one["at"].is_i64()));
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
-    assert_eq!(actions(&log), [SET_UP, "op=account.sign_in_link by=1 on=account id=1 via=web"]);
+    assert_eq!(actions(&log), [SET_UP]);
+    assert_eq!(log.matches("Done. op=sign-in-link on=account id=1").count(), 2, "{log}");
     assert!([before, link, own].iter().all(|token| !log.contains(token.as_str())), "{log}");
+    // While stopped, the command leaves the line for the next start. A further start does not repeat it.
+    let offline = made("mia", &[], "http://localhost:8484");
+    for count in [1, 0] {
+        let log = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await.2;
+        assert_eq!(log.matches("Done. op=sign-in-link on=account id=1").count(), count, "{log}");
+        assert!(!log.contains(&offline));
+    }
 }
 
 /// The new version is installed, and the old server still runs: bringing its database to the new version would break it.
@@ -3229,8 +3241,11 @@ async fn project_folder() {
     shop.says(&["stop"], "moot does not run here.");
     shop.fails(&["status"], 6, NOT_HERE);
     assert!(!shop.file("stop").exists());
-    assert!(lines.next().unwrap().ends_with(" INFO  server.stopping  moot stops. reason=told"));
-    assert!(lines.next().unwrap().contains(" INFO  server.stopped   moot has stopped. ms="));
+    // A stop also collects the local commands that have not yet appeared in the log.
+    let mut stop =
+        lines.by_ref().filter(|line| !line.contains(" op=setup-link ") && !line.contains(" op=sign-in-link "));
+    assert!(stop.next().unwrap().ends_with(" INFO  server.stopping  moot stops. reason=told"));
+    assert!(stop.next().unwrap().contains(" INFO  server.stopped   moot has stopped. ms="));
     // A fifth of 5MB fits exactly. The first line of the next run turns the file.
     shop.write("config.toml", &format!("{}log_size = \"5MB\"\n", shop.read("config.toml")));
     let mut long = fs::File::options().append(true).open(shop.file("moot.log")).unwrap();

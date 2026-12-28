@@ -266,7 +266,7 @@ Of the server:
 |---|---|
 | `/` | signed out: goes to `/login`. With one workspace: goes to it. With more: to the last one this browser had, else the list of 5.15. With none: says so |
 | `/setup#<token>`, `/login`, `/link#<token>` | the signed-out pages |
-| `/server`, `/server/<page>` with `workspaces`, `people` | the server's settings, for a server admin |
+| `/server`, `/server/<page>` with `workspaces`, `people`, `actions` | the server's settings, for a server admin |
 | `/account/tokens` | the access tokens of the server ([5.13](#access-tokens-of-the-server-accounttokens)), for everybody with an account. The server sends people here when a program has no token of the server, or one that may not do what it asked. Signed out: signs in first and comes back |
 | `/account/allow#<secret>` | what a program asked for, and No and Allow ([5.16](#516-allow-accountallow)). Signed out: signs in first and comes back |
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
@@ -283,7 +283,7 @@ Of a workspace. All of them are behind its address, which this page leaves out: 
 | `/c/<channel>/people`, `/c/<channel>/u/<user>` | people, a profile, in the right pane |
 | `/channels` | channel browser |
 | `/search?q=&in=&from=&since=&until=` | search. `since` is a number of days, 7, 30 or 365, or the first day of two, `2026-03-02`; `until` is the last one |
-| `/settings`, `/settings/<page>` with `profile`, `account`, `notifications`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider. The server sends people to `tokens` when a program has no token, or one that may not do what it asked |
+| `/settings`, `/settings/<page>` with `profile`, `account`, `notifications`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `actions`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider. The server sends people to `tokens` when a program has no token, or one that may not do what it asked |
 | anything else | not found |
 
 **Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the
@@ -725,6 +725,7 @@ Workspace
   Invites
   Bots        (admin)
   Webhooks    (admin)
+  Who did what (admin)
   Workspace   (admin)
 ```
 
@@ -732,29 +733,31 @@ Workspace
 |---|---|---|---|
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." Last, "On all my devices": "Turn off on all my devices", which does it at once and says so in a toast. A device that was off or away hears of it the next time that moot opens there: its switch is off then. Not one where you were signed out in between: there they can come back when you sign in again | `push.key`, `push.keep`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
-| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8). Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
+| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8), then any sign-in links made by others in the last year, by whom and when. Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
 | Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", or how many calls in the last hour, "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin, Make member (asks, because what it stops does not come back), Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner (asks), and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, what it may do, last used, Revoke), "New token" with Read or Write, ⋯ Edit (Name, Handle, Status, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. Below the cards the group "Deactivated", when there is one: a row for each, with Reactivate. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `user.reactivate`, `webhook.list` | none yet, just made, one that is out |
 | Webhooks | What the two kinds are. "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": all of it whole, in as many lines as it needs, because whose a host is stands at its end. Its name, which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Below each, incoming and outgoing: when one last arrived, how many in the last hour and, if any, how many wait. When one failed: when and why, in `--danger` until one gets through again. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels.", and Name (optional) → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Who did what | Changes to this workspace in the last year, newest first. Filter by handle or id, show older actions. | `workspace.list_actions` | none yet |
 | Workspace | Name, "Save changes"; its address as text; who can delete it, and for a server admin the way there; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯. What only brings something back is a button there too: Restore, Reactivate.
 
-`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Access tokens, People, Invites and, for an admin, Bots, Webhooks and Workspace.
+`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Access tokens, People, Invites and, for an admin, Bots, Webhooks, Who did what and Workspace.
 The arrow leads back to that list, but from Profile to where one pressed "Set a status" or "Edit profile".
 
 A picture that somebody picks, and one that they remove, shows on the page alone until "Save changes", as what they type does. Whoever leaves
 with changes is asked first, whatever way they go: a link, the browser's Back, the palette, signing out. Before it loads another
 page or closes the tab, the browser asks in its own words.
 
-**Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
-(or "‹ Back" when one is in none). Below those two stands "You", with "Access tokens".
+**Server settings**, `/server`. The same page with its own navigation, "Workspaces", "People" and "Who did what", and "‹ Back to Harbour Bikes"
+(or "‹ Back" when one is in none). Below those three stands "You", with "Access tokens".
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last three rows lead to People, Who did what and Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| Who did what | Changes to the server in the last year, with the same controls as for a workspace. | `server.list_actions` | none yet |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 #### Access tokens of the server, `/account/tokens`
@@ -1401,6 +1404,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `server/workspace-menu` | ⋯ on Canal Rowing Club | M5 |
 | `server/workspace-delete` | then Delete | M5 |
 | `server/workspaces-deleted` | `/server/workspaces`, Canal Rowing Club was deleted | M5 |
+| `server/actions` | `/server/actions`, a long list | M5.3 |
+| `server/actions-empty` | nothing in the last year | M5.3 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |
@@ -1439,6 +1444,9 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/bots-empty` | on a server just set up | M5 |
 | `settings/bot-new` | New bot | M5 |
 | `settings/bot-created` | then a name, Create | M5 |
+| `settings/actions` | `/settings/actions`, a long list | M5.3 |
+| `settings/actions-empty` | no actions yet | M5.3 |
+| `settings/account-links` | sign-in links made by other people in the last year, with who and when | M5.3 |
 | `settings/webhooks` | `/settings/webhooks`: one that works, one that fails, one not yet used and a very busy one | M5 |
 | `settings/webhooks-stopped` | the same, made by somebody who is no admin any more | M5 |
 | `settings/webhooks-empty` | on a server just set up | M5 |

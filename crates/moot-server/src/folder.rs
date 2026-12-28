@@ -78,8 +78,8 @@ impl Server {
             if !whole {
                 remove(&folder.join(format!("{}.new", place.id)))?;
             }
-            let end = move |tx: &Transaction, _: &mut Out| match whole {
-                true => store::make_ready(tx, place.id),
+            let end = move |tx: &Transaction, out: &mut Out| match whole {
+                true => store::make_ready(tx, out, place.id),
                 false => store::remove_unready(tx, place.id).map(drop),
             };
             self.accounts.write(end).await?;
@@ -151,7 +151,7 @@ impl Server {
     pub(crate) async fn reopen<T: Send + 'static>(
         &self,
         one: &ServerWorkspace,
-        end: impl FnOnce(&Transaction) -> Result<T> + Send + 'static,
+        end: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let folder = self.folder.as_ref().filter(|all| all.join(one.id.to_string()).join(WORKSPACE_DB).exists());
         let Some(folder) = folder else {
@@ -162,10 +162,10 @@ impl Server {
         let handles = Arc::new(self.accounts.read(move |tx| store::handles(tx, now)).await?);
         let (app, says) = self.open_one(folder, id, &one.address, &handles).await?;
         self.step().await;
-        let written = self.accounts.write(move |tx, _| {
+        let written = self.accounts.write(move |tx, out| {
             says.note(tx, id)?;
             store::restore_workspace(tx, id)?;
-            end(tx)
+            end(tx, out)
         });
         let done = written.await?;
         self.step().await;
@@ -219,7 +219,7 @@ impl Server {
         owner: Owner,
         name: String,
         address: String,
-        may: impl FnOnce(&Transaction) -> Result<()> + Send + 'static,
+        may: impl FnOnce(&Transaction) -> Result<Option<store::Actor>> + Send + 'static,
     ) -> Result<App> {
         let above = match &self.folder {
             Some(folder) => names(folder)?.iter().filter_map(|name| number(name)).max().unwrap_or(0),
@@ -227,8 +227,8 @@ impl Server {
         };
         let (held, called, now) = (address.clone(), name.clone(), self.clock.now());
         let hold = self.accounts.write(move |tx, _| {
-            may(tx)?;
-            store::add_workspace(tx, above, &held, &called, now)
+            let actor = may(tx)?;
+            store::add_workspace(tx, above, &held, &called, now, actor)
         });
         let id = hold.await?;
         self.step().await;
@@ -276,8 +276,8 @@ impl Server {
                 Store::open(&whole.join(WORKSPACE_DB), Kind::Workspace, self.clock.clone())?
             }
         };
-        let ready = self.accounts.write(move |tx, _| {
-            store::make_ready(tx, id)?;
+        let ready = self.accounts.write(move |tx, out| {
+            store::make_ready(tx, out, id)?;
             store::add_membership(tx, account_id, id)
         });
         ready.await?;

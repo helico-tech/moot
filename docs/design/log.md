@@ -379,11 +379,11 @@ A failed request is not reported: the server knows it already. A lost connection
 
 ## 5. Who did what
 
-This is M5.3-08. Until then `action.done` is in the log for what was done to the server, and for each row that a token calls and that destroys something, or that changes something and needs a token that may manage. One that only reads, such as `account.list`, has no line. The line has one thing that it was done to: for `channel.add_member` and `channel.remove_member` that is the person, and the channel is not in it.
+Server admins read `/server/actions`. Workspace admins read Settings → “Who did what”. Both lists are kept for one year. Filter by handle or id, or ask `moot server list-actions` or `moot workspace list-actions --user tom`. A token needs `manage` to read either list. `server.set_log` joins the server list in M5.3-06.
 
 **Yes, and not in the log.** The log goes when its files turn, and the admins of a workspace cannot read it. A server admin has no rights inside a workspace, so what happened there belongs to those who run it.
 
-A table `actions` in `server.db` and in each `moot.db`: `time`, `by` (account or user), `key` (session, token id, command line), `asked_by` (the token of an agent, when a person pressed Allow for it), `op`, `on` and `id`, and for a role the new one.
+A table `actions` in `server.db` and in each `moot.db`: `time`, `by_id` (account or user), `key` (session, token or command line), `token_id`, `asked_by` (the token of an agent, when a person pressed Allow for it), `op`, `on` and `target_id`, and for a role the new one. `owner_id` and `channel_id` say whose and where. `seq` orders actions, even within a millisecond. Names come from the same database when read, not from saved text. When the token is gone its id stands in for its name. Setup is recorded when the first server admin is made, even if the first workspace cannot be made.
 
 **Which.** What somebody does with power over others, and not what they do with their own things. That nobody has to know, and a server admin could else read for a year when somebody removed a passkey. This is the whole list:
 
@@ -400,7 +400,7 @@ Not written, though the row has `manage`, `passkey` or `browser`: `auth.revoke_s
 - **Private stays private:** never a text. For a message or a channel that is private: "a message in a private channel", unless whoever asks is in it.
 - **Kept a year**, then removed by the clean-up. It is of people, so the page and the docs say so. On from the start, and nobody can turn it off or remove a line.
 - **A sign-in link that somebody else made for you** stands in your own account too, by whom and when: a server admin with such a link can sign in as you. It is a part of `account.show`, so all three have it.
-- **In the log** is `action.done`, and only for what was done to the server. What admins do in a workspace is not the host's business, so it is in the workspace alone. This takes the place of the line in the log for every row that a token calls, of M5-12, M5-14 and M5-17.
+- **In the log** is `action.done`, and only for what was done to the server. Only `serve` writes the log. It picks up `setup-link` and `sign-in-link` from the server database each minute, at a stop and at the next start. What admins do in a workspace is not the host's business, so it is in the workspace alone. This takes the place of the line in the log for every row that a token calls, of M5-12, M5-14 and M5-17.
 
 ## 6. Privacy
 
@@ -567,7 +567,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `action.done` | info | Done. | `op`, `by`, `token`, `on`, `id` | Nothing, when you know of it. `by`: the account, and in a workspace the user. `token`: which one, when it was a program or somebody said yes for one. `on` and `id`: what it was done to |  |
+| `action.done` | info | Done. | `op`, `by`, `token`, `on`, `id` | Nothing, when you know of it. `by`: the account. Only actions on the server are here. `token`: which one, when it was a program or somebody said yes for one. `on` and `id`: what it was done to |  |
 
 ### Why something did not go out
 

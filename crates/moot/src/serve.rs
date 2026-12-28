@@ -245,7 +245,8 @@ async fn serve(
     let local = listener.local_addr().map_err(because("other"))?;
     // The link makes whoever has it the first server admin, and what is no terminal is most often a log.
     let is_terminal = io::stdout().is_terminal();
-    let setup = if is_terminal { links::new_setup_token(&server.accounts, server.clock.now()).await? } else { None };
+    let setup =
+        if is_terminal { links::new_setup_token(&server.accounts, server.clock.now(), false).await? } else { None };
     if !is_terminal && !server.accounts.read(store::has_accounts).await? {
         event::server::waits_for_setup {}.log();
     }

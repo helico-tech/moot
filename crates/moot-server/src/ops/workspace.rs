@@ -1,6 +1,6 @@
 use moot_api::{
-    ApiError, ChannelKind, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, Nothing, RestoreWorkspace,
-    Role, ServerWorkspace, Time, UpdateWorkspace, Workspace,
+    Action, ApiError, ChannelKind, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, ListActions, Nothing,
+    RestoreWorkspace, Role, ServerWorkspace, Time, UpdateWorkspace, Workspace,
 };
 
 use super::{Cx, account, channel};
@@ -20,7 +20,12 @@ pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWork
     Ok(account::by_name(all, |one| (&one.name, one.id)))
 }
 
-pub async fn create(server: &Server, cx: &Cx, input: CreateWorkspace) -> Result<ServerWorkspace, ApiError> {
+pub async fn create(
+    server: &Server,
+    cx: &Cx,
+    input: CreateWorkspace,
+    actor: store::Actor,
+) -> Result<ServerWorkspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let address = text::address(&input.address).map_err(|e| e.at("address"))?;
     let (me, now, held) = (cx.account()?.clone(), server.clock.now(), address.clone());
@@ -28,11 +33,11 @@ pub async fn create(server: &Server, cx: &Cx, input: CreateWorkspace) -> Result<
     let may = move |tx: &Transaction| {
         // It can have waited behind many others.
         account::still_admin(tx, &me, now)?;
-        room(tx)
+        room(tx)?;
+        Ok(Some(actor))
     };
-    let app = make(server, whose, name, address, may).await?;
+    make(server, whose, name, address, may).await?;
     let made = server.accounts.read(move |tx| there(tx, &held, now)).await?;
-    cx.did("workspace.create", "workspace", Some(app.id));
     Ok(made)
 }
 
@@ -60,7 +65,7 @@ pub async fn make(
     (account, uid): (i64, Uid),
     name: String,
     address: String,
-    may: impl FnOnce(&Transaction) -> store::Result<()> + Send + 'static,
+    may: impl FnOnce(&Transaction) -> store::Result<Option<store::Actor>> + Send + 'static,
 ) -> Result<App, ApiError> {
     let server = server.clone();
     auth::to_the_end(async move {
@@ -73,19 +78,25 @@ pub async fn make(
 }
 
 /// It closes at once, and is there for 14 more days: contract.md, section 2, "A deleted workspace".
-pub async fn delete(server: &Server, cx: &Cx, input: DeleteWorkspace) -> Result<ServerWorkspace, ApiError> {
-    let (cx, server, now) = (cx.clone(), server.clone(), server.clock.now());
+pub async fn delete(
+    server: &Server,
+    cx: &Cx,
+    input: DeleteWorkspace,
+    actor: store::Actor,
+) -> Result<ServerWorkspace, ApiError> {
+    let (server, now) = (server.clone(), server.clock.now());
     let me = cx.account()?.clone();
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
         let soonest = server.soonest();
-        let deleted = server.accounts.write(move |tx, _| {
+        let deleted = server.accounts.write(move |tx, out| {
             let by = account::still_admin(tx, &me, now)?;
             let one = there(tx, &input.address, soonest)?;
             if one.deleted_at.is_some() {
                 return Ok((one, false));
             }
             store::delete_workspace(tx, one.id, by.id, now)?;
+            out.note(actor.on("workspace", one.id));
             Ok((there(tx, &one.address, soonest)?, true))
         });
         let (one, is_new) = deleted.await?;
@@ -94,14 +105,18 @@ pub async fn delete(server: &Server, cx: &Cx, input: DeleteWorkspace) -> Result<
         }
         server.step().await;
         server.remove(&one.address);
-        cx.did("workspace.delete", "workspace", Some(one.id));
         Ok(one)
     })
     .await
 }
 
-pub async fn restore(server: &Server, cx: &Cx, input: RestoreWorkspace) -> Result<ServerWorkspace, ApiError> {
-    let (cx, server) = (cx.clone(), server.clone());
+pub async fn restore(
+    server: &Server,
+    cx: &Cx,
+    input: RestoreWorkspace,
+    actor: store::Actor,
+) -> Result<ServerWorkspace, ApiError> {
+    let server = server.clone();
     let me = cx.account()?.clone();
     auth::to_the_end(async move {
         let address = input.address;
@@ -133,14 +148,14 @@ pub async fn restore(server: &Server, cx: &Cx, input: RestoreWorkspace) -> Resul
             return Err(ApiError::new(ErrorCode::Unavailable, text));
         }
         let (me, now, at) = (me.clone(), server.clock.now(), one.address.clone());
-        let restored = server.reopen(&one, move |tx| {
+        let restored = server.reopen(&one, move |tx, out| {
             // It took a while to open.
             account::still_admin(tx, &me, now)?;
-            there(tx, &at, now)
+            let restored = there(tx, &at, now)?;
+            out.note(actor.on("workspace", restored.id));
+            Ok(restored)
         });
-        let restored = restored.await?;
-        cx.did("workspace.restore", "workspace", Some(restored.id));
-        Ok(restored)
+        Ok(restored.await?)
     })
     .await
 }
@@ -189,7 +204,7 @@ pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, 
     channel::enter(tx, out, general, id, id, now)
 }
 
-pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspace, ApiError> {
+pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace, actor: store::Actor) -> Result<Workspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let workspace = app.store.write(move |tx, out| {
         let before = store::workspace(tx)?;
@@ -197,6 +212,7 @@ pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspa
             return Ok(before);
         }
         store::rename_workspace(tx, &name)?;
+        out.note(actor.on("workspace", before.id));
         let workspace = Workspace { name, ..before };
         out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace: workspace.clone() }));
         Ok(workspace)
@@ -210,4 +226,21 @@ pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspa
         event::db::not_copied { what, workspace: id, account: None, user: None, cause }.log();
     }
     Ok(workspace)
+}
+
+pub async fn list_actions(app: &App, cx: &Cx, input: ListActions) -> Result<List<Action>, ApiError> {
+    let (caller, clock) = (cx.caller()?.clone(), app.clock.clone());
+    let page = super::Page::of(input.limit, input.cursor.as_deref())?;
+    let items = app
+        .store
+        .read(move |tx| {
+            let now = clock.now();
+            let viewer = store::rights(tx, &caller, now)?;
+            if viewer.role == Role::Member {
+                return Err(viewer.refusal(super::ADMINS).into());
+            }
+            store::actions(tx, Some(viewer.id), input.user, page.after, page.most(), now)
+        })
+        .await?;
+    Ok(page.list(items, |one| one.id))
 }

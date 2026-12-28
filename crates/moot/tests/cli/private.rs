@@ -520,6 +520,30 @@ async fn other_ways(site: &mut Site, data: &Path, provider: &Small) {
     held.unwrap();
     assert!(gone.unwrap_err().is_timeout());
 
+    // Names in a displayed sentence are from today's tables. No text somebody typed is in the actions themselves.
+    for db in [&accounts, &workspace] {
+        let saved = db
+            .read(|tx| {
+                let mut list = tx.prepare("SELECT * FROM actions")?;
+                let columns = list.column_count();
+                let mut rows = list.query([])?;
+                let mut words = String::new();
+                while let Some(row) = rows.next()? {
+                    for i in 0..columns {
+                        if let Ok(word) = row.get_ref(i)?.as_str() {
+                            words.push_str(word);
+                            words.push('\n');
+                        }
+                    }
+                }
+                Ok(words)
+            })
+            .await
+            .unwrap();
+        assert!(!saved.is_empty());
+        has_nothing_private(&saved, &site.secrets, data.parent().unwrap());
+    }
+
     // Databases that are not what moot left there: a column that is gone, a text where a number belongs, a table that is gone.
     let one = json!({"channel": channel});
     let new = json!({"channel": channel, "text": site.mark()});

@@ -7,7 +7,7 @@ use moot_api::{
 };
 use serde_json::{Map, Value};
 
-use super::question::{Asked, Hit, about};
+use super::question::{Asked, about};
 use super::{Cx, Place, Row, admit, auth as signing_in, request, run};
 use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn, With};
 use crate::log::{self, event};
@@ -269,7 +269,7 @@ pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowSho
             let answer = Err(e);
             let AllowDone { outcome, message } = told(&answer);
             if server.questions.start(&question.link, State::Running, now) {
-                done(&place, &inner, &question, answer).await;
+                server.questions.done(&question.link, State::Done(answer), server.clock.now());
             }
             return Ok(AllowShown { outcome: Some(outcome), message, ..shown });
         }
@@ -385,25 +385,12 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
             Err(e) => Err(e),
         };
         let told = told(&answer);
-        done(&place, &inner, &question, answer).await;
+        server.questions.done(&question.link, State::Done(answer), server.clock.now());
         Ok((told, inner.browser))
     };
     let (told, browser) = auth::to_the_end(work).await?;
     cx.browser.send_what(&browser);
     Ok(told)
-}
-
-/// Keeps an answer for who asked, and writes in the log what was allowed.
-async fn done(place: &Place, cx: &Cx, question: &Question, answer: Result<Value, ApiError>) {
-    let (server, _) = place.parts();
-    if let Ok(answer) = &answer
-        && !question.op.logs_itself()
-    {
-        let hit = Hit::of(place, cx, &question.op, &question.input).await;
-        // Of that row too, so the line says of which workspace the numbers are.
-        log::within(request(place, cx, &question.op), async { hit.log(cx, answer) }).await;
-    }
-    server.questions.done(&question.link, State::Done(answer), server.clock.now());
 }
 
 /// The question of a link that a step of a `browser` row brings along, when this very session said yes to it. `app`: where the step is.
@@ -418,7 +405,7 @@ pub fn going(server: &Shared, app: Option<&App>, cx: &Cx, secret: &str, op: &str
 }
 
 /// The step did it: this is the answer to the question.
-pub async fn did(place: Place, cx: &Cx, question: &Question, answer: impl serde::Serialize) {
+pub fn did(server: &Shared, question: &Question, answer: impl serde::Serialize) {
     let answer = serde_json::to_value(answer).map_err(|e| store::Error::from(e).into());
-    done(&place, cx, question, answer).await;
+    server.questions.done(&question.link, State::Done(answer), server.clock.now());
 }

@@ -112,6 +112,13 @@ pub fn remove_token(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Only when the session ended before the secret could be issued. Token ids are never used twice.
+pub(crate) fn undo_new_token(tx: &Transaction, id: i64) -> Result<()> {
+    remove_token(tx, id)?;
+    tx.execute("DELETE FROM actions WHERE op = 'token.create' AND target_id = ?1", [id])?;
+    Ok(())
+}
+
 /// Takes away the tokens of somebody, and those that they made for bots: they know the secrets. Gives whom those acted as.
 pub fn remove_tokens(tx: &Transaction, user_id: i64) -> Result<Vec<i64>> {
     delete_tokens(tx, "user_id = ?1 OR created_by = ?1", user_id)

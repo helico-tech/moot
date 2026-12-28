@@ -14,7 +14,7 @@ import { TextLink } from "@/components/ui/text-link";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { Content } from "./Content";
-import { ACCOUNT, BOTS, INVITES, NOTIFICATIONS, PEOPLE, PROFILE, TOKENS, WEBHOOKS, WORKSPACE } from "./pages";
+import { ACCOUNT, ACTIONS, BOTS, INVITES, NOTIFICATIONS, PEOPLE, PROFILE, TOKENS, WEBHOOKS, WORKSPACE } from "./pages";
 
 export { Account } from "./Account";
 export { Bots } from "./Bots";
@@ -41,6 +41,7 @@ export function Settings() {
         <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
         {isAdmin(boot) && <ListRow title={BOTS.name} text="Accounts for programs" to={BOTS.to} onward />}
         {isAdmin(boot) && <ListRow title={WEBHOOKS.name} text="Other tools post here, or get moot’s events" to={WEBHOOKS.to} onward />}
+        {isAdmin(boot) && <ListRow title={ACTIONS.name} text="Changes to this workspace" to={ACTIONS.to} onward />}
         {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
       </ul>
     </Content>

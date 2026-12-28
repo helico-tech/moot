@@ -30,6 +30,7 @@ mod show {
                     "created_at": s.clock().now(),
                 },
                 "connected": false,
+                "sign_in_links": [],
                 "workspaces": [
                     mine(dock.app.id, "dock", "dock", "admin", false, 0),
                     mine(1, "test", "Test", "member", false, 0),
@@ -746,7 +747,11 @@ mod revoke_token {
         // And no other one, unless it may manage.
         let (reads, manages) = (ada.with_server_token(May::Read).await, ada.with_server_token(May::Manage).await);
         ada.with_server_token(May::Read).await;
-        let last = json!({"token_id": 3});
+        // None of the six revoked ids can name a new token in the action history.
+        let all = ada.call("account.list_tokens", nothing()).await;
+        let ids = all["items"].as_array().unwrap().iter().map(|one| one["id"].as_i64().unwrap());
+        assert!(ids.clone().all(|id| id > 6));
+        let last = json!({"token_id": ids.max().unwrap()});
         crate::ops::needs_another_key(reads.fails("account.revoke_token", last.clone()).await);
         assert_eq!(
             manages.asks("account.revoke_token", last.clone()).await["lines"],

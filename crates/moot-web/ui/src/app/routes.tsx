@@ -7,7 +7,7 @@ import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { PeoplePane } from "@/features/people/PeoplePane";
 import { Profile } from "@/features/people/Profile";
-import { People as Accounts, Tokens as ServerTokens, Workspaces } from "@/features/server/pages";
+import { Actions as ServerActions, People as Accounts, Tokens as ServerTokens, Workspaces } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
 import { BotsSkeleton } from "@/features/settings/BotsSkeleton";
@@ -15,7 +15,7 @@ import { FormSkeleton, NotificationsSkeleton } from "@/features/settings/FormSke
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { TokensLoading } from "@/features/settings/TokensSkeleton";
 import { WebhooksSkeleton } from "@/features/settings/WebhooksSkeleton";
-import { Account, ACCOUNT, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, OF_SERVER, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Actions, ACTIONS, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, OF_SERVER, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
@@ -27,7 +27,7 @@ import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
 import { PressedNotification } from "./push";
 import { Router } from "./Router";
-import { PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
+import { ACTIONS as SERVER_ACTIONS, PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
 const Controls = late(() => import("@/features/kit/Controls"));
@@ -55,6 +55,7 @@ export const OfServer = () => (
       <Route path="/server" element={<Navigate to={WORKSPACES.to} replace />} />
       <Route path={WORKSPACES.to} element={<Workspaces />} />
       <Route path={PEOPLE.to} element={<Accounts />} />
+      <Route path={SERVER_ACTIONS.to} element={<ServerActions />} />
       <Route path="/server/*" element={<NoPage />} />
       <Route path={OF_SERVER.to} element={<ServerTokens />} />
     </Route>
@@ -101,6 +102,7 @@ export const OfWorkspace = () => (
         <Route element={<Admins />}>
           <Route path={BOTS.to} element={<Page title={BOTS.name} back={SETTINGS} loading={<BotsSkeleton />}><Bots /></Page>} />
           <Route path={WEBHOOKS.to} element={<Page title={WEBHOOKS.name} back={SETTINGS} loading={<WebhooksSkeleton />}><Webhooks /></Page>} />
+          <Route path={ACTIONS.to} element={<Page title={ACTIONS.name} back={SETTINGS} loading={<ListSkeleton />}><Actions /></Page>} />
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
         </Route>
       </Route>

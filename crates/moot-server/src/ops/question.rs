@@ -3,7 +3,7 @@
 
 use std::pin::Pin;
 
-use moot_api::{About, ApiError, ChannelRef, Limit, UserRef};
+use moot_api::{About, ApiError, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -70,8 +70,8 @@ impl Second {
 }
 
 /// The input for the handler, when it may run: whoever destroys something has said that they mean it, and has not destroyed too much
-/// already. And whether it was a row that asked.
-pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<(Value, bool), ApiError> {
+/// already.
+pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<Value, ApiError> {
     let is_sure = fields.get("sure").and_then(Value::as_bool).unwrap_or_default();
     let mut input = Value::Object(fields);
     let mut asked = false;
@@ -92,7 +92,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     if shared.limits && destroys && !is_kind(cx)? {
         shared.buckets.check_destroys(cx)?;
     }
-    Ok((input, asked))
+    Ok(input)
 }
 
 /// What a question is about. The name of the workspace and of the row, and what they would do.
@@ -110,60 +110,6 @@ pub async fn about(app: Option<&App>, op: &Row, lines: Vec<String>, input: &Valu
 fn sure_first(about: About) -> ApiError {
     let text = format!("{} Nothing happened yet. Send sure when you mean it.", about.question());
     ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") }
-}
-
-/// What a row was about, for the log: a word and a number, and never a name.
-pub struct Hit {
-    op: &'static str,
-    on: &'static str,
-    id: Option<i64>,
-}
-
-/// The fields that say it, the closest first. A person before the channel that they are put in or taken out of.
-const HITS: [(&str, &str); 11] = [
-    ("message_id", "message"),
-    ("file_id", "file"),
-    ("webhook_id", "webhook"),
-    ("invite_id", "invite"),
-    ("token_id", "token"),
-    ("passkey_id", "passkey"),
-    ("session_id", "session"),
-    ("user", "user"),
-    ("user_id", "user"),
-    ("channel", "channel"),
-    ("channel_id", "channel"),
-];
-
-impl Hit {
-    pub async fn of(place: &Place, cx: &Cx, op: &Row, input: &Value) -> Self {
-        let named = HITS.into_iter().find_map(|(field, on)| Some((on, input.get(field).filter(|one| !one.is_null())?)));
-        // `channel` of `channel.create`: its number is in the answer.
-        let Some((on, typed)) = named else {
-            let noun = op.id.split('.').next().unwrap_or_default();
-            // The number in its answer is that of the workspace.
-            return Self { op: op.id, on: if op.id == "invite.join" { "workspace" } else { noun }, id: None };
-        };
-        let id = match (typed.as_i64(), typed.as_str(), place, &cx.asks.caller) {
-            (Some(id), ..) => Some(id),
-            // Without an id the call fails, and has no line.
-            (None, Some(name), Place::Workspace(app), Some(me)) => {
-                let (name, me) = (name.to_string(), me.id);
-                let found = app.store.read(move |tx| match on {
-                    "channel" => store::readable(tx, &ChannelRef::Name(name), me),
-                    "user" => Ok(store::user(tx, &UserRef::Handle(name))?.id),
-                    // A number that came as a text.
-                    _ => Ok(name.parse().unwrap_or_default()),
-                });
-                found.await.ok().filter(|id| *id != 0)
-            }
-            _ => None,
-        };
-        Self { op: op.id, on, id }
-    }
-
-    pub fn log(self, cx: &Cx, answer: &Value) {
-        cx.did(self.op, self.on, self.id.or_else(|| answer["id"].as_i64()));
-    }
 }
 
 /// `1,240`

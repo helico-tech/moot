@@ -440,8 +440,7 @@ the answer says what would:
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
 
-**The log** has a line for every row with `manage` or `sure` that a token called and that was done, but not for those that only read. However many there are, each has its line: when, the workspace when it was in one, who, which token, and what it hit,
-as numbers and handles. Never the text, and a channel never by its name. For a row that somebody allowed the line says which token asked, and who allowed it.
+**Who did what** is kept for one year in the database where the change was made. Only changes to the server also have a line in the log, with ids, never names. [Log 5](log.md#5-who-did-what) lists them all, including what happens when somebody presses Allow.
 
 ### A person says yes
 
@@ -919,6 +918,8 @@ whole, with columns that later milestones use.
 | | `server/0002_tokens.sql` | `tokens`, `old_handles` |
 | | `server/0003_deleted.sql` | `workspaces.deleted_at`, `workspaces.deleted_by` |
 | M5.3 Observability | `workspace/0010_webhook_delivery.sql` | the last arrival and failure of a webhook. Its id is never used again |
+| M5.3 Who did what | `server/0004_actions.sql` | `actions`; token ids are never used again |
+| | `workspace/0011_actions.sql` | `actions` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -1339,7 +1340,7 @@ in who should not be, and that the same person can simply do it again.
 | Action | In this order | When it stops halfway |
 |---|---|---|
 | `setup.finish` | server: account (server admin), passkey, session; the setup row goes. Then as `workspace.create` | The person has an account and no workspace. They sign in with the passkey they just made and get "New workspace" |
-| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed, `<id>.new/` is synced to disk, becomes `<id>/`, and `workspaces/` is synced. Only then server: `ready` 1 and the membership. So a power cut never leaves a ready workspace without its folder | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
+| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address and, for Who did what, the account and token ids. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed, `<id>.new/` is synced to disk, becomes `<id>/`, and `workspaces/` is synced. Only then server: `ready` 1, the membership and the action, which takes the ids off the row. So a power cut never leaves a ready workspace without its folder | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
 | `workspace.delete` | server: `deleted_at` and `deleted_by`. Then the workspace closes in memory. Its database is not touched | It is deleted. The next start does not open it |
 | `workspace.restore` | workspace: brought up to date, the handles of the accounts. Server: who is in it, and its name. Only then server: `deleted_at` and `deleted_by` go, in the same transaction | It is still deleted, and somebody restores it again |
 | the end of a deleted one, in the clean-up | the folder `<id>/`. Then server: its memberships and its row | It is still deleted, and cannot be restored. The next clean-up goes on |
@@ -1686,6 +1687,8 @@ person, which gives their open clients the `Membership`.
 
 Everything up to `workspace.create` is **of the server**: at `/api/v1/`, about accounts. It has no events.
 
+**`server.list_actions`**, **`workspace.list_actions`** — In: `{user?: UserRef, limit?, cursor?}`. Out: `List<Action>`, newest first. Who: server admins and workspace admins respectively. The filter is who did it, by account on the server and by user in a workspace. A sentence uses current names. Private channels outside the reader’s membership have neither names nor ids in the answer, nor do their messages or files. See [Who did what](log.md#5-who-did-what).
+
 **`server.info`** — In: nothing. Out: `ServerInfo`. Who: anyone. It does not say which workspaces there are.
 
 **`client.report`** · Step of `/` — In: `kind`, `page` (route pattern), `error` (name), `version` (`this` or `older`), optional
@@ -1779,7 +1782,7 @@ What the page `/account/allow` and its server say to each other ([a person says 
 
 ### account
 
-**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace]}`, by name. Who: account.
+**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace], sign_in_links: [LinkMade]}`. Workspaces by name. Sign-in links made for you by others in the last year, newest first: `at`, `by_id` and `by_name` (both null for the command line). Who: account.
 `connected` is whether the account is connected with the login provider that the server has now. It asks each
 workspace of the account's memberships whether the person is active there, and leaves out where not. One that was deleted is in it until it is
 gone or back, with who did it and until when it can come back, and with nothing new in it. The web app asks at the
@@ -1913,9 +1916,7 @@ none.
   Then it opens the workspace as a start does: brings the database up to date, gives everyone the handle of their account, and says in the server's
   database who is in it. Somebody who has a bot's handle by now gets it, and the bot another one.
 
-The log has a line for each workspace that is made, deleted or restored, with who did it, and with which token: "@mia restored /canal-rowing with
-token 3 of the server." "@mia deleted /canal-rowing. It can come back until 2027-01-10." Which token asked for that stands in the line below it,
-[as for everything that somebody allowed](#asking-first).
+A workspace that was made, deleted or restored has an action at the server, with who did it and which token asked, and a line in the log with the same ids.
 
 ### invite, on the server
 
@@ -3079,6 +3080,7 @@ does what its account may do, when it may do at least what stands there. "no" is
 
 | Operation | Anyone | Account | Server admin | A token | Check on the thing |
 |---|---|---|---|---|---|
+| `server.list_actions` | no | no | yes | manage | |
 | `server.info` | yes | yes | yes | yes | |
 | `setup.start`, `setup.finish` | yes | yes | yes | no | setup token, no account yet |
 | `auth.start`, `auth.finish` | yes | yes | yes | no | a passkey |
@@ -3127,6 +3129,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `invite.start`, `invite.finish`, `invite.use_provider` | yes | yes | yes | yes | invite link |
 | `client.boot` | no | yes | yes | yes | own channels |
 | `event.list` | no | yes | yes | yes | events for the caller |
+| `workspace.list_actions` | no | no | yes | no | |
 | `workspace.update` | no | no | yes | no | |
 | `user.list` | no | yes | yes | yes | |
 | `user.show` | no | yes | yes | yes | |

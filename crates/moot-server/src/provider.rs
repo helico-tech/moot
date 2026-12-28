@@ -20,7 +20,7 @@ use reqwest::redirect::Policy;
 
 use crate::auth::{self, FRESH, Opening, Way, still_there};
 use crate::log::{self, event};
-use crate::ops::{Cx, Place, did, invalid, let_in};
+use crate::ops::{Cx, did, invalid, let_in};
 use crate::passkeys::{Site, What, Whose};
 use crate::questions::Question;
 use crate::{Server, Shared, VERSION, store};
@@ -562,7 +562,7 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
                 return Err(Why::Taken);
             }
             if let Some(question) = question {
-                did(Place::Server(server.clone()), cx, &question, Done {}).await;
+                did(server, &question, Done {});
             }
             Ok(to)
         }

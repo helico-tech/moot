@@ -67,13 +67,13 @@ fn who_gets_one(tx: &Transaction, caller: &Caller, input: &CreateToken, now: Tim
     Ok(of)
 }
 
-pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, ApiError> {
+pub async fn create(app: &App, cx: &Cx, input: CreateToken, actor: store::Actor) -> Result<NewToken, ApiError> {
     let (caller, session) = (cx.caller()?.clone(), cx.account()?.clone());
     let input = cleaned(input)?;
     let secret = format!("moot_{}", auth::secret()?);
     let (hash, now) = (auth::hash(&secret), app.clock.now());
     let manage_until = until(input.manage_days, now);
-    let made = app.store.write(move |tx, _| {
+    let made = app.store.write(move |tx, out| {
         let of = who_gets_one(tx, &caller, &input, now)?.id;
         let new = store::NewToken {
             user_id: of,
@@ -84,6 +84,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, 
             created_by: caller.id,
         };
         let id = store::add_token(tx, &new, now)?;
+        out.note(actor.on("token", id).of(of));
         store::token(tx, id, View { now, mine: None })
     });
     let token = made.await?;
@@ -91,7 +92,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, 
     let still = app.accounts.read(move |tx| auth::still_there(tx, &session, now)).await;
     if let Err(e) = still {
         let id = token.id;
-        app.store.write(move |tx, _| store::remove_token(tx, id)).await?;
+        app.store.write(move |tx, _| store::undo_new_token(tx, id)).await?;
         return Err(e.into());
     }
     Ok(NewToken { token, secret })
@@ -111,11 +112,12 @@ pub async fn list(app: &App, cx: &Cx, input: ListTokens) -> Result<List<Token>, 
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken) -> Result<Done, ApiError> {
+pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let revoked = app.store.write(move |tx, out| {
         let token = theirs(tx, &caller, &input, now)?;
         store::remove_token(tx, token.id)?;
+        out.note(actor.on("token", token.id).of(token.user_id));
         out.check.push(token.user_id);
         Ok(())
     });

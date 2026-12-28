@@ -34,6 +34,7 @@ export type Place = {
 };
 
 export const PLACES = {
+  "server.list_actions": { at: "/server/actions", press: "" },
   "server.info": { at: "/login", press: "" },
   "auth.list_sessions": { at: "/settings/account", press: "" },
   "auth.logout": { at: "/c/:channel", press: "Sign out" },
@@ -61,6 +62,7 @@ export const PLACES = {
 
   "client.boot": { at: "/c/:channel", press: "" },
   "event.list": { at: "/c/:channel", press: "", by: "GET /events" },
+  "workspace.list_actions": { at: "/settings/actions", press: "" },
   "workspace.update": { at: "/settings/workspace", press: "Save changes" },
   "user.list": { at: "/settings/people", press: "", by: "client.boot" },
   "user.show": { at: "/c/:channel/u/:user", press: "", by: "client.boot" },

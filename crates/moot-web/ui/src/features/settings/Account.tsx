@@ -25,7 +25,7 @@ import { SignInLink } from "@/features/auth/SignInLink";
 import { Ask } from "@/features/channels/Ask";
 import { deviceName } from "@/lib/device";
 import { openedFrom } from "@/lib/focus";
-import { lastUsed } from "@/lib/format";
+import { lastUsed, shortMoment } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
 import { Content } from "./Content";
@@ -43,7 +43,7 @@ const SETTLES = 500;
 export function Account() {
   const passkeys = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal));
   const sessions = useList<Session>(SESSIONS, (signal) => call("auth.list_sessions", {}, signal));
-  const { provider, isPending } = useServer(), connected = useAccount(false).data?.connected ?? false, works = passkeys.data?.items.some(({ works_here }) => works_here) ?? false;
+  const { provider, isPending } = useServer(), mine = useAccount(false).data, connected = mine?.connected ?? false, works = passkeys.data?.items.some(({ works_here }) => works_here) ?? false;
   return (
     <Content>
       <p className="mb-6 text-sm text-muted-foreground">The same in all your workspaces.</p>
@@ -52,6 +52,15 @@ export function Account() {
       {/* Nobody knows how high the passkeys will be: what stands below them would jump when they come. */}
       {passkeys.data && provider && <Provider name={provider} connected={connected} works={works} />}
       {passkeys.isFetched && !isPending && <Sessions list={sessions} />}
+      {passkeys.isFetched && sessions.isFetched && !isPending && mine && mine.sign_in_links.length > 0 && (
+        <section className="mt-8 border-t pt-6">
+          <h2 className="mb-2 text-sm font-semibold">Sign-in links made for you</h2>
+          <p className="mb-2 text-sm text-muted-foreground">Anyone with one of these links could sign in as you. This list is kept for one year.</p>
+          <ul className="-mx-2">{mine.sign_in_links.map(({ at, by_name }, index) => (
+            <ListRow key={index} whole title={by_name ? `Made by ${by_name}` : "Made on the server’s command line"} text={shortMoment(at)} />
+          ))}</ul>
+        </section>
+      )}
     </Content>
   );
 }

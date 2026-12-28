@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T12:34:32.904Z",
+  "updated": "2026-12-28T12:34:49.496Z",
   "phase": "build",
   "now": "Background failures, browser reports and the history of admin actions.",
   "milestones": [
@@ -691,8 +691,8 @@
         {
           "id": "M5.3-08",
           "title": "Who did what",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "Keep a year of admin actions and show who made sign-in links. CI and Chromium passed.",
           "ui": true
         },
         {
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T12:34:49.495Z",
+      "text": "M5.3-08 done: Keep a year of admin actions and show who made sign-in links. CI and Chromium passed."
+    },
+    {
       "at": "2026-12-28T12:34:32.903Z",
       "text": "M5.3-04 done: Report background failures, recoveries and webhook delivery health. CI and Chromium passed."
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.848Z",
       "text": "M5-17 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.824Z",
-      "text": "M5-16 done"
     }
   ]
 }
