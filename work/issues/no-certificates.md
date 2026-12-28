@@ -1,6 +1,6 @@
 # Without the system's certificates moot says only "builder error"
 
-**Found in** M3-06. **Pick up with** M5-07, webhooks: from then on the server calls others too.
+**Found in** M3-06. **Pick up with** M5.3-04 for what the server says in its log. The commands can come later.
 
 A small Linux may have no `ca-certificates`: the images `debian:12-slim` and `ubuntu:22.04` have none. There `moot server info` ends with
 `builder error` and nothing else, also when the server is at `http://`. `moot serve` works.
