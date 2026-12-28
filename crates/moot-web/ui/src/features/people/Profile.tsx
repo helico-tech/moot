@@ -46,8 +46,13 @@ function Shown({ person, mine, presence }: { person: Person; mine: boolean; pres
         {gone && <Tag>Deactivated</Tag>}
       </p>
       {status && <p className="mt-3 text-sm wrap-anywhere">{status}</p>}
-      {mine && <Button icon="edit" className="mt-4" onClick={() => navigate(PROFILE.to, { state: { from: pathname } })}>Edit profile</Button>}
-      {!mine && !gone && <Button icon="comment" className="mt-4" loading={sending} onClick={() => void write()}>Message</Button>}
+      {!gone && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {mine && <Button icon="edit" onClick={() => navigate(PROFILE.to, { state: { from: pathname } })}>Edit profile</Button>}
+          {/* Of your own: notes to yourself. */}
+          <Button icon="comment" loading={sending} onClick={() => void write()}>Message</Button>
+        </div>
+      )}
     </div>
   );
 }

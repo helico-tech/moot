@@ -1,7 +1,7 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { call, type Schema, words } from "@/api/client";
 import { BOOT, type Boot, CHANNELS, putChannel } from "@/api/events";
-import type { Level } from "@/api/notify";
+import type { Choice, Level } from "@/api/notify";
 import { useBoot } from "@/app/boot";
 import { toast } from "@/components/ui/toast";
 import { keep, kept } from "@/lib/kept";
@@ -53,6 +53,9 @@ const LEVELS: Record<Level, true> = { all: true, mentions: true, none: true }, i
 export const myLevel = ({ notify }: Boot["me"]) => (isLevel(notify) ? notify : "mentions");
 /** What you hear of it: its own level, or else yours. One that this version does not know counts as none of its own. */
 export const levelOf = ({ me }: Channel, boot: Boot) => (me && isLevel(me.notify) ? me.notify : myLevel(boot.me));
+
+/** What you chose for it. */
+export const choiceOf = ({ me }: Channel): Choice => (me && isLevel(me.notify) ? me.notify : "default");
 
 /** How its row in the sidebar stands. One of which you hear nothing never says that something is new, though the server counts it. */
 export const stateOf = (channel: Channel, boot: Boot) => (levelOf(channel, boot) === "none" ? "quiet" : channel.me!.unread_count > 0 ? "unread" : "read");

@@ -7,6 +7,7 @@ import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input, SearchInput } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
+import { NumberLine } from "@/components/ui/number-line";
 import { OutLink } from "@/components/ui/out-link";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -48,6 +49,11 @@ function Picked({ start = null, ...props }: { start?: string | null; disabled?: 
 function Search({ start, disabled }: { start: string; disabled?: boolean }) {
   const [value, setValue] = useState(start);
   return <Field label="Search" disabled={disabled}><SearchInput placeholder="Words in any channel" value={value} onValueChange={setValue} /></Field>;
+}
+
+function Number({ start, error }: { start: string; error?: string }) {
+  const [value, setValue] = useState(start);
+  return <NumberLine before="Works for" after="days" name="How many days it works" error={error} value={value} onValueChange={setValue} />;
 }
 
 /** `/kit/controls`: every button and field, in every variant, size and state. */
@@ -112,6 +118,9 @@ export default function Controls() {
           <Shown state="lg"><Field label="Workspace name"><Input size="lg" defaultValue="Harbour Bikes" /></Field></Shown>
           <Shown state="lg, prefix"><Field label="Handle"><Input size="lg" prefix="@" defaultValue="mia" /></Field></Shown>
           <Shown state="lg, before"><Field label="Address"><Input size="lg" before="localhost:8484/" defaultValue="harbour-bikes" /></Field></Shown>
+          <Shown state="A day"><Field label="From"><Input type="date" defaultValue="2026-03-06" /></Field></Shown>
+          <Shown state="A number in a line"><Number start="7" /></Shown>
+          <Shown state="A number, error"><Number start="70" error="Enter a number from 1 to 30." /></Shown>
         </Grid>
       </Section>
 

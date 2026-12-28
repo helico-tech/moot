@@ -29,6 +29,8 @@ export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
   const find = useOpenDirect(open), { contains } = useFinder(), went = useRef(false);
   const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
   const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me).sort((a, b) => a.name.localeCompare(b.name));
+  // Alone, for notes to yourself. With somebody else you are in it anyway.
+  const self = users.filter(({ id }) => id === me && picked.every((one) => one === me)).map((user) => ({ ...user, name: `${user.name} (you)` }));
 
   const ask: Ask = ({ currentTarget, typed = "" }) => {
     opener.current = currentTarget;
@@ -41,7 +43,7 @@ export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
   };
   useImperativeHandle(ref, () => ask);
   // Not while the conversation is asked for: who came to it now would not be in it.
-  const pick = (next: number[]) => { if (!sending) { setPicked(next); setWrong(undefined); } };
+  const pick = (next: number[]) => { if (!sending) { setPicked(next.length > 1 ? next.filter((id) => id !== me) : next); setWrong(undefined); } };
   const send = async () => {
     setFailure(undefined);
     if (picked.length === 0) { setWrong("Pick at least one person."); return false; }
@@ -75,7 +77,7 @@ export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
       <AtOnce typed={typed} />
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
       <Field label="To" error={wrong} hint={others.some(({ id, kind }) => kind === "bot" && picked.includes(id)) && "Admins can read what a bot can read."}>
-        <Combobox many options={others.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
+        <Combobox many options={[...others, ...self].map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
       </Field>
     </Dialog>
   );

@@ -4,7 +4,8 @@ import { words } from "@/api/client";
 import { type Level, setMyNotify } from "@/api/notify";
 import { useBoot } from "@/app/boot";
 import { myLevel } from "@/features/conversation/channels";
-import { turnOff, turnOn, usePushes, WHY, whyNot } from "@/app/push";
+import { turnOff, turnOffAll, turnOn, usePushes, WHY, whyNot } from "@/app/push";
+import { Button } from "@/components/ui/button";
 import { FormNotice } from "@/components/ui/form-notice";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
@@ -27,6 +28,7 @@ export function Notifications() {
       <section>
         <h2 className="mb-3 text-sm font-semibold">On this device</h2>
         <Device />
+        <Everywhere />
       </section>
       <section className="mt-8 border-t pt-6">
         <h2 id="about" className="mb-3 text-sm font-semibold max-sm:mb-1">Notify me about</h2>
@@ -53,6 +55,20 @@ function Device() {
   };
   // On a phone the text has two lines, with room for a finger below them that the gap to the next part has already.
   return <div className="max-sm:-mb-2.5"><Switch label="Show notifications on this device, even when moot is closed." checked={next ?? pushes === "on"} onCheckedChange={(on) => void change(on)} /></div>;
+}
+
+/** For who has lost one, or wants quiet: also where this device has none. */
+function Everywhere() {
+  const { workspace } = useBoot(), [sending, setSending] = useState(false);
+  const press = async () => {
+    setSending(true);
+    try {
+      await turnOffAll();
+      toast(`You get no more notifications from ${workspace.name}.`);
+    } catch (error) { toast(words(error), { kind: "error" }); }
+    setSending(false);
+  };
+  return <Button loading={sending} onClick={() => void press()} className="mt-4">Turn off on all my devices</Button>;
 }
 
 function Why({ kind, children }: { kind: "warn" | "info"; children: string }) {

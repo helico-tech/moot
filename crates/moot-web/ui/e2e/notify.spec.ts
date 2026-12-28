@@ -1,8 +1,7 @@
 import type { Page } from "@playwright/test";
 import { message } from "./chat";
 import { expect, test, type TestServer } from "./fixtures";
-import type { Person } from "./person";
-import { signIn } from "./person";
+import { Person, signIn } from "./person";
 import { deliver, ENDPOINT, fakePushService, pressNotification, shown, subscribed } from "./push";
 
 // Notifications on this device: ui.md, 5.13, "Notifications", and contract.md, section 6, "Who is notified".
@@ -289,11 +288,49 @@ test("your own level holds for every channel without one of its own, live", asyn
   await expect.poll(async () => (await ben.api("client.boot", {})).me.notify).toBe("none");
   await page.goto("/c/1");
   await bell(page).click();
-  await expect(page.getByRole("menuitemradio", { name: "Nothing" })).toBeChecked();
+  await expect(page.getByRole("menuitemradio", { name: "As in my settings" })).toBeChecked();
   await page.goto("/c/random");
   await bell(page).click();
   await expect(page.getByRole("menu")).toContainText("Notify me about");
   await expect(page.getByRole("menuitemradio", { name: "Every message" })).toBeChecked();
+});
+
+test("E7-20 notifications off on all devices stay off on each of them, until somebody turns them on there", async ({ browser, server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), phone = new Person(browser, server, ben);
+  await mia.api("message.send", { channel: 1, text: "Hi" });
+  const page = await device(ben), other = await device(phone), ends = page.waitForRequest(/\/api\/v1\/push\.unsubscribe$/), all = (one: Page) => one.getByRole("button", { name: "Turn off on all my devices" });
+  await turnOn(page);
+  await turnOn(other);
+  await other.goto("about:blank"); // it is in his pocket
+  await all(page).click();
+  expect((await ends).postDataJSON()).toEqual({});
+  await expect(page.getByText("You get no more notifications from Test.")).toBeVisible();
+  await expect(toggle(page)).not.toBeChecked();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+
+  // The other one hears of it when he opens moot there, and does not ask again.
+  phone.expectErrors(/410/);
+  await other.goto(PAGE);
+  await expect(toggle(other)).not.toBeChecked();
+  await expect.poll(() => subscribed(other)).toEqual([]);
+  let asks = 0;
+  other.on("request", (request) => { if (/\/push\.(keep|key)$/.test(request.url())) asks++; });
+  await other.reload();
+  await expect(toggle(other)).not.toBeChecked();
+  expect(asks).toBe(0);
+  await turnOn(other); // by himself, here
+  await other.reload();
+  await expect(toggle(other)).toBeChecked();
+  await expect(toggle(page)).not.toBeChecked();
+
+  // It works too where a browser has none, and one that fails leaves all as it was.
+  await other.route("**/api/v1/push.unsubscribe", (route) => route.fulfill({ status: 500 }));
+  phone.expectErrors(/500/);
+  await all(other).click();
+  await expect(other.getByText("You get no more notifications from Test.")).toHaveCount(0);
+  await expect(toggle(other)).toBeChecked();
+  expect(await subscribed(other)).toEqual(["/test/"]);
+  await phone.close();
 });
 
 test("the bell says when this device shows no notifications, and turns them on", async ({ server }) => {
@@ -306,7 +343,7 @@ test("the bell says when this device shows no notifications, and turns them on",
   await asked;
   await expect.poll(() => subscribed(his)).toEqual(["/test/"]);
   await bell(his).click();
-  await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["As in my settings", "Every message", "Mentions", "Nothing"]);
   await expect(menu.getByText(OFF)).toHaveCount(0);
   await expect(on).toHaveCount(0);
 

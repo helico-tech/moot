@@ -753,6 +753,10 @@ export const screens: Screen[] = [
   { id: "search/results", path: "/search", reach: search("frame") },
   { id: "search/filtered", path: "/search", reach: async (page) => { await search("frame")(page); await byTom(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Last 30 days" }).click()); } },
   { id: "search/filter-open", path: "/search", reach: async (page) => { await search("frame")(page); await from(page); } },
+  {
+    id: "search/dates", path: "/search",
+    reach: async (page) => { await search("frame")(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Between two days" }).click()); },
+  },
   { id: "search/none", path: "/search", reach: async (page) => { await search("frame")(page); await byTom(page); await search("zzz")(page); } },
   { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/message.search", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("frame"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
   {
@@ -922,6 +926,18 @@ export const screens: Screen[] = [
   { id: "settings/bot-menu", path: "/settings/bots", before: stockBot, reach: about("Stock bot") },
   { id: "settings/bot-edit", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Edit") },
   { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate") },
+  {
+    id: "settings/bots-deactivated",
+    path: "/settings/bots",
+    before: stockBot,
+    reach: async (page) => {
+      await about("Stock bot", "Deactivate")(page);
+      await page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }).click();
+      const group = page.getByRole("list", { name: "Deactivated" });
+      await group.getByText("Stock bot").waitFor();
+      await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    },
+  },
   { id: "settings/bots-empty", path: "/settings/bots", server: "empty", before: ownServer },
   {
     id: "settings/bot-new",

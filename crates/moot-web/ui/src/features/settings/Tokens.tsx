@@ -14,6 +14,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { notANumber, NumberLine, numberIn } from "@/components/ui/number-line";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { TextLink } from "@/components/ui/text-link";
 import { toast } from "@/components/ui/toast";
@@ -168,7 +169,7 @@ const levels = (isBots: boolean): Place["levels"] => [
 ];
 /** On a small phone the line comes below what is in view. Always the same function, so only when it comes. */
 const intoView = (line: HTMLElement | null) => line?.scrollIntoView({ block: "nearest" });
-const inDays = (typed: string) => (/^\d{1,2}$/.test(typed.trim()) ? Number(typed) : 0);
+const LONGEST = 90; // days
 
 /** With an address in it, it is as long as the line, or longer. On a phone each is as wide as the line. */
 const Command = ({ children }: { children: string }) => <span className="my-1 inline-block max-w-full max-sm:block max-sm:*:w-full"><Code>{children}</Code></span>;
@@ -196,7 +197,7 @@ function TokenDialog({ of: { key, short, address, levels, create: createOne }, b
   const close = () => setOpen(false);
   const create = async () => {
     setFailure(undefined);
-    const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(isNew && !handle.trim() && { handle: "Enter a handle." }), ...(may === "manage" && (inDays(days) < 1 || inDays(days) > 90) && { days: "Enter a number from 1 to 90." }) };
+    const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(isNew && !handle.trim() && { handle: "Enter a handle." }), ...(may === "manage" && notANumber(days, LONGEST) && { days: notANumber(days, LONGEST) }) };
     setWrong(missing);
     setJudged(handle);
     if (missing.name || missing.handle || missing.days) return false;
@@ -206,7 +207,7 @@ function TokenDialog({ of: { key, short, address, levels, create: createOne }, b
     try {
       if (isNew) of = await call("user.create_bot", { name, handle });
       const made = await fresh(async () => {
-        const wanted = { name, may, ...(may === "manage" && { manage_days: inDays(days) }) };
+        const wanted = { name, may, ...(may === "manage" && { manage_days: numberIn(days, LONGEST) }) };
         const made = await (isNew && of ? call("token.create", { ...wanted, name: "First token", user: of.id }) : createOne(wanted));
         void qc.invalidateQueries({ queryKey: key }); // also when nobody waits for it any more: then it can be revoked
         return made;
@@ -257,13 +258,7 @@ function TokenDialog({ of: { key, short, address, levels, create: createOne }, b
               <Field label="What it may do"><RadioGroup options={levels} value={may} onValueChange={setMay} /></Field>
             </div>
             {may === "manage" && (
-              <Field error={wrong.days}>
-                <div ref={intoView} className="scroll-m-4 text-sm">
-                  Manage for
-                  <Input aria-label="Manage for how many days" inputMode="numeric" autoComplete="off" value={days} onValueChange={setDays} className="mx-1 inline-flex w-14 align-middle" />
-                  {inDays(days) === 1 ? "day" : "days"}. After that it can still write.
-                </div>
-              </Field>
+              <NumberLine ref={intoView} before="Manage for" after={`${numberIn(days, LONGEST) === 1 ? "day" : "days"}. After that it can still write.`} name="Manage for how many days" error={wrong.days} value={days} onValueChange={setDays} />
             )}
           </>
         )}

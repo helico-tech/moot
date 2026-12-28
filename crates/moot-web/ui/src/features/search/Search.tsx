@@ -8,11 +8,13 @@ import { useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
 import type { Command } from "@/components/ui/command-list";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Field } from "@/components/ui/field";
 import { FilterButton, FilterList } from "@/components/ui/filter";
-import { SearchInput } from "@/components/ui/input";
+import { Input, SearchInput } from "@/components/ui/input";
 import { Menu, MenuRadio } from "@/components/ui/menu";
 import { byName, type Channel, channelIcon, directs, nameOf, others, useChannels } from "@/features/conversation/channels";
 import { Content } from "@/features/settings/Content";
+import { between, dayAt, isDay } from "@/lib/days";
 import { pressed } from "@/lib/keys";
 import { isEnough } from "@/lib/marks";
 import { onTouch } from "@/lib/phone";
@@ -26,6 +28,7 @@ const WAIT = 250; // ms after the last letter
 const LONGEST = 200; // characters
 const DAY = 86_400_000, HOUR = 3_600_000;
 const TIMES = [{ value: "", label: "Any time" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }, { value: "365", label: "Last year" }];
+const DAYS = { value: "days", label: "Between two days" }, WHENS = [...TIMES, DAYS];
 
 /** Where somebody was when they left a page of results, by its place in the browser's history: Back brings them there again. */
 let left: { key: string; top: number; id: string | undefined } | undefined;
@@ -33,27 +36,33 @@ let left: { key: string; top: number; id: string | undefined } | undefined;
 const idIn = (text: string | null) => (text && /^[1-9]\d{0,14}$/.test(text) ? Number(text) : undefined);
 const small = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** What the address asks for: `?q=&in=&from=&since=`. */
+/** What the address asks for: `?q=&in=&from=&since=&until=`. `since` is a number of days, or with `until` the first of two days. */
 function useAsked() {
   const { search, state } = useLocation(), navigate = useNavigate(), address = new URLSearchParams(search);
   /** In place of what it was: Back leaves the page, and does not go through all that was typed. */
-  const ask = (next: Partial<Record<"q" | "in" | "from" | "since", string>>) => {
+  const ask = (next: Partial<Record<"q" | "in" | "from" | "since" | "until", string>>) => {
     for (const [name, value] of Object.entries(next)) if (value) address.set(name, value); else address.delete(name);
     navigate({ search: address.toString() }, { replace: true, state });
   };
-  const since = address.get("since") ?? "";
-  return { q: (address.get("q") ?? "").trim().slice(0, LONGEST), within: idIn(address.get("in")), by: idIn(address.get("from")), since: TIMES.some(({ value }) => value === since) ? since : "", ask };
+  const since = address.get("since") ?? "", day = (name: string) => { const text = address.get(name) ?? ""; return isDay(text) ? text : ""; };
+  return { q: (address.get("q") ?? "").trim().slice(0, LONGEST), within: idIn(address.get("in")), by: idIn(address.get("from")), since: TIMES.some(({ value }) => value === since) ? since : "", first: day("since"), last: day("until"), ask };
 }
 
 /** `/search`: finds messages by their words. */
 export function Search() {
-  const boot = useBoot(), { key } = useLocation(), { q, ask, since, ...asked } = useAsked(), today = useToday();
+  const boot = useBoot(), { key } = useLocation(), { q, ask, since, first, last, ...asked } = useAsked(), today = useToday();
   const { channels, loaded, failed } = useChannels();
   // What is not there leaves nothing out. Of a channel one knows that only once all of them are, and the search waits for it.
   const channel = channels.find(({ id }) => id === asked.within), within = channel || !loaded ? asked.within : undefined, author = boot.users.find(({ id }) => id === asked.by), known = channel !== undefined || asked.within === undefined || loaded || failed;
-  const enough = isEnough(q), filtered = within !== undefined || author !== undefined || since !== "";
+  const enough = isEnough(q), filtered = within !== undefined || author !== undefined || since !== "" || first !== "" || last !== "";
+  // Also while both fields are empty.
+  const [picks, setPicks] = useState(false), twoDays = picks || first !== "" || last !== "", when = twoDays ? DAYS.value : since;
+  const setWhen = (value: string) => {
+    setPicks(value === DAYS.value);
+    ask(value === DAYS.value ? { since: dayAt(today, -6), until: dayAt(today) } : { since: value, until: "" });
+  };
 
-  const input = { query: q, channel: within ?? null, author: author?.id ?? null, from: since ? today - Number(since) * DAY : null };
+  const input = { query: q, channel: within ?? null, author: author?.id ?? null, ...(since ? { from: today - Number(since) * DAY, to: null } : between(first, last)) };
   const { data, error, isPlaceholderData: old, hasNextPage, isFetchNextPageError, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...KEY, input],
     queryFn: ({ signal, pageParam }) => call("message.search", { ...input, cursor: pageParam }, signal),
@@ -120,7 +129,7 @@ export function Search() {
         icon="search"
         title={`Nothing found for “${q}”`}
         text="Try fewer or other words."
-        action={filtered && <Button onClick={() => { field.current!.focus(); ask({ in: "", from: "", since: "" }); }}>Search everywhere</Button>}
+        action={filtered && <Button onClick={() => { field.current!.focus(); setPicks(false); ask({ in: "", from: "", since: "", until: "" }); }}>Search everywhere</Button>}
       />
     );
     return (
@@ -142,14 +151,36 @@ export function Search() {
         <div role="group" aria-label="Filters" className="mt-2 flex flex-wrap gap-2">
           <Within channels={channels} channel={channel} boot={boot} onPick={(id) => ask({ in: id })} />
           <By boot={boot} author={author} onPick={(id) => ask({ from: id })} />
-          <Menu trigger={<FilterButton label="When" value={small(TIMES.find(({ value }) => value === since)!.label)} on={since !== ""} />}>
-            <MenuRadio label="When" options={TIMES} value={since} onValueChange={(value) => ask({ since: value })} />
+          <Menu trigger={<FilterButton label="When" value={small(WHENS.find(({ value }) => value === when)!.label)} on={when !== ""} />}>
+            <MenuRadio label="When" options={WHENS} value={when} onValueChange={setWhen} />
           </Menu>
         </div>
+        {twoDays && <TwoDays first={first} last={last} today={dayAt(today)} ask={(since, until) => { setPicks(true); ask({ since, until }); }} />}
         <div className="mt-3">{results()}</div>
       </div>
     </Content>
   );
+}
+
+/** What stands in a field is not in the address until it is a whole day, or none. */
+function TwoDays({ first, last, today, ask }: { first: string; last: string; today: string; ask: (first: string, last: string) => void }) {
+  const [days, setDays] = useState([first, last]), now = `${first}/${last}`, [was, setWas] = useState(now);
+  if (was !== now) { setWas(now); setDays([first, last]); } // it was changed from outside, or here
+  const field = (label: string, at: 0 | 1) => (
+    <Field label={label}>
+      <Input
+        type="date"
+        max={today}
+        value={days[at]}
+        onValueChange={(day) => {
+          const next = days.with(at, day);
+          setDays(next);
+          if (next.every((one) => !one || isDay(one))) ask(next[0]!, next[1]!);
+        }}
+      />
+    </Field>
+  );
+  return <div role="group" aria-label="Between two days" className="mt-3 grid max-w-80 grid-cols-2 gap-2">{field("From", 0)}{field("To", 1)}</div>;
 }
 
 const ANY = "";

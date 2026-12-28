@@ -314,7 +314,8 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 |---|---|---|
 | `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
 | `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip. On a phone the ring of a `ghost` is drawn inside its 44 px, because they may end at the edge of the screen |
-| `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters, or a text such as `chat.example.com/`), with suffix button; `md` `lg` | placeholder never replaces the label |
+| `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters, or a text such as `chat.example.com/`), with suffix button, a day (the browser's own field for one); `md` `lg` | placeholder never replaces the label |
+| `number-line` | | a sentence with a number to fill in, 56 px wide: "Works for 7 days". The word behind it follows the number |
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
 | `select` | `md` | list as wide as the trigger; phone: sheet |

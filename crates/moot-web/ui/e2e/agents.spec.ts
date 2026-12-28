@@ -151,7 +151,7 @@ test("E4-02 bot @webkit", async ({ server }) => {
   expect((await program(server.url, second)("client.boot", {})).status).toBe(200);
 });
 
-test("a bot gets another name, handle and picture, and is taken out", async ({ server }) => {
+test("E4-07 a bot gets another name, handle, picture and status, is taken out, and comes back", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
   const { secret } = await mia.api("token.create", { name: "night count", user: "stock-bot" }), bot = program(server.url, secret);
@@ -176,6 +176,9 @@ test("a bot gets another name, handle and picture, and is taken out", async ({ s
   await expect(field(page, "Name")).toHaveAccessibleDescription(/Enter a name\./);
   await field(page, "Name").fill("Crate counter");
   await field(page, "Handle").fill("crates");
+  await expect(field(page, "Status")).toHaveValue("");
+  await expect(field(page, "Status")).toHaveAccessibleDescription(/What it does/);
+  await field(page, "Status").fill("Counts the crates each night");
   await edit.locator("input[type=file]").setInputFiles(picture("crate.png", 64, 64));
   await expect(edit.getByRole("button", { name: "Remove" })).toBeVisible();
   await button(page, "Save changes").click();
@@ -183,6 +186,8 @@ test("a bot gets another name, handle and picture, and is taken out", async ({ s
   await expect(card(page, "Crate counter")).toContainText("@crates");
   await expect(card(page, "Crate counter").locator("img")).toBeVisible();
   await expect(message(his, "12 crates left")).toContainText("Crate counter");
+  await message(his, "12 crates left").getByRole("button", { name: "Crate counter" }).first().click();
+  await expect(his.getByRole("complementary", { name: "Profile" })).toContainText("Counts the crates each night");
   expect((await bot("client.boot", {})).status, "its token goes on").toBe(200);
 
   // Out. Another one stays, so that there is a list.
@@ -192,14 +197,38 @@ test("a bot gets another name, handle and picture, and is taken out", async ({ s
   const out = page.getByRole("alertdialog", { name: "Deactivate Crate counter?" });
   await expect(asks).toHaveCount(0);
   await expect(out).toContainText("Its tokens stop working at once");
+  await expect(out).toContainText("You can reactivate it here, and then make a new token.");
   await out.getByRole("button", { name: "Deactivate" }).click();
   await expect(out).toHaveCount(0);
   await expect(page.locator("[data-slot=card]")).toHaveCount(1);
-  await expect(button(page, "New bot")).toBeFocused();
+  const back = button(page, "Reactivate Crate counter"), gone = page.getByRole("list", { name: "Deactivated" });
+  await expect(back).toBeFocused(); // it went to the other list, and the focus with it
+  await expect(gone.getByRole("listitem")).toHaveText([/Crate counterBot@crates/]);
   expect((await bot("client.boot", {})).status).toBe(401);
   await expect(message(his, "12 crates left")).toBeVisible();
   await page.goto("/settings/people");
-  await expect(page.getByRole("list", { name: "Deactivated" })).toContainText("Crate counter");
+  await expect(gone).toContainText("Crate counter");
+
+  // Back, as it was. Its old token stays off, so it gets another one.
+  await page.goto("/settings/bots");
+  await page.route("**/api/v1/user.reactivate", (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await back.click();
+  await expect(page.getByRole("status").or(page.getByRole("alert")).filter({ hasText: /\w/ }).first()).toBeVisible();
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(gone).toHaveCount(0);
+  await expect(card(page, "Crate counter")).toContainText("@crates");
+  await expect(card(page, "Crate counter").locator("img")).toBeVisible();
+  await expect(card(page, "Crate counter")).toContainText("No tokens yet");
+  await expect(button(page, "More about Crate counter")).toBeFocused();
+  expect((await bot("client.boot", {})).status).toBe(401);
+  await button(page, "New token for Crate counter").click();
+  await field(page, "Name").fill("night count");
+  await button(page, "Create").click();
+  const again = program(server.url, (await page.getByRole("group", { name: "Access token" }).locator("code").textContent())!);
+  await button(page, "Done").click();
+  expect((await again("message.send", { channel: "general", text: "11 crates left" })).status).toBe(200);
+  await expect(message(his, "11 crates left")).toHaveAccessibleName(/^Crate counter, /);
 });
 
 test("a new token shows also when the list of them fails meanwhile", async ({ server }) => {
@@ -542,7 +571,9 @@ test("E7-15 what a token may do", async ({ server }) => {
 
   await send(hers, "Wrong channel, sorry.");
   await expect(message(hers, "Wrong channel, sorry.")).toBeVisible();
-  const { items } = await mia.api("message.list", { channel: "general" }), message_id = items.at(-1)!.id;
+  const list = async () => (await mia.api("message.list", { channel: "general" })).items;
+  await expect.poll(async () => (await list()).length).toBeGreaterThan(0); // it shows before the server has it
+  const message_id = (await list()).at(-1)!.id;
   const says = async (answer: Response) => ((await answer.json()) as { error: { message: string; field: string | null; open_url: string | null; about: { workspace: string; lines: string[] } | null } }).error;
   // The one that writes cannot, and hears where another one is made: on the page where he is.
   const no = await writes("message.delete", { message_id, sure: true });

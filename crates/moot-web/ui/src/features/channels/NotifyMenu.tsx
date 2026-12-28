@@ -1,23 +1,23 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import type { Boot } from "@/api/events";
-import { type Level, setNotify } from "@/api/notify";
+import { type Choice, setNotify } from "@/api/notify";
 import { usePushes, wantPushes, WHY } from "@/app/push";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuNote, MenuRadio, MenuTitle } from "@/components/ui/menu";
 import type { Option } from "@/components/ui/select";
-import { type Channel, levelOf, nameOf, takesText } from "@/features/conversation/channels";
+import { type Channel, choiceOf, levelOf, myLevel, nameOf, takesText } from "@/features/conversation/channels";
 import { usePhone } from "@/lib/phone";
 
-const LEVELS: Option<Level>[] = [{ value: "all", label: "Every message" }, { value: "mentions", label: "Mentions" }, { value: "none", label: "Nothing" }];
+const CHOICES: Option<Choice>[] = [{ value: "default", label: "As in my settings" }, { value: "all", label: "Every message" }, { value: "mentions", label: "Mentions" }, { value: "none", label: "Nothing" }];
 
-type Props = Omit<ComponentProps<typeof Menu>, "trigger" | "children"> & { /** The conversation. A sheet starts with it. */ about?: string; level: Level; onLevel: (level: Level) => void; /** What there is to say of this device. */ device?: ReactNode; variant?: "ghost" | "outline" };
+type Props = Omit<ComponentProps<typeof Menu>, "trigger" | "children"> & { /** The conversation. A sheet starts with it. */ about?: string; choice: Choice; onChoice: (choice: Choice) => void; /** You hear nothing of it, by this choice or by your settings. */ quiet: boolean; /** What there is to say of this device. */ device?: ReactNode; variant?: "ghost" | "outline" };
 
 /** The bell, with a line through it when you hear nothing. */
-export const Bell = ({ about, level, onLevel, device, variant, ...props }: Props) => (
-  <Menu align="end" trigger={<IconButton icon={level === "none" ? "bell-off" : "bell"} label="Notifications" variant={variant} className="data-popup-open:bg-accent" />} {...props}>
+export const Bell = ({ about, choice, onChoice, quiet, device, variant, ...props }: Props) => (
+  <Menu align="end" trigger={<IconButton icon={quiet ? "bell-off" : "bell"} label="Notifications" variant={variant} className="data-popup-open:bg-accent" />} {...props}>
     {usePhone() && about && <MenuTitle title={about} />}
-    <MenuRadio label="Notify me about" options={LEVELS} value={level} onValueChange={onLevel} />
+    <MenuRadio label="Notify me about" options={CHOICES} value={choice} onValueChange={onChoice} />
     {device}
   </Menu>
 );
@@ -39,9 +39,9 @@ function Device() {
 export function NotifyMenu({ channel, boot }: { channel: Channel; boot: Boot }) {
   const qc = useQueryClient();
   if (!takesText(channel, boot)) return null;
-  const choose = (level: Level) => {
-    void setNotify(qc, channel.id, level);
-    if (level !== "none") void wantPushes();
+  const choose = (choice: Choice) => {
+    void setNotify(qc, channel.id, choice);
+    if ((choice === "default" ? myLevel(boot.me) : choice) !== "none") void wantPushes();
   };
-  return <Bell about={nameOf(channel, boot)} level={levelOf(channel, boot)} onLevel={choose} device={<Device />} />;
+  return <Bell about={nameOf(channel, boot)} choice={choiceOf(channel)} onChoice={choose} quiet={levelOf(channel, boot) === "none"} device={<Device />} />;
 }
