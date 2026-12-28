@@ -268,7 +268,6 @@ mod tests {
         }
     }
 
-    /// contract.md, section 1: digits are an id, and anything else is a path.
     #[test]
     fn a_question_can_begin_with_a_dash() {
         let input = json!({"properties": {"question": {"type": "string"}}}).as_object().cloned().unwrap();
@@ -277,6 +276,7 @@ mod tests {
         assert_eq!(to_input(&input, &[], &typed), json!({"question": "-Bx"}));
     }
 
+    /// contract.md, section 1: digits are an id, and anything else is a path.
     #[test]
     fn an_upload_is_an_id_or_a_path() {
         for (typed, input) in [
