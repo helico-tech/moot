@@ -244,6 +244,7 @@ Vitest runs in Node, with no browser and no fake DOM. Markdown is tested by rend
 | `styles/tokens.css` | in both themes: every text and background pair that ui.md allows has a contrast of 4.5:1 or more; ring, `--control` and `--ok` have 3:1 on `--bg` and `--sidebar` |
 | class names | reads every `src/**/*.tsx` and fails on a class that starts with `bg-`, `text-`, `border-`, `ring-`, `shadow-` or `rounded-` and names neither a token nor one of Tailwind's own words (`text-center`, `border-t`, `rounded-full`, …). Tailwind says nothing about such a class; it only makes no CSS |
 | the catalogue | every id in `e2e/shots/screens.ts` is in ui.md's screen catalogue, and every row up to the constant `MILESTONE` in `screens.ts` has its entry there. While a milestone is being built its rows are not all there, so the last story that builds screens raises `MILESTONE`, not the first. `M2.5` comes between `M2` and `M3` |
+| `api/places` | `PLACES` has every row and no step, by the types and against the document; each `at` is a route of the app; what comes in `by` another way names a row, a step or a route; `without` has only `limit`, `cursor` and `question`, and only fields that the row has |
 
 Not unit tested: components, hooks, routes, `client.ts` and the socket. End-to-end tests and
 screenshots prove those. There is no component test library and no snapshot of markup.
@@ -266,6 +267,19 @@ the tests at another binary.
 | On failure | trace, video, the server's log |
 
 `just ci` fails when `waitForTimeout` appears in `e2e/`.
+
+**Everything is in the web app.** `src/api/places.ts` says for each row of the table on which page one does it. `e2e/called.ts` notes in every browser of a
+test what the page asks the server for: which operation, on which path, and with which fields. At the end of a full run the reporter
+`e2e/places.ts` compares, and fails the run with a line for each that is missing:
+
+- "workspace.delete was never called on /server/workspaces." The row, or what brings it, has to be called on that path by a page. What a test asks for
+  itself, with `person.api`, does not count.
+- "webhook.create was never called with name." Each field has to be sent once, on any page, with something else than its default.
+- "message.read was called on /c/:channel, and moot has no such operation." So a page can send only what is in the table or a step. This holds in a run
+  of one file too.
+
+A run of some files or tests, or one in which a test failed, is not asked what was never called: it cannot know. What this does not prove is that a page can send
+every *value* of a field: whoever adds one looks for that.
 
 ### 4.2 Fixtures
 
@@ -433,6 +447,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E4-04 outgoing webhook | the test runs a small HTTP server; Mia posts | the event arrives; its signature checks out; when the receiver is down, chat is not slowed |
 | E4-05 MCP | a script lists channels and sends through `/mcp` | Mia sees the message live, under the token's owner |
 | E4-06 revoked token | revoke while `moot watch` runs | `watch` ends with exit code 3 |
+| E4-07 a bot changes | Mia gives a bot another name, picture and status, deactivates it, and brings it back; Ben looks at its profile | he sees each of them live; its token stops at once; after Reactivate it needs a new one |
 
 **E5: `e2e/admin.spec.ts`, `notify.spec.ts`**
 
@@ -455,7 +470,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
 | E6-04 twenty people | 20 contexts in one channel, each sends 5 | all 100 on every page, once each |
 
-**E7: `e2e/workspaces.spec.ts`, `passkeys.spec.ts`, `allow.spec.ts`**
+**E7: `e2e/workspaces.spec.ts`, `passkeys.spec.ts`, `allow.spec.ts`, `places.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
@@ -477,6 +492,9 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-17 and says no | the same, and she presses Enter | "Nothing happened."; the program hears that somebody said no; there is no webhook |
 | E7-18 a token of the server | Ben, who is no server admin, comes to `/account/tokens` from Settings, Access tokens; makes one; `moot login` at the server; `moot account update --handle`; `moot workspace list`; revokes it | his new handle is on Mia's page live; the list is refused, "Only a server admin can do this."; after Revoke the next command says to sign in again |
 | E7-19 a workspace is deleted, and comes back | Mia deletes "Other" at `/server/workspaces`, with her passkey, while Ben has it open; then she restores it | Ben's page says that there is no workspace here for him, and `/` who deleted it and until when it can come back; after Restore he opens it, and every message is there |
+| E7-20 what only the command line could | Mia puts a bell back to "As in my settings"; searches between two days; makes an outgoing webhook with a name; opens notes to herself, from New message and from her own profile; makes an invite for 3 days and 2 people; turns notifications off on all her devices | each is as `moot` shows it; her other browser, which had them on, is off when moot opens there |
+
+`e2e/places.spec.ts` has E7-20, and one step for each row or field that no other test comes by. The check of 4.1 needs them.
 
 `e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
 Playwright's own does not: such a page loads again (ui.md, section 3).

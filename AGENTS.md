@@ -82,8 +82,9 @@ no service to start.
 
 **Add an operation.** 1. Input, output and the row in `moot-api`, under `server` or `workspace`, with
 [names that can stay](docs/design/contract.md#names): its texts, an example that runs in the demo, the word for its right, and what a second call does. 2. The handler in `moot-server/src/ops/<noun>.rs`, with its events. 3. A test
-through the router: the good path, who may not call it, bad input. A line in `access.rs` and one in `samples.rs`. 4. `just gen`. 5. Use it
-from the web app: everything that somebody can do is there too.
+through the router: the good path, who may not call it, bad input. A line in `access.rs` and one in `samples.rs`. 4. `just gen`. 5. Its place in
+the web app, in `ui/src/api/places.ts`: `tsc` fails without it, and `just e2e` when no test did it there. A new field needs its place too, with all
+its values: a form with three choices out of thirty is not enough.
 
 **Add a table or a column.** A new numbered file in `crates/moot-server/migrations/server/` or
 `workspace/`; never edit an old one. The queries go in `store`.
