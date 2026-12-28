@@ -16,11 +16,12 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs_proto::ResidentKeyRequirement;
 
+use crate::log::{Own, event};
 use crate::ops::{Cx, invalid};
 use crate::provider::Aim;
 use crate::questions::Seen;
 use crate::store::{self, Uid};
-use crate::{Server, auth, log};
+use crate::{Server, auth};
 
 /// How long the browser has between the start and the finish.
 const ATTEMPT: i64 = 5 * 60_000;
@@ -66,35 +67,37 @@ fn named(url: Option<&str>) -> Option<Site> {
     url.map(Site)
 }
 
+pub(crate) fn needs_https(url: Option<&str>, external: bool) -> bool {
+    match named(url) {
+        Some(site) => external && site.0.scheme() != "https",
+        None => external || url.is_some(),
+    }
+}
+
 /// Where the ways to put HTTPS in front of moot are.
 const HTTPS: &str = "https://github.com/helico-tech/moot/blob/main/docs/design/release.md#https-in-front";
 
 impl Server {
     /// What whoever starts moot has to know before others come, a line each: nobody can sign in where they will open it, or
     /// not with the passkey they have. `at`: where it listens.
-    pub async fn warnings(&self, at: SocketAddr) -> store::Result<Vec<String>> {
-        let named = named(self.url.as_deref());
+    pub async fn warnings(&self, at: SocketAddr) -> store::Result<Vec<Own>> {
+        let external = !at.ip().is_loopback();
+        let _ = self.health.external.set(external);
         let mut lines = Vec::new();
-        let https = named.as_ref().is_some_and(|site| site.0.scheme() == "https");
-        let useless = self.url.is_some() && named.is_none();
-        if !https && (useless || !at.ip().is_loopback()) {
-            lines.push(format!(
-                "Others need HTTPS and a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a tunnel in \
-                 front and set MOOT_URL: {HTTPS}"
-            ));
+        if needs_https(self.url.as_deref(), external) {
+            let what = "Others need HTTPS and a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a tunnel in \
+                        front and set MOOT_URL: {}";
+            lines.push(Own::says(what, &[HTTPS.into()]));
         }
         // In the demo nobody needs a passkey, and no command can make a link for it.
-        if let Some(site) = named.filter(|_| !self.demo) {
+        if let Some(site) = named(self.url.as_deref()).filter(|_| !self.demo) {
             let hosts = self.accounts.read(store::passkey_hosts).await?;
             if !hosts.is_empty() && !hosts.iter().any(|host| host == site.host()) {
-                lines.push(format!(
-                    "The passkeys on this server are for {} and do not work at {}. Run moot sign-in-link --url {} <your \
-                     handle>, open the link and make a new passkey. Then make a link for everybody else in the server \
-                     settings, under People.",
-                    hosts.join(" and "),
-                    site.host(),
-                    site.address(),
-                ));
+                let what = "The passkeys on this server are for {} and do not work at {}. Run moot sign-in-link --url {} <your \
+                            handle>, open the link and make a new passkey. Then make a link for everybody else in the server \
+                            settings, under People.";
+                let hosts: Vec<_> = hosts.iter().map(|host| Own::site(host)).collect();
+                lines.push(Own::says(what, &[Own::list(&hosts), Own::site(site.host()), Own::site(&site.address())]));
             }
         }
         Ok(lines)
@@ -166,7 +169,7 @@ pub enum Whose {
 
 impl Whose {
     pub fn of(cx: &Cx) -> Self {
-        cx.asks.account.as_ref().map_or(Self::Address(cx.address), |account| Self::Account(account.id))
+        cx.asks.account.as_ref().map_or(Self::Address(cx.address.ip), |account| Self::Account(account.id))
     }
 
     /// The same, with all of one IPv6 /48 as one.
@@ -219,8 +222,7 @@ impl Attempts {
             return Ok(one.what);
         }
         // With a passkey or through the login provider.
-        log("Signing in was refused: it was started at another address");
-        Err(did_not_work())
+        Err(refused("another_address"))
     }
 }
 
@@ -255,13 +257,25 @@ pub fn elsewhere(sites: &[Site]) -> ApiError {
 
 /// For an attempt that is not there, and for one of another operation.
 pub fn too_late() -> ApiError {
+    event::auth::not_signed_in { with: "passkey", reason: "late" }.log();
     invalid("That took too long. Try again.")
 }
 
-/// `why` is for the log. It has nothing in it that the browser sent.
-fn refused(why: impl std::fmt::Display) -> ApiError {
-    log(format_args!("A passkey was refused: {why}"));
+/// `reason`: a word for the log.
+fn refused(reason: &'static str) -> ApiError {
+    event::auth::not_signed_in { with: "passkey", reason }.log();
     did_not_work()
+}
+
+/// What the library has against an answer.
+fn against(e: &WebauthnError) -> &'static str {
+    match e {
+        WebauthnError::InvalidRPOrigin | WebauthnError::InvalidRPIDHash => "another_address",
+        WebauthnError::MismatchedChallenge => "another_challenge",
+        WebauthnError::UserNotVerified | WebauthnError::UserNotPresent => "nobody_confirmed",
+        WebauthnError::CredentialPossibleCompromise => "used_before",
+        _ => "does_not_fit",
+    }
 }
 
 fn did_not_work() -> ApiError {
@@ -273,8 +287,8 @@ fn library(site: &Site) -> Result<Webauthn, ApiError> {
 }
 
 /// Our side is wrong, and not what a browser sent.
-fn broken(e: WebauthnError) -> store::Error {
-    store::Error::Other(format!("Cannot start with a passkey: {e}"))
+fn broken(_: WebauthnError) -> store::Error {
+    store::Error::Other("webauthn-rs cannot start".into())
 }
 
 /// What the browser is to be asked, in the JSON form of the standard.
@@ -327,9 +341,9 @@ pub fn new_one(
     name: String,
 ) -> Result<New, ApiError> {
     let answer: RegisterPublicKeyCredential = read(credential)?;
-    let passkey = library(site)?.finish_passkey_registration(&answer, made).map_err(refused)?;
+    let passkey = library(site)?.finish_passkey_registration(&answer, made).map_err(|e| refused(against(&e)))?;
     if passkey.cred_id().len() > MAX_ID {
-        return Err(refused("its id is too long"));
+        return Err(refused("long_id"));
     }
     Ok(New { passkey, host: site.host().into(), name })
 }
@@ -343,7 +357,7 @@ pub struct Claim {
 
 pub fn claim(site: &Site, credential: Map<String, Value>) -> Result<Claim, ApiError> {
     let answer: PublicKeyCredential = read(credential)?;
-    let (uuid, id) = library(site)?.identify_discoverable_authentication(&answer).map_err(refused)?;
+    let (uuid, id) = library(site)?.identify_discoverable_authentication(&answer).map_err(|e| refused(against(&e)))?;
     let (uid, credential_id) = (uuid.into_bytes(), id.to_vec());
     Ok(Claim { answer, uid, credential_id })
 }
@@ -359,13 +373,13 @@ pub fn prove(
     match done {
         Ok(result) => Ok(Some(result)),
         Err(WebauthnError::AuthenticationFailure | WebauthnError::SignatureInvalid) => Ok(None),
-        Err(e) => Err(refused(e)),
+        Err(e) => Err(refused(against(&e))),
     }
 }
 
 /// The words of serde would have a part of the answer in them.
 fn read<T: DeserializeOwned>(credential: Map<String, Value>) -> Result<T, ApiError> {
-    serde_json::from_value(Value::Object(credential)).map_err(|_| refused("the answer is not that of a passkey"))
+    serde_json::from_value(Value::Object(credential)).map_err(|_| refused("no_passkey"))
 }
 
 /// Before anything else, so that no attempt is lost by it.
@@ -378,6 +392,7 @@ pub fn check_size(credential: &Map<String, Value>) -> Result<(), ApiError> {
 
 /// For one that is not known, or not that of the account that it names.
 pub fn unknown() -> ApiError {
+    event::auth::not_signed_in { with: "passkey", reason: "unknown" }.log();
     let text = "moot does not know this passkey. It may have been removed, or made at another address.";
     ApiError::new(ErrorCode::Unauthorized, text)
 }

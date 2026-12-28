@@ -12,13 +12,14 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::rejection::{PathRejection, QueryRejection};
-use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
+use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath, Path, Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, any_service, get, post};
 use axum::serve::Listener;
-use axum::{Json, Router, middleware};
+use axum::{Json, Router};
 use hyper::server::conn::http1;
 use hyper::service::{Service, service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -30,8 +31,9 @@ use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
 
 use crate::auth::{Asks, Browser};
+use crate::log::{self, event, via, within};
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, files, hooks, log, mcp, passkeys, provider, push, store};
+use crate::{App, Server, auth, events, files, hooks, mcp, passkeys, provider, push, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -52,7 +54,8 @@ impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         let status = StatusCode::from_u16(self.0.code.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let wait = self.0.retry_after.map(|seconds| [(header::RETRY_AFTER, HeaderValue::from(seconds))]);
-        (status, [(header::CACHE_CONTROL, "no-store")], wait, Json(ErrorBody { error: self.0 })).into_response()
+        let error = ops::answered(self.0);
+        (status, [(header::CACHE_CONTROL, "no-store")], wait, Json(ErrorBody { error })).into_response()
     }
 }
 
@@ -139,11 +142,11 @@ async fn operation(
     let (shared, app) = place.parts();
     let id = id.ok().and_then(|Path(mut path)| path.remove("op")).unwrap_or_default();
     let row = ops::find(&id).ok_or_else(|| no_such(&id))?;
-    let cx = Cx {
-        asks: auth::identify(shared, app, &headers).await?,
-        address: auth::address(shared, &headers, peer.ip()),
-        browser: Browser::of(shared, &headers),
-    };
+    let browser = Browser::of(shared, &headers);
+    let address = auth::address(shared, &headers, peer.ip());
+    let request = log::Request::for_app(row.id, via(browser.how), app);
+    let asks = within(request, auth::identify(shared, app, &headers, address)).await?;
+    let cx = Cx { asks, address, browser };
     let mut res = match ops::call(&place, &cx, row, input(&headers, body)).await {
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         // Else it is a passkey that moot does not know.
@@ -161,9 +164,12 @@ async fn to_provider(
     headers: HeaderMap,
     query: Said,
 ) -> Result<Response, Fail> {
-    let cx = visitor(&server, peer, &headers).await?;
-    let to = provider::go(&server, &cx, &said(query)).await;
-    Ok(redirect(cx, &to))
+    let work = async {
+        let cx = visitor(&server, peer, &headers).await?;
+        let to = provider::go(&server, &cx, &said(query)).await;
+        Ok(redirect(cx, &to))
+    };
+    within(log::Request::new("/oidc/start", "web", None), work).await
 }
 
 /// `GET /oidc/callback`: back from it.
@@ -173,9 +179,12 @@ async fn from_provider(
     headers: HeaderMap,
     query: Said,
 ) -> Result<Response, Fail> {
-    let cx = visitor(&server, peer, &headers).await?;
-    let to = provider::come_back(&server, &cx, said(query)).await;
-    Ok(redirect(cx, &to))
+    let work = async {
+        let cx = visitor(&server, peer, &headers).await?;
+        let to = provider::come_back(&server, &cx, said(query)).await;
+        Ok(redirect(cx, &to))
+    };
+    within(log::Request::new("/oidc/callback", "web", None), work).await
 }
 
 /// What stands behind `?`. One that cannot be read says nothing.
@@ -217,7 +226,8 @@ async fn hook(
     let app = server.at(first_part(uri.path()));
     let Ok(Path(path)) = id else { return Err(nothing().await) };
     let token = path.get("token").map(String::as_str).unwrap_or_default();
-    hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip())).await?;
+    let request = log::Request::for_app(HOOK, "hook", Some(&app));
+    within(request, hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip()))).await?;
     // What Slack says.
     Ok(([(header::CONTENT_TYPE, "text/plain"), (header::CACHE_CONTROL, "no-store")], "ok").into_response())
 }
@@ -240,7 +250,7 @@ pub async fn frame(body: &mut Body) -> Result<Option<Bytes>, ApiError> {
 /// All of a body of JSON. It is read before any refusal: a client that is still sending when the connection closes does not see the
 /// answer. And before the workspace is looked up: one can be deleted meanwhile, and nobody holds it open with half a request.
 pub async fn all_of(server: &Server, body: Body) -> Result<Vec<u8>, ApiError> {
-    timeout(server.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()))
+    log::apart(timeout(server.times.body, read(body))).await.unwrap_or_else(|_| Err(broke_off()))
 }
 
 async fn read(mut body: Body) -> Result<Vec<u8>, ApiError> {
@@ -286,6 +296,17 @@ pub fn router(server: Server) -> Router {
     };
     Router::new()
         .route("/healthz", get(async || "ok"))
+        .route(
+            "/healthz/full",
+            get(async |State(server): State<Server>| {
+                if server.health.writable() {
+                    (StatusCode::OK, "ok")
+                } else {
+                    log::refused("unavailable", None);
+                    (StatusCode::SERVICE_UNAVAILABLE, "not well")
+                }
+            }),
+        )
         .route("/oidc/start", get(to_provider))
         .route("/oidc/callback", get(from_provider))
         .route("/api/v1/{op}", post(of_the_server))
@@ -296,7 +317,7 @@ pub fn router(server: Server) -> Router {
         .route("/{workspace}/files/{id}/{name}", get(files::download))
         .route("/{workspace}/mcp", mcp(Scope::Workspace))
         .route("/mcp", mcp(Scope::Server))
-        .route("/{workspace}/hooks/{token}", post(hook))
+        .route(HOOK, post(hook))
         // `{*rest}` is at least one character.
         .route("/api", any(nothing))
         .route("/api/", any(nothing))
@@ -312,11 +333,86 @@ pub fn router(server: Server) -> Router {
         .with_state(server)
 }
 
-/// Every answer has these, also a file and a page.
-async fn headers(mut res: Response) -> Response {
+/// An incoming webhook.
+const HOOK: &str = "/{workspace}/hooks/{token}";
+/// What the log says instead of a path that has no route here: a page of the web app, or nothing.
+const PAGE: &str = "/{*page}";
+
+/// The routes as the log names them. A path can have a secret in it, or a name. A test holds them against the router.
+pub const PATTERNS: [&str; 12] = [
+    "/healthz",
+    "/healthz/full",
+    "/oidc/start",
+    "/oidc/callback",
+    "/api/v1/{op}",
+    "/api/v1/openapi.json",
+    "/{workspace}/api/v1/{op}",
+    "/{workspace}/api/v1/events",
+    "/{workspace}/api/v1/files",
+    "/{workspace}/files/{id}/{name}",
+    "/{workspace}/mcp",
+    "/mcp",
+];
+
+/// Every request goes through here, also one for a file or a page: it gets its number, and its line in the log.
+async fn each(req: Request, next: Next) -> Response {
+    let at = req.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    let op = at.and_then(|at| PATTERNS.into_iter().chain([HOOK]).find(|one| *one == at)).unwrap_or(PAGE);
+    let via = match op {
+        HOOK => "hook",
+        op if op.ends_with("/mcp") => "mcp",
+        _ => via(auth::how(req.headers())),
+    };
+    let work = async {
+        let res = next.run(req).await;
+        let status = res.status();
+        // Mostly it has said more by now, and that counts.
+        if (status.is_client_error() || status.is_server_error())
+            && log::refused(word(status), None)
+            && status.as_u16() >= 500
+        {
+            log::failed(ErrorCode::Internal, "an answer without a cause".into());
+        }
+        res
+    };
+    let (mut res, number) = log::whole(op, via, work).await;
+    if let Ok(number) = HeaderValue::from_str(&number.to_string()) {
+        res.headers_mut().insert("x-request-id", number);
+    }
     res.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     res.headers_mut().insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     res
+}
+
+/// The code for what a library refused, which knows none of ours.
+fn word(status: StatusCode) -> &'static str {
+    match status.as_u16() {
+        400 => "invalid",
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 => "not_found",
+        405 => "no_operation",
+        413 => "too_large",
+        500 => "internal",
+        503 => "unavailable",
+        _ => "other",
+    }
+}
+
+async fn command_links(server: &Server) {
+    let mut stopping = false;
+    loop {
+        if let Err(e) = store::log_links(&server.accounts).await {
+            drop(ApiError::from(e));
+        }
+        if stopping {
+            return;
+        }
+        tokio::select! {
+            () = server.stopped() => stopping = true,
+            () = sleep(Duration::from_secs(60)) => {},
+        }
+    }
 }
 
 async fn keep_clean(server: &Server) {
@@ -328,21 +424,39 @@ async fn keep_clean(server: &Server) {
 
 /// What could not be removed now is still there the next time.
 async fn clean_up(server: &Server) {
+    within(log::Request::behind("clean_up", None), all_old(server)).await;
+}
+
+async fn all_old(server: &Server) {
+    let began = std::time::Instant::now();
     let now = server.clock.now();
-    if let Err(e) = server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
-        log(format_args!("The clean-up failed: {e}"));
+    let mut cleaned = event::server::cleaned { sessions: 0, events: 0, files: 0, bytes: 0, ms: 0.0 };
+    match server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
+        Ok(sessions) => cleaned.sessions = sessions,
+        Err(e) => event::server::not_cleaned { what: "accounts", workspace: None, cause: (&e).into() }.log(),
     }
     server.end_deleted().await;
     push::end_old(server).await;
     for app in server.workspaces() {
-        let done = match app.store.write(move |tx, _| store::clean_up(tx, now)).await {
-            Ok(loose) => app.files.clean_up(&app.store, now, loose).await,
-            Err(e) => Err(e.into()),
+        let done = match app.store.write(move |tx, out| store::clean_up(tx, out, now)).await {
+            Ok((events, loose)) => {
+                cleaned.events += events;
+                app.files.clean_up(&app.store, now, loose).await
+            }
+            Err(e) => Err(e),
         };
-        if let Err(e) = done {
-            log(format_args!("The clean-up of /{} failed: {}", app.address, e.message));
+        match done {
+            Ok((files, bytes)) => {
+                cleaned.files += files;
+                cleaned.bytes += bytes;
+            }
+            Err(e) => {
+                event::server::not_cleaned { what: "workspace", workspace: Some(app.id), cause: (&e).into() }.log()
+            }
         }
     }
+    cleaned.ms = log::ms(began);
+    cleaned.log();
 }
 
 /// A connection that fails when its client takes nothing of an answer for a while. Else one person who asks for files and never
@@ -408,7 +522,7 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     router: Router,
     stop: impl Future<Output = ()> + Send + 'static,
 ) {
-    let service = TowerToHyperService::new(router.layer(middleware::map_response(headers)));
+    let service = TowerToHyperService::new(router.layer(middleware::from_fn(each)));
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new()).header_read_timeout(server.times.head);
     let mut open = JoinSet::new();
@@ -416,14 +530,26 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     if server.clock.is_stopped() {
         clean_up(&server).await;
     }
+    let links = server.clone();
+    open.spawn(async move {
+        crate::supervise("links", || within(log::Request::behind("links", None), command_links(&links))).await
+    });
     let cleaner = server.clone();
     open.spawn(async move {
-        tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
+        tokio::select! {
+            () = cleaner.stopped() => {},
+            () = crate::supervise("clean_up", || keep_clean(&cleaner)) => {},
+            () = crate::supervise("hour", || crate::hour::run(&cleaner)) => {},
+            () = crate::supervise("health", || crate::health::watch(&cleaner)) => {},
+        }
     });
-    let port = listener.local_addr().ok().map(|at| at.port());
+    let port = listener.local_addr().ok().map(|at| {
+        let _ = server.health.external.set(!at.ip().is_loopback());
+        at.port()
+    });
     let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
     // They say where people open moot.
-    server.senders.start_all(&server).await;
+    within(log::Request::behind("start", None), server.senders.start_all(&server)).await;
     let mut stop = pin!(stop);
     loop {
         let (io, peer) = tokio::select! {
@@ -440,6 +566,7 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
         let connection = http.serve_connection(TokioIo::new(io), service).with_upgrades();
         let server = server.clone();
         open.spawn(async move {
+            let _count = crate::metrics::connected();
             let mut connection = pin!(connection);
             // It fails when the client breaks off or takes too long, which nobody has to know.
             tokio::select! {
@@ -462,5 +589,9 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
         }
     };
     // Somebody who never finishes a request, or never answers the close of a stream, does not hold up the stop.
-    let _ = timeout(server.times.stop, finished).await;
+    if timeout(server.times.stop, finished).await.is_err() {
+        let streams = server.workspaces().iter().map(|app| app.streams.count() as i64).sum();
+        let (connections, streams) = (Some(open.len() as i64), Some(streams));
+        event::server::cut_off { what: "clients", connections, streams }.log();
+    }
 }

@@ -13,7 +13,6 @@ import { useToken } from "./token";
 export function Setup() {
   const navigate = useNavigate(), qc = useQueryClient(), { needsSetup } = useServer();
   const token = useToken("/setup"), [refused, setRefused] = useState<string>();
-  const newLink = <>Run{"\u00a0"}<Command>setup-link</Command> on the server for a new one.</>;
 
   const stopped = ({ code }: ApiError) => {
     if (code === "not_found") setRefused(token);
@@ -23,8 +22,8 @@ export function Setup() {
   };
 
   if (needsSetup === false) return <Card title="moot is already set up"><Button variant="primary" size="lg" className="w-full" onClick={() => navigate("/")}>Sign in</Button></Card>;
-  if (!token) return <Card title="Open the setup link" text={<>The server printed it when it started. {newLink}</>} />;
-  if (refused === token) return <Card title="This setup link doesn’t work" text={newLink} />;
+  if (!token) return <Card title="Open the setup link" text={<>Run{"\u00a0"}<Command>setup-link</Command> on the server. It prints the link.</>} />;
+  if (refused === token) return <Card title="This setup link doesn’t work" text={<>Run{"\u00a0"}<Command>setup-link</Command> on the server for a new one.</>} />;
   return (
     <Card title="Set up moot" text="Name your first workspace and make your account. The address can’t be changed later.">
       <AccountForm

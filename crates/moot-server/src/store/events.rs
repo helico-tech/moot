@@ -20,10 +20,13 @@ impl Sent {
 /// What a write leaves behind.
 #[derive(Debug, Default)]
 pub struct Out {
+    pub(super) action: Option<super::actions::Change>,
     pub events: Vec<Sent>,
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
     /// a workspace.
     pub check: Vec<i64>,
+    /// Events lost in the clean-up, to report after commit: workspace, webhook, count.
+    pub(super) lost: Vec<(i64, i64, Option<i64>)>,
 }
 
 /// What an open stream hears.
@@ -109,12 +112,11 @@ const KEPT: i64 = 30 * 86_400_000;
 
 /// Up to the first one that is young enough, so that no event is missing between two others. The newest one always stays: its
 /// `seq` is where the next one goes on.
-pub(super) fn remove_old_events(tx: &Transaction, now: Time) -> Result<()> {
+pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> Result<i64> {
     let sql = "SELECT ifnull((SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1), (SELECT ifnull(max(seq), 0) FROM events))";
     let first: i64 = tx.query_row(sql, [now.0 - KEPT], |r| r.get(0))?;
-    super::webhooks::leave_behind(tx, first)?;
-    tx.execute("DELETE FROM events WHERE seq < ?1", [first])?;
-    Ok(())
+    super::webhooks::leave_behind(tx, out, first)?;
+    Ok(tx.execute("DELETE FROM events WHERE seq < ?1", [first])? as i64)
 }
 
 /// One event far above the newest, and no other: whoever comes with a place from before gets a `reset`.

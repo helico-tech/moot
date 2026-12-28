@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ApiError, call, type Schema, upload, warnings, words } from "@/api/client";
+import { ApiError, call, type Schema, upload, warnings } from "@/api/client";
+import { said, sorry, whyNone } from "@/api/failed";
 import { applyEvent, putUser } from "@/api/events";
 import { useBoot } from "@/app/boot";
 import { Avatar } from "@/components/ui/avatar";
@@ -57,13 +58,13 @@ export function Bots() {
   const askOut = async (bot: User) => {
     if (busy !== undefined) return;
     setBusy(bot.id);
-    try { setWarned(await warnings("user.deactivate", { user: bot.id })); setOne(bot); setDoes("out"); } catch (error) { toast(words(error), { kind: "error" }); }
+    try { setWarned(await warnings("user.deactivate", { user: bot.id })); setOne(bot); setDoes("out"); } catch (error) { sorry(error); }
     setBusy(undefined);
   };
   const letIn = async ({ id }: User) => {
     if (busy !== undefined) return;
     setBusy(id);
-    try { put(await call("user.reactivate", { user: id })); moves.current = id; } catch (error) { toast(words(error), { kind: "error" }); }
+    try { put(await call("user.reactivate", { user: id })); moves.current = id; } catch (error) { sorry(error); }
     setBusy(undefined);
   };
   // It goes to the other list with the answer, and the focus was on the control that it had in this one.
@@ -126,7 +127,7 @@ export function Bots() {
     <EmptyState
       icon="warning"
       title="Can’t load the bots"
-      text="Check your connection and try again."
+      text={whyNone(error)}
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
     />
   );
@@ -161,7 +162,7 @@ type Wrong = { name?: string; handle?: string; status?: string };
 function EditBot({ bot, open, onClose, back }: EditProps) {
   const qc = useQueryClient(), [name, setName] = useState(bot.name), [handle, setHandle] = useState(bot.handle), [status, setStatus] = useState(bot.status), [picked, setPicked] = useState<Picked>();
   const [wrong, setWrong] = useState<Wrong>({}), [judged, setJudged] = useState(""); // what is wrong with a handle is about the one that was sent
-  const [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [was, setWas] = useState(open), waits = useStill(open);
+  const [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false), [was, setWas] = useState(open), waits = useStill(open);
   // It starts anew each time that it opens.
   if (was !== open) {
     setWas(open);
@@ -181,9 +182,9 @@ function EditBot({ bot, open, onClose, back }: EditProps) {
       if (still()) onClose();
       toast("Saved.");
     } catch (error) {
-      if (!still()) toast(words(error), { kind: "error" });
+      if (!still()) sorry(error);
       else if (error instanceof ApiError && (error.field === "name" || error.field === "handle" || error.field === "status")) setWrong({ [error.field]: error.message });
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     if (still()) setSending(false);
     return false; // it can be sent again

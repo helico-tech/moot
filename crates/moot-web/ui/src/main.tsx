@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError } from "@/api/client";
+import { watchFailures } from "@/api/report";
 import { fetchLater } from "@/app/later";
 import { endPushes } from "@/app/push";
-import { Pages } from "@/app/routes";
+import { Pages, pagePattern } from "@/app/routes";
 import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { loadOnBack } from "@/lib/address";
@@ -17,6 +18,7 @@ const retry = (times: number, error: Error) => times < 1 && !(error instanceof A
 // `always`: with the network gone it fails and says so, and does not wait. moot can be on this very computer.
 const queries = new QueryClient({ defaultOptions: { queries: { retry, networkMode: "always", refetchOnWindowFocus: false } } });
 
+watchFailures(pagePattern, import.meta.url);
 loadOnBack();
 followKeyboard();
 fetchLater(queries);

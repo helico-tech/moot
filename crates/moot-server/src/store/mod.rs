@@ -3,6 +3,8 @@
 
 mod account_tokens;
 mod accounts;
+mod actions;
+mod cause;
 mod channels;
 mod events;
 mod files;
@@ -10,6 +12,7 @@ mod invites;
 mod messages;
 mod passkeys;
 mod people;
+pub(crate) mod probe;
 mod push;
 mod reactions;
 mod tokens;
@@ -25,14 +28,16 @@ use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
     atomic::{AtomicUsize, Ordering},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use moot_api::{ApiError, ErrorCode, EventBody, Time};
+use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
 pub use rusqlite::Transaction;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
+use tokio::task::JoinError;
 
-use crate::{Clock, log};
+use crate::Clock;
+use crate::log::{self, Cause, HeldBy, Own, Turn, event};
 pub use account_tokens::{
     NewAccountToken, account_of_token, account_token, account_tokens, add_account_token, forget_account_manage,
     remove_account_token, remove_account_tokens, use_account_token,
@@ -45,6 +50,8 @@ pub use accounts::{
     remove_sign_in_links, remove_sign_in_links_of, renew_session, session, session_hash, sessions, set_name,
     set_server_admin, set_verified_at, still_signed_in, use_session, use_sign_in_link,
 };
+pub use actions::Actor;
+pub(crate) use actions::{actions, links_made, log_links};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
     door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
@@ -76,13 +83,15 @@ pub use push::{
     remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of, turn_pushes_off,
 };
 pub use reactions::{add_reaction, remove_reaction};
+pub(crate) use tokens::undo_new_token;
 pub use tokens::{
     NewToken, View, add_token, forget_manage, no_token, remove_token, remove_tokens, remove_tokens_for_bots, rights,
     still_has_token, token, token_caller, tokens_of, use_token,
 };
+pub(crate) use webhooks::webhook_queues;
 pub use webhooks::{
     Delivery, Due, Hook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for, outgoing,
-    passed_over, remove_webhook, webhook, webhook_behind, webhooks,
+    passed_over, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed, webhooks,
 };
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
@@ -107,6 +116,7 @@ impl Kind {
                 include_str!("../../migrations/server/0001_start.sql"),
                 include_str!("../../migrations/server/0002_tokens.sql"),
                 include_str!("../../migrations/server/0003_deleted.sql"),
+                include_str!("../../migrations/server/0004_actions.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -118,6 +128,8 @@ impl Kind {
                 include_str!("../../migrations/workspace/0007_rights.sql"),
                 include_str!("../../migrations/workspace/0008_pushes_off.sql"),
                 include_str!("../../migrations/workspace/0009_token_ids.sql"),
+                include_str!("../../migrations/workspace/0010_webhook_delivery.sql"),
+                include_str!("../../migrations/workspace/0011_actions.sql"),
             ],
         }
     }
@@ -134,7 +146,11 @@ pub enum Error {
     Sql(rusqlite::Error),
     /// The data is from an older moot than this program, which leaves it so.
     Older,
-    Other(String),
+    /// A sentence for whoever starts moot, or runs a command beside it. It has paths in it, so it never goes into a line of the log.
+    Start(String),
+    /// Nothing new can be written.
+    Full(Cause),
+    Other(Cause),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -147,19 +163,36 @@ impl From<ApiError> for Error {
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
+        if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+            log::disk::full();
+        }
         Self::Sql(e)
     }
 }
 
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
-        Self::Other(e.to_string())
+        Self::Other((&e).into())
     }
 }
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Self::Other(e.to_string())
+        let cause = Cause::from(&e);
+        match e.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+                log::disk::full();
+                Self::Full(cause)
+            }
+            _ => Self::Other(cause),
+        }
+    }
+}
+
+/// A thread or a task that did not come to its end.
+impl From<JoinError> for Error {
+    fn from(e: JoinError) -> Self {
+        Self::Other((&e).into())
     }
 }
 
@@ -167,40 +200,61 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Api(e) => f.write_str(&e.message),
-            Self::Sql(e) => e.fmt(f),
+            // The words of rusqlite have the whole statement in them.
+            Self::Sql(e) => Cause::from(e).fmt(f),
             Self::Older => f.write_str("This data is from an older moot. Start the server with this version first."),
-            Self::Other(e) => f.write_str(e),
+            Self::Start(text) => f.write_str(text),
+            Self::Full(cause) | Self::Other(cause) => cause.fmt(f),
         }
     }
 }
 
-pub fn disk_full() -> ApiError {
-    let text = "The server’s disk is full. Ask the person who runs it to make room.";
-    ApiError::new(ErrorCode::Unavailable, text)
-}
+impl Error {
+    pub(crate) fn is_full(&self) -> bool {
+        matches!(self, Self::Full(_))
+            || matches!(self, Self::Sql(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull))
+    }
 
-/// The details go to the log; the caller gets a sentence.
-impl From<Error> for ApiError {
-    fn from(e: Error) -> Self {
-        let code = match e {
-            Error::Api(e) => return e,
-            Error::Sql(ref sql) => sql.sqlite_error_code(),
-            Error::Older | Error::Other(_) => None,
+    /// The sentence for the caller, and no line in the log: for who has written one that says more.
+    pub fn answer(self) -> ApiError {
+        let code = match self {
+            Self::Api(e) => return e,
+            Self::Full(_) => Some(rusqlite::ErrorCode::DiskFull),
+            Self::Sql(sql) => sql.sqlite_error_code(),
+            Self::Older | Self::Start(_) | Self::Other(_) => None,
         };
-        log(format_args!("Error: {e}"));
         let (code, text) = match code {
-            Some(rusqlite::ErrorCode::DiskFull) => return disk_full(),
-            Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, "That didn’t work. Try again."),
-            _ => (ErrorCode::Internal, "That didn’t work. Try again."),
+            Some(rusqlite::ErrorCode::DiskFull) => (ErrorCode::Unavailable, DISK_FULL),
+            Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, DID_NOT_WORK),
+            _ => (ErrorCode::Internal, DID_NOT_WORK),
         };
-        Self::new(code, text)
+        ApiError::new(code, text)
     }
 }
 
+/// Why it failed goes to the log; the caller gets a sentence.
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        if let Error::Api(e) = e {
+            return e;
+        }
+        let cause = Cause::from(&e);
+        let answer = e.answer();
+        log::failed(answer.code, cause);
+        answer
+    }
+}
+
+/// A connection, and which operation had it last: whoever waits for it can then say for whom.
+struct Held {
+    conn: Connection,
+    by: HeldBy,
+}
+
 pub struct Store {
-    readers: Vec<Mutex<Connection>>,
+    readers: Vec<Mutex<Held>>,
     // After the readers, so it closes last: only a connection that can write puts the `-wal` back into the database.
-    writer: Mutex<Connection>,
+    writer: Mutex<Held>,
     next: AtomicUsize,
     // shortcut: one process holds the open streams, upgrade when someone needs two nodes
     live: broadcast::Sender<Arc<Live>>,
@@ -215,10 +269,21 @@ impl Store {
 
     /// `files`: those that bring it to this version.
     fn open_to(path: &Path, kind: Kind, files: &[&str], clock: Clock) -> Result<Arc<Self>> {
+        let began = Instant::now();
         refuse_newer(path, kind)?;
-        copy_older(path, kind, files.len())?;
+        let older = copy_older(path, kind, files.len())?;
         make_private(path)?;
-        Self::connect(path, files, OpenFlags::empty(), clock)
+        let store = Self::connect(path, files, OpenFlags::empty(), clock)?;
+        if let Some((from, copy)) = older {
+            // Its folder has the number of the workspace.
+            let workspace = path
+                .parent()
+                .filter(|_| kind == Kind::Workspace)
+                .and_then(|folder| id_in(folder.file_name()?.to_str()?));
+            let (from, to, ms) = (from as i64, files.len() as i64, log::ms(began));
+            event::server::upgraded { workspace, from, to, ms, copy: Own::folder(&copy) }.log();
+        }
+        Ok(store)
     }
 
     /// Opens the database of a server that may be running, and that this program leaves in its version.
@@ -241,11 +306,12 @@ impl Store {
     fn connect(path: &Path, files: &[&str], uri: OpenFlags, clock: Clock) -> Result<Arc<Self>> {
         let mut writer = connect(path, uri | OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
         migrate(&mut writer, files)?;
+        let held = |conn| Mutex::new(Held { conn, by: None });
         let readers = (0..READERS)
-            .map(|_| connect(path, uri | OpenFlags::SQLITE_OPEN_READ_ONLY).map(Mutex::new))
+            .map(|_| connect(path, uri | OpenFlags::SQLITE_OPEN_READ_ONLY).map(held))
             .collect::<Result<_>>()?;
         let live = broadcast::Sender::new(BEHIND);
-        Ok(Arc::new(Self { readers, writer: Mutex::new(writer), next: AtomicUsize::new(0), live, clock }))
+        Ok(Arc::new(Self { readers, writer: held(writer), next: AtomicUsize::new(0), live, clock }))
     }
 
     /// Everything that is sent from now on.
@@ -275,26 +341,50 @@ impl Store {
         synchronous: &'static str,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let store = self.clone();
+        let (store, mut turn) = (self.clone(), Turn::asks());
         blocking(move || {
-            let mut conn = lock(&store.writer);
-            // Each one says it for itself, so that none takes it from the one before.
-            conn.pragma_update(None, "synchronous", synchronous)?;
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut out = Out::default();
-            let value = f(&tx, &mut out)?;
-            let at = store.clock.now();
-            let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
-            tx.commit()?;
-            // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
-            // that skips what it has seen would drop one.
-            let checks = out.check.into_iter().map(Live::Check);
-            for live in frames.into_iter().map(Live::Event).chain(checks) {
-                let _ = store.live.send(Arc::new(live));
-            }
-            Ok(value)
+            let mut held = lock(&store.writer);
+            turn.gets(held.by);
+            let done = store.transaction(&mut held.conn, &mut turn, synchronous, f);
+            held.by = turn.ends(log::Access::Write);
+            done
         })
         .await
+    }
+
+    fn transaction<T>(
+        &self,
+        conn: &mut Connection,
+        turn: &mut Turn,
+        synchronous: &'static str,
+        f: impl FnOnce(&Transaction, &mut Out) -> Result<T>,
+    ) -> Result<T> {
+        // Each one says it for itself, so that none takes it from the one before.
+        conn.pragma_update(None, "synchronous", synchronous)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        turn.begins();
+        let mut out = Out::default();
+        let value = f(&tx, &mut out)?;
+        let at = self.clock.now();
+        let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
+        if let Some(action) = &out.action {
+            action.write(&tx, at)?;
+        }
+        tx.commit()?;
+        if let Some(action) = out.action {
+            action.committed();
+        }
+        turn.wrote(frames.last().and_then(|frame| frame.seq));
+        for (workspace, webhook, events) in out.lost {
+            event::hook::lost { workspace, webhook, events }.log();
+        }
+        // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
+        // that skips what it has seen would drop one.
+        let checks = out.check.into_iter().map(Live::Check);
+        for live in frames.into_iter().map(Live::Event).chain(checks) {
+            let _ = self.live.send(Arc::new(live));
+        }
+        Ok(value)
     }
 
     /// Tells these people, or everyone, what is over in a moment. It is stored nowhere, and has no place among the events.
@@ -308,22 +398,26 @@ impl Store {
         self: &Arc<Self>,
         f: impl FnOnce(&Transaction) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let store = self.clone();
+        let (store, mut turn) = (self.clone(), Turn::asks());
         blocking(move || {
             let i = store.next.fetch_add(1, Ordering::Relaxed) % READERS;
-            let mut conn = lock(&store.readers[i]);
-            f(&conn.transaction()?)
+            let mut held = lock(&store.readers[i]);
+            turn.gets(held.by);
+            turn.begins();
+            let done = held.conn.transaction().map_err(Error::from).and_then(|tx| f(&tx));
+            held.by = turn.ends(log::Access::Read);
+            done
         })
         .await
     }
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
+    log::on_a_thread(f).await?
 }
 
 /// Goes on after a panic: the open transaction was rolled back when it was dropped.
-fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+fn lock(conn: &Mutex<Held>) -> MutexGuard<'_, Held> {
     conn.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -334,7 +428,7 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     let journal: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
     // In memory it is `memory`.
     if journal != "wal" && !mode.contains(OpenFlags::SQLITE_OPEN_URI) {
-        return Err(Error::Other(format!("SQLite cannot use WAL here (it chose {journal}). Use a local disk.")));
+        return Err(Error::Start(format!("SQLite cannot use WAL here (it chose {journal}). Use a local disk.")));
     }
     conn.pragma_update(None, "synchronous", "FULL")?;
     // macOS: `fsync` alone leaves the data in the disk's own cache. Does nothing elsewhere.
@@ -346,19 +440,22 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
 }
 
 /// Removes what has had its time in a workspace: contract.md, section 2, "Clean-up". Gives the sha256 of the files among it.
-pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
-    events::remove_old_events(tx, now)?;
+pub fn clean_up(tx: &Transaction, out: &mut Out, now: Time) -> Result<(i64, Vec<String>)> {
+    actions::remove_old_actions(tx, now)?;
+    let events = events::remove_old_events(tx, out, now)?;
     invites::remove_old_invites(tx, now)?;
     tokens::remove_old_tokens(tx, now)?;
-    files::remove_loose_files(tx, now)
+    Ok((events, files::remove_loose_files(tx, now)?))
 }
 
 /// The same in the server's database.
-pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<()> {
-    accounts::remove_old_sessions(tx, now)?;
+pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<i64> {
+    actions::remove_old_actions(tx, now)?;
+    let sessions = accounts::remove_old_sessions(tx, now)?;
     accounts::remove_old_handles(tx, now)?;
     account_tokens::remove_old_account_tokens(tx, now)?;
-    accounts::remove_old_links(tx, now)
+    accounts::remove_old_links(tx, now)?;
+    Ok(sessions)
 }
 
 /// The id in a typed reference. No handle and no name of a channel is digits alone.
@@ -397,7 +494,7 @@ pub fn refuse_newer(path: &Path, kind: Kind) -> Result<usize> {
     let have = version(&look_into(path)?)?;
     let known = kind.migrations().len();
     if have > known {
-        return Err(Error::Other(format!(
+        return Err(Error::Start(format!(
             "This data is from a newer moot (database version {have}, this moot knows {known}). \
              Install the newer version, or restore a backup."
         )));
@@ -411,17 +508,17 @@ fn make_private(path: &Path) -> Result<()> {
     // Never opens one that is there: closing it again would drop the locks SQLite holds on it in this process.
     match File::options().write(true).create_new(true).mode(0o600).open(path) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
-            Err(Error::Other(format!("Cannot make {}: {e}", path.display())))
+            Err(Error::Start(format!("Cannot make {}: {e}", path.display())))
         }
         _ => Ok(()),
     }
 }
 
 /// Before a database gets a new version: the one beside it that ends with `.v<number>` is the one from before, to go back to.
-/// When it cannot be made nothing changes.
-fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<()> {
+/// When it cannot be made nothing changes. Gives the version of before, and the copy.
+fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<Option<(usize, PathBuf)>> {
     if !path.exists() {
-        return Ok(());
+        return Ok(None);
     }
     // Can only read, so that a copy that fails leaves the file as it is.
     let old = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -429,7 +526,7 @@ fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<()> {
     let have = version(&old)?;
     let has_tables: bool = old.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema)", [], |r| r.get(0))?;
     if have >= new || !has_tables {
-        return Ok(());
+        return Ok(None);
     }
     let beside = |ending: String| {
         let mut name = path.as_os_str().to_owned();
@@ -443,10 +540,9 @@ fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<()> {
     });
     if let Err(e) = made {
         let _ = fs::remove_file(&part);
-        return Err(Error::Other(format!("Cannot copy the database before the upgrade, so nothing was changed: {e}")));
+        return Err(Error::Start(format!("Cannot copy the database before the upgrade, so nothing was changed: {e}")));
     }
-    log(format_args!("The data gets a new version. As it was before: {}", copy.display()));
-    Ok(())
+    Ok(Some((have, copy)))
 }
 
 /// A whole database at one moment. Its events start over, so that a tab that is open meanwhile never takes a place in one
@@ -457,7 +553,7 @@ fn write_copy(from: &Connection, to: &Path, kind: Kind) -> Result<()> {
         _ => {} // what a crash left
     }
     make_private(to)?;
-    let name = to.to_str().ok_or_else(|| Error::Other("the folder’s name is not UTF-8".into()))?;
+    let name = to.to_str().ok_or_else(|| Error::Start("the folder’s name is not UTF-8".into()))?;
     from.execute("VACUUM INTO ?1", [name])?;
     if kind == Kind::Workspace {
         let mut copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -497,7 +593,7 @@ mod tests {
         let store = Store::open(&dir.path().join("moot.db"), Kind::Workspace, Clock::default()).unwrap();
         assert_eq!(store.readers.len(), 4);
         for (i, conn) in std::iter::once(&store.writer).chain(&store.readers).enumerate() {
-            let conn = lock(conn);
+            let conn = &lock(conn).conn;
             // Only the first one, the writer, can write: a write in `Store::read` would send no events.
             assert_eq!(conn.is_readonly("main").unwrap(), i > 0);
             let get = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap();
@@ -662,7 +758,7 @@ mod tests {
         impl Wake for Look {
             fn wake(self: Arc<Self>) {
                 let taken = self.0.writer.try_lock().is_err();
-                let seq = lock(&self.1).query_row("SELECT max(seq) FROM events", [], |r| r.get(0)).unwrap();
+                let seq = self.1.lock().unwrap().query_row("SELECT max(seq) FROM events", [], |r| r.get(0)).unwrap();
                 self.2.lock().unwrap().push((taken, seq));
             }
         }

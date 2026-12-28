@@ -266,7 +266,7 @@ Of the server:
 |---|---|
 | `/` | signed out: goes to `/login`. With one workspace: goes to it. With more: to the last one this browser had, else the list of 5.15. With none: says so |
 | `/setup#<token>`, `/login`, `/link#<token>` | the signed-out pages |
-| `/server`, `/server/<page>` with `workspaces`, `people` | the server's settings, for a server admin |
+| `/server`, `/server/<page>` with `workspaces`, `people`, `health`, `actions` | the server's settings, for a server admin |
 | `/account/tokens` | the access tokens of the server ([5.13](#access-tokens-of-the-server-accounttokens)), for everybody with an account. The server sends people here when a program has no token of the server, or one that may not do what it asked. Signed out: signs in first and comes back |
 | `/account/allow#<secret>` | what a program asked for, and No and Allow ([5.16](#516-allow-accountallow)). Signed out: signs in first and comes back |
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
@@ -283,7 +283,7 @@ Of a workspace. All of them are behind its address, which this page leaves out: 
 | `/c/<channel>/people`, `/c/<channel>/u/<user>` | people, a profile, in the right pane |
 | `/channels` | channel browser |
 | `/search?q=&in=&from=&since=&until=` | search. `since` is a number of days, 7, 30 or 365, or the first day of two, `2026-03-02`; `until` is the last one |
-| `/settings`, `/settings/<page>` with `profile`, `account`, `notifications`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider. The server sends people to `tokens` when a program has no token, or one that may not do what it asked |
+| `/settings`, `/settings/<page>` with `profile`, `account`, `notifications`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `actions`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider. The server sends people to `tokens` when a program has no token, or one that may not do what it asked |
 | anything else | not found |
 
 **Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the
@@ -342,12 +342,13 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
 | `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
 | `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500 and in `--text`. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name. A bot has its tag at the end |
-| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer. While a dialog is open: 8 px under the top of the window, and the dialog, the sheet or a phone's palette makes room below them, so that a toast lies on none of it. 5 s, errors 10 s and a ✕, "Close notice", because what is open has a "Close" of its own; at most 3. The same error again takes the place of the first one, unless its action leads somewhere else |
+| `toast` | `info`, `error`; optional action; optional number of a request | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer. While a dialog is open: 8 px under the top of the window, and the dialog, the sheet or a phone's palette makes room below them, so that a toast lies on none of it. 5 s, errors 10 s, and 20 s with a number to pass on; an error has a ✕, "Close notice", because what is open has a "Close" of its own; at most 3. The same error again takes the place of the first one, unless its action leads somewhere else |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron. What is wrong with it takes the place of the second line, in `--danger` and never cut off: the row grows with it |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron. What is wrong with it takes the place of the second line, in `--danger` and never cut off: the row grows with it. Further details can follow below, also never cut off |
 | `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it, and on the right what can be done with it, behind ⋯; what belongs to it below a hairline. Cards stand 16 apart |
+| `request-number` | | the number of a request that went wrong, "Number 7k2m9xqd", `small` in `--text-dim`, with a small copy icon behind it, on a line of its own below what is said, and below the buttons of a message that was not sent. Its tooltip says for whom it is. A press copies it, and it says "Copied" behind it for 2 s; where the browser does not let moot copy, as in `copy-field`. It takes the mouse in 24 px and a finger in 44, and no more room than its line |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -510,6 +511,7 @@ Direct messages        +  new message
   ```
 - **Workspace menu:** the workspaces, then Invite people, People, Browse channels, Settings, Keyboard shortcuts (not on a touch
   screen, nor in the palette there); for a server admin New workspace and Server settings; then "moot 1.4.2" as plain text.
+  When `account.show` says `server_wrong`, a server admin sees a warning by the workspace name and at Server settings, here and in the list of workspaces at `/`. It says "The server needs attention." It is not the dot for another workspace.
   **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`; it ends the sign-in
   for all your workspaces in this browser).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title,
@@ -724,6 +726,7 @@ Workspace
   Invites
   Bots        (admin)
   Webhooks    (admin)
+  Who did what (admin)
   Workspace   (admin)
 ```
 
@@ -731,30 +734,37 @@ Workspace
 |---|---|---|---|
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." Last, "On all my devices": "Turn off on all my devices", which does it at once and says so in a toast. A device that was off or away hears of it the next time that moot opens there: its switch is off then. Not one where you were signed out in between: there they can come back when you sign in again | `push.key`, `push.keep`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
-| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8). Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
-| Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
+| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8), then any sign-in links made by others in the last year, by whom and when. Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
+| Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", or how many calls in the last hour, "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin, Make member (asks, because what it stops does not come back), Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner (asks), and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, what it may do, last used, Revoke), "New token" with Read or Write, ⋯ Edit (Name, Handle, Status, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. Below the cards the group "Deactivated", when there is one: a row for each, with Reactivate. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `user.reactivate`, `webhook.list` | none yet, just made, one that is out |
-| Webhooks | What the two kinds are. "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": all of it whole, in as many lines as it needs, because whose a host is stands at its end. Its name, which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels.", and Name (optional) → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Webhooks | What the two kinds are. "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": all of it whole, in as many lines as it needs, because whose a host is stands at its end. Its name, which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Below each, incoming and outgoing: when one last arrived, how many in the last hour and, if any, how many wait. When one failed: when and why, in `--danger` until one gets through again. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels.", and Name (optional) → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Who did what | Changes to this workspace in the last year, newest first. Filter by handle or id, show older actions. | `workspace.list_actions` | none yet |
 | Workspace | Name, "Save changes"; its address as text; who can delete it, and for a server admin the way there; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯. What only brings something back is a button there too: Restore, Reactivate.
 
-`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Access tokens, People, Invites and, for an admin, Bots, Webhooks and Workspace.
+`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Access tokens, People, Invites and, for an admin, Bots, Webhooks, Who did what and Workspace.
 The arrow leads back to that list, but from Profile to where one pressed "Set a status" or "Edit profile".
 
 A picture that somebody picks, and one that they remove, shows on the page alone until "Save changes", as what they type does. Whoever leaves
 with changes is asked first, whatever way they go: a link, the browser's Back, the palette, signing out. Before it loads another
 page or closes the tab, the browser asks in its own words.
 
-**Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
-(or "‹ Back" when one is in none). Below those two stands "You", with "Access tokens".
+**Server settings**, `/server`. The same page with its own navigation, "Workspaces", "People", "How it is" and "Who did what", and "‹ Back to Harbour Bikes"
+(or "‹ Back" when one is in none). Below those four stands "You", with "Access tokens". The warning on Server settings leads on to the same mark at "How it is".
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last four rows lead to People, How it is, Who did what and Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| How it is | What is wrong now, with a sentence each on what to do, or "All is well." Version, start and connections. "Copy for a bug report" copies only the text of `moot server check`. Disk space, workspaces by id with sizes and times, pushes, webhooks, the login provider and where the settings came from. Then "Last problems", newest first: the last line, how often, first and last time, and request numbers. Filter by the number under an error. Then "Log more for a while" ([log](log.md#3-how-the-server-is)). | `server.check`, `server.list_problems`, `server.set_log` | nothing wrong, warnings, no problems, logging more |
+| Who did what | Changes to the server in the last year, with the same controls as for a workspace. | `server.list_actions` | none yet |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
+
+**Log more for a while.** The current levels and time for slow requests. While a change lasts, the id of the account that made it, until when, and "End now".
+Give a log level for all parts or for some, a time for slow requests, or both. The change lasts 15 minutes unless one gives minutes or hours, up to 24 hours.
+"Log more" never ends a change with a blank form. The page asks for the numbers again after a change, when the time is up, and once a minute while open.
 
 #### Access tokens of the server, `/account/tokens`
 
@@ -780,6 +790,7 @@ minutes ago, as everywhere.
 | Any call answers "not signed in", or the stream closes with `signed out` | the app tries once more after 0.2 s, because a passkey that was used in another tab has just changed the cookie. The same again: `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
 | The workspace is not there for you: a wrong address, you were taken out of it, or it was deleted | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`: when one of yours was deleted it shows the list. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
+| Something went wrong in the server (`internal`, `unavailable`) | below the sentence the number of the request (`request-number`), with which whoever runs the server finds the line in the log ([log](log.md)): in a toast, in a dialog, on a page that could not load, and below "Not sent.". Such a page says "That didn’t work. Try again." and nothing of the connection, for the server did answer. No number with a refusal, which says why, nor with a full disk, nor when no answer came |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
 | The address of a file, opened as a page | signed out: `/login`, and after it the file. Gone, or in a conversation that you are not in: the not-found page with "That file is gone". Never JSON |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again, and for what the server had answered, and does not reload the page. The sidebar is a pane too |
@@ -924,7 +935,7 @@ Messages go out one after the other, so that none overtakes another. When one ge
 | Alt+Up, Alt+Down | previous, next conversation |
 | Alt+Shift+Up, Alt+Shift+Down | previous, next unread one; after the last one comes the first |
 | Mod+/ | keyboard shortcuts |
-| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, and again: back to where you were |
+| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, on its action when it has one, and again: back to where you were |
 | Esc | closes the top layer, and a tooltip along with it; then an edit; then the pane; then marks the conversation read and goes to the newest message |
 | Enter, Shift+Enter | send, new line |
 | Mod+B, Mod+I | bold, italic |
@@ -972,7 +983,7 @@ archive, access token, incoming webhook, outgoing webhook.
 |---|---|
 | **Buttons** | Sign in with a passkey · Make a passkey · Sign in with {Harbour ID} · Connect · Disconnect · Go to {Harbour ID} · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
 | Setup title, line | Set up moot · Name your first workspace and make your account. The address can’t be changed later. |
-| Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
+| Setup, no token | Open the setup link · Run `moot setup-link` on the server. It prints the link. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
 | Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. · With a login provider: With a passkey you sign in with your finger, your face or a PIN. There is no password. |
@@ -1019,7 +1030,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
-| Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link` |
+| Server health | How it is · All is well. · Copy for a bug report · Last problems · Warnings and errors since moot started. Look up the number shown under an error. · Request number · Filter · No problems yet. · No problem with this number. · Show older problems |
+| Log more for a while | With http=debug the log says what is asked and when, and not by whom. No level shows what people write. · You can only add to what the settings log. A restart ends the change. · Log level · Count a request as slow after · How long · Log more · Changed by account {1} until {2 March, 09:20}. · End now |
+| Not set up | This server isn’t set up yet · Run `moot setup-link` on the server, and open the link it prints. |
 | Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
@@ -1114,6 +1127,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. (on the command line: Add --sure when you mean it.) · (in a terminal) {Delete a message for everyone}? · In {Harbour Bikes}. · Go on? [y/N] · Nothing happened. |
 | Tokens none | No tokens yet · A token lets the command line, a script or an agent act as you. (With tokens, above them, and: For {Harbour Bikes} only.) |
 | Token never used | Not used yet |
+| Token that a program works with (in the place of Last used today) | {1,240} calls in the last hour (one: 1 call) |
 | Tokens of a workspace, at the end | To look after your account and the server from the command line, make an access token of the server. (the last five words are a link) |
 | Tokens of the server | Access tokens of the server (in the navigation: Access tokens) · A token lets the command line or an agent act as you at the server. It opens no workspace. |
 | New token of the server | as a new token, and: It opens no workspace. (in the place of For {Harbour Bikes} only.) · Read: Look at your account, your passkeys and where you are signed in · Write: Also change your handle, and name your passkeys · Manage: Do everything that you may do. For the big things it still asks you (for a server admin: Do everything that you may do, also with workspaces and people. For the big things it still asks you) · On the command line, run this and paste the token: `moot login {https://chat.example.com}` · For an agent, the MCP address: `{https://chat.example.com}/mcp` |
@@ -1151,6 +1165,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · What you hear about, and on which device · For the command line, a script or an agent · Who is in {Harbour Bikes} · Links that let people in · Accounts for programs · Other tools post here, or get moot’s events · {Harbour Bikes} |
 | People in settings | Invite people · Message · Make owner · Make admin · Make member · With a new role, their Manage tokens can only write. (in the menu, below the roles) · Deactivate · Make {Priya Nair} a member? · They no longer run {Harbour Bikes}. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. · Make {Priya Nair} an owner? · An owner can do everything you can, also change your role or deactivate you. · Deactivated · Whoever comes back is a member. (below it) · Reactivate |
 | Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. (below it) Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. (below it) If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People. (from "Open invite links" on it is the server that says it, as to a program) |
+| Webhook delivery | Nothing has arrived yet · Last arrived {12 March, 14:29} · {1,240} in the last hour · {34} waiting · Last failed {12 March, 14:28}. The receiver took too long to answer. (or the reason for the failure, never what the receiver answered) |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} (in more than one workspace: {Tom} in #{website} · {Harbour Bikes}) |
 | Saved | Saved. |
@@ -1158,6 +1173,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Text and code of a message | Copy text · Copied. · Copy code (the button on a code block) |
 | Message actions, for screen readers | More about your message · More about {Tom Becker}’s message · More about {Tom Becker} (in the list of people) · Edit message (the box) · Deleted message, {9:20 AM} |
 | Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
+| Number of a request | Number {7k2m9xqd} · Copied (behind it, after a press) · Copy this for the person who runs the server (tooltip) |
 
 ## 9. Identity
 
@@ -1211,7 +1227,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
 | `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
 | `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
-| `signin/named` | the same at `https://chat.example.com`, where the command has the address in it | M2.5 |
+| `signin/not-set-up` | `/login` on a server that nobody has set up | M5.3 |
+| `signin/named` | the same as `signin/empty` at `https://chat.example.com`, where the command has the address in it | M2.5 |
 | `signin/limited` | press Sign in, `auth.start` answers 429 | M1 |
 | `signin/failed` | press Sign in, the authenticator refuses | M2.5 |
 | `signin/unknown` | sign in with a passkey that the server does not have | M2.5 |
@@ -1243,6 +1260,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `home/failed` | `client.boot` answers 500 | M1 |
 | `home/first-day` | `/` on an empty server just after setup | M1 |
 | `home/workspace-menu` | press the workspace name; from M2.5 with two workspaces, one with something new | M0 |
+| `home/server-warning` | the workspace menu when the server needs attention | M5.3 |
 | `home/workspace-menu-member` | the same as Priya, who has one and is no server admin | M2.5 |
 | `workspace-new/empty` | New workspace | M2.5 |
 | `workspace-new/taken` | name `Harbour Bikes`, Create workspace | M2.5 |
@@ -1262,6 +1280,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/archived-member` | the same as Priya | M1 |
 | `conversation/loading` | `#general`, `message.list` held back | M1 |
 | `conversation/failed` | `message.list` answers 500 | M1 |
+| `conversation/failed-number` | the same, and the answer has a number | M5.3 |
 | `conversation/failed-unsent` | the same, and a message that was not sent | M1 |
 | `conversation/hover` | the mouse on a message of Tom (desktop only) | M1 |
 | `conversation/hover-joined` | the mouse on a joined message: its time shows (desktop only) | M1 |
@@ -1271,6 +1290,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/delete` | your own message, Delete | M1 |
 | `conversation/sending` | send with `message.send` held back | M1 |
 | `conversation/not-sent` | send with `message.send` answering 500 | M1 |
+| `conversation/not-sent-number` | the same, and the answer has a number | M5.3 |
 | `conversation/channel-menu` | ⋯ in the header | M1 |
 | `conversation/reconnecting` | server stopped, 4 s | M1 |
 | `conversation/unreachable` | server stopped, 31 s | M1 |
@@ -1358,6 +1378,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `palette/none` | `zzz` | M1 |
 | `palette/opening` | a person without a conversation, `dm.open` on its way | M2 |
 | `palette/failed` | the same, refused: the toast above it | M2 |
+| `palette/failed-number` | the same, and the answer has a number | M5.3 |
 | `shortcuts/default` | Mod+/ | M1 |
 | `settings/account` | `/settings/account`, with two passkeys, one of another host name, and three sessions besides this one | M2.5 |
 | `settings/account-taken` | handle `tom`, Save | M2.5 |
@@ -1392,6 +1413,12 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `server/workspace-menu` | ⋯ on Canal Rowing Club | M5 |
 | `server/workspace-delete` | then Delete | M5 |
 | `server/workspaces-deleted` | `/server/workspaces`, Canal Rowing Club was deleted | M5 |
+| `server/actions` | `/server/actions`, a long list | M5.3 |
+| `server/actions-empty` | nothing in the last year | M5.3 |
+| `server/health` | `/server/health`, all is well now, two slow requests earlier | M5.3 |
+| `server/health-wrong` | the disk is nearly full | M5.3 |
+| `server/health-empty` | no workspaces and no problems | M5.3 |
+| `server/health-log` | the end of the page, while logging more | M5.3 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |
@@ -1416,6 +1443,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/invites-empty` | the same on a server just set up | M1 |
 | `settings/workspace` | `/settings/workspace` | M1 |
 | `settings/tokens` | `/settings/tokens`, one of each kind | M5 |
+| `settings/tokens-busy` | the same, one of them had 1,240 calls in the last hour | M5.3 |
 | `settings/tokens-empty` | the same as Priya | M5 |
 | `settings/token-new` | New token | M5 |
 | `settings/token-new-manage` | then Manage | M5 |
@@ -1429,7 +1457,10 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/bots-empty` | on a server just set up | M5 |
 | `settings/bot-new` | New bot | M5 |
 | `settings/bot-created` | then a name, Create | M5 |
-| `settings/webhooks` | `/settings/webhooks` | M5 |
+| `settings/actions` | `/settings/actions`, a long list | M5.3 |
+| `settings/actions-empty` | no actions yet | M5.3 |
+| `settings/account-links` | sign-in links made by other people in the last year, with who and when | M5.3 |
+| `settings/webhooks` | `/settings/webhooks`: one that works, one that fails, one not yet used and a very busy one | M5 |
 | `settings/webhooks-stopped` | the same, made by somebody who is no admin any more | M5 |
 | `settings/webhooks-empty` | on a server just set up | M5 |
 | `settings/webhook-incoming` | New incoming webhook | M5 |

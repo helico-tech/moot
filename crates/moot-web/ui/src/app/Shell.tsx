@@ -21,8 +21,7 @@ import { type End, isAdmin, SignOutContext, type Start, toLogin, useBoot, useSta
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
 import { type Ask, useChannelForm, useInvite, useNewMessage, useNewWorkspace } from "./later";
-import { NoWorkspace } from "./Entrance";
-import { NotFound } from "./NotFound";
+import { NotFound, NoWorkspace } from "./NotFound";
 import { Page } from "./Page";
 import { usePageFocus } from "./pageFocus";
 import { Pane } from "./Pane";
@@ -140,7 +139,7 @@ export function Booted() {
   const { boot, failed, end, again } = useOutletContext<Start>();
   if (end) return <ToLogin why={end} />;
   if (boot) return <Outlet context={boot} />;
-  return failed ? <Page><CantBoot again={again} /></Page> : <ConversationFrame />;
+  return failed ? <Page><CantBoot why={failed} again={again} /></Page> : <ConversationFrame />;
 }
 
 /** Around the pages for admins. For everyone else they are not there, and they go at once when somebody stops being one. */

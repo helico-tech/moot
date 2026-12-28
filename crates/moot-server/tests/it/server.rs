@@ -227,7 +227,7 @@ impl Workspace {
         let me = server.accounts.read(move |tx| Ok((store::account(tx, account.0)?, account.1)));
         let (one, uid) = me.await.unwrap();
         let owner = moot_server::folder::Owner::of(&one, uid);
-        let app = server.make(owner, name.into(), address.into(), |_| Ok(())).await.unwrap();
+        let app = server.make(owner, name.into(), address.into(), |_| Ok(None)).await.unwrap();
         // The tests count from 1.
         app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM events")?)).await.unwrap();
         let general = app.store.read(|tx| Ok(store::workspace(tx)?.general_channel_id)).await.unwrap();
@@ -357,6 +357,7 @@ async fn run(
     let mut settings = Settings {
         clock,
         limits: o.limits,
+        asset: |path| (path == "/assets/index-example1.js").then_some("/assets/index-example1.js"),
         times: o.times,
         any_push_service: !o.real_pushes,
         url: o.url.clone(),
@@ -374,6 +375,7 @@ async fn run(
         true => demo::server(settings).await.unwrap(),
         false => Server::open(dir.path(), settings).await.unwrap(),
     };
+    server.check_health().await;
     let (stop, stopped) = oneshot::channel();
     let listener = From { tcp: listener, from: o.from };
     let serve = http::serve(listener, server.clone(), http::router(server.clone()), async {
@@ -412,6 +414,30 @@ pub fn sure(id: &str, mut input: Value) -> Value {
         input["sure"] = json!(true);
     }
     input
+}
+
+/// The same with one number in place of that of each request, so that two answers can be compared. It checks that they are numbers.
+pub fn numberless(text: &str) -> String {
+    let mut parts = text.split("\"request");
+    let mut whole = parts.next().unwrap().to_string();
+    for part in parts {
+        whole += "\"request";
+        // With a `\` before each `"`, where the answer stands as a text in another one.
+        let start = part.find(|sign: char| !"\\\":".contains(sign)).unwrap();
+        if !part[..start].contains(':') {
+            whole += part;
+            continue;
+        }
+        let number = part.get(start..start + 8).and_then(moot_api::Number::read);
+        assert!(number.is_some(), "no number: {part}");
+        whole += &format!("{}7k2m9xqd{}", &part[..start], &part[start + 8..]);
+    }
+    whole
+}
+
+/// The same for what has been read already.
+pub fn without_number(value: Value) -> Value {
+    serde_json::from_str(&numberless(&value.to_string())).unwrap()
 }
 
 /// Whether an operation may answer this: its row names the code with `!`, or it follows from the rest of the row. Two codes that follow can
@@ -618,8 +644,10 @@ impl Client {
         let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let status = res.status().as_u16();
         let wait = res.headers().get("retry-after").map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
+        let number = res.headers()["x-request-id"].to_str().unwrap().to_string();
         let body: Value = res.json().await.unwrap();
         assert_ne!(status, 200, "{id}: {body}");
+        assert_eq!(body["error"]["request"], number, "{id}: {body}");
         let retry_after = body["error"]["retry_after"].as_u64();
         assert_eq!((wait, retry_after.is_some()), (retry_after, status == 429), "{id}: {body}");
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
@@ -646,7 +674,7 @@ impl Client {
         );
         assert!(error["open_url"].as_str().is_some_and(|url| url.contains("/account/allow#")), "{id}: {error}");
         assert!(error["question"].is_string() && error["expires_at"].is_i64(), "{id}: {error}");
-        error
+        without_number(error)
     }
 
     /// Calls an operation that destroys something without saying that it is sure. It must ask first: this is what it would hit.
@@ -736,7 +764,9 @@ impl Client {
         let mut request =
             format!("ws://{}/{}/api/v1/events{query}", self.addr, self.address).into_client_request().unwrap();
         request.headers_mut().extend(self.headers.clone());
-        Events { socket: connect_async(request).await.unwrap().0, reader: self.clone() }
+        let (socket, response) = connect_async(request).await.unwrap();
+        let number = response.headers()["x-request-id"].to_str().unwrap().to_string();
+        Events { socket, reader: self.clone(), number }
     }
 
     /// The first owner of the same workspace, signed in anew.
@@ -755,6 +785,8 @@ impl Client {
 /// The real WebSocket. It answers the server's pings while a test reads from it, and only then.
 pub struct Events {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    /// Of the request that opened the stream.
+    pub number: String,
     /// Whose it is.
     reader: Client,
 }

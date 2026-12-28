@@ -1,6 +1,7 @@
 //! The budgets of docs/design/testing.md, section 10, that need no browser, on the release binary: `just speed`. All rows are
 //! measured before any can fail, so the table is always whole. Times are for an Apple silicon laptop.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // clippy.toml covers `#[test]` functions, not their helpers
+#![allow(clippy::disallowed_macros)] // It prints a table.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -42,7 +43,7 @@ impl Server {
         for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("MOOT_")) {
             serve.env_remove(name);
         }
-        serve.args(["serve", "--addr", "127.0.0.1:0"]).args(args);
+        serve.args(["serve", "--addr", "127.0.0.1:0", "--metrics", "127.0.0.1:0"]).args(args);
         let mut child = serve.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -138,7 +139,7 @@ async fn fill(data: &Path) -> Vec<String> {
         store::account(tx, 1)
     });
     let owner = Owner::of(&accounts.await.unwrap(), uid(0));
-    let app = server.make(owner, "Large".into(), "large".into(), |_| Ok(())).await.unwrap();
+    let app = server.make(owner, "Large".into(), "large".into(), |_| Ok(None)).await.unwrap();
     let filled = app.store.write(move |tx, _| {
         let mut people = Vec::new();
         for (i, hash) in hashes.iter().enumerate() {
@@ -254,7 +255,8 @@ async fn the_budgets_hold() {
     let mut rows: Vec<(&str, f64, f64, &str)> = Vec::new();
 
     {
-        let demo = Server::start(&["--demo"]);
+        let home = tempfile::tempdir().unwrap();
+        let demo = Server::start(&["--demo", "--data", home.path().to_str().unwrap()]);
         let sign_in = json!({"handle": "mia"});
         let request = reqwest::Client::new().post(format!("{}/api/v1/auth.demo", demo.1)).json(&sign_in);
         let res = request.header("sec-fetch-site", "same-origin").send().await.unwrap();

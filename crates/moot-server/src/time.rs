@@ -5,7 +5,8 @@ use moot_api::{ApiError, Time, When};
 
 use crate::ops::invalid;
 
-const DAY: i64 = 86_400_000;
+/// In milliseconds.
+pub(crate) const DAY: i64 = 86_400_000;
 
 /// The days from 1970-01-01 to a date, and back: Howard Hinnant's civil calendar.
 fn days(y: i64, m: i64, d: i64) -> i64 {
@@ -15,7 +16,7 @@ fn days(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-fn civil(days: i64) -> (i64, i64, i64) {
+pub(crate) fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;

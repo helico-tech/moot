@@ -11,9 +11,9 @@ How moot is built, released, installed and shown to the world. It expands
 
 ## 1. Versions
 
-| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.5 | M6 |
-|---|---|---|---|---|---|---|---|---|---|
-| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.9.0 | 1.0.0 |
+| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.3 | M5.5 | M6 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.8.0 | 0.9.0 | 1.0.0 |
 
 - Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
   release with something new raises the middle number.
@@ -145,9 +145,10 @@ speed: _npm _browser
     cargo build --release --locked -p moot
     MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} node scripts/speed.mjs
 
-# Rewrite docs/openapi.json, docs/api-examples.json and schema.gen.ts
+# Rewrite docs/openapi.json, docs/api-examples.json, the block in docs/design/settings.md and schema.gen.ts
 gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
+    UPDATE_SETTINGS=1 cargo test --quiet -p moot-server --lib the_page_is_current
     UPDATE_EXAMPLES=1 cargo test --quiet -p moot --bin moot every_example_works
     cd {{ui}} && npm run gen
 
@@ -275,6 +276,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
+      - run: sudo deploy/systemd/smoke.sh target/debug/moot   # the one that the tests ran
 
   web:
     runs-on: ubuntu-latest
@@ -614,8 +616,9 @@ class Moot < Formula
   service do
     run [opt_bin/"moot", "serve"]
     keep_alive true
-    log_path var/"log/moot.log"
-    error_log_path var/"log/moot.log"
+    environment_variables MOOT_LOG_FILE: "#{var}/log/moot/moot.log"
+    log_path var/"log/moot.out.log"
+    error_log_path var/"log/moot.out.log"
   end
 
   test do
@@ -643,9 +646,11 @@ How it works:
   folder. So both lockfiles are committed, no `build.rs` downloads anything, and nothing is read from
   outside the source tree. `std_cargo_args` adds `--locked` and `--offline`.
 - Rust and Node are needed to build only. `brew autoremove` may remove them afterwards.
-- `brew services start` starts moot now and at each sign-in to the Mac, and starts it again if it stops. It listens
+- `brew services run moot` runs moot now, not at each sign-in to the Mac. launchd starts it again if it stops. It listens
   on `127.0.0.1:8484`. It keeps its data where `moot serve` by hand does, `~/Library/Application Support/moot`, so
   `moot setup-link` and `moot backup` find it without `--data`.
+- The service sets `MOOT_LOG_FILE`. It beats `log_file` in `config.toml`, and moot says so at the start. A terminal does not see that
+  variable, so give `moot logs` the file by name. launchd catches stdout and stderr in `moot.out.log`, including the reason a start failed.
 - The last two lines of the test fit 0.3.0 and 0.4.0: a page at `127.0.0.1` goes to `localhost` from 0.4.0 on, and `moot.db` is
   then no longer at the top. So the tap gets them before the release of 0.4.0 (M2.5-08), as a commit of its own, and the release
   script goes on changing two lines only.
@@ -658,10 +663,13 @@ How it works:
 |---|---|
 | `moot --version` | prints `moot 0.2.0` |
 | `moot serve` | makes the data folder when it is missing, with mode 0700, and its files with 0600. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
-| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is) and, before setup, `Set up moot: http://…/setup#<token>`; flushed at once, because stdout is a file here. The rest of the log goes to stderr |
-| The setup link | starts with `MOOT_URL`; without it with `http://localhost:` and the port |
-| stderr of `serve` | says so when others will need HTTPS, when the passkeys are of another host name than `MOOT_URL`, and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
+| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is), flushed at once, because stdout is a file here. In a terminal also `Set up moot: http://…/setup#<token>` before setup: anywhere else that would be a link in a log. With `log_format = "json"` stdout stays empty where nobody looks |
+| The file | without `--config`, `--data` and `MOOT_CONFIG`: `~/.config/moot/config.toml`, else `/etc/moot/config.toml` ([settings.md](settings.md#3-the-order)). What the image and the unit set beats it |
+| A wrong setting | `serve` ends with exit code 2 before it opens anything, and says all that is wrong |
+| `setup-link` | the link starts with `url`; without it with `http://localhost:` and the port |
+| [The log](log.md) of `serve` | stderr unless a file is set. In a terminal with a file, both. Its first line names the file with the settings and the data folder. It says so when others will need HTTPS, when the passkeys are of another host name than `url`, when something [looks wrong with the settings](settings.md#4-moot-config), and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
+| `GET /healthz/full` | 200 and `ok`, or 503 and `not well` if the disk is full or a database cannot be written. Use for alerts, never to restart moot: people can still read. |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
 | `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url`, their variables and a `.moot` like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
@@ -673,7 +681,7 @@ Install and start, the first time. The tap is private, so git must be signed in 
 ```sh
 brew tap helico-tech/tap https://github.com/helico-tech/homebrew-tap.git
 brew install helico-tech/tap/moot
-brew services start moot
+brew services run moot
 moot setup-link                       # open the link it prints
 ```
 
@@ -685,32 +693,44 @@ Upgrade, at any milestone:
 ```sh
 brew update
 brew upgrade helico-tech/tap/moot
-brew services restart moot
+brew services stop moot && brew services run moot
 ```
 
 | To | Type |
 |---|---|
 | See if it runs | `brew services info moot` |
-| Read the log | `tail -f "$(brew --prefix)/var/log/moot.log"` |
+| Read the log | `moot logs -f --file "$(brew --prefix)/var/log/moot/moot.log"` |
+| When moot does not start, look here | `tail "$(brew --prefix)/var/log/moot.out.log"`. launchd tries again every 10 seconds, so the reason is there many times |
+| See the settings | `moot config` |
 | Stop it | `brew services stop moot` |
 | Look at the demo | `moot serve --demo --addr 127.0.0.1:8585` |
 | Test the install | `brew test helico-tech/tap/moot` |
 | Build what is on `main` | `brew uninstall moot && brew install --HEAD helico-tech/tap/moot` |
 
-Settings for the service go in `~/.homebrew/services/moot.env` (in
-`$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is set), one `NAME=value` a line. The
-file must not be writable by others. Then `brew services restart moot`. The first time after that, everybody needs a passkey for
-the new name: `moot sign-in-link --url https://chat.example.com <your handle>` first ([below](#when-the-address-changes)). Only the
-service reads this file, so a command in a terminal needs `--url`, `moot setup-link` too: else the link, and the passkey made
-there, are for `localhost`.
+The settings are in `~/.config/moot/config.toml` ([where the file is](settings.md#3-the-order), [all of them](settings.md#2-the-table)). The service
+and the commands in a terminal both read it, so `moot setup-link` and `moot sign-in-link` make links to the right address by themselves:
+
+```toml
+url = "https://chat.example.com"
+```
+
+After a change, a line that leaves alone what runs when something in the file is wrong:
 
 ```sh
-MOOT_URL=https://chat.example.com
+moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot
 ```
+
+After another `url` everybody needs a passkey for the new name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
+
+The other way are variables, in `~/.homebrew/services/moot.env` (in `$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is
+set), one `NAME=value` a line, such as `MOOT_URL=https://chat.example.com`. That file must not be writable by others. Whoever has one can keep it. A variable beats
+the line in `config.toml`, and moot says so at the start. Only the service reads that file, so with it a command in a
+terminal needs `--url`: else the link, and the passkey made there, are for `localhost`.
 
 ### Updating the tap
 
-Step 9 of the release does this. By hand it is the same:
+**Before releasing 0.8.0**, put the `service do` block above in the tap's `Formula/moot.rb` in a separate commit. Step 9 of the
+release changes only `tag` and `revision`. By hand it is the same:
 
 ```sh
 rm -rf target/homebrew-tap
@@ -723,7 +743,7 @@ git commit -am "Update moot to $version" && git push origin main
 ```
 
 `$commit` is `git rev-parse "v$version^{commit}"`: the commit, not the tag object. When a release needs
-another change to the formula (a build dependency, a path), make it in the tap in the same commit.
+another change to the formula (a build dependency, a path), make it in the tap before that step.
 
 ### A private tap, and other people
 
@@ -897,7 +917,7 @@ VOLUME /data
 USER 10001:10001
 EXPOSE 8484
 # No curl in the image: bash can open a socket itself.
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=1h --start-interval=1s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8484 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
 ENTRYPOINT ["/usr/local/bin/moot"]
 CMD ["serve"]
@@ -931,26 +951,31 @@ rust-toolchain.toml
 | User 10001, `/data` with mode 0700 | the server never runs as root. A folder of the host mounted on `/data` must belong to 10001 |
 | `/data` is the only place it writes | so `--read-only --tmpfs /tmp` works, and the smoke test runs it that way |
 
-Try it: `docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open the
-setup link that it prints.
+Try it: `docker run --rm --name moot --log-driver json-file --log-opt max-size=10m --log-opt max-file=5 -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open
+the link of `docker exec moot moot setup-link` in another terminal.
 
 `deploy/docker/smoke.sh`, used by both workflows:
 
 ```bash
 #!/usr/bin/env bash
-# Starts an image the strict way (read-only, one volume) and checks that it works and keeps its data.
+# Starts an image the strict way (read-only, one volume) and checks that it works, keeps its data and reads its file. On Linux:
+# elsewhere a file that is mounted has another owner than it has on the machine.
 #   deploy/docker/smoke.sh moot:ci
 set -euo pipefail
 image="$1"
 name="moot-smoke-$$"
+work="$(mktemp -d)"
 cleanup() {
   status=$?
   [ "$status" -eq 0 ] || docker logs "$name" || true
   docker rm --force "$name" > /dev/null 2>&1 || true
   docker volume rm "$name" > /dev/null 2>&1 || true
+  rm -rf "$work"
 }
 trap cleanup EXIT
 
+fail() { echo "smoke: $*" >&2; exit 1; }
+strict=(--read-only --tmpfs /tmp --volume "$name:/data")
 wait_healthy() {
   for _ in $(seq 1 60); do
     [ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" = healthy ] && return 0
@@ -959,19 +984,80 @@ wait_healthy() {
   echo "not healthy after 60 seconds" >&2
   return 1
 }
+# In the place of the one before, with the same data. The arguments: options of docker, the image, and what it runs.
+start() {
+  docker rm --force "$name" > /dev/null 2>&1 || true
+  docker run --detach --name "$name" "${strict[@]}" --publish 127.0.0.1::8484 "$@"
+  wait_healthy
+  url="http://localhost:$(docker port "$name" 8484/tcp | head -1 | sed 's/.*://')"   # a page at 127.0.0.1 goes to localhost
+}
+# It must end by itself with exit code 2, and this line.
+refuses() {
+  local line="$1" said status=0
+  shift
+  said="$(docker run --rm "${strict[@]}" "$@" 2>&1)" || status=$?
+  [ "$status" -eq 2 ] || fail "exit code $status: $said"
+  grep --quiet --fixed-strings "$line" <<< "$said" || fail "$said"
+}
+# What it says of itself. Asked at an address that is not its own, it names its own.
+says() {
+  local info
+  info="$(curl --fail --silent --show-error -H 'Host: other.example' -H 'content-type: application/json' -d '{}' "$url/api/v1/server.info")"
+  grep --quiet --fixed-strings "$1" <<< "$info" || fail "$info does not say $1"
+}
+logs() { docker logs "$name" 2>&1 | grep --fixed-strings "$1" || fail "the log does not say: $1"; }
 
-docker run --detach --name "$name" --read-only --tmpfs /tmp --volume "$name:/data" \
-  --publish 127.0.0.1::8484 "$image"
-wait_healthy
-url="http://localhost:$(docker port "$name" 8484/tcp | head -1 | sed 's/.*://')"   # a page at 127.0.0.1 goes to localhost
+# ---- As it is
+start "$image"
 page="$(curl --fail --silent --show-error "$url/")"
 grep --quiet '<div id="root">' <<< "$page"   # the web app is inside
 curl --fail --silent --show-error -H 'content-type: application/json' -d '{}' "$url/api/v1/server.info"
 docker exec "$name" moot --version
-docker exec "$name" test -f /data/server.db   # moot.db before 0.4.0
+docker exec "$name" test -f /data/server.db
+logs ", data in /data"
 
 docker restart --time 30 "$name" > /dev/null   # and it starts on its own data
 wait_healthy
+
+# ---- With a file that has only the address in it: the data stays where it is, and a command there knows both
+echo 'url = "https://chat.example.com"' > "$work/config.toml"
+chmod 644 "$work/config.toml"
+start --volume "$work/config.toml:/etc/moot/config.toml:ro" "$image"
+says '"open_url":"https://chat.example.com"'
+logs "settings in /etc/moot/config.toml, data in /data"
+settings="$(docker exec "$name" moot config)"
+grep --quiet '^url = "https://chat.example.com" *# line 1$' <<< "$settings" || fail "$settings"
+grep --quiet '^data = "/data" *# MOOT_DATA$' <<< "$settings" || fail "$settings"
+link="$(docker exec "$name" moot setup-link)"
+[[ "$link" = https://chat.example.com/setup#* ]] || fail "no setup link: $link"
+# The same file by its name.
+start --volume "$work/config.toml:/config/moot.toml:ro" "$image" serve --config /config/moot.toml
+says '"open_url":"https://chat.example.com"'
+logs "settings in /config/moot.toml, data in /data"
+docker rm --force "$name" > /dev/null
+
+# ---- With a wrong one
+echo 'ur1 = "https://chat.example.com"' > "$work/wrong.toml"
+chmod 644 "$work/wrong.toml"
+refuses '/etc/moot/config.toml, line 1: "ur1" is no setting. Did you mean url?' \
+  --volume "$work/wrong.toml:/etc/moot/config.toml:ro" "$image"
+
+# ---- With a secret, which compose mounts as it is on the machine
+cat >> "$work/config.toml" << 'EOF'
+oidc_issuer = "https://id.example.com"
+oidc_client_id = "moot"
+oidc_client_secret_file = "/run/secrets/oidc-secret"
+oidc_name = "Harbour ID"
+EOF
+echo not-a-real-secret > "$work/oidc-secret"
+chmod 600 "$work/oidc-secret"
+secret=(--volume "$work/config.toml:/etc/moot/config.toml:ro" --volume "$work/oidc-secret:/run/secrets/oidc-secret:ro")
+refuses "moot cannot read /run/secrets/oidc-secret. It runs as the user moot (10001). Give the file to that user." \
+  "${secret[@]}" "$image"
+docker run --rm --user 0 --entrypoint sh --volume "$work:/w" "$image" -c 'chown 10001 /w/oidc-secret && chmod 400 /w/oidc-secret'
+start "${secret[@]}" "$image"
+says '"provider":"Harbour ID"'
+
 echo "smoke test passed: $image"
 ```
 
@@ -995,9 +1081,19 @@ services:
       MOOT_URL: https://${MOOT_HOST:?put MOOT_HOST=<the name people open> in .env}
     volumes:
       - moot-data:/data
+      # Other settings: make config.toml beside this file first, and then take the # away.
+      # - ./config.toml:/etc/moot/config.toml:ro
+    # The secret of a login provider. In config.toml: oidc_client_secret_file = "/run/secrets/oidc-secret". moot is the user 10001,
+    # and the file must be readable for it: sudo chown 10001 oidc-secret && sudo chmod 400 oidc-secret
+    # secrets: [oidc-secret]
     read_only: true
     tmpfs: [/tmp]
     stop_grace_period: 30s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
 
   caddy:
@@ -1009,15 +1105,31 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - caddy-data:/data   # the certificate
+    logging: *logging
     restart: unless-stopped
 
 volumes:
   moot-data:
   caddy-data:
+
+# secrets:
+#   oidc-secret:
+#     file: ./oidc-secret
 ```
 
 Caddy passes `Host` and WebSockets through, has no upload limit and needs no Caddyfile here. moot has no
 published port of its own: only Caddy reaches it. Add `/deploy/compose/.env` to `.gitignore`.
+
+**The settings** are in `/etc/moot/config.toml` in the container ([where the file is](settings.md#3-the-order), [all of them](settings.md#2-the-table)).
+Without compose: `-v "$PWD/config.toml:/etc/moot/config.toml:ro"` at `docker run`. It is the same moot with the same data, because the image sets `MOOT_DATA`
+and `MOOT_ADDR`, and a variable beats the file: so `data` and `addr` in it do nothing. The other way are variables, under `environment`. In the
+compose file `MOOT_URL` is one, made of the name that Caddy needs too.
+
+- After a change: `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot`. The first half tries the file in a
+  container of its own, so a wrong one leaves alone what runs.
+- `docker compose exec moot moot config` shows what counts, and `docker compose logs moot` why moot does not start. A file that is not there when the
+  container is made becomes a folder: moot says so.
+- [The secret](settings.md#5-secrets) keeps the owner that it has on the machine, and so do its rights. That is what the `chown` is for.
 
 The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI it is `/usr/local/bin/moot` in the image
 (`docker create`, then `docker cp`), on a Mac the installed Homebrew one, and `MOOT_LAST_BIN` names another
@@ -1031,7 +1143,7 @@ Where it can run, and what each place needs, is in [hosting.md](hosting.md). Thi
 
 | Installed with | Data | Log |
 |---|---|---|
-| Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot.log` (not rotated) |
+| Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot/moot.log` |
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 | `moot.service` (0.5.0) | `/var/lib/moot` | `journalctl -u moot` |
@@ -1043,6 +1155,101 @@ passkeys, messages, the push keys. Never copy a database alone from a running se
 folder is which workspace, the server's settings and `moot backup` say; `sqlite3 server.db 'SELECT id, address FROM workspaces'`
 does too.
 The folder must be on a local disk, not on a network share or in a synced folder.
+
+### Find a line in the log
+
+When somebody gives you the number under an error, look for it on the machine that runs moot:
+
+| Where | Find the number |
+|---|---|
+| A project | `moot logs 7k2m9xqd` |
+| Homebrew | `moot logs --file "$(brew --prefix)/var/log/moot/moot.log" 7k2m9xqd` |
+| systemd | `journalctl -u moot -o cat \| grep 7k2m9xqd` |
+| Docker Compose | `docker compose logs --no-log-prefix moot \| grep 7k2m9xqd` |
+| `docker run --name moot` | `docker logs moot 2>&1 \| grep 7k2m9xqd` |
+| Kubernetes (from 0.9.0) | `kubectl logs moot-0 \| grep 7k2m9xqd`. After a restart try again with `--previous`. Each shows only the newest file, usually 10 MB at most |
+
+By hand, `moot serve` writes to the terminal. With `log_file` in `config.toml`, `moot logs` reads that file and the older ones.
+In a project the file is always `.moot/moot.log`. With Homebrew, [the service](#5-homebrew) sets the file. In all three cases
+moot keeps up to five files, 50 MB together unless you set `log_size`. It begins a new one at a fifth of that size or a new month,
+and removes files last written more than 60 days ago.
+
+**Docker's default log can grow without limit.** With `docker run` add `--log-driver json-file --log-opt max-size=10m --log-opt max-file=5`.
+[The compose file](#7-docker) does the same for moot and Caddy. With systemd, Kubernetes and Cloudflare, choose how long to keep logs
+in the journal, the kubelet or Cloudflare, respectively.
+
+`moot logs --level warn --since 2h` shows recent warnings and errors. It reads text and JSON, also from a pipe with `--file -`.
+[More examples](log.md#moot-logs) and [what to do about each line](log.md#11-the-events).
+
+### The settings
+
+They are in one file, `config.toml`. The commands beside the server, such as `moot sign-in-link`, read it too.
+
+```toml
+url = "https://chat.example.com"
+max_upload = "100MB"
+```
+
+| Installed with | The file | After a change |
+|---|---|---|
+| Homebrew | `~/.config/moot/config.toml` | `moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot` |
+| Docker | `/etc/moot/config.toml` in the container, mounted | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
+| By hand | `~/.config/moot/config.toml` | start it again |
+| `moot.service` | `/etc/moot/config.toml` | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
+| `moot init` in a project | `.moot/config.toml` | `moot stop`, then `moot start` |
+
+**With `moot.service` it needs one line more: `data = "/var/lib/moot"`.** The unit tells that only to the service. Without the line
+`moot setup-link` and `moot sign-in-link`, as root, look in root's home folder and find no moot. Do not type `--data` in its place: then moot
+reads no file, and the link is for `localhost`.
+
+[Which file counts](settings.md#3-the-order) and [all that can be in it](settings.md#2-the-table). The first half of each line says what is
+wrong in the file, and then nothing is restarted. At the start the log has a line that names the file: `server.starting` with "settings in …, data in …".
+The lines after it, `server.setting`, say what looks wrong with the settings: a variable that beats a line, a name with a typing mistake, a secret that
+others can read.
+
+**The other way are variables:** `MOOT_URL` for `url`, `MOOT_MAX_UPLOAD` for `max_upload`. They stand in `~/.homebrew/services/moot.env`,
+in `/etc/moot.env`, or under `environment` in the compose file. A variable beats the file. Nobody who has them needs to move.
+
+### Prometheus
+
+By default moot opens no port for metrics. If Prometheus runs on the same machine, add `metrics = "127.0.0.1:9464"`
+to `config.toml` and [restart moot](#the-settings). Check `curl http://127.0.0.1:9464/metrics`.
+In a container use `metrics = "0.0.0.0:9464"` and let Prometheus reach `moot:9464` on the private network.
+**Do not publish this port to the world.** Anyone who can reach it can read it, without signing in.
+
+Add the job and the rule file to `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: moot
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["127.0.0.1:9464"]
+rule_files: ["moot.rules.yml"]
+```
+
+In `moot.rules.yml`, four alerts to start with:
+
+```yaml
+groups:
+  - name: moot
+    rules:
+      - alert: MootDown
+        expr: up{job="moot"} == 0
+        for: 2m
+      - alert: MootWrong
+        expr: moot_wrong{job="moot"} == 1
+        for: 10m
+      - alert: MootDatabaseWait
+        expr: histogram_quantile(0.95, rate(moot_db_wait_seconds_bucket{job="moot"}[5m])) > 0.25
+        for: 10m
+      - alert: MootManyWrongKeys
+        expr: sum by (instance) (increase(moot_wrong_keys_total{job="moot"}[10m])) >= 20
+```
+
+The first means Prometheus cannot reach moot. For the second, `what` says which problem has lasted ten minutes;
+`moot server check` says what to do. The third is a wait of over a quarter of a second for the database at the 95th
+percentile, for reads or writes. For the last, look for a program with an old key. [All the numbers](log.md#metrics).
 
 ### Backup
 
@@ -1066,8 +1273,10 @@ So a folder without `.part` is a whole backup. It has the same shape as a data f
 backups and has no schedule of its own. Every night at three, with cron:
 
 ```
-0 3 * * * /opt/homebrew/bin/moot backup "$HOME/backups/moot-$(date +\%F)"
+0 3 * * * /opt/homebrew/bin/moot backup --data "$HOME/Library/Application Support/moot" "$HOME/backups/moot-$(date +\%F)"
 ```
+
+It names the data folder, because a `.moot` in the home folder would be the one that counts there.
 
 With Docker, in the folder of the compose file:
 
@@ -1095,7 +1304,7 @@ brew services stop moot
 cd ~/Library/"Application Support"
 mv moot moot-old
 cp -R ~/backups/moot-2026-12-30 moot
-brew services start moot
+brew services run moot
 ```
 
 ```sh
@@ -1132,6 +1341,9 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
 
   A workspace that was deleted after the upgrade is there again. When its folder is gone already, the old moot does not start and says
   that its data is missing: the same second line takes its row out.
+- **A project that 0.8.0 made** (`moot init`) and that goes back to 0.7.0 needs the file of that version too: `.moot/settings`, with one
+  line that has the port of `.moot/config.toml`, such as `MOOT_ADDR=127.0.0.1:20417`. One that an older moot made still has it. Everywhere
+  else an older moot does not read `config.toml`: give it the same settings as variables.
 - A database that is missing stops the start as well: moot never makes an empty one in its place
   ([contract.md](contract.md#when-a-write-needs-both-databases)).
 - A database from a newer moot is refused and not changed: `This data is from
@@ -1171,13 +1383,13 @@ The rules are in [contract.md](contract.md#in-a-project-folder).
 
 moot speaks plain HTTP. At `http://localhost:8484`, on the machine itself, that is fine. Everybody else needs HTTPS and a name,
 because browsers allow passkeys only there: not on plain HTTP in an office, and not on an IP address, also not with a certificate.
-Put one of these in front, on the same machine, and set `MOOT_URL` to the address they open: links, passkeys, the secure cookie
+Put one of these in front, on the same machine, and set [`url`](#the-settings) to the address they open: links, passkeys, the secure cookie
 and Web Push follow from it.
 
 | | For | Do |
 |---|---|---|
 | Caddy | a server with a public name | the compose file, or `chat.example.com { reverse_proxy 127.0.0.1:8484 }` in a Caddyfile |
-| `tailscale serve` | a team that shares a tailnet; nothing is open to the internet | `tailscale serve --bg 8484`, then `MOOT_URL=https://<machine>.<tailnet>.ts.net`. The whole machine has one name: see point 8 of the checklist |
+| `tailscale serve` | a team that shares a tailnet; nothing is open to the internet | `tailscale serve --bg 8484`, then `url = "https://<machine>.<tailnet>.ts.net"`. The whole machine has one name: see point 8 of the checklist |
 | Cloudflare Tunnel | a machine at home or in an office, with no open port | below. Cloudflare decrypts the traffic, and takes uploads up to 100 MB on its Free and Pro plans |
 
 ```sh
@@ -1190,10 +1402,10 @@ cloudflared tunnel run moot
 
 All three do what moot needs from a proxy. Any other one must pass `Host` and `Origin` unchanged, pass WebSocket
 upgrades on `/<workspace>/api/v1/events` and keep a socket open for 30 quiet seconds (the server pings every 15), allow bodies as
-large as `MOOT_MAX_UPLOAD`, set `X-Forwarded-Proto`, and add the visitor's address as the last entry of
+large as `max_upload`, set `X-Forwarded-Proto`, and add the visitor's address as the last entry of
 `X-Forwarded-For`. The limits on sign-in count per address, so without that one person's mistakes block everyone.
 
-`MOOT_ADDR=0.0.0.0:8484` without HTTPS lets nobody in: moot says so when it starts, and so does the page. Use it only for a proxy
+`addr = "0.0.0.0:8484"` without HTTPS lets nobody in: moot says so when it starts, and so does the page. Use it only for a proxy
 on another machine, over a network where you trust every
 machine.
 
@@ -1203,17 +1415,27 @@ People sign in with a passkey. If they have an account somewhere already, at Goo
 speaks OpenID Connect, moot can let them in with that too. One provider per server, beside passkeys and never in their place.
 Nobody has tried it with a real provider yet, only the tests with made-up ones ([the issue](../../work/issues/a-real-login-provider.md)).
 
-1. Set `MOOT_URL` first: the provider sends people back to it.
+1. Set `url` first: the provider sends people back to it.
 2. At the provider, register an application of the kind "web" with a secret. Its redirect address is
-   `<MOOT_URL>/oidc/callback`, such as `https://chat.example.com/oidc/callback`.
-3. Give `moot serve` all four, and restart it. Keep the secret out of anything that others read.
+   `<url>/oidc/callback`, such as `https://chat.example.com/oidc/callback`.
+3. Put the secret in a file of its own, which only moot can read, and all four into [`config.toml`](#the-settings). Then restart moot.
 
-```sh
-MOOT_OIDC_ISSUER=https://id.example.com          # to the letter as the provider writes it, also a slash at the end
-MOOT_OIDC_CLIENT_ID=moot
-MOOT_OIDC_CLIENT_SECRET=not-a-real-secret
-MOOT_OIDC_NAME="Harbour ID"                      # the button: Sign in with Harbour ID
+```toml
+oidc_issuer = "https://id.example.com"           # to the letter as the provider writes it, also a slash at the end
+oidc_client_id = "moot"
+oidc_client_secret_file = "~/.config/moot/oidc-secret"
+oidc_name = "Harbour ID"                         # the button: Sign in with Harbour ID
 ```
+
+| Installed with | `oidc_client_secret_file` | And |
+|---|---|---|
+| Homebrew, by hand | `~/.config/moot/oidc-secret` | `chmod 600 ~/.config/moot/oidc-secret` |
+| Docker | `/run/secrets/oidc-secret` | [the lines in the compose file](#7-docker), with the `chown` |
+| `moot.service` | `/run/credentials/moot.service/oidc` | the secret in `/etc/moot/oidc-secret`, with `chmod 600`. Take the `#` away before `LoadCredential` in `/etc/systemd/system/moot.service`, then `systemctl daemon-reload` |
+
+As variables: `MOOT_OIDC_ISSUER` and the others, and `MOOT_OIDC_CLIENT_SECRET` with the secret itself. Then it is in the environment of the
+program, where a file is safer. Whoever can read the file with the variables has the secret, and moot cannot warn you there. So close it:
+`chmod 600 /etc/moot.env` as root, for systemd reads it as root, or `chmod 600 ~/.homebrew/services/moot.env`.
 
 `<issuer>/.well-known/openid-configuration` must open in a browser, and `issuer` in it is what you write here. The server itself has
 to reach that address too. When it does not work, the log says why.
@@ -1236,9 +1458,9 @@ to reach that address too. When it does not work, the log says why.
 A passkey belongs to the host name it was made at. Nobody can move it, moot neither. So choose the name before you invite people.
 When it changes all the same, also from `localhost` to a real one:
 
-1. Set the new `MOOT_URL` and restart moot. Everything is still there; nobody is signed in.
-2. `moot sign-in-link --url https://chat.example.com <your handle>` on the server prints a link. Open it and make a passkey. With
-   Docker leave `--url` out: the container knows its `MOOT_URL`.
+1. Set the new [`url`](#the-settings) and restart moot. Everything is still there; nobody is signed in.
+2. `moot sign-in-link <your handle>` on the server prints a link. Open it and make a passkey. When the address is not in `config.toml` but
+   in the variables of a service, the terminal does not know it: add `--url https://chat.example.com`.
 3. In the server's settings, under People, make a link for each of the others and send it to them.
 
 moot signs people in at one name only, so at the old one nobody gets in any more, also when it still leads to moot. Set it back, and
@@ -1246,7 +1468,7 @@ the old passkeys work again.
 
 ### Checklist for a host
 
-1. HTTPS is in front and `MOOT_URL` is the address people open. An invite link shows that address.
+1. HTTPS is in front and `url` is the address people open. An invite link shows that address.
 2. `http://<public address>:8484` does not answer from outside.
 3. The data folder is on a local disk with room for the uploads, and the disk is encrypted. No workspace has a quota: one
    that fills the disk stops the others too, so something watches how much is free.
@@ -1254,7 +1476,7 @@ the old passkeys work again.
    `moot serve --data <copy> --addr 127.0.0.1:8585`.
 5. Something watches `https://chat.example.com/healthz`.
 6. There are two server admins, and two owners in each workspace. Everybody has a passkey on two devices, or one that their
-   devices share. When nobody can get in: `moot sign-in-link --url <your address> <handle>` on the server, with Docker
+   devices share. When nobody can get in: `moot sign-in-link <handle>` on the server, with Docker
    `docker compose exec moot moot sign-in-link <handle>`.
 7. You watch the repository's releases on GitHub, and back up before you upgrade.
 8. Nothing you do not trust runs on the same host name, on any port. Browsers send moot's sign-in cookie to every port of

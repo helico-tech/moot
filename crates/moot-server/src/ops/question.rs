@@ -3,13 +3,12 @@
 
 use std::pin::Pin;
 
-use moot_api::{About, ApiError, ChannelRef, Limit, Right};
+use moot_api::{About, ApiError, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{Cx, Place, Row, elsewhere, invalid};
-use crate::auth::Asks;
-use crate::{App, Server, store, time};
+use crate::{App, Server, store};
 
 /// What a call would do, looked up before it does it.
 pub struct Asked {
@@ -71,8 +70,8 @@ impl Second {
 }
 
 /// The input for the handler, when it may run: whoever destroys something has said that they mean it, and has not destroyed too much
-/// already. And whether it was a row that asked.
-pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<(Value, bool), ApiError> {
+/// already.
+pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<Value, ApiError> {
     let is_sure = fields.get("sure").and_then(Value::as_bool).unwrap_or_default();
     let mut input = Value::Object(fields);
     let mut asked = false;
@@ -93,7 +92,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     if shared.limits && destroys && !is_kind(cx)? {
         shared.buckets.check_destroys(cx)?;
     }
-    Ok((input, asked))
+    Ok(input)
 }
 
 /// What a question is about. The name of the workspace and of the row, and what they would do.
@@ -111,43 +110,6 @@ pub async fn about(app: Option<&App>, op: &Row, lines: Vec<String>, input: &Valu
 fn sure_first(about: About) -> ApiError {
     let text = format!("{} Nothing happened yet. Send sure when you mean it.", about.question());
     ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") }
-}
-
-/// For the log, once a token did what destroys something, or what only one that may manage can: when, who, with which token, and what it
-/// hit. Ids and handles, and never a text or a name.
-pub async fn line(place: &Place, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
-    let by = match &cx.asks {
-        Asks { account: Some(me), .. } => format!("account {} with token {} of the server", me.id, me.token()?.id),
-        Asks { caller, .. } => {
-            let caller = caller.as_ref()?;
-            format!("user {} with token {}", caller.id, caller.token()?)
-        }
-    };
-    if !asked && op.right != Some(Right::Manage) {
-        return None;
-    }
-    Some(format!("{}, by {by}", what_it_hit(place, cx, op, input).await))
-}
-
-/// When, where, what, and to whom or to what.
-pub async fn what_it_hit(place: &Place, cx: &Cx, op: &Row, input: &Value) -> String {
-    let (shared, app) = place.parts();
-    let is_id =
-        |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle" | "account" | "address");
-    let mut hit = input.as_object().cloned().unwrap_or_default();
-    if let (Some(app), Some(caller), Some(channel)) = (app, &cx.asks.caller, hit.get_mut("channel"))
-        && let Some(name) = channel.as_str().map(String::from)
-    {
-        // The name of a private one is a secret. Without an id the call fails, and has no line.
-        let me = caller.id;
-        let id = app.store.read(move |tx| store::readable(tx, &ChannelRef::Name(name), me)).await;
-        *channel = id.map_or(Value::Null, Value::from);
-    }
-    let hit = hit.iter().filter(|(name, value)| is_id(name) && !value.is_null());
-    // As JSON, so nothing that was typed ends the line.
-    let hit: String = hit.map(|(name, value)| format!(" {name}={value}")).collect();
-    let place = app.map(|app| format!(" /{}", app.address)).unwrap_or_default();
-    format!("{}{place}: {}{hit}", time::show(shared.clock.now().0), op.id)
 }
 
 /// `1,240`

@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, call } from "@/api/client";
+import { whyNone } from "@/api/failed";
 import type { Boot } from "@/api/events";
 import { SEARCH as KEY } from "@/api/search";
 import { useBoot } from "@/app/boot";
@@ -53,7 +54,7 @@ export function Search() {
   const boot = useBoot(), { key } = useLocation(), { q, ask, since, first, last, ...asked } = useAsked(), today = useToday();
   const { channels, loaded, failed } = useChannels();
   // What is not there leaves nothing out. Of a channel one knows that only once all of them are, and the search waits for it.
-  const channel = channels.find(({ id }) => id === asked.within), within = channel || !loaded ? asked.within : undefined, author = boot.users.find(({ id }) => id === asked.by), known = channel !== undefined || asked.within === undefined || loaded || failed;
+  const channel = channels.find(({ id }) => id === asked.within), within = channel || !loaded ? asked.within : undefined, author = boot.users.find(({ id }) => id === asked.by), known = channel !== undefined || asked.within === undefined || loaded || failed !== null;
   const enough = isEnough(q), filtered = within !== undefined || author !== undefined || since !== "" || first !== "" || last !== "";
   // Also while both fields are empty.
   const [picks, setPicks] = useState(false), twoDays = picks || first !== "" || last !== "", when = twoDays ? DAYS.value : since;
@@ -121,7 +122,7 @@ export function Search() {
   const results = (): ReactNode => {
     if (!enough) return <EmptyState inline icon="search" title="Search messages" text="Words in any channel you can read. Results are newest first." />;
     if (error && !items) return (
-      <EmptyState inline icon="warning" title="Can’t load the results" text={error instanceof ApiError && error.code === "rate_limited" ? error.message : "Check your connection and try again."} action={<Button onClick={again}>Try again</Button>} />
+      <EmptyState inline icon="warning" title="Can’t load the results" text={error instanceof ApiError && error.code === "rate_limited" ? error.message : whyNone(error)} action={<Button onClick={again}>Try again</Button>} />
     );
     if (!items) return <ResultsSkeleton />;
     if (items.length === 0) return (
@@ -139,7 +140,7 @@ export function Search() {
           {items.map((message) => <Result key={message.id} message={message} channel={channels.find(({ id }) => id === message.channel_id)} boot={boot} typed={q} today={today} />)}
         </ul>
         {isFetchNextPageError ? (
-          <EmptyState inline icon="warning" title="Can’t load more" text="Check your connection and try again." action={<Button onClick={() => { links().at(-1)?.focus(); void fetchNextPage(); }}>Try again</Button>} />
+          <EmptyState inline icon="warning" title="Can’t load more" text={whyNone(error)} action={<Button onClick={() => { links().at(-1)?.focus(); void fetchNextPage(); }}>Try again</Button>} />
         ) : hasNextPage && !old && <More key={items.length} onSeen={() => void fetchNextPage()} />}
       </>
     );

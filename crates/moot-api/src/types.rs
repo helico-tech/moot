@@ -21,6 +21,45 @@ pub struct OnlyQuestion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Done {}
 
+/// What a page can tell its own server about a failure. No message, address or stack trace.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportFailure {
+    /// What broke in the browser
+    #[schemars(extend("enum" = ReportFailure::KINDS))]
+    pub kind: String,
+    /// The route pattern, without the workspace or any values
+    #[schemars(extend("enum" = ReportFailure::PAGES))]
+    pub page: String,
+    /// The JavaScript error name, or other
+    pub error: String,
+    /// A file of this web app, line and column, as /assets/index-example.js:1:42
+    pub location: Option<String>,
+    /// The built entry script of the page, as /assets/index-example1.js
+    pub build: Option<String>,
+    /// Whether this page is from before an upgrade
+    #[schemars(extend("enum" = ReportFailure::VERSIONS))]
+    pub version: String,
+    /// For an unreadable answer, the number in its x-request-id header
+    pub request: Option<crate::Number>,
+}
+
+impl ReportFailure {
+    pub const KINDS: &[&str] = &["crash", "uncaught", "asset", "answer"];
+    pub const VERSIONS: &[&str] = &["this", "older"];
+    /// Compared with the routes in the web app by places.test.ts.
+    #[rustfmt::skip]
+    pub const PAGES: &[&str] = &[
+        "/", "/*", "/setup", "/login", "/link", "/account/allow", "/account/tokens",
+        "/kit/foundations", "/kit/controls", "/kit/lists", "/kit/messages", "/kit/overlays", "/kit/dialogs",
+        "/server", "/server/workspaces", "/server/people", "/server/actions", "/server/health", "/server/*",
+        "/invite", "/channels", "/search", "/files/*",
+        "/c/:channel", "/c/:channel/people", "/c/:channel/t/:root", "/c/:channel/u/:user",
+        "/settings", "/settings/profile", "/settings/account", "/settings/notifications", "/settings/tokens",
+        "/settings/people", "/settings/invites", "/settings/bots", "/settings/webhooks", "/settings/workspace", "/settings/actions",
+    ];
+}
+
 /// Unix milliseconds, UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
@@ -107,6 +146,181 @@ pub struct ServerInfo {
     pub demo: Option<Vec<DemoPerson>>,
 }
 
+/// How the server is, without names, addresses or secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ServerCheck {
+    /// The text of `moot server check`, ready to paste into a bug report.
+    pub report: String,
+    /// The version of moot that is running.
+    pub version: String,
+    /// When this server started.
+    pub started_at: Time,
+    /// How many are connected now.
+    pub connected: u64,
+    /// Free space and what takes up room beside the workspaces, in bytes.
+    pub disk: DiskCheck,
+    /// Space and time for each workspace, by id.
+    pub workspaces: Vec<WorkspaceCheck>,
+    /// Pushes since the server started, by service.
+    pub pushes: Vec<PushCheck>,
+    /// Deliveries since the server started, by workspace and webhook.
+    pub webhooks: Vec<WebhookCheck>,
+    /// Sign-ins since the server started. `null` without a login provider.
+    pub provider: Option<ProviderCheck>,
+    /// Where the settings came from, without their values.
+    pub settings: ServerSettings,
+    /// What is wrong now. Empty when all is well.
+    pub wrong: Vec<Wrong>,
+    /// How much the server logs now.
+    pub log: LogLevels,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DiskCheck {
+    /// Bytes available on the data disk. `null` when not known.
+    pub free: Option<u64>,
+    /// Bytes of the server database.
+    pub server: u64,
+    /// Bytes of log files.
+    pub log: u64,
+    /// Bytes of database copies made before upgrades.
+    pub copies: u64,
+    /// Bytes set aside in `before-0.4.0`.
+    pub before: u64,
+    /// Bytes of backups kept in the data folder.
+    pub backups: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkspaceCheck {
+    /// The workspace on this server.
+    pub id: i64,
+    /// Bytes of the workspace database.
+    pub database: u64,
+    /// Bytes of its write-ahead log.
+    pub wal: u64,
+    /// Bytes of uploaded files.
+    pub files: u64,
+    /// The slowest operation of the last hour, or `null` when there was none.
+    pub slowest_op: Option<String>,
+    /// How long it took, in milliseconds.
+    pub slowest_ms: u64,
+    /// The longest wait for this database in the last hour, in milliseconds.
+    pub longest_wait_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PushCheck {
+    /// The push service, or `none` when there is no subscription.
+    pub service: String,
+    /// How many pushes the service accepted.
+    pub sent: u64,
+    /// How many tries failed.
+    pub failed: u64,
+    /// Why moot did not try, and how often.
+    pub skipped: Vec<PushSkipped>,
+    /// When the service last accepted a push, or `null` if none.
+    pub last_sent_at: Option<Time>,
+    /// How many browsers have pushes on.
+    pub browsers: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PushSkipped {
+    /// Why the push was skipped, as in the log.
+    #[schemars(extend("enum" = ["looking", "resting", "no_subscription", "deleted", "signed_out", "gone", "too_many"]))]
+    pub reason: String,
+    /// How often it was skipped for this reason.
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WebhookCheck {
+    /// The workspace on this server.
+    pub workspace_id: i64,
+    /// The webhook in that workspace.
+    pub id: i64,
+    /// How many deliveries arrived.
+    pub sent: u64,
+    /// How many tries failed.
+    pub failed: u64,
+    /// How many events still have to go out.
+    pub waiting: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProviderCheck {
+    /// How many sign-ins began.
+    pub begun: u64,
+    /// How often the browser came back from the login provider.
+    pub returned: u64,
+    /// How many sign-ins worked.
+    pub done: u64,
+    /// How many failed.
+    pub failed: u64,
+    /// When a sign-in last worked, or `null` if none.
+    pub last_done_at: Option<Time>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ServerSettings {
+    /// Which settings file was read, or `null` if none.
+    pub file: Option<String>,
+    /// Only settings that did not come from the defaults.
+    pub settings: Vec<SettingSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingSource {
+    /// The key in `config.toml`.
+    pub name: String,
+    /// Where it came from, without the value.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Wrong {
+    /// What is wrong now.
+    #[schemars(extend("enum" = [
+        "disk_low", "disk_full", "not_writable", "no_https", "push_fails", "webhook_fails", "webhook_busy",
+        "provider_fails", "log_not_written", "last_stop_unclean",
+    ]))]
+    pub what: String,
+    /// What to do about it.
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LogLevels {
+    /// The levels in effect, as in the `log` setting.
+    pub log: String,
+    /// How long a request has to take to count as slow, as in `log_slow`.
+    pub slow: String,
+    /// The account that asked to log more. `null` without a temporary change.
+    pub by_id: Option<i64>,
+    /// When the log goes back to its settings. `null` without a temporary change.
+    pub expires_at: Option<Time>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Problem {
+    /// The name of the event in the log.
+    pub event: String,
+    /// How serious it is.
+    #[schemars(extend("enum" = ["warn", "error"]))]
+    pub level: String,
+    /// When it first happened.
+    pub first_at: Time,
+    /// When it last happened.
+    pub last_at: Time,
+    /// How often it happened.
+    pub count: u64,
+    /// The last line for this problem.
+    pub line: String,
+    /// The last 20 request numbers for this problem, newest last.
+    pub requests: Vec<crate::Number>,
+}
+
 /// Somebody of the made-up team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DemoPerson {
@@ -185,6 +399,49 @@ pub struct AccountShown {
     pub connected: bool,
     /// Those that you are in, by name. One that was deleted stays among them until it is gone.
     pub workspaces: Vec<MyWorkspace>,
+    /// Sign-in links made for you by others in the last year, newest first.
+    pub sign_in_links: Vec<LinkMade>,
+    /// Whether `server.check` has something in `wrong`. Only for a server admin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_wrong: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkMade {
+    /// When the link was made.
+    pub at: Time,
+    /// The account of the server admin, or none for the command line on the server.
+    pub by_id: Option<i64>,
+    /// Their name today, or none for the command line.
+    pub by_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Action {
+    /// The number of the action in this list.
+    pub id: i64,
+    /// When it happened.
+    pub at: Time,
+    /// The operation or command.
+    pub op: String,
+    /// The user in this workspace or account on this server, or none for the command line on the server.
+    pub by_id: Option<i64>,
+    /// How they asked: session, token or command.
+    pub key: String,
+    /// The token they used, if any.
+    pub token_id: Option<i64>,
+    /// The token they pressed Allow for, if any.
+    pub asked_by_token_id: Option<i64>,
+    /// What kind of thing they changed.
+    pub on: String,
+    /// Its number, unless it is private.
+    pub target_id: Option<i64>,
+    /// The channel, when you may see it.
+    pub channel_id: Option<i64>,
+    /// The new role, for a change of role.
+    pub role: Option<String>,
+    /// What happened, with the names of today.
+    pub sentence: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -568,6 +825,8 @@ pub struct Token {
     pub created_at: Time,
     /// To the hour. `null`: never.
     pub last_used_at: Option<Time>,
+    /// How many calls came with it in the last hour. After a start of the server it counts from there.
+    pub last_hour: u32,
     /// Whether it is the one that you ask with.
     pub current: bool,
 }
@@ -642,9 +901,19 @@ pub struct Webhook {
     pub user_id: Option<i64>,
     /// Outgoing: where the events go. Never the whole address, which is often a secret.
     pub host: Option<String>,
-    /// An outgoing one works for as long as this person is an admin.
+    /// It works for as long as this person is an admin.
     pub created_by: i64,
     pub created_at: Time,
+    /// When a post or an event last arrived. `null`: no arrival recorded.
+    pub arrived_at: Option<Time>,
+    /// When a post or an event last failed, even if it works again. `null`: no failure recorded.
+    pub failed_at: Option<Time>,
+    /// Why the last try failed. Incoming: the error code. Outgoing: the reason in the server log. `null` without a failure.
+    pub reason: Option<String>,
+    /// How many events still have to go out. Zero for an incoming webhook.
+    pub waiting: i64,
+    /// How many posts or events arrived in the last hour. After a start of the server it counts from there.
+    pub last_hour: u32,
 }
 
 /// What it is used with is told only here.
@@ -875,6 +1144,44 @@ pub struct RevokeSession {
 pub struct UpdateAccount {
     /// What people type after @ to mention you
     pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListProblems {
+    /// The number shown under an error, such as 7k2m9xqd
+    pub request: Option<crate::Number>,
+    /// How many at once
+    #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
+    pub limit: u32,
+    /// Where to go on: the next_cursor of the answer before
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetLog {
+    /// A level (error, warn, info or debug) for all parts or for some, as in http=debug,push=debug
+    pub log: Option<String>,
+    /// How long a request has to take to count as slow, as in 200ms or 2s
+    pub slow: Option<String>,
+    /// How long to log more, in minutes or hours, as in 30m or 2h
+    #[schemars(extend("default" = "15m"))]
+    pub r#for: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListActions {
+    /// Who did it: the handle or the id
+    pub user: Option<UserRef>,
+    /// How many at once
+    #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
+    pub limit: u32,
+    /// Where to go on: the next_cursor of the answer before
+    pub cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

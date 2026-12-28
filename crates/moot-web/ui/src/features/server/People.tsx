@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { call, type Schema } from "@/api/client";
+import { whyNone } from "@/api/failed";
 import { ACCOUNT, type Mine } from "@/app/account";
 import { Page } from "@/app/Page";
-import { PEOPLE, useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
+import { useMine, wayBack } from "@/app/ServerShell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
@@ -14,6 +15,7 @@ import { Tag } from "@/components/ui/tag";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { SignInLink } from "@/features/auth/SignInLink";
 import { Ask } from "@/features/channels/Ask";
+import { PEOPLE, WORKSPACES } from "@/features/server/pages";
 import { Content } from "@/features/settings/Content";
 import { useFinder } from "@/lib/find";
 import { openedFrom } from "@/lib/focus";
@@ -90,7 +92,7 @@ export default function People() {
             inline
             icon="warning"
             title="Can’t load these people"
-            text="Check your connection and try again."
+            text={whyNone(error)}
             action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : <ListSkeleton className="-mx-2 mt-4" /> : found.length > 0 ? <ul aria-label="People" className="-mx-2 mt-4">{found.map(row)}</ul>

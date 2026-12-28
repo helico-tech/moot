@@ -6,9 +6,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use moot_api::May;
+use moot_server::log::Own;
 use moot_server::{Server, Settings};
 use serde_json::json;
 
+use crate::numbers;
 use crate::server::{Options, TestServer, nothing};
 use crate::signing_in::come_in;
 
@@ -69,7 +71,7 @@ async fn before_0_4_0() {
         all.sort();
         all
     };
-    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "nowhere.db", "server.db"]);
+    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "nowhere.db", "server.db", "server.state"]);
 
     // It is a new server: one sets it up, and the old one's people are not in it.
     assert_eq!(s.nobody().call("server.info", nothing()).await["needs_setup"], true);
@@ -83,7 +85,10 @@ async fn before_0_4_0() {
     // A second start moves nothing.
     let s = s.restart().await;
     assert_eq!(files(&aside), was);
-    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "nowhere.db", "server.db", "workspaces"]);
+    assert_eq!(
+        here(&s),
+        ["before-0.4.0", "moot.lock", "notes.txt", "nowhere.db", "server.db", "server.state", "workspaces"]
+    );
 
     // An older moot was started on the folder, and made a new one. That goes too, to a place of its own.
     fs::copy(old(), s.dir().join("moot.db")).unwrap();
@@ -135,13 +140,89 @@ async fn before_0_4_0_with_an_older_moot_in_between() {
     assert!(second["moot.db"] == was["moot.db"]);
 }
 
+/// A failed copy and a crash leave the two databases apart. Only the first start has anything to put right.
+#[tokio::test]
+async fn the_start_reports_each_repair_once() {
+    let s = numbers::server().await;
+    // A workspace number of its own: all tests here share one log.
+    let skip = "UPDATE sqlite_sequence SET seq = 27180 WHERE name = 'workspaces'";
+    s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(skip)?)).await.unwrap();
+    let dock = s.workspace("dock").await;
+    let id = dock.app.id;
+    let owner = dock.owner().account;
+    let stuck =
+        "CREATE TRIGGER stuck BEFORE UPDATE OF name ON workspaces BEGIN SELECT raise(ABORT, 'private-marker'); END";
+    s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(stuck)?)).await.unwrap();
+    dock.owner().call("workspace.update", json!({"name": "private-marker"})).await;
+    let lines = numbers::lines(|line| line["event"] == "db.not_copied" && line["workspace"] == id).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["what"], "workspace_name");
+    assert!(lines[0]["cause"].is_string() && !lines[0].to_string().contains("private-marker"));
+
+    let apart = "DROP TRIGGER stuck;
+                 UPDATE workspaces SET ready = 0 WHERE address = 'dock';
+                 UPDATE memberships SET account_id = 1 WHERE workspace_id = 27181;
+                 INSERT INTO workspaces (address, name, created_at) VALUES ('unfinished', 'private-marker', 0)";
+    s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(apart)?)).await.unwrap();
+    let old = "UPDATE users SET handle = 'private-marker'; UPDATE workspace SET address = 'private-marker'";
+    dock.app.store.write(move |tx, _| Ok(tx.execute_batch(old)?)).await.unwrap();
+    drop(dock);
+    let s = s.restart().await.restart().await;
+    let lines = numbers::lines(|line| {
+        line["event"] == "server.repaired" && (line["workspace"] == id || line["workspace"] == id + 1)
+    })
+    .await;
+    let repairs: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            assert!(!line.to_string().contains("private-marker"));
+            json!([line["workspace"], line["what"], line["account"]])
+        })
+        .collect();
+    assert_eq!(
+        json!(repairs),
+        json!([
+            [id, "workspace_ready", null],
+            [id + 1, "workspace_removed", null],
+            [id, "workspace_place", null],
+            [id, "handle", owner],
+            [id, "is_in", owner],
+            [id, "is_out", 1],
+            [id, "workspace_name", null]
+        ])
+    );
+    let now = "SELECT json_array(w.name, m.account_id) FROM workspaces w JOIN memberships m ON m.workspace_id = w.id
+               WHERE w.address = 'dock'";
+    assert_eq!(s.ask_server(now).await, json!(["private-marker", owner]));
+}
+
+/// Both databases of 0.4.0 have version 1. Each has one line when it is upgraded, with the copy to go back to.
+#[tokio::test]
+async fn each_upgraded_database_has_one_line() {
+    numbers::listen();
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/v0.4.0");
+    let s = TestServer::with(Options { data: Some(data), ..Default::default() }).await.restart().await;
+    let version = "SELECT json(user_version) FROM pragma_user_version";
+    for (file, workspace, to) in [
+        ("server.db.v1", None, s.ask_server(version).await),
+        ("workspaces/1/moot.db.v1", Some(1), s.ask(version).await),
+    ] {
+        let copy = Own::folder(&s.dir().join(file)).to_string();
+        let lines = numbers::lines(|line| line["event"] == "server.upgraded" && line["copy"] == copy).await;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        assert_eq!((&line["workspace"], &line["from"], &line["to"]), (&json!(workspace), &json!(1), &to));
+        assert!(line["ms"].is_number());
+    }
+}
+
 /// The names of what is in an event changed then, and a workspace did not say where it is: contract.md, section 5.
 #[tokio::test]
 async fn before_0_7_0() {
     // One as 0.6.0 left it: today's, without what came since.
     let s = TestServer::start().await;
     s.member("ada").await.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
-    let back = "ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
+    let back = "DROP TABLE actions; ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
                 ALTER TABLE webhooks DROP COLUMN missed;
                 ALTER TABLE tokens DROP COLUMN may; ALTER TABLE tokens DROP COLUMN manage_until;
                 ALTER TABLE push_subscriptions DROP COLUMN off;
@@ -201,7 +282,7 @@ async fn a_deleted_workspace_from_before() {
     let ada = dock.member("ada").await;
     ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
     // As the version before left it: today's, without its newest migration.
-    let back = "ALTER TABLE push_subscriptions DROP COLUMN off; PRAGMA user_version = 7;";
+    let back = "DROP TABLE actions; ALTER TABLE push_subscriptions DROP COLUMN off; PRAGMA user_version = 7;";
     let version = "SELECT json(user_version) FROM pragma_user_version";
     let newest = dock.ask(version).await;
     dock.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();

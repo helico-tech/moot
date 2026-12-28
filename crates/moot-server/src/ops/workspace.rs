@@ -1,13 +1,13 @@
 use moot_api::{
-    ApiError, ChannelKind, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, Nothing, RestoreWorkspace,
-    Role, ServerWorkspace, Time, UpdateWorkspace, Workspace,
+    Action, ApiError, ChannelKind, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, ListActions, Nothing,
+    RestoreWorkspace, Role, ServerWorkspace, Time, UpdateWorkspace, Workspace,
 };
 
 use super::{Cx, account, channel};
-use crate::auth::SignedIn;
 use crate::folder::Owner;
+use crate::log::{self, event};
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
-use crate::{App, Server, auth, log, push, text, time};
+use crate::{App, Server, auth, push, text};
 
 /// How many can be open. Each holds about 12 files open, and a service of Homebrew gets 256.
 // shortcut: 10, upgrade with M6-03, which raises the number of files
@@ -20,19 +20,24 @@ pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWork
     Ok(account::by_name(all, |one| (&one.name, one.id)))
 }
 
-pub async fn create(server: &Server, cx: &Cx, input: CreateWorkspace) -> Result<ServerWorkspace, ApiError> {
+pub async fn create(
+    server: &Server,
+    cx: &Cx,
+    input: CreateWorkspace,
+    actor: store::Actor,
+) -> Result<ServerWorkspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let address = text::address(&input.address).map_err(|e| e.at("address"))?;
     let (me, now, held) = (cx.account()?.clone(), server.clock.now(), address.clone());
-    let (whose, with) = ((me.id, me.uid), with(&me));
+    let whose = (me.id, me.uid);
     let may = move |tx: &Transaction| {
         // It can have waited behind many others.
         account::still_admin(tx, &me, now)?;
-        room(tx)
+        room(tx)?;
+        Ok(Some(actor))
     };
-    let app = make(server, whose, name, address, may).await?;
-    let (made, by) = server.accounts.read(move |tx| Ok((there(tx, &held, now)?, store::account(tx, whose.0)?))).await?;
-    log(format_args!("@{} made /{}{with}", by.handle, app.address));
+    make(server, whose, name, address, may).await?;
+    let made = server.accounts.read(move |tx| there(tx, &held, now)).await?;
     Ok(made)
 }
 
@@ -53,11 +58,6 @@ fn there(tx: &Transaction, address: &str, soonest: Time) -> store::Result<Server
     Ok(store::workspace_at(tx, &address, soonest)?.ok_or_else(none)?)
 }
 
-/// For the log: with which token.
-fn with(me: &SignedIn) -> String {
-    me.token().map(|key| format!(" with token {} of the server", key.id)).unwrap_or_default()
-}
-
 /// Makes a workspace, in turn with everything else that writes a handle. It goes on when whoever asked has gone. `may`: whether
 /// they still can, once it is their turn.
 pub async fn make(
@@ -65,7 +65,7 @@ pub async fn make(
     (account, uid): (i64, Uid),
     name: String,
     address: String,
-    may: impl FnOnce(&Transaction) -> store::Result<()> + Send + 'static,
+    may: impl FnOnce(&Transaction) -> store::Result<Option<store::Actor>> + Send + 'static,
 ) -> Result<App, ApiError> {
     let server = server.clone();
     auth::to_the_end(async move {
@@ -78,71 +78,84 @@ pub async fn make(
 }
 
 /// It closes at once, and is there for 14 more days: contract.md, section 2, "A deleted workspace".
-pub async fn delete(server: &Server, cx: &Cx, input: DeleteWorkspace) -> Result<ServerWorkspace, ApiError> {
-    let (me, server, now) = (cx.account()?.clone(), server.clone(), server.clock.now());
+pub async fn delete(
+    server: &Server,
+    cx: &Cx,
+    input: DeleteWorkspace,
+    actor: store::Actor,
+) -> Result<ServerWorkspace, ApiError> {
+    let (server, now) = (server.clone(), server.clock.now());
+    let me = cx.account()?.clone();
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
-        let (soonest, with) = (server.soonest(), with(&me));
-        let deleted = server.accounts.write(move |tx, _| {
+        let soonest = server.soonest();
+        let deleted = server.accounts.write(move |tx, out| {
             let by = account::still_admin(tx, &me, now)?;
             let one = there(tx, &input.address, soonest)?;
             if one.deleted_at.is_some() {
-                return Ok((one, None));
+                return Ok((one, false));
             }
             store::delete_workspace(tx, one.id, by.id, now)?;
-            Ok((there(tx, &one.address, soonest)?, Some(by.handle)))
+            out.note(actor.on("workspace", one.id));
+            Ok((there(tx, &one.address, soonest)?, true))
         });
-        let (one, by) = deleted.await?;
-        let Some(by) = by else { return Ok(one) };
+        let (one, is_new) = deleted.await?;
+        if !is_new {
+            return Ok(one);
+        }
         server.step().await;
         server.remove(&one.address);
-        let until = time::show(one.gone_at.unwrap_or(now).0);
-        let day = until.split(' ').next().unwrap_or_default();
-        log(format_args!("@{by} deleted /{}{with}. It can come back until {day}.", one.address));
         Ok(one)
     })
     .await
 }
 
-pub async fn restore(server: &Server, cx: &Cx, input: RestoreWorkspace) -> Result<ServerWorkspace, ApiError> {
-    let (me, server) = (cx.account()?.clone(), server.clone());
+pub async fn restore(
+    server: &Server,
+    cx: &Cx,
+    input: RestoreWorkspace,
+    actor: store::Actor,
+) -> Result<ServerWorkspace, ApiError> {
+    let server = server.clone();
+    let me = cx.account()?.clone();
     auth::to_the_end(async move {
         let address = input.address;
-        let look = |me: &SignedIn| {
+        let look = || {
             let (me, address, now, soonest) = (me.clone(), address.clone(), server.clock.now(), server.soonest());
             server.accounts.read(move |tx| {
-                let by = account::still_admin(tx, &me, now)?;
+                account::still_admin(tx, &me, now)?;
                 let one = there(tx, &address, soonest)?;
                 if one.deleted_at.is_some() {
                     room(tx)?;
                 }
-                Ok((one, by.handle))
+                Ok(one)
             })
         };
-        let (one, _) = look(&me).await?;
+        let one = look().await?;
         if one.deleted_at.is_none() {
             return Ok(one);
         }
         // Before its turn: whoever is still at work in it may wait for theirs too.
         let is_let_go = server.let_go(one.id).await;
         let _turn = server.turn.clone().lock_owned().await;
-        let (one, by) = look(&me).await?;
+        let one = look().await?;
         if one.deleted_at.is_none() {
             return Ok(one);
         }
         if !is_let_go || !server.is_let_go(one.id) {
             let text = "This workspace is still closing. Try again.";
+            log::failed(ErrorCode::Unavailable, "somebody still works in it".into());
             return Err(ApiError::new(ErrorCode::Unavailable, text));
         }
-        let (with, now, at) = (with(&me), server.clock.now(), one.address.clone());
-        let restored = server.reopen(&one, move |tx| {
+        let (me, now, at) = (me.clone(), server.clock.now(), one.address.clone());
+        let restored = server.reopen(&one, move |tx, out| {
             // It took a while to open.
             account::still_admin(tx, &me, now)?;
-            there(tx, &at, now)
+            let restored = there(tx, &at, now)?;
+            out.note(actor.on("workspace", restored.id));
+            Ok(restored)
         });
-        let restored = restored.await?;
-        log(format_args!("@{by} restored /{}{with}", restored.address));
-        Ok(restored)
+        Ok(restored.await?)
     })
     .await
 }
@@ -191,7 +204,7 @@ pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, 
     channel::enter(tx, out, general, id, id, now)
 }
 
-pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspace, ApiError> {
+pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace, actor: store::Actor) -> Result<Workspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let workspace = app.store.write(move |tx, out| {
         let before = store::workspace(tx)?;
@@ -199,6 +212,7 @@ pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspa
             return Ok(before);
         }
         store::rename_workspace(tx, &name)?;
+        out.note(actor.on("workspace", before.id));
         let workspace = Workspace { name, ..before };
         out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace: workspace.clone() }));
         Ok(workspace)
@@ -208,7 +222,25 @@ pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspa
     let (id, name) = (app.id, workspace.name.clone());
     // The next start puts the copy right, so nothing has failed for whoever asked.
     if let Err(e) = app.accounts.write(move |tx, _| store::call_workspace(tx, id, &name)).await {
-        log(format_args!("The server still has the old name of /{}: {e}", app.address));
+        let (what, cause) = ("workspace_name", (&e).into());
+        event::db::not_copied { what, workspace: id, account: None, user: None, cause }.log();
     }
     Ok(workspace)
+}
+
+pub async fn list_actions(app: &App, cx: &Cx, input: ListActions) -> Result<List<Action>, ApiError> {
+    let (caller, clock) = (cx.caller()?.clone(), app.clock.clone());
+    let page = super::Page::of(input.limit, input.cursor.as_deref())?;
+    let items = app
+        .store
+        .read(move |tx| {
+            let now = clock.now();
+            let viewer = store::rights(tx, &caller, now)?;
+            if viewer.role == Role::Member {
+                return Err(viewer.refusal(super::ADMINS).into());
+            }
+            store::actions(tx, Some(viewer.id), input.user, page.after, page.most(), now)
+        })
+        .await?;
+    Ok(page.list(items, |one| one.id))
 }

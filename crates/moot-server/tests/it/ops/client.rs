@@ -73,3 +73,84 @@ mod boot {
         crate::ops::refused_without_a_session("client.boot", nothing()).await;
     }
 }
+
+mod report {
+    use std::time::Duration;
+
+    use moot_api::May;
+    use serde_json::json;
+
+    use crate::samples::sample;
+    use crate::server::{Options, TestServer, nothing};
+
+    const REPORT: &str = "client.report";
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let account = s.outside("ada", false).await;
+        for input in [
+            sample(REPORT),
+            json!({"kind":"asset", "page":"/settings/profile", "error":"other", "version":"older"}),
+            json!({"kind":"uncaught", "page":"/server/people", "error":"unknown", "version":"this", "location":"/assets/index-example1.js:1:2"}),
+            json!({"kind":"answer", "page":"/", "error":"SyntaxError", "version":"this", "request":"7k2m9xqd"}),
+        ] {
+            assert_eq!(account.call(REPORT, input).await, nothing());
+        }
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        assert_eq!(s.nobody().fails(REPORT, sample(REPORT)).await.status, 401);
+        let token = s.owner().with_server_token(May::Manage).await;
+        assert_eq!(token.fails(REPORT, sample(REPORT)).await.status, 403);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        for (field, wrong) in [
+            ("kind", "secret"),
+            ("version", "1.2.3"),
+            ("page", "/c/42"),
+            ("message", "secret"),
+            ("build", "/assets/index-example1.js?secret"),
+            ("build", "/assets/index-../../me.js"),
+            ("location", "/assets/secret.js:1:2"),
+            ("location", "/assets/index-example1.js:1:secret"),
+            ("location", "/assets/index-example1.js:-1:2"),
+            ("request", "7k2m9xqd"),
+        ] {
+            let mut input = sample(REPORT);
+            input[field] = json!(wrong);
+            let e = s.owner().fails(REPORT, input).await;
+            assert_eq!((e.status, e.field.as_deref()), (400, Some(field)));
+        }
+        let mut input = sample(REPORT);
+        input["build"] = json!("/assets/index-example1.js");
+        input["location"] = json!("/assets/secret.js:1:2");
+        assert_eq!(s.owner().fails(REPORT, input).await.field.as_deref(), Some("location"));
+        let input = json!({"kind":"answer", "page":"/", "error":"SyntaxError", "version":"this", "request":"bad-id"});
+        assert_eq!(s.owner().fails(REPORT, input).await.status, 400);
+    }
+
+    #[tokio::test]
+    async fn twenty_in_any_hour_across_all_sessions() {
+        let s = TestServer::with(Options { limits: true, ..Default::default() }).await;
+        let (one, two) = (s.owner(), s.owner().with_session().await);
+        one.call(REPORT, sample(REPORT)).await;
+        s.clock().advance(Duration::from_secs(1800));
+        for _ in 1..20 {
+            two.call(REPORT, sample(REPORT)).await;
+        }
+        let e = one.fails(REPORT, sample(REPORT)).await;
+        assert_eq!((e.status, e.retry_after), (429, Some(1800)));
+        s.member("ada").await.call(REPORT, sample(REPORT)).await;
+        s.clock().advance(Duration::from_secs(1799));
+        assert_eq!(two.fails(REPORT, sample(REPORT)).await.retry_after, Some(1));
+        s.clock().advance(Duration::from_secs(1));
+        two.call(REPORT, sample(REPORT)).await;
+        assert_eq!(one.fails(REPORT, sample(REPORT)).await.retry_after, Some(1800));
+    }
+}

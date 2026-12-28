@@ -33,7 +33,7 @@ impl Clock {
     }
 
     /// For how long this program ran, in milliseconds, from some moment on: it never jumps, and stands still while the machine sleeps.
-    fn ran(&self) -> i64 {
+    pub(crate) fn ran(&self) -> i64 {
         static START: LazyLock<Instant> = LazyLock::new(Instant::now);
         match &self.0 {
             Some(stopped) => stopped.ran.load(Ordering::Relaxed),

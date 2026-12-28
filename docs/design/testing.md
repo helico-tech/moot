@@ -50,7 +50,9 @@ crates/moot-server/tests/it/
   workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
   passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
   signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
-  provider.rs    a small login provider, and signing in with it: section 9.8
+  small.rs       a small login provider
+  provider.rs    signing in with it: section 9.8
+  numbers.rs     the number of a request, its one line in the log, and wrong keys
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 
@@ -109,7 +111,7 @@ with `MOOT_TEST_LIMITS=off`; the tests of limits switch them on.
 **The stream's times** (a ping each 15 s, gone after a ping has no answer for 45 s, 10 s for one write, 8 s for a stop) are
 fields of `App` ([rust-stack.md](../references/rust-stack.md#the-event-stream)), so a test sets them to milliseconds.
 
-`MOOT_TEST_NOW` and `MOOT_TEST_LIMITS` are read only under `cfg(debug_assertions)`, so a released binary cannot be
+`MOOT_TEST_NOW`, `MOOT_TEST_LIMITS` and the other `MOOT_TEST_…` are read only under `cfg(debug_assertions)`, so a released binary cannot be
 given a wrong time or run without limits.
 
 ### 2.3 What every operation's test covers
@@ -157,6 +159,9 @@ Each is one test. The failure message says what to do.
 | `the_close_codes_are_these` | `Close` in `moot-api`, which the stream closes with, against the table in contract.md, section 5 |
 | `the_limits_are_these` | `Limit` in `moot-api`, which the server counts by, against the table in contract.md, section 6: the numbers, and which operation, step and route is in which bucket |
 | `the_document_says_how_to_begin` | the `curl` line in `info` is run, against a server with a token, and sends its message. README has the same line, and contract.md the same promise |
+| `the_page_is_current` (in `settings.rs`) | the block in `docs/design/settings.md` against the table of settings; it is a file that moot reads, with the `#` and without. With `UPDATE_SETTINGS=1` it writes the block |
+| `settings.rs`, its other tests (M5.3) | each setting as option, variable and line, and which one counts; each wrong value in each form; what `moot config` prints is read again and is equal; files with every kind of mistake, all told at once; the name that somebody meant; the names against those that Kubernetes sets |
+| `only_the_table_reads_a_variable` (M5.3) | no code in `src/` but `config.rs` reads a variable `MOOT_…`, but for `MOOT_TEST_…` |
 | `openapi_is_current` | the generated document against `docs/openapi.json`, byte for byte; says "run just gen". With `UPDATE_OPENAPI=1` it writes the file instead: that is what `just gen` calls |
 | `types_are_current` (in `just ci`) | generates `schema.gen.ts` into a temporary file and compares |
 | `only_store_names_rusqlite` | no `rusqlite` in any `.rs` file outside `crates/moot-server/src/store/`, nor in any other `Cargo.toml` than `moot-server`'s and the workspace's |
@@ -217,13 +222,26 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `sent_once_with_a_file` (M5) | the line breaks twice at a send with a path: the command that the error names gives one message with one file, and the one with the path again `conflict` with the id of the message |
 | `a_slow_file` (M5) | a server that takes and gives a file a bit at a time, longer in all than the clock: it arrives. One that stops in the middle: exit 6, and nothing half is left. A debug build reads the clock from `MOOT_TEST_STALL`, in milliseconds |
 | `closed_pipe` | `moot read \| head -1` exits 0 and prints no error |
-| `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
+| `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up. `serve` prints none where stdout is no terminal, and its log says how to make one |
+| `at_a_terminal_only` (M5.3) | `serve` at a terminal shows the setup link and has colours, with `NO_COLOR` and with JSON none. With stdout in a file there is no link |
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
 | `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
 | `says_who_cannot_sign_in` (M2.5) | on `0.0.0.0` without an https `MOOT_URL`, and with a `MOOT_URL` where no passkey can work, it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on; at no other time it says either |
 | `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message of both workspaces sent before the call, and its files; a `since` from before gets a `reset` |
-| `project_folder` (M3) | `init`, `start` from a folder below, `status`, `logs -f`, `stop`, each also a second time; two projects and a `serve --data` beside each other, and each command reaches its own; after `kill -9` it starts again with everything there; a `stop` left behind stops nothing, and a `stop` that waits does not stop the next server; the port taken, once by a program on 0.0.0.0 and once by one on [::1] only, for `init` and for `start`; the project removed while it runs, and removed and made again at once: the old server ends both times; `serve --addr` in the folder: `status` and commands find it; `settings` without `MOOT_ADDR`; after `chmod -R go+rX` it is refused, and after the `chmod` in the message everything is still there; the order of `--data`, `MOOT_DATA`, `.moot` and `--server` |
-| `a_strange_project_folder` (M3) | each refusal of contract.md, "What moot trusts"; no command sends a byte to a program that listens on the port of `settings` while no moot runs there, nor while the lock is held and has no address |
+| `project_folder` (M3) | `init`, `start` from a folder below, `status`, `logs -f`, `stop`, each also a second time; two projects and a `serve --data` beside each other, and each command reaches its own; after `kill -9` it starts again with everything there; a `stop` left behind stops nothing, and a `stop` that waits does not stop the next server; the port taken, once by a program on 0.0.0.0 and once by one on [::1] only, for `init` and for `start`; the project removed while it runs, and removed and made again at once: the old server ends both times; `serve --addr` in the folder: `status` and commands find it; after `chmod -R go+rX` it is refused, and after the `chmod` in the message everything is still there; the order of `--data`, `.moot` and `--server` |
+| `a_strange_project_folder` (M3) | each refusal of contract.md, "What moot trusts"; no command sends a byte to a program that listens on the port of the project while no moot runs there, nor while the lock is held and has no address. Each key that the file of a project cannot have, by name: nothing is made, and nobody asks the provider in it |
+| `which_file` (M5.3) | the five rows of settings.md, section 3, with a server of its own behind each: the setup link is of that one. A file that is named and not there, a folder in its place, one that cannot be read; an empty `MOOT_DATA` and `MOOT_CONFIG` |
+| `the_two_places` (M5.3) | the file in the home folder, that of the machine, and both; a folder in the place of each, and one that cannot be read, which says how to try moot all the same; one below another `XDG_CONFIG_HOME` is named and not read. A debug build takes the file of the machine from `MOOT_TEST_ETC` |
+| `what_the_start_says_of_the_settings` (M5.3) | a usual start names its file and says no more; a variable that beats a line, one with the same value, one with a typing mistake and one of Kubernetes; a file that everybody can write. `setup-link` says none of it. In a project the log names its file |
+| `in_a_project` (M5.3) | `MOOT_DATA` with another folder, the same one and empty, `MOOT_CONFIG`, `--config` with the project's own file: `status`, `setup-link` and `serve` never mean two servers. What `serve` and `config` say about the other variables |
+| `a_wrong_file` (M5.3) | four mistakes are four lines, with `config`, `serve`, `start` and `setup-link`, and nothing is made |
+| `settings_of_the_log` (M5.3) | each value of `log` and `log_format`, as an option, a variable and in the file of a project: which lines there are. With JSON every line is an object and stdout is empty. A wrong one ends `serve` with exit 2 and names what is allowed |
+| `a_log_that_nobody_reads` (M5.3) | stderr is full from the first line on: messages go on being sent, and the end takes a second longer and no more |
+| `the_journal` (M5.3) | `JOURNAL_STREAM` that is stderr: the level stands in front of each line in both forms, and the time is left to the journal. One that is another file: a usual line |
+| `nothing_private_is_logged` (M5.3) | [log 6](log.md#6-privacy): every row and step of the table with a mark in each field, MCP, each route, a webhook both ways, a push, the login provider, databases that are broken, wrong keys, at `debug`, in text and in JSON. No mark, secret or home folder is in the log, and each thing that happened has its line. It is in `tests/cli/private.rs`, and `just private` runs it on a release build. A new operation is in it by itself; a new way in or out goes into `other_ways` |
+| `how_slow_is_slow` (M5.3) | `MOOT_LOG_SLOW` of 1 ms, off and an hour: whether there is an `http.slow` |
+| `settings_of_0_5_0` (M5.3) | only `.moot/settings`; both files; a `config.toml` without `addr` beside it; and `settings` is the same to the byte after each command |
+| `the_secret_of_the_login_provider` (M5.3) | from a file with a line end, an empty one, one with two lines, one that is not there, that moot cannot read, that everybody can read; both variables; as an option and as a line. It is in no output |
 | `another_version` (M3) | the test holds the lock itself, with the address of a small server of its own that says another version, beside a `server.db` whose `user_version` it sets one back: `status` and `start` say to stop and start, `sign-in-link` too, and nothing changes the database |
 | `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
 
@@ -326,8 +344,8 @@ tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it 
 
 - On GitHub the folder of each server is in memory (`/dev/shm`): the disk there is busy for a while after the build, and moot waits for it.
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
-  screen `signin/limited`) and reads two lines from stdout:
-  `Listening on http://localhost:<port>` and, before setup, `Set up moot: http://localhost:<port>/setup#<token>`.
+  screen `signin/limited`) and reads one line from stdout: `Listening on http://localhost:<port>`. The link to set it up comes from
+  `moot setup-link --data <dir>`, because `serve` prints it only at a terminal.
 - **Every page fails its test** on a console error, an uncaught error, a content-security-policy
   report or a 5xx answer, unless `expectErrors` allows it.
 - `e2e/chat.ts` has the page helpers, and there are no others: `send(page, text)`, `message(page, text)`, `box(page, channel?)`, `texts(page)`,
@@ -361,7 +379,8 @@ work is in [the queue](../../work/queue.md).
 | M3 Files and search | 0.5.0 | share pictures and documents, find any message they may read, and keep a moot in a project folder |
 | M4 Notifications | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | M5 Agents and admin | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
-| M5.5 Hosting | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
+| M5.3 One configuration, logging and observability | 0.8.0 | put the settings of moot in one file, see how the server is and what is wrong, find an error by its number, and see who did what |
+| M5.5 Hosting | 0.9.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
 | M6 Release | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
 
 A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each
@@ -1007,7 +1026,7 @@ some browsers leave that header out. A bearer token needs neither.
 | two hundred sign-in links that do not exist | the limit of contract.md answers 429; the right person can still get in after it |
 | the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 121st is a 429 |
 | read the answers of `auth.start`, `auth.finish` and `invite.show` | nothing in them says whether an account, a handle or a workspace exists |
-| read the bytes of `server.db`, each `moot.db`, their `-wal` and the server's log after all this | no token, cookie, link or answer of a passkey in clear text, apart from the setup link in the log and the signing key of an outgoing webhook |
+| read the bytes of `server.db`, each `moot.db`, their `-wal` and the server's log after all this | no token, cookie, link or answer of a passkey in clear text, apart from the signing key of an outgoing webhook |
 
 ### 9.6 Workspaces and passkeys
 
@@ -1087,7 +1106,7 @@ connection, and the browser ends at the page it came from, with the word of [con
 | another `iss` beside the code | `failed` |
 | the provider is down; answers with 500, with 2 MB, with a redirect, or as another issuer | `unreachable`; passkeys go on working |
 | an answer with the email address and the name of somebody here, and another subject | `unknown` |
-| the same subject at another issuer: the host has changed `MOOT_OIDC_ISSUER` | `unknown` |
+| the same subject at another issuer: the host has changed `oidc_issuer` | `unknown` |
 | an invite that was cancelled, or a handle that was taken, while the person was at the provider | no account |
 | `provider.start` finished in another session, or after its session has ended; with who is connected with another account | nothing is connected; `taken` |
 | `provider.again` as somebody else there; without `auth_time`; with one of 11 minutes ago; with one in the future | not fresh. In the future counts as now |
@@ -1136,6 +1155,13 @@ Times are for an Apple silicon laptop. A budget changes only with a line in the 
 The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. A
 pull request waits 5½ minutes (measured at the end of M1; the browser tests take longest). The goal is to stay under 10. That the milestone's gates (`ci`,
 `e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
+
+**The log of a release** is tried there too: the job `rust` ends with `just private`, because what libraries write at `debug` is left out of a release build only.
+
+**Where moot is installed** is tried there and nowhere else, because it needs Linux. `deploy/docker/smoke.sh` starts the image as it is, with a
+file mounted, with that file by its name, with a wrong one, and with a secret that it cannot read and then can. `deploy/systemd/smoke.sh` types
+the lines of the head of `moot.service`, changes a setting, breaks one, gives a secret with `LoadCredential`, and then does it with the unit of
+0.5.0, which is in `deploy/systemd/smoke/`. Both ask the server which address it has, and the command beside it the same.
 
 **Flaky tests.** A test that fails once without a change in the code is a bug, in the product or in the test.
 

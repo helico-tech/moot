@@ -2,9 +2,10 @@ use moot_api::{ApiError, ErrorCode, FinishPasskey, SetupDone, Start, StartSetup}
 
 use super::{Cx, account, workspace};
 use crate::auth::{Opening, Way, add_person};
+use crate::log::event;
 use crate::passkeys::{self, New, Person, What, Whose};
 use crate::store::{self, Transaction, Uid};
-use crate::{Server, auth, log, text};
+use crate::{Server, auth, text};
 
 pub async fn start(server: &Server, cx: &Cx, input: StartSetup) -> Result<Start, ApiError> {
     let site = cx.site(server)?;
@@ -68,14 +69,15 @@ async fn set_up(
         check(tx, &token)?;
         let account = add_person(tx, out, (uid, &handle, &name), true, &Way::Passkey(Box::new(new)), &opening)?;
         store::remove_setup_link(tx)?;
+        out.setup(account.id);
         Ok(account)
     });
     let account = account.await?;
+    event::auth::signed_in { account: account.id, with: "passkey" }.log();
     // Also when there is no workspace in the end: with the account they can make one.
     cx.browser.keep(&session);
     server.step().await;
-    let app = workspace::make(server, (account.id, uid), workspace_name, address, |_| Ok(())).await?;
-    log(format_args!("@{} made /{}", account.handle, app.address));
+    let app = workspace::make(server, (account.id, uid), workspace_name, address, |_| Ok(None)).await?;
     let workspace = account::mine(&app, uid).await?;
     let workspace = workspace.ok_or_else(|| store::Error::Other("a new workspace has no owner".into()))?;
     Ok(SetupDone { account, workspace })

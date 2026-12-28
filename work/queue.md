@@ -17,12 +17,15 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 9 | [M5.5 Storage and hosting](epics/M5.5-storage.md) | 0.9.0 | host with serve only, choose SQLite or Postgres and local, AWS S3 or Azure uploads; install moot in Kubernetes |
 | 10 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
 
-The 0.8.0 implementation is on `lane/M5.3-all`, not main. See [the reconciliation record](reconciliation.md) for checked branch state and integration blockers.
+The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
 M5-11 to M5-22 and M6-08 follow [the plan for the whole API](full-api.md), with [how its documentation is made](api-docs.md) and
 [the review behind it](api-review.md).
+
+M5.3 follows two plans: [the settings](config.md) and [the log](logging.md). Its stories are built in the order 10, 11, 01, 02, each alone; then 03, 04, 05 and 08 side by side;
+06 after 03 and 04, 07 after 04; 09 is the release.
 
 The epics decide what lands when. The design pages say what it is, and name the same milestones.
 
@@ -65,6 +68,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M4 | [What the design review of M3 left: minor and polish](issues/M3-design-polish.md). Each goes with the story that touches the file |
 | M5 | [What the review of M4 left: minor and polish](issues/M4-design-polish.md). Each goes with the story that touches the file |
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
+| M5.3-05 | [Where the address is wrong, moot names only the variable](issues/address-names-the-variable.md) |
+| M5.3-09 | [`just speed` gives up when a row is just over its budget](issues/speed-just-over.md) |
 | M6-03 | [`moot watch` does not go through a proxy](issues/watch-through-a-proxy.md) |
 | M5-09 | [The commands below a new token cannot be copied with a button](issues/copy-the-commands.md) |
 | M5-09 | [The page where one says yes does not say until when](issues/allow-says-until-when.md) |
@@ -72,14 +77,15 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | ["Turn off on all my devices" does not hold where one signs in again](issues/off-after-signing-in-again.md) |
 | M5-09 | [In a direct message the bell says "Mentions", and one hears of every message](issues/bell-in-a-direct-message.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
-| the next change of `webhooks` | [Nobody sees in the app that an outgoing webhook does not arrive](issues/webhook-that-does-not-arrive.md) |
+| M5.3-04 | [Show failed webhook deliveries](issues/webhook-that-does-not-arrive.md). Settings now shows the last success and failure |
 | M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
 | M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
-| M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
+| M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
-| M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |
+| the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
 | when somebody runs moot in such a network | [A server that reaches the internet only through a proxy cannot send webhooks](issues/webhooks-behind-a-proxy.md) |
 | M6-03 | [A webhook can reach an address that moot cannot see as its own](issues/addresses-that-moot-cannot-see.md) |
 | the next change of `ops/allow.rs` | [A `null` with a question can hide the answer from a token that has ended](issues/null-with-a-question.md) |
+| M5.5-06 | [A folder that everybody can write in lets others replace the settings, and moot does not say so](issues/folder-of-the-settings.md) |

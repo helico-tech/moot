@@ -2,13 +2,12 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
 
 use moot_api::{ChannelKind, ChannelRef, May, Role, Time, User, UserRef};
 use reqwest::Url;
 use serde_json::{Value, json};
 
-use crate::auth::{Asks, Browser, Caller, Key};
+use crate::auth::{Address, Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
 use crate::passkeys::New;
 use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid, Way};
@@ -288,9 +287,9 @@ async fn workspace(
     people: People,
     start: Time,
 ) -> Result<App> {
-    let id = server.accounts.write(move |tx, _| {
-        let id = store::add_workspace(tx, 0, address, name, start)?;
-        store::make_ready(tx, id)?;
+    let id = server.accounts.write(move |tx, out| {
+        let id = store::add_workspace(tx, 0, address, name, start, None)?;
+        store::make_ready(tx, out, id)?;
         store::set_memberships(tx, id, &people.iter().filter_map(|(handle, ..)| uid(handle)).collect::<Vec<_>>())?;
         Ok(id)
     });
@@ -512,7 +511,8 @@ async fn uploaded(app: &App, ago: i64, handle: &str, file: &str) -> Result<i64> 
     let (app, _, user) = back_then(app, ago, handle).await?;
     let (which, name) = file.split_once(' ').unwrap_or_default();
     let found = FILES.iter().find(|(one, ..)| *one == which);
-    let (_, bytes, kind, shown) = found.ok_or_else(|| store::Error::Other(format!("there is no file {which:?}")))?;
+    let (_, bytes, kind, shown) =
+        found.ok_or_else(|| store::Error::Other("a file of the made-up team is missing".into()))?;
     Ok(files::add(&app, user.id, name, bytes, Some(kind), *shown).await?.id)
 }
 
@@ -522,7 +522,7 @@ async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Resul
     let mut browser = Browser::default();
     browser.address = Some("http://localhost".into());
     let caller = Some(Caller::new(user.id, app.id, user.role, Key::Session(0), May::Manage, Some(then)));
-    let cx = Cx { asks: Asks { account: None, caller }, address: Ipv4Addr::LOCALHOST.into(), browser };
-    let row = ops::find(op).ok_or_else(|| store::Error::Other(format!("there is no {op}")))?;
+    let cx = Cx { asks: Asks { account: None, caller }, address: Address::here(), browser };
+    let row = ops::find(op).ok_or_else(|| store::Error::Other("there is no such operation".into()))?;
     Ok(ops::call(&Place::Workspace(app), &cx, row, Ok(input)).await?)
 }

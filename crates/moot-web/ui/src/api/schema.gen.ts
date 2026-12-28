@@ -458,6 +458,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server.check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show how the server is
+         * @description Only server admins can. See what takes up disk space, what is slow and what is wrong now. The report has ids and no names, so you can paste it into a bug report. Needs a token that may manage.
+         */
+        post: operations["server.check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server.list_problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the last warnings and errors
+         * @description Only server admins can. See what went wrong since moot started, newest first, with a count for repeats. Give the number shown under an error to find what happened. Needs a token that may manage.
+         */
+        post: operations["server.list_problems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server.set_log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log more for a while
+         * @description Only server admins can. You can only raise a log level or shorten the time that counts as slow. It goes back after at most a day, on restart or when you give no arguments. With http=debug the log says what is asked and when, and not by whom. No level shows what people write. Needs a token that may manage.
+         */
+        post: operations["server.set_log"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/server.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List what was done to the server
+         * @description Only server admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage.
+         */
+        post: operations["server.list_actions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server.info": {
         parameters: {
             query?: never;
@@ -469,6 +549,29 @@ export interface paths {
         put?: never;
         /** Show the version of a server, and whether it is set up */
         post: operations["server.info"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/workspace.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List what admins did in this workspace
+         * @description Only admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage.
+         */
+        post: operations["workspace.list_actions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1388,7 +1491,7 @@ export interface paths {
         put?: never;
         /**
          * List the webhooks
-         * @description Only admins can. Their secrets are not shown, and of an address only the host. Needs a token that may manage.
+         * @description See what arrived, what failed and how many events wait. Only admins can. Secrets are not shown, and of an address only the host. Needs a token that may manage.
          */
         post: operations["webhook.list"];
         delete?: never;
@@ -1552,6 +1655,23 @@ export interface paths {
          * @description Without an address it is for all of them: each stays off until you turn them on there.
          */
         post: operations["push.unsubscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client.report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell this server what broke in the web app */
+        post: operations["client.report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1931,6 +2051,7 @@ export interface paths {
                 /** @description The stream is open. This is one frame of it */
                 101: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -1940,6 +2061,7 @@ export interface paths {
                 /** @description Not done */
                 default: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -1999,6 +2121,7 @@ export interface paths {
                 /** @description The file is there */
                 200: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2008,6 +2131,7 @@ export interface paths {
                 /** @description Not done */
                 default: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2064,6 +2188,7 @@ export interface paths {
                     headers: {
                         /** @description Of the bytes. It never changes for one file. */
                         ETag?: string;
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2077,6 +2202,7 @@ export interface paths {
                         ETag?: string;
                         /** @description Which bytes these are, and of how many. */
                         "Content-Range"?: string;
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2086,6 +2212,7 @@ export interface paths {
                 /** @description You have it already */
                 304: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content?: never;
@@ -2093,6 +2220,7 @@ export interface paths {
                 /** @description It has no such part */
                 416: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2102,6 +2230,7 @@ export interface paths {
                 /** @description Not done */
                 default: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2160,6 +2289,7 @@ export interface paths {
                 /** @description It is in the channel */
                 200: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2169,6 +2299,7 @@ export interface paths {
                 /** @description Not done */
                 default: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2218,6 +2349,7 @@ export interface paths {
                 /** @description The answer, in JSON-RPC */
                 200: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2227,6 +2359,7 @@ export interface paths {
                 /** @description Not done */
                 default: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2270,6 +2403,7 @@ export interface paths {
                 /** @description The answer, in JSON-RPC */
                 200: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2279,6 +2413,7 @@ export interface paths {
                 /** @description Not done */
                 default: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2313,6 +2448,7 @@ export interface paths {
                 /** @description The document */
                 200: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2349,6 +2485,57 @@ export interface paths {
                 /** @description It does */
                 200: {
                     headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/healthz/full": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See whether the server can write to disk
+         * @description For monitoring, not for deciding when to restart. The server checks once a minute.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description It can */
+                200: {
+                    headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                /** @description The disk is full or a database cannot be written */
+                503: {
+                    headers: {
+                        "x-request-id": components["headers"]["x-request-id"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -2548,6 +2735,46 @@ export interface components {
             /** @description Who asked and has a link already: the question of that answer */
             question?: string | null;
         };
+        ListProblems: {
+            /**
+             * Format: request-number
+             * @description The number shown under an error, such as 7k2m9xqd
+             */
+            request?: string | null;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        SetLog: {
+            /** @description A level (error, warn, info or debug) for all parts or for some, as in http=debug,push=debug */
+            log?: string | null;
+            /** @description How long a request has to take to count as slow, as in 200ms or 2s */
+            slow?: string | null;
+            /**
+             * @description How long to log more, in minutes or hours, as in 30m or 2h
+             * @default 15m
+             */
+            for?: string | null;
+        };
+        ListActions: {
+            /** @description Who did it: the handle or the id */
+            user?: components["schemas"]["UserRef"] | null;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        /** @description A person's or a bot's id, or their handle. */
+        UserRef: number | string;
         ListMessages: {
             /** @description A channel: its name, or its id. Or a person: @tom */
             channel: components["schemas"]["ChannelRef"];
@@ -2601,8 +2828,6 @@ export interface components {
             /** @description Where to go on: the next_cursor of the answer before */
             cursor?: string | null;
         };
-        /** @description A person's or a bot's id, or their handle. */
-        UserRef: number | string;
         /** @description A moment: Unix milliseconds, or a text such as `2026-03-12` or `3d`, which the server reads with its own clock. */
         When: number | string;
         /** @description For what needs nothing but the message. */
@@ -3021,6 +3246,35 @@ export interface components {
             /** @description Only the browser with this address for notifications [default: all of yours] */
             endpoint?: string | null;
         };
+        /** @description What a page can tell its own server about a failure. No message, address or stack trace. */
+        ReportFailure: {
+            /**
+             * @description What broke in the browser
+             * @enum {string}
+             */
+            kind: "crash" | "uncaught" | "asset" | "answer";
+            /**
+             * @description The route pattern, without the workspace or any values
+             * @enum {string}
+             */
+            page: "/" | "/*" | "/setup" | "/login" | "/link" | "/account/allow" | "/account/tokens" | "/kit/foundations" | "/kit/controls" | "/kit/lists" | "/kit/messages" | "/kit/overlays" | "/kit/dialogs" | "/server" | "/server/workspaces" | "/server/people" | "/server/actions" | "/server/health" | "/server/*" | "/invite" | "/channels" | "/search" | "/files/*" | "/c/:channel" | "/c/:channel/people" | "/c/:channel/t/:root" | "/c/:channel/u/:user" | "/settings" | "/settings/profile" | "/settings/account" | "/settings/notifications" | "/settings/tokens" | "/settings/people" | "/settings/invites" | "/settings/bots" | "/settings/webhooks" | "/settings/workspace" | "/settings/actions";
+            /** @description The JavaScript error name, or other */
+            error: string;
+            /** @description A file of this web app, line and column, as /assets/index-example.js:1:42 */
+            location?: string | null;
+            /** @description The built entry script of the page, as /assets/index-example1.js */
+            build?: string | null;
+            /**
+             * @description Whether this page is from before an upgrade
+             * @enum {string}
+             */
+            version: "this" | "older";
+            /**
+             * Format: request-number
+             * @description For an unreadable answer, the number in its x-request-id header
+             */
+            request?: string | null;
+        };
         StartSetup: {
             /** @description What stands behind # in the setup link */
             token: string;
@@ -3174,6 +3428,12 @@ export interface components {
             prove: string | null;
             /** @description What a person has to say yes to. */
             about: components["schemas"]["About"] | null;
+            /**
+             * Format: request-number
+             * @description The number of this request. With it whoever runs the server finds in the log what happened. `null` when no server said this.
+             * @default null
+             */
+            request: string | null;
         };
         /** @description What a question is about. */
         About: {
@@ -3617,6 +3877,10 @@ export interface components {
             connected: boolean;
             /** @description Those that you are in, by name. One that was deleted stays among them until it is gone. */
             workspaces: components["schemas"]["MyWorkspace"][];
+            /** @description Sign-in links made for you by others in the last year, newest first. */
+            sign_in_links: components["schemas"]["LinkMade"][];
+            /** @description Whether `server.check` has something in `wrong`. Only for a server admin. */
+            server_wrong?: boolean | null;
         };
         /** @description A person on this server. In each workspace that they are in they are a `User`. */
         Account: {
@@ -3636,6 +3900,20 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
+        };
+        LinkMade: {
+            /**
+             * Format: unix-ms
+             * @description When the link was made.
+             */
+            at: number;
+            /**
+             * Format: int64
+             * @description The account of the server admin, or none for the command line on the server.
+             */
+            by_id: number | null;
+            /** @description Their name today, or none for the command line. */
+            by_name: string | null;
         };
         /** @description A link that signs one browser in, once. */
         SignInLink: {
@@ -3798,6 +4076,336 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             last_used_at: number;
+        };
+        /** @description How the server is, without names, addresses or secrets. */
+        ServerCheck: {
+            /** @description The text of `moot server check`, ready to paste into a bug report. */
+            report: string;
+            /** @description The version of moot that is running. */
+            version: string;
+            /**
+             * Format: unix-ms
+             * @description When this server started.
+             */
+            started_at: number;
+            /**
+             * Format: uint64
+             * @description How many are connected now.
+             */
+            connected: number;
+            /** @description Free space and what takes up room beside the workspaces, in bytes. */
+            disk: components["schemas"]["DiskCheck"];
+            /** @description Space and time for each workspace, by id. */
+            workspaces: components["schemas"]["WorkspaceCheck"][];
+            /** @description Pushes since the server started, by service. */
+            pushes: components["schemas"]["PushCheck"][];
+            /** @description Deliveries since the server started, by workspace and webhook. */
+            webhooks: components["schemas"]["WebhookCheck"][];
+            /** @description Sign-ins since the server started. `null` without a login provider. */
+            provider: components["schemas"]["ProviderCheck"] | null;
+            /** @description Where the settings came from, without their values. */
+            settings: components["schemas"]["ServerSettings"];
+            /** @description What is wrong now. Empty when all is well. */
+            wrong: components["schemas"]["Wrong"][];
+            /** @description How much the server logs now. */
+            log: components["schemas"]["LogLevels"];
+        };
+        DiskCheck: {
+            /**
+             * Format: uint64
+             * @description Bytes available on the data disk. `null` when not known.
+             */
+            free: number | null;
+            /**
+             * Format: uint64
+             * @description Bytes of the server database.
+             */
+            server: number;
+            /**
+             * Format: uint64
+             * @description Bytes of log files.
+             */
+            log: number;
+            /**
+             * Format: uint64
+             * @description Bytes of database copies made before upgrades.
+             */
+            copies: number;
+            /**
+             * Format: uint64
+             * @description Bytes set aside in `before-0.4.0`.
+             */
+            before: number;
+            /**
+             * Format: uint64
+             * @description Bytes of backups kept in the data folder.
+             */
+            backups: number;
+        };
+        WorkspaceCheck: {
+            /**
+             * Format: int64
+             * @description The workspace on this server.
+             */
+            id: number;
+            /**
+             * Format: uint64
+             * @description Bytes of the workspace database.
+             */
+            database: number;
+            /**
+             * Format: uint64
+             * @description Bytes of its write-ahead log.
+             */
+            wal: number;
+            /**
+             * Format: uint64
+             * @description Bytes of uploaded files.
+             */
+            files: number;
+            /** @description The slowest operation of the last hour, or `null` when there was none. */
+            slowest_op: string | null;
+            /**
+             * Format: uint64
+             * @description How long it took, in milliseconds.
+             */
+            slowest_ms: number;
+            /**
+             * Format: uint64
+             * @description The longest wait for this database in the last hour, in milliseconds.
+             */
+            longest_wait_ms: number;
+        };
+        PushCheck: {
+            /** @description The push service, or `none` when there is no subscription. */
+            service: string;
+            /**
+             * Format: uint64
+             * @description How many pushes the service accepted.
+             */
+            sent: number;
+            /**
+             * Format: uint64
+             * @description How many tries failed.
+             */
+            failed: number;
+            /** @description Why moot did not try, and how often. */
+            skipped: components["schemas"]["PushSkipped"][];
+            /**
+             * Format: unix-ms
+             * @description When the service last accepted a push, or `null` if none.
+             */
+            last_sent_at: number | null;
+            /**
+             * Format: uint64
+             * @description How many browsers have pushes on.
+             */
+            browsers: number;
+        };
+        PushSkipped: {
+            /** @description Why the push was skipped, as in the log. Today: `looking`, `resting`, `no_subscription`, `deleted`, `signed_out`, `gone`, `too_many`. More can come. Show one that you do not know as it is. */
+            reason: string;
+            /**
+             * Format: uint64
+             * @description How often it was skipped for this reason.
+             */
+            count: number;
+        };
+        WebhookCheck: {
+            /**
+             * Format: int64
+             * @description The workspace on this server.
+             */
+            workspace_id: number;
+            /**
+             * Format: int64
+             * @description The webhook in that workspace.
+             */
+            id: number;
+            /**
+             * Format: uint64
+             * @description How many deliveries arrived.
+             */
+            sent: number;
+            /**
+             * Format: uint64
+             * @description How many tries failed.
+             */
+            failed: number;
+            /**
+             * Format: uint64
+             * @description How many events still have to go out.
+             */
+            waiting: number;
+        };
+        ProviderCheck: {
+            /**
+             * Format: uint64
+             * @description How many sign-ins began.
+             */
+            begun: number;
+            /**
+             * Format: uint64
+             * @description How often the browser came back from the login provider.
+             */
+            returned: number;
+            /**
+             * Format: uint64
+             * @description How many sign-ins worked.
+             */
+            done: number;
+            /**
+             * Format: uint64
+             * @description How many failed.
+             */
+            failed: number;
+            /**
+             * Format: unix-ms
+             * @description When a sign-in last worked, or `null` if none.
+             */
+            last_done_at: number | null;
+        };
+        ServerSettings: {
+            /** @description Which settings file was read, or `null` if none. */
+            file: string | null;
+            /** @description Only settings that did not come from the defaults. */
+            settings: components["schemas"]["SettingSource"][];
+        };
+        SettingSource: {
+            /** @description The key in `config.toml`. */
+            name: string;
+            /** @description Where it came from, without the value. */
+            source: string;
+        };
+        Wrong: {
+            /** @description What is wrong now. Today: `disk_low`, `disk_full`, `not_writable`, `no_https`, `push_fails`, `webhook_fails`, `webhook_busy`, `provider_fails`, `log_not_written`, `last_stop_unclean`. More can come. Show one that you do not know as it is. */
+            what: string;
+            /** @description What to do about it. */
+            message: string;
+        };
+        LogLevels: {
+            /** @description The levels in effect, as in the `log` setting. */
+            log: string;
+            /** @description How long a request has to take to count as slow, as in `log_slow`. */
+            slow: string;
+            /**
+             * Format: int64
+             * @description The account that asked to log more. `null` without a temporary change.
+             */
+            by_id: number | null;
+            /**
+             * Format: unix-ms
+             * @description When the log goes back to its settings. `null` without a temporary change.
+             */
+            expires_at: number | null;
+        };
+        ProblemList: {
+            /** @description In the order of their ids, unless the operation says another one. */
+            items: components["schemas"]["Problem"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        Problem: {
+            /** @description The name of the event in the log. */
+            event: string;
+            /** @description How serious it is. Today: `warn`, `error`. More can come. Show one that you do not know as it is. */
+            level: string;
+            /**
+             * Format: unix-ms
+             * @description When it first happened.
+             */
+            first_at: number;
+            /**
+             * Format: unix-ms
+             * @description When it last happened.
+             */
+            last_at: number;
+            /**
+             * Format: uint64
+             * @description How often it happened.
+             */
+            count: number;
+            /** @description The last line for this problem. */
+            line: string;
+            /** @description The last 20 request numbers for this problem, newest last. */
+            requests: string[];
+        };
+        ActionList: {
+            /** @description In the order of their ids, unless the operation says another one. */
+            items: components["schemas"]["Action"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        Action: {
+            /**
+             * Format: int64
+             * @description The number of the action in this list.
+             */
+            id: number;
+            /**
+             * Format: unix-ms
+             * @description When it happened.
+             */
+            at: number;
+            /** @description The operation or command. */
+            op: string;
+            /**
+             * Format: int64
+             * @description The user in this workspace or account on this server, or none for the command line on the server.
+             */
+            by_id: number | null;
+            /** @description How they asked: session, token or command. */
+            key: string;
+            /**
+             * Format: int64
+             * @description The token they used, if any.
+             */
+            token_id: number | null;
+            /**
+             * Format: int64
+             * @description The token they pressed Allow for, if any.
+             */
+            asked_by_token_id: number | null;
+            /** @description What kind of thing they changed. */
+            on: string;
+            /**
+             * Format: int64
+             * @description Its number, unless it is private.
+             */
+            target_id: number | null;
+            /**
+             * Format: int64
+             * @description The channel, when you may see it.
+             */
+            channel_id: number | null;
+            /** @description The new role, for a change of role. */
+            role: string | null;
+            /** @description What happened, with the names of today. */
+            sentence: string;
         };
         ServerInfo: {
             /** @description Of moot, such as `0.7.0`. */
@@ -4084,6 +4692,11 @@ export interface components {
              * @description To the hour. `null`: never.
              */
             last_used_at: number | null;
+            /**
+             * Format: uint32
+             * @description How many calls came with it in the last hour. After a start of the server it counts from there.
+             */
+            last_hour: number;
             /** @description Whether it is the one that you ask with. */
             current: boolean;
         };
@@ -4139,7 +4752,7 @@ export interface components {
             host: string | null;
             /**
              * Format: int64
-             * @description An outgoing one works for as long as this person is an admin.
+             * @description It works for as long as this person is an admin.
              */
             created_by: number;
             /**
@@ -4147,6 +4760,28 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
+            /**
+             * Format: unix-ms
+             * @description When a post or an event last arrived. `null`: no arrival recorded.
+             */
+            arrived_at: number | null;
+            /**
+             * Format: unix-ms
+             * @description When a post or an event last failed, even if it works again. `null`: no failure recorded.
+             */
+            failed_at: number | null;
+            /** @description Why the last try failed. Incoming: the error code. Outgoing: the reason in the server log. `null` without a failure. */
+            reason: string | null;
+            /**
+             * Format: int64
+             * @description How many events still have to go out. Zero for an incoming webhook.
+             */
+            waiting: number;
+            /**
+             * Format: uint32
+             * @description How many posts or events arrived in the last hour. After a start of the server it counts from there.
+             */
+            last_hour: number;
         };
         /** @description What it is used with is told only here. */
         NewWebhook: {
@@ -4888,6 +5523,7 @@ export interface components {
         /** @description `invalid`: The input is wrong, or makes no sense for this thing. `field` says which part of it. */
         invalid: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4897,6 +5533,7 @@ export interface components {
         /** @description `unauthorized`: No token or session came along, or one that does not work here. */
         unauthorized: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4906,6 +5543,7 @@ export interface components {
         /** @description `forbidden`: You are known, and may not do this. With `open_url` it is only the token that may not. */
         forbidden: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4915,6 +5553,7 @@ export interface components {
         /** @description `too_large`: The request or the file is over the limit. */
         too_large: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4924,6 +5563,7 @@ export interface components {
         /** @description `rate_limited`: Too much at once. Wait `retry_after` seconds. */
         rate_limited: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4933,6 +5573,7 @@ export interface components {
         /** @description `internal`: A mistake in moot. The log of the server says more. */
         internal: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4942,6 +5583,7 @@ export interface components {
         /** @description `unavailable`: The server is busy or stopping, or its disk is full. Try again later. */
         unavailable: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4951,6 +5593,7 @@ export interface components {
         /** @description `conflict`: Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. */
         conflict: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4960,6 +5603,7 @@ export interface components {
         /** @description `needs_person`: A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. `forbidden`: You are known, and may not do this. With `open_url` it is only the token that may not. */
         needs_person_or_forbidden: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4969,6 +5613,7 @@ export interface components {
         /** @description `not_found`: It is not there, or you may not know that it is. */
         not_found: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4978,6 +5623,7 @@ export interface components {
         /** @description `gone`: A link, an address for a file or a question that has ended. */
         gone: {
             headers: {
+                "x-request-id": components["headers"]["x-request-id"];
                 [name: string]: unknown;
             };
             content: {
@@ -4987,7 +5633,10 @@ export interface components {
     };
     parameters: never;
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description The number of this request. With it whoever runs the server finds what happened. The server makes it: one that you send does not count. */
+        "x-request-id": string;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -5008,6 +5657,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5024,6 +5674,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5048,6 +5699,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5065,6 +5717,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5089,6 +5742,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5107,6 +5761,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5131,6 +5786,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5149,6 +5805,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5173,6 +5830,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5189,6 +5847,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5213,6 +5872,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5231,6 +5891,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5255,6 +5916,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5271,6 +5933,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5295,6 +5958,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5310,6 +5974,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5334,6 +5999,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5351,6 +6017,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5375,6 +6042,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5393,6 +6061,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5417,6 +6086,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5436,6 +6106,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5460,6 +6131,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5475,6 +6147,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5499,6 +6172,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5517,6 +6191,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5541,6 +6216,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5558,6 +6234,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5582,6 +6259,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5597,6 +6275,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5621,6 +6300,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5639,6 +6319,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5663,6 +6344,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5678,6 +6360,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5702,6 +6385,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5717,6 +6401,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5741,6 +6426,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5759,6 +6445,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5783,6 +6470,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5800,6 +6488,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5824,6 +6513,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5843,6 +6533,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5867,6 +6558,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5886,6 +6578,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5910,6 +6603,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5929,6 +6623,176 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "server.check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerCheck"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "server.list_problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListProblems"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemList"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "server.set_log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetLog"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogLevels"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "server.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListActions"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionList"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            404: components["responses"]["not_found"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5953,6 +6817,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5967,6 +6832,53 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListActions"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionList"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            404: components["responses"]["not_found"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5994,6 +6906,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6010,6 +6923,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6037,6 +6951,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6053,6 +6968,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6080,6 +6996,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6096,6 +7013,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6123,6 +7041,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6141,6 +7060,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6168,6 +7088,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6186,6 +7107,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6213,6 +7135,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6231,6 +7154,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6258,6 +7182,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6276,6 +7201,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6303,6 +7229,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6320,6 +7247,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6347,6 +7275,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6363,6 +7292,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6390,6 +7320,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6406,6 +7337,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6433,6 +7365,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6451,6 +7384,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6478,6 +7412,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6496,6 +7431,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6523,6 +7459,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6541,6 +7478,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6568,6 +7506,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6586,6 +7525,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6613,6 +7553,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6629,6 +7570,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6656,6 +7598,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6674,6 +7617,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6701,6 +7645,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6719,6 +7664,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6746,6 +7692,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6763,6 +7710,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6790,6 +7738,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6807,6 +7756,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6834,6 +7784,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6852,6 +7803,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6879,6 +7831,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6896,6 +7849,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6923,6 +7877,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6941,6 +7896,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6968,6 +7924,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6984,6 +7941,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7011,6 +7969,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7028,6 +7987,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7055,6 +8015,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7071,6 +8032,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7098,6 +8060,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7116,6 +8079,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7143,6 +8107,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7159,6 +8124,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7186,6 +8152,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7202,6 +8169,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7229,6 +8197,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7247,6 +8216,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7274,6 +8244,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7292,6 +8263,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7319,6 +8291,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7338,6 +8311,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7365,6 +8339,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7383,6 +8358,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7410,6 +8386,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7427,6 +8404,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7454,6 +8432,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7470,6 +8449,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7497,6 +8477,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7516,6 +8497,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7543,6 +8525,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7560,6 +8543,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7587,6 +8571,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7604,6 +8589,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7631,6 +8617,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7648,6 +8635,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7675,6 +8663,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7694,6 +8683,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7721,6 +8711,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7738,6 +8729,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7765,6 +8757,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7782,6 +8775,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7809,6 +8803,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7828,6 +8823,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7855,6 +8851,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7872,6 +8869,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7899,6 +8897,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7915,6 +8914,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7942,6 +8942,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7958,6 +8959,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7985,6 +8987,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8003,6 +9006,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8030,6 +9034,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8048,6 +9053,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8075,6 +9081,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8092,6 +9099,42 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "client.report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportFailure"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8116,6 +9159,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8125,6 +9169,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8149,6 +9194,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8158,6 +9204,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8182,6 +9229,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8191,6 +9239,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8215,6 +9264,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8224,6 +9274,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8248,6 +9299,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8257,6 +9309,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8281,6 +9334,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8290,6 +9344,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8314,6 +9369,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8323,6 +9379,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8347,6 +9404,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8356,6 +9414,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8380,6 +9439,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8389,6 +9449,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8413,6 +9474,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8422,6 +9484,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8446,6 +9509,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8455,6 +9519,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8479,6 +9544,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8488,6 +9554,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8512,6 +9579,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8521,6 +9589,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8548,6 +9617,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8557,6 +9627,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8584,6 +9655,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8593,6 +9665,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8620,6 +9693,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8629,6 +9703,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8656,6 +9731,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8665,6 +9741,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8692,6 +9769,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8701,6 +9779,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8728,6 +9807,7 @@ export interface operations {
             /** @description Done */
             200: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8737,6 +9817,7 @@ export interface operations {
             /** @description Not done */
             default: {
                 headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
                     [name: string]: unknown;
                 };
                 content: {

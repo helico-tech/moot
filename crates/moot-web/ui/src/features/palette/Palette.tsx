@@ -1,13 +1,12 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { words } from "@/api/client";
+import { sorry } from "@/api/failed";
 import type { Boot } from "@/api/events";
 import type { Start } from "@/app/boot";
 import { come, isHere } from "@/app/later";
 import type { Make } from "@/app/Shell";
 import { setTheme, useTheme } from "@/app/theme";
 import type { Command, CommandGroup } from "@/components/ui/command-list";
-import { toast } from "@/components/ui/toast";
 import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
 import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, stateOf, useChannelsWith } from "@/features/conversation/channels";
@@ -99,7 +98,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       if (!go()) onOpenChange(false);
       return true;
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
       return false;
     }
   };

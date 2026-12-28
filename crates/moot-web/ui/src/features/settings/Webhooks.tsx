@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { ApiError, call, type Input as InputOf, type Output, type Schema, words } from "@/api/client";
+import { ApiError, call, type Input as InputOf, type Output, type Schema } from "@/api/client";
+import { said, sorry, whyNone } from "@/api/failed";
 import { ACCOUNT, type Mine } from "@/app/account";
 import { runsIt, useBoot } from "@/app/boot";
 import { Avatar } from "@/components/ui/avatar";
@@ -17,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { OutLink } from "@/components/ui/out-link";
-import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
 import { channelIcon, useChannels } from "@/features/conversation/channels";
@@ -32,6 +32,36 @@ type Webhook = Schema<"Webhook">;
 type Kind = Webhook["kind"];
 
 const WEBHOOKS = ["webhook.list"] as const, START = "new-webhook";
+
+/** Never show an address, what the receiver answered, or a code in place of a sentence. */
+function why(reason: string | null) {
+  switch (reason) {
+    case "invalid": return "The post was not in the right form.";
+    case "too_large": return "The post was too large.";
+    case "forbidden": case "not_found": return "The bot can’t post in this channel.";
+    case "conflict": return "The channel is archived or the post conflicts with an earlier one.";
+    case "timeout": return "The receiver took too long to answer.";
+    case "connect": return "Couldn’t reach the receiver.";
+    case "tls": return "Couldn’t make a secure connection.";
+    case "status": return "The receiver refused the event.";
+    case "no_host": return "Couldn’t find the host.";
+    case "not_allowed": return "The server can’t send to this address.";
+    case "broken_key": case "no_address": return "Make a new webhook.";
+    default: return "Ask the person who runs moot to check the log.";
+  }
+}
+
+function Delivery({ arrived_at, failed_at, reason, waiting, last_hour }: Webhook) {
+  const failed = failed_at !== null && (arrived_at === null || failed_at > arrived_at);
+  return (
+    <>
+      {arrived_at === null ? "Nothing has arrived yet" : `Last arrived ${shortMoment(arrived_at)}`}
+      {arrived_at !== null && ` · ${last_hour.toLocaleString("en-GB")} in the last hour`}
+      {waiting > 0 && ` · ${waiting.toLocaleString("en-GB")} waiting`}
+      {failed_at !== null && <span className={failed ? "block text-destructive" : "block"}>Last failed {shortMoment(failed_at)}. {why(reason)}</span>}
+    </>
+  );
+}
 
 /** `/settings/webhooks`, for admins: where other tools post into a channel, and where moot sends its events. */
 export function Webhooks() {
@@ -48,7 +78,7 @@ export function Webhooks() {
     <EmptyState
       icon="warning"
       title="Can’t load the webhooks"
-      text="Check your connection and try again."
+      text={whyNone(error)}
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
     />
   ) : <WebhooksSkeleton />;
@@ -87,6 +117,7 @@ export function Webhooks() {
         whole={!incoming} // whose a host is stands at its end
         text={text}
         wrong={wrong}
+        detail={<Delivery {...one} />}
         actions={phone ? (
           <Menu align="end" trigger={<IconButton id={`webhook-${one.id}`} icon="more" label={`More about ${named}`} />}>
             <MenuTitle title={title} text={wrong ?? text} />
@@ -221,7 +252,7 @@ type NewProps = Props & {
 
 /** Asks, makes it, and shows once what it is used with. When a passkey is asked for in between, that takes its place. */
 function NewWebhook({ open, setOpen, back, title, input, check, made: show, children }: NewProps) {
-  const qc = useQueryClient(), [made, setMade] = useState<Schema<"NewWebhook">>(), [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<string>();
+  const qc = useQueryClient(), [made, setMade] = useState<Schema<"NewWebhook">>(), [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<ReactNode>();
   const [sending, setSending] = useState(false), waits = useStill(open);
   const { fresh, dialog } = usePasskeyAgain(qc.getQueryData<Mine>(ACCOUNT)!.account.id, back);
   // The button that made it is gone.
@@ -242,9 +273,9 @@ function NewWebhook({ open, setOpen, back, title, input, check, made: show, chil
       }, still, () => setOpen(false));
       if (made) { setMade(made); setOpen(true); }
     } catch (error) {
-      if (!still()) toast(words(error), { kind: "error" });
+      if (!still()) sorry(error);
       else if (error instanceof ApiError && (error.field === "name" || error.field === "channel" || error.field === "url")) setWrong({ [error.field]: error.message });
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     if (still()) setSending(false);
     return false; // it can be sent again

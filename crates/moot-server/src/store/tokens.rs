@@ -31,6 +31,8 @@ fn token_of(r: &Row) -> rusqlite::Result<Token> {
         created_by: r.get(3)?,
         created_at: Time(r.get(4)?),
         last_used_at: r.get::<_, Option<i64>>(5)?.map(Time),
+        // That is not in the database.
+        last_hour: 0,
         current: r.get(7)?,
     })
 }
@@ -107,6 +109,13 @@ pub fn no_token() -> Error {
 /// From here on it lets nobody in.
 pub fn remove_token(tx: &Transaction, id: i64) -> Result<()> {
     tx.execute("DELETE FROM tokens WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Only when the session ended before the secret could be issued. Token ids are never used twice.
+pub(crate) fn undo_new_token(tx: &Transaction, id: i64) -> Result<()> {
+    remove_token(tx, id)?;
+    tx.execute("DELETE FROM actions WHERE op = 'token.create' AND target_id = ?1", [id])?;
     Ok(())
 }
 

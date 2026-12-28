@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T13:47:34.320Z",
+  "updated": "2026-12-28T14:00:53.001Z",
   "phase": "build",
-  "now": "",
+  "now": "Preparing 0.8.0 for release",
   "milestones": [
     {
       "id": "M0",
@@ -633,10 +633,10 @@
       "version": "0.8.0",
       "status": "doing",
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -713,7 +713,7 @@
           "id": "M5.3-09",
           "title": "Release 0.8.0",
           "status": "doing",
-          "note": "Release work recorded on lane/M5.3-all; not released. Gates must be verified before release.",
+          "note": "Verified f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Integrated in main.",
           "ui": false,
           "release": true
         }
@@ -858,6 +858,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T14:00:52.978Z",
+      "text": "M5.3-09 doing: Verified f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Integrated in main."
+    },
+    {
+      "at": "2026-12-28T14:00:52.955Z",
+      "text": "M5.3 security pass"
+    },
+    {
+      "at": "2026-12-28T14:00:52.931Z",
+      "text": "M5.3 design pass"
+    },
+    {
+      "at": "2026-12-28T14:00:52.908Z",
+      "text": "M5.3 e2e pass"
+    },
+    {
+      "at": "2026-12-28T14:00:52.877Z",
+      "text": "M5.3 ci pass"
+    },
+    {
       "at": "2026-12-28T13:47:34.319Z",
       "text": "Planning reconciled with lane/M5.3-all at f0aaf4cd. Main has no 0.8.0 implementation; release gates not revalidated."
     },
@@ -956,26 +976,6 @@
     {
       "at": "2026-12-28T08:46:37.973Z",
       "text": "M5-22 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.948Z",
-      "text": "M5-21 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.923Z",
-      "text": "M5-20 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.897Z",
-      "text": "M5-19 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.872Z",
-      "text": "M5-18 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.848Z",
-      "text": "M5-17 done"
     }
   ]
 }

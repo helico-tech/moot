@@ -1,12 +1,13 @@
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { createRoutesFromElements, matchRoutes, Navigate, Route, Routes, useLocation } from "react-router";
+import type { Input } from "@/api/client";
 import { ListSkeleton } from "@/components/ui/list-row";
 import { CardSkeleton } from "@/features/auth/Card";
 import { Allow, Invite, Link, Login, Setup } from "@/features/auth/pages";
 import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
-import { People } from "@/features/people/People";
+import { PeoplePane } from "@/features/people/PeoplePane";
 import { Profile } from "@/features/people/Profile";
-import { People as Accounts, Tokens as ServerTokens, Workspaces } from "@/features/server/pages";
+import { Actions as ServerActions, ACTIONS as SERVER_ACTIONS, Health, HEALTH, People as Accounts, PEOPLE, Tokens as ServerTokens, Workspaces, WORKSPACES } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
 import { BotsSkeleton } from "@/features/settings/BotsSkeleton";
@@ -14,11 +15,10 @@ import { FormSkeleton, NotificationsSkeleton } from "@/features/settings/FormSke
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { TokensLoading } from "@/features/settings/TokensSkeleton";
 import { WebhooksSkeleton } from "@/features/settings/WebhooksSkeleton";
-import { Account, ACCOUNT, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, OF_SERVER, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Actions, ACTIONS, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, OF_SERVER, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
-import { Entrance } from "./Entrance";
 import { Guarded } from "./Guarded";
 import { Home } from "./Home";
 import { NoPage, NotFound } from "./NotFound";
@@ -26,9 +26,10 @@ import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
 import { PressedNotification } from "./push";
 import { Router } from "./Router";
-import { PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
+const Entrance = late(() => import("./Entrance"));
+const ServerShell = late(() => import("./ServerShell"));
 const Controls = late(() => import("@/features/kit/Controls"));
 const Dialogs = late(() => import("@/features/kit/Dialogs"));
 const Foundations = late(() => import("@/features/kit/Foundations"));
@@ -54,6 +55,8 @@ export const OfServer = () => (
       <Route path="/server" element={<Navigate to={WORKSPACES.to} replace />} />
       <Route path={WORKSPACES.to} element={<Workspaces />} />
       <Route path={PEOPLE.to} element={<Accounts />} />
+      <Route path={HEALTH.to} element={<Health />} />
+      <Route path={SERVER_ACTIONS.to} element={<ServerActions />} />
       <Route path="/server/*" element={<NoPage />} />
       <Route path={OF_SERVER.to} element={<ServerTokens />} />
     </Route>
@@ -83,7 +86,7 @@ export const OfWorkspace = () => (
       <Route element={<Booted />}>
         <Route path="/" element={<Home />} />
         <Route path="/c/:channel" element={<Conversation />}>
-          <Route path="people" element={<People />} />
+          <Route path="people" element={<PeoplePane />} />
           <Route path="t/:root" element={<Thread />} />
           <Route path="u/:user" element={<Profile />} />
         </Route>
@@ -100,6 +103,7 @@ export const OfWorkspace = () => (
         <Route element={<Admins />}>
           <Route path={BOTS.to} element={<Page title={BOTS.name} back={SETTINGS} loading={<BotsSkeleton />}><Bots /></Page>} />
           <Route path={WEBHOOKS.to} element={<Page title={WEBHOOKS.name} back={SETTINGS} loading={<WebhooksSkeleton />}><Webhooks /></Page>} />
+          <Route path={ACTIONS.to} element={<Page title={ACTIONS.name} back={SETTINGS} loading={<ListSkeleton />}><Actions /></Page>} />
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
         </Route>
       </Route>
@@ -107,6 +111,14 @@ export const OfWorkspace = () => (
     </Route>
   </Routes>
 );
+
+/** Only the patterns in the route table, never the address, search, or any of the matched values. */
+export function pagePattern() {
+  const at = base(), routes = createRoutesFromElements((at ? OfWorkspace() : OfServer()).props.children);
+  const matches = matchRoutes(routes, location.pathname, at || "/");
+  const parts = matches?.map(({ route }) => route.path).filter(Boolean) ?? [];
+  return (`/${parts.join("/")}`.replace(/^\/\//, "/")) as Input<"client.report">["page"];
+}
 
 /** A page never goes from one to the other, or to another workspace, without being loaded again: `goTo`. */
 export function Pages() {

@@ -40,13 +40,13 @@ fn wanted(input: &CreateWebhook) -> Result<Wanted, ApiError> {
     }
 }
 
-pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebhook, ApiError> {
+pub async fn create(app: &App, cx: &Cx, input: CreateWebhook, actor: store::Actor) -> Result<NewWebhook, ApiError> {
     let (caller, runs_the_server) = (cx.caller()?.clone(), cx.account()?.server_admin);
     match wanted(&input)? {
-        Wanted::Incoming { name, channel } => incoming(app, cx, caller, name, channel).await,
+        Wanted::Incoming { name, channel } => incoming(app, cx, caller, name, channel, actor).await,
         Wanted::Outgoing { name, url, .. } => {
             hooks::check(app, &url, runs_the_server).await.map_err(|e| e.at("url"))?;
-            outgoing(app, caller, name, url.into()).await
+            outgoing(app, caller, name, url.into(), actor).await
         }
     }
 }
@@ -64,6 +64,7 @@ async fn incoming(
     caller: Caller,
     name: String,
     channel: ChannelRef,
+    actor: store::Actor,
 ) -> Result<NewWebhook, ApiError> {
     let address = cx.browser.address.as_deref();
     let address = address.ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
@@ -83,21 +84,37 @@ async fn incoming(
             let bot = store::add_user(tx, &bot, now)?;
             out.events.push(Sent::to_everyone(EventBody::UserCreated { user: store::user(tx, &UserRef::Id(bot))? }));
             channel::enter(tx, out, channel, bot, me, now)?;
-            store::add_webhook(tx, &name, Way::Incoming { channel_id: channel, user_id: bot, hash: &hash }, me, now)
+            let hook = store::add_webhook(
+                tx,
+                &name,
+                Way::Incoming { channel_id: channel, user_id: bot, hash: &hash },
+                me,
+                now,
+            )?;
+            out.note(actor.on("webhook", hook.id).in_channel(channel));
+            Ok(hook)
         });
         Ok(webhook.await?)
     });
     Ok(NewWebhook { webhook: webhook.await?, post_url: Some(url), secret: None })
 }
 
-async fn outgoing(app: &App, caller: Caller, name: String, url: String) -> Result<NewWebhook, ApiError> {
+async fn outgoing(
+    app: &App,
+    caller: Caller,
+    name: String,
+    url: String,
+    actor: store::Actor,
+) -> Result<NewWebhook, ApiError> {
     let (app, secret, now) = (app.clone(), auth::signing_key()?, app.clock.now());
     let key = secret.clone();
     let webhook = auth::to_the_end(async move {
-        let webhook = app.store.write(move |tx, _| {
+        let webhook = app.store.write(move |tx, out| {
             let me = may(tx, &caller, now)?;
             room(tx)?;
-            store::add_webhook(tx, &name, Way::Outgoing { url: &url, secret: &key }, me, now)
+            let hook = store::add_webhook(tx, &name, Way::Outgoing { url: &url, secret: &key }, me, now)?;
+            out.note(actor.on("webhook", hook.id));
+            Ok(hook)
         });
         let webhook = webhook.await?;
         app.senders.start(&app, webhook.id);
@@ -107,12 +124,27 @@ async fn outgoing(app: &App, caller: Caller, name: String, url: String) -> Resul
 }
 
 pub async fn list(app: &App, _: &Cx, _: Nothing) -> Result<List<Webhook>, ApiError> {
-    let items = app.store.read(store::webhooks).await?;
+    let mut items = app
+        .store
+        .read(|tx| {
+            let mut items = store::webhooks(tx)?;
+            for one in &mut items {
+                if one.kind == WebhookKind::Outgoing {
+                    one.waiting = store::waiting_for(tx, one.id)?;
+                }
+            }
+            Ok(items)
+        })
+        .await?;
+    let now = app.clock.now();
+    for one in &mut items {
+        one.last_hour = app.arrivals.last_hour((app.id, one.id), now);
+    }
     // There are never more than fit on one page.
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Done, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, app, now) = (cx.caller()?.clone(), app.clone(), app.clock.now());
     auth::to_the_end(async move {
         let id = input.webhook_id;
@@ -120,6 +152,11 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Done, Ap
             may(tx, &caller, now)?;
             let webhook = store::webhook(tx, id)?;
             store::remove_webhook(tx, id)?;
+            let change = actor.on("webhook", id);
+            out.note(match webhook.channel_id {
+                Some(channel) => change.in_channel(channel),
+                None => change,
+            });
             let Some(bot) = webhook.user_id else { return Ok(()) };
             store::leave_channels(tx, bot)?;
             if !store::is_deactivated(tx, bot)? {

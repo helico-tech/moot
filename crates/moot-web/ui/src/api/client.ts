@@ -9,7 +9,7 @@ export type Schema<K extends keyof components["schemas"]> = components["schemas"
 /** Those that belong to the server. All others belong to a workspace, and are asked for there. */
 type ServerOp = { [P in keyof paths]: P extends `/api/v1/${infer O extends Op}` ? O : never }[keyof paths];
 const OF_SERVER: Record<ServerOp, true> = {
-  "server.info": true,
+  "server.info": true, "server.check": true, "server.list_problems": true, "server.set_log": true, "server.list_actions": true, "client.report": true,
   "setup.start": true, "setup.finish": true,
   "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.use_provider": true, "auth.demo": true, "auth.logout": true,
   "auth.list_sessions": true, "auth.revoke_session": true,
@@ -31,6 +31,8 @@ export class ApiError extends Error {
   readonly retryAfter: number | null;
   /** What it would do, when it is asked for without `sure`. */
   readonly about: Schema<"ApiError">["about"] | null;
+  /** The number of the request, for whoever runs the server. */
+  readonly request: string | null;
   constructor(status: number, error?: Schema<"ApiError">) {
     super(error?.message ?? "The server did not answer.");
     this.status = status;
@@ -39,6 +41,7 @@ export class ApiError extends Error {
     this.prove = error?.prove ?? null;
     this.retryAfter = error?.retry_after ?? null;
     this.about = error?.about ?? null;
+    this.request = error?.request ?? null;
   }
 }
 
@@ -47,6 +50,14 @@ export class NoPasskey extends Error {}
 
 /** What to say about a failure that has no words of its own. */
 export const words = (error: unknown) => (error instanceof NoPasskey || (error instanceof ApiError && error.code !== "network") ? error.message : "That didn’t work. Try again.");
+
+/** This sentence says why already: `DISK_FULL` in `moot-api`. */
+const DISK_FULL = "The server’s disk is full. Ask the person who runs it to make room.";
+/** The number to show under a failure: only when the server did something wrong, and nobody can tell from the words what it was. A refusal says why, and without an answer there is none. */
+export function numberOf(error: unknown) {
+  const isUnclear = error instanceof ApiError && (error.code === "internal" || error.code === "unavailable") && error.message !== DISK_FULL;
+  return (isUnclear && error.request) || undefined;
+}
 
 /** How long to wait before the same call goes out again, in ms. Undefined when the server refused it: what it refuses it refuses again, but for "too often". */
 export const againIn = (error: unknown) => {
@@ -67,6 +78,10 @@ export const pathOf = (op: Op, base: string) => `${op in OF_SERVER ? "" : base}/
 /** How long to wait before a call that was signed out goes out once more, in ms. By then the browser has the new cookie, if there is one. */
 export const COOKIE = 200;
 
+let unreadable: ((error: unknown, request: string | null) => void) | undefined;
+/** A successful response that the page cannot read. A refusal or a connection that broke is not one. */
+export function onUnreadable(heard: NonNullable<typeof unreadable>) { unreadable = heard; }
+
 /** Asks for something, and once more when the answer is that nobody is signed in. */
 async function answerTo<T>(ask: () => Promise<Response>, canBeOut = true) {
   let res = await ask();
@@ -76,7 +91,14 @@ async function answerTo<T>(ask: () => Promise<Response>, canBeOut = true) {
     await new Promise((later) => setTimeout(later, COOKIE));
     res = await ask();
   }
-  const body: unknown = await res.json().catch(() => null);
+  let body: unknown;
+  try {
+    body = await res.json();
+    if (res.ok && (!body || typeof body !== "object" || Array.isArray(body))) throw new SyntaxError();
+  } catch (error) {
+    if (res.ok && error instanceof SyntaxError) unreadable?.(error, res.headers.get("x-request-id"));
+    body = null;
+  }
   if (isOut()) for (const heard of signedOut) heard();
   if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
   return body as T;
@@ -118,7 +140,7 @@ export async function upload(file: File, told?: (part: number) => void, signal?:
     const ask = new XMLHttpRequest();
     ask.open("POST", url);
     ask.upload.onprogress = ({ loaded, total }) => told?.(total ? loaded / total : 1);
-    ask.onload = () => done(new Response(ask.responseText, { status: ask.status }));
+    ask.onload = () => done(new Response(ask.responseText, { status: ask.status, headers: { "x-request-id": ask.getResponseHeader("x-request-id") ?? "" } }));
     ask.onerror = () => fail(new ApiError(0));
     ask.onabort = () => fail(signal?.reason);
     signal?.addEventListener("abort", () => ask.abort());

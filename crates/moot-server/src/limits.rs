@@ -1,6 +1,6 @@
 //! How often somebody may ask: token buckets in memory. How many, and for whom: `moot_api::Limit`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -9,8 +9,8 @@ use moot_api::{ApiError, ErrorCode, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
-use crate::auth;
-use crate::auth::{Asks, Caller, SignedIn};
+use crate::auth::{self, Address, Asks, Caller, SignedIn};
+use crate::log::{Who, event};
 use crate::ops::Cx;
 
 /// Whose bucket it is.
@@ -41,15 +41,46 @@ enum Key {
     /// The account that makes a workspace.
     WorkspaceMaker(i64),
     Nobody(IpAddr),
+    /// Keys from there that do not work, of one kind. Not `Nobody`: whoever has no key yet needs that to sign in. And one for each kind:
+    /// a browser whose session has ended needs its 401 to get to the page for signing in, whatever a script with an old token does.
+    Wrong(IpAddr, &'static str),
 }
 
 #[derive(Debug, Default)]
-pub struct Limits(Mutex<Buckets>);
+pub struct Limits(Mutex<Buckets>, Mutex<Guessed>, Mutex<Reports>);
+
+/// How many wrong keys from one address in ten minutes are a line in the log.
+const GUESSED: u32 = 20;
+const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+/// The wrong keys of each address, since the first one of the last ten minutes.
+#[derive(Debug, Default)]
+struct Guessed {
+    from: HashMap<IpAddr, (Instant, u32)>,
+    /// With more than this many, the old ones go.
+    many: usize,
+}
+
+impl Guessed {
+    fn add(&mut self, from: IpAddr, now: Instant) -> u32 {
+        let is_old = |since: Instant| now - since >= TEN_MINUTES;
+        if self.from.len() > self.many {
+            self.from.retain(|_, (since, _)| !is_old(*since));
+            self.many = (self.from.len() * 2).max(1000);
+        }
+        let (since, tries) = self.from.entry(from).or_insert((now, 0));
+        if is_old(*since) {
+            (*since, *tries) = (now, 0);
+        }
+        *tries = tries.saturating_add(1);
+        *tries
+    }
+}
 
 impl Limits {
     /// Takes one from this bucket of whoever calls, or says how long to wait.
     pub fn check(&self, cx: &Cx, limit: Limit) -> Result<(), ApiError> {
-        let from = cx.address;
+        let from = cx.address.ip;
         let Asks { account, caller } = &cx.asks;
         let own = match (limit, account, caller) {
             (Limit::Links, ..) => Some(Key::Link(from)),
@@ -60,7 +91,7 @@ impl Limits {
             _ => None,
         };
         if let Some(key) = own {
-            return self.take(key, limit);
+            return self.take(key, limit, who(cx), cx.address);
         }
         // Also for who is not in the workspace: they hear that next.
         let whose = match (account, caller) {
@@ -68,12 +99,35 @@ impl Limits {
             (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
             _ => Key::Nobody(from),
         };
-        self.take(whose, Limit::Others)
+        self.take(whose, Limit::Others, who(cx), cx.address)
+    }
+
+    /// A strict rolling hour, not a bucket that starts refilling at once. Only accepted reports take a place.
+    pub fn check_report(&self, account: i64, clock: &crate::Clock) -> Result<(), ApiError> {
+        let mut reports = self.2.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = clock.ran();
+        if let Err(until) = reports.take(account, now) {
+            drop(reports);
+            event::http::limited { limit: "reports", who: Who::Account(account), behind_proxy: None }.log();
+            return Err(too_many(Duration::from_millis((until - now) as u64)));
+        }
+        Ok(())
+    }
+
+    /// Takes one for a key that does not work, or a request from another site. `kind`: which of these.
+    pub fn check_wrong(&self, kind: &'static str, from: Address) -> Result<(), ApiError> {
+        self.take(Key::Wrong(from.ip, kind), Limit::Others, Who::Ip(from.ip), from)
+    }
+
+    /// One more key from there that does not work. Gives how many there were, when that looks like somebody who tries.
+    pub fn guessed(&self, from: IpAddr) -> Option<u32> {
+        let tries = self.1.lock().unwrap_or_else(PoisonError::into_inner).add(from, Instant::now());
+        (tries >= GUESSED).then_some(tries)
     }
 
     /// The same for what comes in through a webhook.
-    pub fn check_hook(&self, workspace: i64, webhook: i64) -> Result<(), ApiError> {
-        self.take(Key::Hook(workspace, webhook), Limit::Hook)
+    pub fn check_hook(&self, workspace: i64, webhook: i64, from: Address) -> Result<(), ApiError> {
+        self.take(Key::Hook(workspace, webhook), Limit::Hook, Who::Webhook(webhook), from)
     }
 
     /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
@@ -82,19 +136,35 @@ impl Limits {
         let key = match (&cx.asks.account, &cx.asks.caller) {
             (Some(me), _) => key_of(me, Key::SessionDestroys, Key::AccountTokenDestroys),
             (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::TokenDestroys(*workspace, *id),
-            _ => Key::Nobody(cx.address),
+            _ => Key::Nobody(cx.address.ip),
         };
-        self.take(key, Limit::Destroys)
+        self.take(key, Limit::Destroys, who(cx), cx.address)
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
     pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
-        self.take(Key::Maker(workspace, user), Limit::Makes)
+        // It knows of no address, and does not have to: it is not counted by that.
+        self.take(Key::Maker(workspace, user), Limit::Makes, Who::User(user), Address::here())
     }
 
-    fn take(&self, key: Key, limit: Limit) -> Result<(), ApiError> {
-        let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        buckets.take(key, limit, Instant::now()).map_err(too_many)
+    /// `who`: whom the log names. Where the address counts, it is that and nobody.
+    fn take(&self, key: Key, limit: Limit, who: Who, from: Address) -> Result<(), ApiError> {
+        let who = if let Key::Link(ip) | Key::Nobody(ip) | Key::Wrong(ip, _) = key { Who::Ip(ip) } else { who };
+        let taken = self.0.lock().unwrap_or_else(PoisonError::into_inner).take(key, limit, Instant::now());
+        taken.map_err(|wait| {
+            let of_a_proxy = matches!(who, Who::Ip(_)) && from.of_a_proxy;
+            event::http::limited { limit: limit.word(), who, behind_proxy: of_a_proxy.then_some("not_said") }.log();
+            too_many(wait)
+        })
+    }
+}
+
+/// One of them, for the log: the token when there is one, else the person.
+pub fn who(cx: &Cx) -> Who {
+    match (&cx.asks.account, &cx.asks.caller) {
+        (_, Some(caller)) => caller.token().map_or(Who::User(caller.id), Who::Token),
+        (Some(me), None) => me.token().map_or(Who::Account(me.id), |key| Who::Token(key.id)),
+        (None, None) => Who::Ip(cx.address.ip),
     }
 }
 
@@ -125,17 +195,19 @@ impl AtOnce {
 
     /// A place for one more, until what it returns is dropped.
     pub fn enter(&self, user: i64, most: usize) -> Result<OwnedSemaphorePermit, ApiError> {
-        self.of(user, most).try_acquire_owned().map_err(|_| too_many_at_once(most))
+        self.of(user, most).try_acquire_owned().map_err(|_| too_many_at_once(user, most))
     }
 
     /// The same for who can wait a moment: a page with many pictures asks for all of them, and does not ask again.
     pub async fn wait(&self, user: i64, most: usize, longest: Duration) -> Result<OwnedSemaphorePermit, ApiError> {
         let place = timeout(longest, self.of(user, most).acquire_owned()).await;
-        place.ok().and_then(Result::ok).ok_or_else(|| too_many_at_once(most))
+        place.ok().and_then(Result::ok).ok_or_else(|| too_many_at_once(user, most))
     }
 }
 
-fn too_many_at_once(most: usize) -> ApiError {
+fn too_many_at_once(user: i64, most: usize) -> ApiError {
+    let limit = if most == UPLOADS { "uploads_at_once" } else { "downloads_at_once" };
+    event::http::limited { limit, who: Who::User(user), behind_proxy: None }.log();
     let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
     ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }
 }
@@ -152,6 +224,42 @@ fn too_many(wait: Duration) -> ApiError {
     let s = if count == 1 { "" } else { "s" };
     let message = format!("Too many tries. Wait {count} {unit}{s} and try again.");
     ApiError { retry_after: Some(seconds), ..ApiError::new(ErrorCode::RateLimited, message) }
+}
+
+/// At most 1,000 accounts, each with at most 20 reports from the last hour.
+#[derive(Debug, Default)]
+struct Reports {
+    ends: HashMap<i64, Vec<i64>>,
+    /// When the last report of each account expires. No scan when there is no room.
+    expires: BTreeSet<(i64, i64)>,
+}
+
+impl Reports {
+    /// Or says when there is room again, without evicting an active account.
+    fn take(&mut self, account: i64, now: i64) -> Result<(), i64> {
+        if self.ends.len() >= 1000
+            && !self.ends.contains_key(&account)
+            && let Some(&(end, first)) = self.expires.first()
+        {
+            if end > now {
+                return Err(end);
+            }
+            self.expires.pop_first();
+            self.ends.remove(&first);
+        }
+        let ends = self.ends.entry(account).or_default();
+        if let Some(&last) = ends.last() {
+            if ends.len() >= 20 && ends[0] > now {
+                return Err(ends[0]);
+            }
+            self.expires.remove(&(last, account));
+            ends.retain(|&end| end > now);
+        }
+        let end = now + 3_600_000;
+        ends.push(end);
+        self.expires.insert((end, account));
+        Ok(())
+    }
 }
 
 /// The buckets that are not full, each with the moment at which it will be. A full one needs no place here.
@@ -209,6 +317,44 @@ mod tests {
         assert_eq!(take(later), Err(SECOND));
         // Somebody else has another one.
         assert_eq!(buckets.take(Key::Writer(2, 2), Limit::Messages, later), Ok(()));
+    }
+
+    #[test]
+    fn many_wrong_keys_from_one_address() {
+        let (mut guessed, start) = (Guessed::default(), Instant::now());
+        let (one, other) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        assert_eq!((1..=30).map(|_| guessed.add(one, start)).last(), Some(30));
+        assert_eq!(guessed.add(other, start), 1);
+        assert_eq!(guessed.add(one, start + TEN_MINUTES - SECOND), 31);
+        assert_eq!(guessed.add(one, start + TEN_MINUTES), 1);
+        for n in 0..10_000_u32 {
+            guessed.add(n.to_be_bytes().into(), start + SECOND * n);
+            assert!(guessed.from.len() <= 1600);
+        }
+    }
+
+    #[test]
+    fn a_full_report_limit_keeps_active_accounts() {
+        let limits = Limits::default();
+        let clock = crate::Clock::stopped_at(moot_api::Time(0));
+        for account in 0..1000 {
+            limits.check_report(account, &clock).unwrap();
+        }
+        clock.advance(SECOND);
+        for _ in 1..20 {
+            limits.check_report(0, &clock).unwrap();
+        }
+        for account in 1000..1100 {
+            let error = limits.check_report(account, &clock).unwrap_err();
+            assert_eq!((error.code, error.retry_after), (ErrorCode::RateLimited, Some(3599)));
+        }
+        assert_eq!(limits.check_report(0, &clock).unwrap_err().retry_after, Some(3599));
+        clock.advance(SECOND * 3599);
+        limits.check_report(1000, &clock).unwrap();
+        limits.check_report(0, &clock).unwrap();
+        assert_eq!(limits.check_report(0, &clock).unwrap_err().retry_after, Some(1));
+        let reports = limits.2.lock().unwrap();
+        assert_eq!((reports.ends.len(), reports.expires.len()), (1000, 1000));
     }
 
     #[test]

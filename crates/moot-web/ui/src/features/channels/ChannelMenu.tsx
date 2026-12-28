@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useState } from "react";
 import { useNavigate } from "react-router";
-import { call, type Schema, words } from "@/api/client";
+import { call, type Schema } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { type Boot, dropChannel, putChannel } from "@/api/events";
 import { isAdmin, isAt } from "@/app/boot";
 import { useLeave } from "@/app/Page";
@@ -18,7 +19,6 @@ type Channel = Schema<"Channel">;
 type Press = (event: MouseEvent) => void;
 type Props = { channel: Channel; boot: Boot; onEdit: Press; onInvite: Press; onAdd: Press; /** What one of them opens is on its way. */ waits: boolean };
 
-const sorry = (error: unknown) => toast(words(error), { kind: "error" });
 
 export async function copyLink(channel: number) {
   if (await copy(`${location.origin}${base()}/c/${channel}`)) toast("Link copied.");

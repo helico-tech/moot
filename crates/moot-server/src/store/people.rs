@@ -87,8 +87,8 @@ fn notify_text(notify: Notify) -> &'static str {
 }
 
 /// The people of the workspace, bots left out: which account each belongs to, their handle, and whether they are active.
-pub fn people(tx: &Transaction) -> Result<Vec<(Uid, String, bool)>> {
-    let sql = "SELECT account, handle, deactivated_at IS NULL FROM users WHERE account IS NOT NULL ORDER BY id";
+pub fn people(tx: &Transaction) -> Result<Vec<(Uid, i64, bool)>> {
+    let sql = "SELECT account, id, deactivated_at IS NULL FROM users WHERE account IS NOT NULL ORDER BY id";
     let mut all = tx.prepare_cached(sql)?;
     Ok(all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
 }

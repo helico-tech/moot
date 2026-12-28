@@ -1,6 +1,7 @@
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, use, useRef, useState } from "react";
-import { ApiError, call, type Output, type Schema, words } from "@/api/client";
+import { ApiError, call, type Output, type Schema } from "@/api/client";
+import { said, sorry, whyNone } from "@/api/failed";
 import { makePasskey } from "@/api/passkey";
 import { ACCOUNT, type Mine, useAccount } from "@/app/account";
 import { SignOutContext, useBoot } from "@/app/boot";
@@ -24,7 +25,7 @@ import { SignInLink } from "@/features/auth/SignInLink";
 import { Ask } from "@/features/channels/Ask";
 import { deviceName } from "@/lib/device";
 import { openedFrom } from "@/lib/focus";
-import { lastUsed } from "@/lib/format";
+import { lastUsed, shortMoment } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
 import { Content } from "./Content";
@@ -42,7 +43,7 @@ const SETTLES = 500;
 export function Account() {
   const passkeys = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal));
   const sessions = useList<Session>(SESSIONS, (signal) => call("auth.list_sessions", {}, signal));
-  const { provider, isPending } = useServer(), connected = useAccount(false).data?.connected ?? false, works = passkeys.data?.items.some(({ works_here }) => works_here) ?? false;
+  const { provider, isPending } = useServer(), mine = useAccount(false).data, connected = mine?.connected ?? false, works = passkeys.data?.items.some(({ works_here }) => works_here) ?? false;
   return (
     <Content>
       <p className="mb-6 text-sm text-muted-foreground">The same in all your workspaces.</p>
@@ -51,13 +52,22 @@ export function Account() {
       {/* Nobody knows how high the passkeys will be: what stands below them would jump when they come. */}
       {passkeys.data && provider && <Provider name={provider} connected={connected} works={works} />}
       {passkeys.isFetched && !isPending && <Sessions list={sessions} />}
+      {passkeys.isFetched && sessions.isFetched && !isPending && mine && mine.sign_in_links.length > 0 && (
+        <section className="mt-8 border-t pt-6">
+          <h2 className="mb-2 text-sm font-semibold">Sign-in links made for you</h2>
+          <p className="mb-2 text-sm text-muted-foreground">Anyone with one of these links could sign in as you. This list is kept for one year.</p>
+          <ul className="-mx-2">{mine.sign_in_links.map(({ at, by_name }, index) => (
+            <ListRow key={index} whole title={by_name ? `Made by ${by_name}` : "Made on the server’s command line"} text={shortMoment(at)} />
+          ))}</ul>
+        </section>
+      )}
     </Content>
   );
 }
 
 function Handle() {
   const { handle } = useBoot().me.user, qc = useQueryClient();
-  const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false);
   // What stands there is the handle again: it changes along when it is changed in another tab.
   if (typed === handle) setTyped(undefined);
   const text = typed ?? handle;
@@ -75,7 +85,7 @@ function Handle() {
       toast("Saved.");
     } catch (error) {
       if (error instanceof ApiError && error.field) setWrong(error.message);
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     setSending(false);
     return false; // it can be sent again
@@ -112,7 +122,7 @@ function Group<T>({ title, of: { data, error, refetch }, what, row, children }: 
           inline
           icon="warning"
           title={`Can’t load ${what}`}
-          text="Check your connection and try again."
+          text={whyNone(error)}
           action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
         />
       ) : <ListSkeleton rows={2} className="-mx-2" />}
@@ -140,7 +150,7 @@ function Passkeys({ list, connected }: { list: List<Passkey>; /** With the login
       if (made) { setLink(made.url); setShows(true); }
       void readAgain(); // a passkey that was asked for is that of this device now
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
     setMaking(false);
   };
@@ -266,7 +276,7 @@ function Provider({ name, connected, works }: ProviderProps) {
 type RenameProps = { one: Passkey; open: boolean; onClose: () => void; back: () => Element | null };
 
 function Rename({ one, open, onClose, back }: RenameProps) {
-  const qc = useQueryClient(), [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [sending, setSending] = useState(false);
+  const qc = useQueryClient(), [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<ReactNode>(), [sending, setSending] = useState(false);
   const text = typed ?? one.name, [was, setWas] = useState(open), waits = useStill(open);
   // It starts anew each time that it opens.
   if (was !== open) {
@@ -283,8 +293,8 @@ function Rename({ one, open, onClose, back }: RenameProps) {
       qc.setQueryData<Output<"passkey.list">>(PASSKEYS, (list) => list && { ...list, items: list.items.map((old) => (old.id === one.id ? renamed : old)) });
       if (still()) onClose();
     } catch (error) {
-      if (still()) setWrong(words(error));
-      else toast(words(error), { kind: "error" });
+      if (still()) setWrong(said(error));
+      else sorry(error);
     }
     if (still()) setSending(false);
     return false; // it can be sent again
@@ -322,7 +332,7 @@ function Sessions({ list }: { list: List<Session> }) {
         qc.setQueryData<Output<"auth.list_sessions">>(SESSIONS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
       }, nothingOver, () => setEnding(undefined)); // while it asks, nothing is under way
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
     setEnding(undefined);
   };

@@ -30,7 +30,7 @@ test("the command line and the browser talk to each other", async ({ server }) =
   const hers = await mia.open("/"), his = await ben.open("/");
   const token = await signIn(his, server);
   await his.reload();
-  await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopWrite · Last used today/]);
+  await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopWrite · 1 call in the last hour/]);
   expect(await his.content(), "the token shows once").not.toContain(token);
 
   const watch = server.follow(["watch", "--mentions"]);
@@ -128,7 +128,7 @@ test("E4-02 bot @webkit", async ({ server }) => {
 
   // Another token, and the first one stops.
   await page.reload();
-  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenWrite · Last used today/]);
+  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenWrite · 3 calls in the last hour/]);
   await button(page, "New token for Stock bot").click();
   const dialog = page.getByRole("dialog", { name: "New token for Stock bot" });
   await expect(field(page, "Name")).toHaveValue("");
@@ -143,7 +143,7 @@ test("E4-02 bot @webkit", async ({ server }) => {
   await expect(dialog).toHaveCount(0);
   await expect(button(page, "New token for Stock bot")).toBeFocused();
   await expect(tokens(page, "Stock bot")).toHaveCount(2);
-  await button(page, "Revoke First token of Stock bot, Write · Last used today").click();
+  await page.getByRole("button", { name: /^Revoke First token of Stock bot, Write · \d+ calls in the last hour$/ }).click();
   await page.getByRole("alertdialog", { name: "Revoke “First token”?" }).getByRole("button", { name: "Revoke" }).click();
   await expect(tokens(page, "Stock bot")).toHaveText([/^night countRead · Not used yet/]);
   await expect(button(page, "New token for Stock bot")).toBeFocused();
@@ -441,14 +441,14 @@ test("another tool posts through an incoming webhook, until it is deleted", asyn
   await expect(shown(page, "Address")).toHaveText(url);
   await button(page, "Done").click();
   await expect(button(page, "New webhook")).toBeFocused();
-  await expect(rows(page, "Incoming")).toHaveText([/Build bot#general/]);
+  await expect(rows(page, "Incoming")).toHaveText([/Build bot#generalNothing has arrived yet/]);
 
   const answer = await post(url, "built");
   expect([answer.status, await answer.text()]).toEqual([200, "ok"]);
   await expect(message(chat, "built")).toBeVisible();
   await expect(message(chat, "built")).toContainText("Build bot");
   await page.reload();
-  await expect(rows(page, "Incoming")).toHaveCount(1);
+  await expect(rows(page, "Incoming")).toContainText(/Last arrived .* · 1 in the last hour/);
   expect(await page.content(), "it was shown only once").not.toContain(url);
 
   // The next one starts anew.
@@ -522,8 +522,14 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await mia.api("message.send", { channel: "general", text: "And on." });
     await expect(message(chat, "And on.")).toBeVisible();
     expect(Date.now() - before, "nobody waits for the receiver").toBeLessThan(3000); // it is tried again after 5 seconds
+    await page.reload();
+    await expect(rows(page, "Outgoing")).toContainText("3 waiting");
+    await expect(rows(page, "Outgoing")).toContainText(/Last failed .*The receiver refused the event\./);
     down = false;
     await expect.poll(texts, { timeout: 15_000 }).toEqual(["The build is done.", "Is anybody there?", "Chat goes on.", "And on."]);
+    await page.reload();
+    await expect(rows(page, "Outgoing")).toContainText("4 in the last hour");
+    await expect(rows(page, "Outgoing")).not.toContainText("waiting");
   } finally {
     receiver.closeAllConnections();
     receiver.close();

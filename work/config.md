@@ -1,6 +1,6 @@
 # One file for the settings of moot
 
-**Historical 0.8.0 plan, recovered from `lane/M5.3-all` at `f0aaf4cd`.** Implementation is integrated on that branch, not main. The original build-status statements and later-milestone assumptions below record when this plan was written. Use [the reconciliation record](reconciliation.md) for branch status and [the storage epic](epics/M5.5-storage.md) for current 0.9.0 scope.
+**Historical 0.8.0 plan, recovered from `lane/M5.3-all` at `f0aaf4cd`.** The original build-status statements and later-milestone assumptions below record when this plan was written. Use [the reconciliation record](reconciliation.md) for branch status and [the storage epic](epics/M5.5-storage.md) for current 0.9.0 scope.
 
 27 December 2026. This is the plan for the settings of 0.8.0, milestone M5.3. They are built before [the log](logging.md), which adds six of them. It was written on the code of 0.7.0, and none of it is built yet. The stories are in [the epic](epics/M5.3-observability.md).
 

@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use moot_api::{About, ApiError, ErrorCode, NOUNS, OPS, Op, Scope, Who};
-use moot_server::{auth, log};
+use moot_api::{About, ApiError, DID_NOT_WORK, ErrorCode, NOUNS, Number, OPS, Op, Scope, Who, number_to_tell};
+use moot_server::auth;
+use moot_server::log::tell;
 use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
 
@@ -163,7 +164,7 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
             // Not `print!`, which panics when the reader is gone: `moot user list | head -1`.
             let mut out = std::io::stdout();
             let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-            note.into_iter().for_each(log);
+            note.into_iter().for_each(tell);
             ExitCode::SUCCESS
         }
         Err(failure) if as_json => failure.print(true),
@@ -311,14 +312,16 @@ pub fn address(scope: Scope, who: Who, args: &ArgMatches) -> Result<Address, Fai
 }
 
 /// Whether somebody is there to ask. A program gets the refusal.
+#[allow(clippy::disallowed_methods)] // It only looks at it.
 fn at_a_terminal() -> bool {
     std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
 }
 
 /// Shows what a command would do, and asks whether to.
+#[allow(clippy::disallowed_methods)] // The answer is typed on the same line, and `tell` ends it.
 fn go_on(about: &About) -> bool {
-    log(plain(&about.question()));
-    about.below().for_each(|line| log(plain(&line)));
+    tell(plain(&about.question()));
+    about.below().for_each(|line| tell(plain(&line)));
     let (mut stderr, mut answer) = (std::io::stderr(), String::new());
     let _ = write!(stderr, "Go on? [y/N] ").and_then(|()| stderr.flush());
     let read = std::io::stdin().lock().take(100).read_line(&mut answer);
@@ -337,10 +340,10 @@ async fn ask_a_person(client: &Client, id: &str, mut input: Value, failure: Fail
     if !at_a_terminal() {
         return Err(failure);
     }
-    log(plain(&about.question()));
-    about.below().for_each(|line| log(plain(&line)));
-    log(plain(&format!("Say yes in the browser: {link}")));
-    log("You can stop waiting with Ctrl+C. The question stays for 10 minutes.");
+    tell(plain(&about.question()));
+    about.below().for_each(|line| tell(plain(&line)));
+    tell(plain(&format!("Say yes in the browser: {link}")));
+    tell("You can stop waiting with Ctrl+C. The question stays for 10 minutes.");
     input["question"] = question.into();
     let since = Instant::now();
     loop {
@@ -361,15 +364,16 @@ fn again(typed: impl Iterator<Item = String>, question: &str) -> String {
         match word.as_str() {
             "--question" => drop(typed.next()),
             _ if word.starts_with("--question=") => {}
-            _ => words.push(quoted(&word)),
+            _ => words.push(for_a_shell(&word)),
         }
     }
     let end = words.iter().position(|word| word == "--").unwrap_or(words.len());
-    words.splice(end..end, ["--question".into(), quoted(question)]);
+    words.splice(end..end, ["--question".into(), for_a_shell(question)]);
     words.join(" ")
 }
 
-fn quoted(word: &str) -> String {
+/// A word of a command that somebody pastes into a shell.
+pub fn for_a_shell(word: &str) -> String {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_=./:@,+%".contains(c);
     if !word.is_empty() && word.chars().all(is_plain) {
         word.into()
@@ -503,6 +507,8 @@ fn http(address: &Address, whole: Option<Duration>) -> Result<reqwest::Client, F
 pub struct Failure {
     /// As the server sent it, also with a code or a field that this program does not know.
     error: Map<String, Value>,
+    /// Lines that go before it.
+    before: Vec<String>,
     /// `None`: it is not from the server.
     status: Option<u16>,
     /// The line broke after the request went out: nobody knows whether the server did it.
@@ -517,7 +523,12 @@ impl Failure {
             Value::Object(error) => error,
             _ => Map::new(),
         };
-        Self { error, status: None, unsure: false, twice: false }
+        Self { error, before: Vec::new(), status: None, unsure: false, twice: false }
+    }
+
+    /// With more that is wrong, which it says first.
+    pub fn after(self, before: Vec<String>) -> Self {
+        Self { before, ..self }
     }
 
     /// Which field is at fault.
@@ -532,7 +543,7 @@ impl Failure {
             return None;
         };
         let is_moot = error.get("code")?.is_string() && error.get("message")?.is_string();
-        is_moot.then_some(Self { error, status: Some(status), unsure: false, twice: false })
+        is_moot.then_some(Self { error, before: Vec::new(), status: Some(status), unsure: false, twice: false })
     }
 
     /// `None`: a code that this program does not know.
@@ -547,6 +558,18 @@ impl Failure {
     /// Where somebody has to say yes to it, and the secret that goes with the same call then.
     fn link(&self) -> Option<(&str, &str)> {
         Some((self.error.get("open_url")?.as_str()?, self.error.get("question")?.as_str()?))
+    }
+
+    /// The sentence for a terminal. When something went wrong on the server, its number too: with it the host finds what it was.
+    fn says(&self) -> String {
+        let request = self.error.get("request").and_then(Value::as_str).and_then(Number::read);
+        match number_to_tell(self.code(), self.message(), request) {
+            None => self.message().into(),
+            Some(number) => {
+                let message = self.message().replace(DID_NOT_WORK, "Something went wrong on the server.");
+                format!("{message} Number {number}")
+            }
+        }
     }
 
     /// What it would do, when the server wants to hear first that somebody means it.
@@ -587,16 +610,17 @@ impl Failure {
         if as_json {
             self.error.insert("status".into(), self.status.into());
             self.error.insert("retryable".into(), (self.is_for_now() && !self.twice).into());
-            log(show::json(&json!({ "error": self.error })));
+            tell(show::json(&json!({ "error": self.error })));
         } else if let (Some((link, question)), Some(about)) = (self.link(), self.about()) {
-            log(plain(&about.question()));
-            about.below().for_each(|line| log(plain(&line)));
-            log(plain(&format!("Say yes in the browser: {link}")));
+            tell(plain(&about.question()));
+            about.below().for_each(|line| tell(plain(&line)));
+            tell(plain(&format!("Say yes in the browser: {link}")));
             let typed = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned());
-            log(plain(&format!("Then run this: {}", again(typed, question))));
+            tell(plain(&format!("Then run this: {}", again(typed, question))));
         } else {
-            log(plain(self.message()));
-            self.about().iter().flat_map(About::below).for_each(|line| log(plain(&line)));
+            self.before.iter().for_each(|line| tell(plain(line)));
+            tell(plain(&self.says()));
+            self.about().iter().flat_map(About::below).for_each(|line| tell(plain(&line)));
         }
         ExitCode::from(exit)
     }

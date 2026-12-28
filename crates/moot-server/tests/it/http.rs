@@ -65,6 +65,7 @@ async fn an_operation_takes_a_json_object() {
         let error = json!({"error": {
             "code": code, "message": message, "field": field, "retry_after": null,
             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
+            "request": headers["x-request-id"].to_str().unwrap(),
         }});
         assert_eq!((got, answer), (status, error), "{kind}, {} bytes", body.len());
         assert_eq!(headers["cache-control"], "no-store");

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{Method, Request};
 use axum::response::Response;
 use moot_api::{
@@ -75,6 +76,25 @@ fn only_store_names_rusqlite() {
     assert!(all.iter().any(|path| path.starts_with(&store)), "the store is not where this test looks for it");
     let wrong: Vec<_> = all.iter().filter(|path| named(path)).collect();
     assert!(wrong.is_empty(), "SQL belongs in moot-server/src/store, but these name rusqlite: {wrong:?}");
+}
+
+/// ADR 0010: the table of settings names the variables, and beside it are only `MOOT_CONFIG` and those of the tests.
+#[test]
+fn only_the_table_reads_a_variable() {
+    let mut all = Vec::new();
+    files(&crates(), &mut all);
+    let ours = |path: &&PathBuf| path.extension().is_some_and(|e| e == "rs") && path.iter().any(|part| part == "src");
+    let mut looked_at = 0;
+    for path in all.iter().filter(ours) {
+        let text = fs::read_to_string(path).unwrap();
+        for line in text.split("#[cfg(test)]\nmod ").next().unwrap().lines().filter(|line| line.contains("env::var")) {
+            looked_at += 1;
+            let is_a_test = line.contains("\"MOOT_TEST_");
+            let is_of_us = line.contains("MOOT") || !line.contains('"');
+            assert!(is_a_test || !is_of_us || path.ends_with("moot/src/config.rs"), "{}: {line}", path.display());
+        }
+    }
+    assert!(looked_at > 3);
 }
 
 /// How many files the migrations of this kind have.
@@ -255,6 +275,11 @@ async fn the_routes_are_these() {
     assert_eq!(ours, ROUTES.iter().map(|route| route.path).collect(), "the router and `ROUTES`");
     assert_eq!(ours.len(), ROUTES.len(), "one of `ROUTES` is there twice");
 
+    // What the log says of each. One that is not in there is a page in the log.
+    ours.extend(["/oidc/start", "/oidc/callback", "/api/v1/{op}", "/{workspace}/api/v1/{op}"]);
+    assert!(ours.remove("/{workspace}/hooks/{token}"), "a webhook has a name of its own");
+    assert_eq!(ours, http::PATTERNS.into(), "the router and `PATTERNS`");
+
     let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
     let nobody = s.nobody();
     for route in ROUTES {
@@ -427,6 +452,7 @@ async fn the_demo_is_only_the_demo() {
     // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
     let Settings {
         clock: _,
+        asset: _,
         url: _,
         limits: _,
         times: _,
@@ -435,6 +461,10 @@ async fn the_demo_is_only_the_demo() {
         from: _,
         max_upload: _,
         provider: _,
+        config_file: _,
+        sources: _,
+        log_path: _,
+        last_stop_unclean: _,
     } = Settings::default();
     let url = |url: &str| Some(url.to_string());
     for options in [
@@ -524,7 +554,8 @@ async fn a_file_that_is_not_there_is_a_page_for_a_person() {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let request = Request::try_from(request.build().unwrap()).unwrap().map(|_| Body::empty());
+        let mut request = Request::try_from(request.build().unwrap()).unwrap().map(|_| Body::empty());
+        request.extensions_mut().insert(ConnectInfo(client.addr));
         let res = router.clone().oneshot(request).await.unwrap();
         let header = |name| res.headers().get(name).map_or("", |v| v.to_str().unwrap()).to_string();
         let (status, kind, policy) = (res.status().as_u16(), header("content-type"), header("content-security-policy"));
@@ -622,7 +653,7 @@ fn the_steps_are_these() {
     let ours: BTreeSet<_> =
         STEPS.iter().map(|step| (step.id.to_string(), scope(step.scope).to_string(), step.of.to_string())).collect();
     assert_eq!(ours, listed, "contract.md, section 1, and `steps!`");
-    assert_eq!((ours.len(), STEPS.len()), (19, 19));
+    assert_eq!((ours.len(), STEPS.len()), (20, 20));
 
     let pages = fs::read_to_string(crates().join("moot-web/ui/src/app/routes.tsx")).unwrap();
     let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
@@ -956,16 +987,22 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
 /// Those of [`NUMBERS`] that say where, and not how many.
 const PLACES: [&str; 8] = ["after", "around", "before", "counted_to", "seq", "since", "from", "to"];
 
-/// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
-const NUMBERS: [&str; 24] = [
+/// Whole numbers that are no id or timestamp: a place, count, size or duration.
+const NUMBERS: [&str; 43] = [
     "after",
     "around",
     "before",
     "counted_to",
     "seq",
     "since", // places
+    "begun",
+    "browsers",
+    "connected",
     "count",
     "days",
+    "done",
+    "failed",
+    "last_hour",
     "limit",
     "manage_days",
     "max_uses",
@@ -975,13 +1012,26 @@ const NUMBERS: [&str; 24] = [
     "people_count",
     "reply_count",
     "retry_after",
+    "returned",
+    "sent",
     "unread_count",
-    "uses", // how many
+    "uses",
+    "waiting", // how many
+    "backups",
+    "copies",
+    "database",
+    "files",
+    "free",
     "height",
+    "log",
     "max_message",
     "max_upload",
+    "server",
     "size",
+    "wal",
     "width", // how large
+    "longest_wait_ms",
+    "slowest_ms", // how long
 ];
 
 /// The fields whose name does not say what is in them: contract.md, section 1, "Names".

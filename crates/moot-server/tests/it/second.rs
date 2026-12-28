@@ -34,7 +34,7 @@ async fn all_of(store: &Arc<Store>) -> String {
 }
 
 /// Who calls it, with what. It changes something, but for what says so in the test below. A row without a line here fails.
-async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Value) {
+async fn case(id: &str, s: &TestServer, small: &crate::small::Small) -> (Client, Value) {
     let (olga, ada) = (s.owner(), s.member("ada").await);
     s.member("ben").await;
     let plans = json!({"channel": "plans"});
@@ -46,6 +46,7 @@ async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Val
         all
     };
     let input = match id {
+        "server.set_log" => json!({"log": "push=debug", "for": "15m"}),
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
         "workspace.delete" | "workspace.restore" => {
             drop(s.workspace("dock").await);
@@ -135,7 +136,7 @@ async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Val
             json!({"webhook_id": made["webhook"]["id"]})
         }
         "push.unsubscribe" => {
-            let browser = crate::ops::push::Browser::at("https://fcm.googleapis.com/fcm/send/olga");
+            let browser = crate::samples::Browser::at("https://fcm.googleapis.com/fcm/send/olga");
             olga.call("push.keep", browser.input()).await;
             nothing()
         }
@@ -157,9 +158,18 @@ async fn it_does_what_the_row_says() {
             (res.status().as_u16(), res.json::<Value>().await.unwrap())
         };
         let kept = async || (all_of(&s.server.accounts).await, all_of(&s.app.store).await);
+        let actions = async || {
+            let count = "SELECT json(count(*)) FROM actions";
+            (s.ask(count).await, s.ask_server(count).await)
+        };
+        let before = actions().await;
         let start = kept().await;
         let first = call().await;
         let after = kept().await;
+        // In these cases each change that is only noted for others is to the caller's own things.
+        if op.noting != Some(moot_api::Noting::Always) {
+            assert_eq!(actions().await, before, "{} is private", op.id);
+        }
         // A moment that is written once more shows.
         s.clock().advance(Duration::from_secs(1));
         let second = call().await;
@@ -198,4 +208,81 @@ fn difference(before: &(String, String), after: &(String, String)) -> String {
     let new =
         after.iter().filter(|line| !before.contains(line)).chain(before.iter().filter(|line| !after.contains(line)));
     new.take(5).cloned().collect::<Vec<_>>().join("; ")
+}
+
+/// The same changes as above, but this time made to somebody else's things.
+async fn to_somebody_else(s: &TestServer, id: &str) -> Value {
+    let (owner, ada) = (s.owner(), s.member("ada").await);
+    match id {
+        "account.sign_in_link" => json!({"account": "ada"}),
+        "token.create" | "token.revoke" | "user.update" => {
+            let bot = s.bot("stock").await;
+            let input = json!({"user": bot.id, "name": "Counter"});
+            if id == "token.revoke" {
+                json!({"token_id": owner.call("token.create", input).await["token"]["id"]})
+            } else {
+                input
+            }
+        }
+        "file.delete" => {
+            let file = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+            ada.call("message.send", json!({"channel": "general", "file_ids": [file]})).await;
+            json!({"file_id": file})
+        }
+        "message.delete" => {
+            let sent = ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+            json!({"message_id": sent["id"]})
+        }
+        _ => panic!("What does {} do to somebody else?", id),
+    }
+}
+
+#[tokio::test]
+async fn every_change_by_an_admin_is_an_action() {
+    use moot_api::{Noting, Scope};
+
+    let own = [
+        "auth.revoke_session",
+        "account.create_token",
+        "account.revoke_token",
+        "passkey.create",
+        "passkey.delete",
+        "provider.connect",
+        "provider.disconnect",
+        "push.subscribe",
+        "invite.join",
+    ];
+    for op in OPS {
+        let id = op.id;
+        let Some(noting) = op.noting else {
+            if op.kind != Kind::Query && matches!(op.right, Right::Manage | Right::Passkey | Right::Browser) {
+                assert!(own.contains(&id), "{id} needs a word for Who did what");
+            }
+            continue;
+        };
+        assert!(!own.contains(&id));
+        let (s, small) = provider::server().await;
+        let (caller, input) = match noting {
+            Noting::Always => case(id, &s, &small).await,
+            Noting::ForOthers => (s.owner(), to_somebody_else(&s, id).await),
+        };
+        let (db, list) = match op.scope {
+            Scope::Server => (&s.server.accounts, "server.list_actions"),
+            Scope::Workspace => (&s.app.store, "workspace.list_actions"),
+        };
+        let before = caller.call(list, nothing()).await;
+        s.nobody().fails(id, input.clone()).await;
+        assert_eq!(caller.call(list, nothing()).await, before, "refused: {id}");
+        // Force a rollback after the write, just before commit. The same change must still work afterwards.
+        let stop = "CREATE TRIGGER stop AFTER INSERT ON actions BEGIN SELECT raise(ABORT, 'stop'); END";
+        db.write(move |tx, _| Ok(tx.execute_batch(stop)?)).await.unwrap();
+        assert_eq!(caller.fails(id, input.clone()).await.status, 500, "{id}");
+        db.write(|tx, _| Ok(tx.execute_batch("DROP TRIGGER stop")?)).await.unwrap();
+        assert_eq!(caller.call(list, nothing()).await, before, "rolled back: {id}");
+        caller.call(id, input).await;
+        let after = caller.call(list, nothing()).await;
+        assert_eq!(after["count"], before["count"].as_u64().unwrap() + 1, "{id}");
+        assert_eq!(after["items"][0]["op"], id);
+        assert_eq!(after["items"][0]["key"], "session");
+    }
 }

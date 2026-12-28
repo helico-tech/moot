@@ -7,13 +7,14 @@ use moot_api::{
 };
 use serde_json::{Map, Value};
 
-use super::question::{Asked, about, what_it_hit};
-use super::{Cx, Place, Row, admit, auth as signing_in, run};
+use super::question::{Asked, about};
+use super::{Cx, Place, Row, admit, auth as signing_in, request, run};
 use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn, With};
+use crate::log::{self, event};
 use crate::passkeys::{self, Site, What, Whose};
 use crate::questions::{self, By, Question, Seen, State};
 use crate::store::{self, View};
-use crate::{App, Server, Shared, log};
+use crate::{App, Server, Shared, limits};
 
 /// Who asks, by the key that they came with.
 fn by(cx: &Cx) -> Option<By> {
@@ -93,7 +94,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         bearer: cx.browser.bearer,
         asked_with,
         how: cx.browser.how,
-        from: cx.address,
+        from: cx.address.ip,
         op: *op,
         workspace: app.map(|app| (app.id, app.address.clone())),
         about: about(app, op, found.lines.unwrap_or_default(), &found.input).await?,
@@ -103,7 +104,10 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     // Where people open moot and can sign in, wherever the program asked. A browser stays where it is signed in.
     let here = cx.browser.site.as_ref().filter(|_| !is_program);
     let address = here.or(shared.sites().first()).map_or_else(|| shared.open_url(), Site::address);
-    Err(shared.questions.ask(&address, new, shared.clock.now())?)
+    let asked = shared.questions.ask(&address, new, shared.clock.now());
+    Err(asked.inspect_err(|_| {
+        event::http::limited { limit: "questions", who: limits::who(cx), behind_proxy: None }.log();
+    })?)
 }
 
 /// The person whose yes is needed, and the token that asks.
@@ -177,7 +181,10 @@ async fn at_the_page(server: &Server, cx: &Cx, me: &SignedIn, question: &Questio
         }
     };
     let asks = Asks { account: Some(me.clone()), caller };
-    let browser = cx.browser.saying_yes_for(!matches!(question.by, By::Session(_)));
+    let browser = cx.browser.saying_yes_for(match question.by {
+        By::Session(_) => None,
+        By::Token { id, .. } | By::AccountToken { id, .. } => Some(id),
+    });
     Ok((place, Cx { asks, address: cx.address, browser }))
 }
 
@@ -190,7 +197,7 @@ async fn look(place: &Place, cx: &Cx, question: &Question) -> Result<Asked, ApiE
 
 /// The table does not compile without one.
 fn no_second() -> ApiError {
-    store::Error::Other("Nothing says what this row would do.".into()).into()
+    store::Error::Other("nothing says what this row would do".into()).into()
 }
 
 /// What Allow asks somebody to show.
@@ -262,7 +269,7 @@ pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowSho
             let answer = Err(e);
             let AllowDone { outcome, message } = told(&answer);
             if server.questions.start(&question.link, State::Running, now) {
-                done(&place, &inner, &question, answer).await;
+                server.questions.done(&question.link, State::Done(answer), server.clock.now());
             }
             return Ok(AllowShown { outcome: Some(outcome), message, ..shown });
         }
@@ -370,32 +377,20 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
                 return Err(changed());
             }
             Ok(_) if is_going => return Ok((AllowDone { outcome: AllowOutcome::Go, message: None }, inner.browser)),
-            Ok(found) => run(&place, &inner, &question.op, found.input).await,
+            // It is that row that runs, whoever called this one.
+            Ok(found) => {
+                let own = request(&place, &inner, &question.op);
+                log::within(own, run(&place, &inner, &question.op, found.input)).await
+            }
             Err(e) => Err(e),
         };
         let told = told(&answer);
-        done(&place, &inner, &question, answer).await;
+        server.questions.done(&question.link, State::Done(answer), server.clock.now());
         Ok((told, inner.browser))
     };
     let (told, browser) = auth::to_the_end(work).await?;
     cx.browser.send_what(&browser);
     Ok(told)
-}
-
-/// Keeps an answer for who asked, and writes in the log what was allowed.
-async fn done(place: &Place, cx: &Cx, question: &Question, answer: Result<Value, ApiError>) {
-    let (server, _) = place.parts();
-    if answer.is_ok() {
-        let what = what_it_hit(place, cx, &question.op, &question.input).await;
-        let asker = match question.by {
-            By::Session(id) => format!("session {id}"),
-            By::Token { id, user, .. } => format!("token {id} of user {user}"),
-            By::AccountToken { id, .. } => format!("token {id} of the server"),
-        };
-        let account = cx.asks.account.as_ref().map(|me| me.id).unwrap_or_default();
-        log(format_args!("{what}, asked by {asker}, allowed by account {account}"));
-    }
-    server.questions.done(&question.link, State::Done(answer), server.clock.now());
 }
 
 /// The question of a link that a step of a `browser` row brings along, when this very session said yes to it. `app`: where the step is.
@@ -410,7 +405,7 @@ pub fn going(server: &Shared, app: Option<&App>, cx: &Cx, secret: &str, op: &str
 }
 
 /// The step did it: this is the answer to the question.
-pub async fn did(place: Place, cx: &Cx, question: &Question, answer: impl serde::Serialize) {
+pub fn did(server: &Shared, question: &Question, answer: impl serde::Serialize) {
     let answer = serde_json::to_value(answer).map_err(|e| store::Error::from(e).into());
-    done(&place, cx, question, answer).await;
+    server.questions.done(&question.link, State::Done(answer), server.clock.now());
 }

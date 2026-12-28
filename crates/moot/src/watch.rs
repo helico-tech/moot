@@ -9,7 +9,7 @@ use std::time::Duration;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use futures_util::StreamExt;
 use moot_api::{ErrorCode, Scope, Who};
-use moot_server::log;
+use moot_server::log::tell;
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::connect_async;
@@ -55,7 +55,7 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
     let client = Client::new(cli::address(Scope::Workspace, Who::Member, args)?, None)?.signed_in()?;
     let boot = client.call("client.boot", &json!({})).await?;
     let (me, name) = (&boot["me"]["user"], |value: &Value| plain(value.as_str().unwrap_or_default()));
-    log(format_args!("Watching {} as @{}. Ctrl+C stops it.", name(&boot["workspace"]["name"]), name(&me["handle"])));
+    tell(format_args!("Watching {} as @{}. Ctrl+C stops it.", name(&boot["workspace"]["name"]), name(&me["handle"])));
     let since = args.get_one::<i64>("since").copied();
     let mut watch = Watch {
         client: &client,
@@ -70,7 +70,7 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
         let (why, wait) = match watch.follow().await {
             End::Reset(event) => match client.call("client.boot", &json!({})).await {
                 Ok(boot) => {
-                    log("Some of what happened is not there any more. It goes on from now.");
+                    tell("Some of what happened is not there any more. It goes on from now.");
                     // It is no mention. But whoever keeps a place has to know that it is gone.
                     if (watch.only_for.is_none() || since.is_some())
                         && let Some(done) = print(&event)
@@ -92,7 +92,7 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
         }
         // Once, and not for each try.
         if !watch.lost {
-            log(format_args!("Not connected to {}: {}. Trying again.", client.address.url, plain(&why)));
+            tell(format_args!("Not connected to {}: {}. Trying again.", client.address.url, plain(&why)));
             watch.lost = true;
         }
         sleep(wait.unwrap_or_else(|| backoff(tries, random()))).await;
@@ -182,7 +182,7 @@ impl Watch<'_> {
             Some("ping") => {
                 self.seq = self.seq.max(seq.unwrap_or_default());
                 if std::mem::take(&mut self.lost) {
-                    log("Connected again.");
+                    tell("Connected again.");
                 }
                 return None;
             }

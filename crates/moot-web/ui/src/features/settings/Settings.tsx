@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { ApiError, call, words } from "@/api/client";
+import { type ReactNode, useState } from "react";
+import { ApiError, call } from "@/api/client";
+import { said } from "@/api/failed";
 import { ACCOUNT as MINE, type Mine } from "@/app/account";
 import { isAdmin, useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { TextLink } from "@/components/ui/text-link";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { Content } from "./Content";
-import { ACCOUNT, BOTS, INVITES, NOTIFICATIONS, PEOPLE, PROFILE, TOKENS, WEBHOOKS, WORKSPACE } from "./pages";
+import { ACCOUNT, ACTIONS, BOTS, INVITES, NOTIFICATIONS, PEOPLE, PROFILE, TOKENS, WEBHOOKS, WORKSPACE } from "./pages";
 
 export { Account } from "./Account";
 export { Bots } from "./Bots";
@@ -40,6 +41,7 @@ export function Settings() {
         <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
         {isAdmin(boot) && <ListRow title={BOTS.name} text="Accounts for programs" to={BOTS.to} onward />}
         {isAdmin(boot) && <ListRow title={WEBHOOKS.name} text="Other tools post here, or get moot’s events" to={WEBHOOKS.to} onward />}
+        {isAdmin(boot) && <ListRow title={ACTIONS.name} text="Changes to this workspace" to={ACTIONS.to} onward />}
         {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
       </ul>
     </Content>
@@ -49,7 +51,7 @@ export function Settings() {
 /** `/settings/workspace`, for admins. */
 export function Workspace() {
   const { workspace: { name }, version } = useBoot(), mine = useQueryClient().getQueryData<Mine>(MINE);
-  const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false);
   // What stands there is the name again: it changes along when somebody else changes that.
   if (typed === name) setTyped(undefined);
   const text = typed ?? name;
@@ -66,7 +68,7 @@ export function Workspace() {
       toast("Saved.");
     } catch (error) {
       if (error instanceof ApiError && error.field) setWrong(error.message);
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     setSending(false);
     return false; // it can be sent again

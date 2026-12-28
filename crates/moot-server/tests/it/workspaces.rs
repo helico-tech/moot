@@ -311,6 +311,9 @@ mod between_two_databases {
             // The account is there, with the server, and the link is used up.
             assert_eq!(s.nobody().fails("setup.start", input).await.message, "moot is already set up.");
             let olga = signing_in::sign_in(&s.nobody(), &key).await;
+            let actions = olga.call("server.list_actions", nothing()).await;
+            assert_eq!(actions["count"], 1);
+            assert_eq!(actions["items"][0]["op"], "setup.finish");
             let there: &[&str] = if step < 5 { &[] } else { &["test"] };
             assert_eq!(workspaces_of(&olga).await, there);
             assert_eq!(folders(&s).len(), there.len(), "{:?}", folders(&s));
@@ -336,10 +339,22 @@ mod between_two_databases {
             let kept = s.dir().join("workspaces/7");
             fs::create_dir(&kept).unwrap();
             fs::write(kept.join("moot.db"), "not to be touched").unwrap();
-            let olga = s.owner();
-            let s = stopped(s, &olga, "workspace.create", &input, step).await;
+            let program = s.owner().with_server_token(moot_api::May::Manage).await;
+            let s = stopped(s, &program, "workspace.create", &input, step).await;
 
             let ready = step >= 4;
+            let actions = s.owner().call("server.list_actions", nothing()).await;
+            assert_eq!(actions["count"], u8::from(ready));
+            if ready {
+                let action = &actions["items"][0];
+                assert_eq!(action["op"], "workspace.create");
+                assert_eq!(action["target_id"], 8);
+                assert_eq!(action["by_id"], program.account);
+                assert_eq!(action["token_id"], 1);
+            }
+            let pending =
+                "SELECT json(count(*)) FROM workspaces WHERE making_by IS NOT NULL OR making_token IS NOT NULL";
+            assert_eq!(s.ask_server(pending).await, 0);
             let olga = with_link(&s, &s.nobody(), &s.owner()).await;
             let there: &[&str] = if ready { &["dock", "test"] } else { &["test"] };
             assert_eq!(workspaces_of(&olga).await, there);

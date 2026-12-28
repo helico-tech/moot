@@ -1,12 +1,15 @@
-# Without the system's certificates moot says only "builder error"
+# Without the system's certificates the CLI says only "builder error"
 
-**Found in** M3-06. **Pick up with** M5-07, webhooks: from then on the server calls others too.
+**Found in** M3-06. **Still open:** the commands.
 
-A small Linux may have no `ca-certificates`: the images `debian:12-slim` and `ubuntu:22.04` have none. There `moot server info` ends with
-`builder error` and nothing else, also when the server is at `http://`. `moot serve` works.
+Small Linux images such as `debian:12-slim` may have no `ca-certificates`. There `moot server info` can fail with just
+`builder error`, even for an `http://` address.
 
-**Do:** say what is missing and what to do: `This machine has no certificates to check others with. Install the package
-ca-certificates.` The server says it in its log when it cannot send a webhook or a push. A command to an `http://` address should not
-need them.
+**M5.3-04.** The server can start without certificates. If it cannot set up TLS, `push.failed`, `hook.failed` and
+`auth.provider_failed` say `reason=tls`. [The log reference](../../docs/design/log.md#why-something-did-not-go-out) says what to install.
 
-**Test:** `cli.rs`, on Linux only, with `SSL_CERT_FILE` and `SSL_CERT_DIR` at a folder that is empty.
+**Still to do:** let commands reach `http://` without certificates. For HTTPS, say what is missing and how to fix it:
+"This machine has no certificates to check others with. Install the package ca-certificates."
+
+**Test to add:** on Linux, run the CLI with `SSL_CERT_FILE` set to an empty file and `SSL_CERT_DIR` to an empty folder.
+Check the HTTPS error and a successful HTTP call.

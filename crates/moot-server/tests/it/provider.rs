@@ -1,197 +1,27 @@
 //! Signing in with a login provider, contract.md, section 6: a small one in the test, which says what it is told to, and testing.md,
 //! section 9.8. What each operation does by itself is in `ops/`.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::handler::HandlerWithoutStateExt;
-use axum::http::{HeaderMap, Method, StatusCode, Uri};
-use base64::{Engine, engine::general_purpose::STANDARD, engine::general_purpose::URL_SAFE_NO_PAD};
+use axum::http::{HeaderMap, Method};
+use moot_api::Number;
+use moot_server::log;
 use moot_server::provider::Provider;
 use reqwest::Url;
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use tokio::net::TcpListener;
-use web_push_native::p256::ecdsa::{Signature, SigningKey, signature::Signer};
 
+use crate::numbers;
 use crate::server::{Client, Options, TestServer, nothing};
 use crate::signing_in::{another, come_in, sign_in, with_link};
+use crate::small::{SECRET, Says, Small, key, said};
 
 const MINUTE: Duration = Duration::from_secs(60);
-const SECRET: &str = "not-a-real-secret";
 const NAMED: &str = "https://chat.example.com";
 
 /// Settings of one that nobody ever asks.
 pub fn nowhere() -> Provider {
     Provider::new("http://localhost:1", "moot", SECRET, "Harbour ID").unwrap()
-}
-
-/// What it answers when it is asked for its token, once.
-struct Given {
-    answer: Value,
-    challenge: String,
-    back: String,
-}
-
-/// A small login provider.
-#[derive(Clone)]
-pub struct Small {
-    pub issuer: String,
-    key: Arc<Mutex<SigningKey>>,
-    /// It takes the secret of moot in the body only.
-    by_post: bool,
-    given: Arc<Mutex<HashMap<String, Given>>>,
-    /// In the place of its page about itself: the status and the body.
-    broken: Arc<Mutex<Option<(u16, String)>>>,
-    clock: Arc<Mutex<Option<moot_server::Clock>>>,
-}
-
-/// What goes into the ID token, before it is signed.
-pub struct Says {
-    pub header: Value,
-    pub claims: Value,
-    /// Signed with another key.
-    forged: bool,
-    /// It gives an ID token at all.
-    token: bool,
-}
-
-fn base64(bytes: impl AsRef<[u8]>) -> String {
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn key() -> SigningKey {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).unwrap();
-    SigningKey::from_slice(&bytes).unwrap()
-}
-
-impl Small {
-    pub async fn start() -> Self {
-        Self::start_with(false).await
-    }
-
-    async fn start_with(by_post: bool) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let issuer = format!("http://localhost:{}", listener.local_addr().unwrap().port());
-        let small = Self {
-            issuer,
-            key: Arc::new(Mutex::new(key())),
-            by_post,
-            given: Default::default(),
-            broken: Default::default(),
-            clock: Default::default(),
-        };
-        let it = small.clone();
-        let handler = async move |method: Method, uri: Uri, headers: HeaderMap, body: String| {
-            let (status, body) = it.serve(&method, &uri, &headers, &body);
-            (StatusCode::from_u16(status).unwrap(), [("content-type", "application/json"), ("location", "/x")], body)
-        };
-        tokio::spawn(axum::serve(listener, handler.into_make_service()).into_future());
-        small
-    }
-
-    /// What moot is told of it.
-    pub fn settings(&self) -> Option<Provider> {
-        Some(Provider::new(&self.issuer, "moot", SECRET, "Harbour ID").unwrap())
-    }
-
-    fn serve(&self, method: &Method, uri: &Uri, headers: &HeaderMap, body: &str) -> (u16, String) {
-        let at = |path: &str| format!("{}{path}", self.issuer);
-        match (method.as_str(), uri.path()) {
-            ("GET", "/.well-known/openid-configuration") => {
-                if let Some(broken) = self.broken.lock().unwrap().clone() {
-                    return broken;
-                }
-                let mut about = json!({
-                    "issuer": self.issuer, "authorization_endpoint": at("/authorize?tenant=1"),
-                    "token_endpoint": at("/token"), "jwks_uri": at("/keys"), "response_types_supported": ["code"],
-                    "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["ES256"],
-                });
-                if self.by_post {
-                    about["token_endpoint_auth_methods_supported"] = json!(["client_secret_post"]);
-                }
-                (200, about.to_string())
-            }
-            ("GET", "/keys") => {
-                let point = self.key.lock().unwrap().verifying_key().to_sec1_point(false);
-                let (x, y) = (base64(point.x().unwrap()), base64(point.y().unwrap()));
-                let key =
-                    json!({"kty": "EC", "crv": "P-256", "x": x, "y": y, "kid": "1", "use": "sig", "alg": "ES256"});
-                (200, json!({"keys": [key]}).to_string())
-            }
-            ("POST", "/token") => self.exchange(headers, body),
-            _ => (404, "{}".into()),
-        }
-    }
-
-    /// Checks what a provider checks: the client, the code, once, the way back and the secret of PKCE.
-    fn exchange(&self, headers: &HeaderMap, body: &str) -> (u16, String) {
-        let said: HashMap<String, String> =
-            Url::parse(&format!("http://x/?{body}")).unwrap().query_pairs().into_owned().collect();
-        let client = format!("Basic {}", STANDARD.encode(format!("moot:{SECRET}")));
-        let fits = match headers.get("authorization") {
-            None => {
-                self.by_post && said.get("client_id").is_some_and(|id| id == "moot") && said["client_secret"] == SECRET
-            }
-            Some(basic) => !self.by_post && basic == client.as_str() && !said.contains_key("client_secret"),
-        };
-        if !fits {
-            return (401, json!({"error": "invalid_client"}).to_string());
-        }
-        let given = self.given.lock().unwrap().remove(&said["code"]);
-        match given {
-            Some(given)
-                if given.back == said["redirect_uri"]
-                    && given.challenge == base64(Sha256::digest(&said["code_verifier"])) =>
-            {
-                (200, given.answer.to_string())
-            }
-            _ => (400, json!({"error": "invalid_grant", "error_description": "secret words"}).to_string()),
-        }
-    }
-
-    /// Somebody with this subject signs in at the address that moot sent the browser to: the path that they come back to.
-    pub fn sign_in(&self, asked: &Url, subject: &str) -> String {
-        self.sign_in_with(asked, subject, |_| {})
-    }
-
-    pub fn sign_in_with(&self, asked: &Url, subject: &str, change: impl FnOnce(&mut Says)) -> String {
-        let (state, code) = (said(asked, "state"), self.code(asked, subject, change));
-        format!("/oidc/callback?code={code}&state={state}")
-    }
-
-    fn code(&self, asked: &Url, subject: &str, change: impl FnOnce(&mut Says)) -> String {
-        let now = self.clock.lock().unwrap().as_ref().unwrap().now().0 / 1000;
-        let mut says = Says {
-            header: json!({"alg": "ES256", "kid": "1", "typ": "JWT"}),
-            claims: json!({
-                "iss": self.issuer, "sub": subject, "aud": "moot", "iat": now, "exp": now + 300, "auth_time": now,
-                "nonce": said(asked, "nonce"),
-            }),
-            forged: false,
-            token: true,
-        };
-        change(&mut says);
-        let body = format!("{}.{}", base64(says.header.to_string()), base64(says.claims.to_string()));
-        let with = if says.forged { key() } else { self.key.lock().unwrap().clone() };
-        let signature: Signature = with.sign(body.as_bytes());
-        let signature = if says.header["alg"] == "none" { String::new() } else { base64(signature.to_bytes()) };
-        let mut answer = json!({"access_token": "nothing", "token_type": "Bearer", "expires_in": 60});
-        if says.token {
-            answer["id_token"] = json!(format!("{body}.{signature}"));
-        }
-        let code = base64(key().to_bytes());
-        let given = Given { answer, challenge: said(asked, "code_challenge"), back: said(asked, "redirect_uri") };
-        self.given.lock().unwrap().insert(code.clone(), given);
-        code
-    }
-}
-
-fn said(url: &Url, name: &str) -> String {
-    url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned()).unwrap_or_default()
 }
 
 /// A server that has it as its login provider.
@@ -221,13 +51,19 @@ fn keep(client: &Client, headers: &HeaderMap) -> Client {
     client.clone().with("cookie", &all.join("; ")).with("sec-fetch-site", "same-origin")
 }
 
-/// Where a `GET` sends this browser, and the browser after it. It comes from another site, as a browser says when it does.
-async fn follow(client: &Client, path: &str) -> (String, Client) {
+/// It comes from another site, as a browser says when it does.
+async fn redirect(client: &Client, path: &str) -> HeaderMap {
     let asks = client.clone().with("sec-fetch-site", "cross-site").request(Method::GET, path).build().unwrap();
     let browser = reqwest::Client::builder().redirect(Policy::none()).build().unwrap();
     let res = browser.execute(asks).await.unwrap();
     assert_eq!((res.status().as_u16(), res.headers()["cache-control"].to_str().unwrap()), (303, "no-store"), "{path}");
-    (res.headers()["location"].to_str().unwrap().to_string(), keep(client, res.headers()))
+    res.headers().clone()
+}
+
+/// Where a `GET` sends this browser, and the browser after it.
+async fn follow(client: &Client, path: &str) -> (String, Client) {
+    let headers = redirect(client, path).await;
+    (headers["location"].to_str().unwrap().to_string(), keep(client, &headers))
 }
 
 /// The first step: `/oidc/start?attempt=…`, and the browser that may go there.
@@ -561,6 +397,107 @@ async fn a_provider_that_is_down_is_in_nobodys_way() {
     assert_eq!(come_back(&browser, &start).await.0, "/login?provider=unreachable");
 }
 
+/// The same failure may already have a line from another test. Its problem keeps this request too.
+async fn failure(client: &Client, path: &str, step: &str, reason: &str) {
+    let headers = redirect(client, path).await;
+    let number = Number::read(headers["x-request-id"].to_str().unwrap()).unwrap();
+    let fields = format!("step={step} reason={reason}");
+    let all = log::problems();
+    assert!(
+        all.iter().any(|one| {
+            one.event == "auth.provider_failed" && one.requests.contains(&number) && one.fields.contains(&fields)
+        }),
+        "{number}: {fields}"
+    );
+}
+
+#[tokio::test]
+async fn a_provider_that_refuses_the_secret_or_does_not_answer() {
+    numbers::listen();
+    let small = Small::start().await;
+    let provider = Provider::new(&small.issuer, "moot", "wrong-secret", "Harbour ID").unwrap();
+    let s = TestServer::with(Options { provider: Some(provider), ..Default::default() }).await;
+    let (at, browser) = go(&s.nobody(), "auth.use_provider", nothing()).await;
+    let back = format!("/oidc/callback?state={}&code=nothing", said(&at, "state"));
+    failure(&browser, &back, "token", "invalid_client").await;
+
+    // A listener that never accepts: a connection, but no answer within the ten seconds.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = format!("http://localhost:{}", silent.local_addr().unwrap().port());
+    let silent_provider = Provider::new(&issuer, "moot", SECRET, "Harbour ID").unwrap();
+    for (provider, reason) in [(nowhere(), "connect"), (silent_provider, "timeout")] {
+        let s = TestServer::with(Options { provider: Some(provider), ..Default::default() }).await;
+        let (start, browser) = begin(&s.nobody(), "auth.use_provider", nothing()).await;
+        failure(&browser, &start, "discovery", reason).await;
+        let counts = s.server.provider.as_ref().unwrap().sign_ins();
+        assert_eq!((counts.begun, counts.returned, counts.failed), (0, 0, 1));
+    }
+}
+
+#[tokio::test]
+async fn only_failures_at_the_provider_count_towards_provider_fails() {
+    numbers::listen();
+    let (s, small) = server().await;
+    let provider = s.server.provider.as_ref().unwrap();
+    let start = async || go(&s.nobody(), "auth.use_provider", nothing()).await;
+    let (_, browser) = start().await;
+    assert_eq!(come_back(&browser, "/oidc/callback?error=invalid_client").await.0, "/login?provider=late");
+    for (query, step, reason) in
+        [("error=invalid_client", "answer", "invalid_client"), ("code=nothing", "token", "invalid_grant")]
+    {
+        for _ in 0..3 {
+            let (at, browser) = start().await;
+            let back = format!("/oidc/callback?state={}&{query}", said(&at, "state"));
+            failure(&browser, &back, step, reason).await;
+        }
+        assert!(!provider.sign_ins().provider_fails());
+    }
+    let counts = provider.sign_ins();
+    assert_eq!((counts.begun, counts.returned, counts.done, counts.failed), (7, 6, 0, 6));
+    assert_eq!(counts.last_success, None);
+
+    for n in 1..=4 {
+        let (at, browser) = start().await;
+        let back = small.sign_in_with(&at, "7", |says| {
+            if n == 1 {
+                says.claims["exp"] = json!(says.claims["iat"].as_i64().unwrap() - 1);
+            } else {
+                says.forged = true;
+            }
+        });
+        failure(&browser, &back, "id_token", if n == 1 { "expired" } else { "bad_signature" }).await;
+        assert_eq!(provider.sign_ins().provider_fails(), n >= 3);
+    }
+    // Neither a cancellation nor a bad code ends it.
+    let (at, browser) = start().await;
+    let cancel = format!("/oidc/callback?state={}&error=access_denied", said(&at, "state"));
+    assert_eq!(come_back(&browser, &cancel).await.0, "/login?provider=cancelled");
+    let (at, browser) = start().await;
+    let back = format!("/oidc/callback?state={}&code=nothing", said(&at, "state"));
+    failure(&browser, &back, "token", "invalid_grant").await;
+    assert!(provider.sign_ins().provider_fails());
+
+    // A valid identity, even when nobody here has that account. The second one has no recovery line.
+    let mut requests = Vec::new();
+    for _ in 0..2 {
+        let (at, browser) = start().await;
+        let headers = redirect(&browser, &small.sign_in(&at, "7")).await;
+        assert!(headers["location"].to_str().unwrap().ends_with("/login?provider=unknown"));
+        requests.push(headers["x-request-id"].to_str().unwrap().to_string());
+        assert!(!provider.sign_ins().provider_fails());
+    }
+    let counts = provider.sign_ins();
+    assert_eq!((counts.begun, counts.returned, counts.done, counts.failed), (15, 14, 2, 11));
+    assert_eq!(counts.last_success, Some(s.clock().now()));
+    let lines = numbers::lines(|line| {
+        line["event"] == "auth.provider_works_again" && requests.iter().any(|id| line["request"] == *id)
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["request"], requests[0]);
+    assert_eq!(lines[0]["failed"], 4);
+}
+
 /// Whoever comes first after it hears that it did not work, and the next one is in: not after the five minutes.
 #[tokio::test]
 async fn a_provider_with_a_new_key() {
@@ -791,10 +728,10 @@ fn what_a_host_can_write() {
     }
     for issuer in ["id.example.com", "http://id.example.com", "http://localhost.example.com", "ftp://localhost", ""] {
         let e = of(issuer, "Harbour ID").err().unwrap();
-        assert_eq!(e, "MOOT_OIDC_ISSUER: write it like https://id.example.com", "{issuer}");
+        assert_eq!(e, "write it like https://id.example.com", "{issuer}");
     }
-    for name in ["é".repeat(41), "a\nb".into()] {
-        assert_eq!(of("https://id.example.com", &name).err().unwrap(), "MOOT_OIDC_NAME: use at most 40 characters.");
+    for name in ["é".repeat(41), "a\nb".into(), " ".into()] {
+        assert_eq!(of("https://id.example.com", &name).err().unwrap(), "use 1 to 40 characters");
     }
     assert_eq!(of("https://id.example.com", &format!(" {} ", "é".repeat(40))).unwrap().name(), "é".repeat(40));
 }

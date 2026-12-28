@@ -240,6 +240,22 @@ pub static ROUTES: &[Route] = &[
             json!({"responses": {"200": answer("It does", "text/plain", ok)}})
         },
     },
+    Route {
+        method: "get",
+        path: "/healthz/full",
+        summary: "See whether the server can write to disk",
+        details: "For monitoring, not for deciding when to restart. The server checks once a minute.",
+        who: Who::Anyone,
+        right: None,
+        limit: None,
+        takes_a_key: false,
+        shape: |_| {
+            json!({"responses": {
+                "200": answer("It can", "text/plain", json!({"type": "string", "description": "`ok`"})),
+                "503": answer("The disk is full or a database cannot be written", "text/plain", json!({"type": "string", "description": "`not well`"})),
+            }})
+        },
+    },
 ];
 
 const fn mcp(path: &'static str, summary: &'static str) -> Route {

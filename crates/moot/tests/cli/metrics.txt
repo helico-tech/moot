@@ -1,0 +1,147 @@
+# HELP moot_info Version of moot.
+# TYPE moot_info gauge
+moot_info{version="VERSION"} 1
+# HELP moot_wrong Whether server.check reports this problem.
+# TYPE moot_wrong gauge
+moot_wrong{what="disk_low"} 0
+moot_wrong{what="disk_full"} 0
+moot_wrong{what="not_writable"} 0
+moot_wrong{what="no_https"} 0
+moot_wrong{what="push_fails"} 0
+moot_wrong{what="webhook_fails"} 0
+moot_wrong{what="webhook_busy"} 0
+moot_wrong{what="provider_fails"} 0
+moot_wrong{what="log_not_written"} 0
+moot_wrong{what="last_stop_unclean"} 0
+# HELP process_start_time_seconds Start time of the process in Unix seconds.
+# TYPE process_start_time_seconds gauge
+process_start_time_seconds *
+# HELP process_open_fds Number of open file descriptors.
+# TYPE process_open_fds gauge
+process_open_fds *
+# HELP process_max_fds Maximum number of open file descriptors.
+# TYPE process_max_fds gauge
+process_max_fds *
+# HELP process_resident_memory_bytes Resident memory in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes *
+# HELP process_cpu_seconds_total User and system CPU time in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total *
+# HELP moot_requests_total Requests and tool calls that ended.
+# TYPE moot_requests_total counter
+moot_requests_total{op="account.show",code="unauthorized"} 1
+moot_requests_total{op="auth.demo",code="ok"} 1
+moot_requests_total{op="server.info",code="ok"} 2
+# HELP moot_request_seconds Time to answer requests in seconds.
+# TYPE moot_request_seconds histogram
+moot_request_seconds_bucket{kind="query",le="0.005"} *
+moot_request_seconds_bucket{kind="query",le="0.01"} *
+moot_request_seconds_bucket{kind="query",le="0.025"} *
+moot_request_seconds_bucket{kind="query",le="0.1"} *
+moot_request_seconds_bucket{kind="query",le="0.25"} *
+moot_request_seconds_bucket{kind="query",le="1"} *
+moot_request_seconds_bucket{kind="query",le="2.5"} *
+moot_request_seconds_bucket{kind="query",le="10"} *
+moot_request_seconds_bucket{kind="query",le="+Inf"} 3
+moot_request_seconds_sum{kind="query"} *
+moot_request_seconds_count{kind="query"} 3
+moot_request_seconds_bucket{kind="edit",le="0.005"} 0
+moot_request_seconds_bucket{kind="edit",le="0.01"} 0
+moot_request_seconds_bucket{kind="edit",le="0.025"} 0
+moot_request_seconds_bucket{kind="edit",le="0.1"} 0
+moot_request_seconds_bucket{kind="edit",le="0.25"} 0
+moot_request_seconds_bucket{kind="edit",le="1"} 0
+moot_request_seconds_bucket{kind="edit",le="2.5"} 0
+moot_request_seconds_bucket{kind="edit",le="10"} 0
+moot_request_seconds_bucket{kind="edit",le="+Inf"} 0
+moot_request_seconds_sum{kind="edit"} 0
+moot_request_seconds_count{kind="edit"} 0
+moot_request_seconds_bucket{kind="destructive",le="0.005"} 0
+moot_request_seconds_bucket{kind="destructive",le="0.01"} 0
+moot_request_seconds_bucket{kind="destructive",le="0.025"} 0
+moot_request_seconds_bucket{kind="destructive",le="0.1"} 0
+moot_request_seconds_bucket{kind="destructive",le="0.25"} 0
+moot_request_seconds_bucket{kind="destructive",le="1"} 0
+moot_request_seconds_bucket{kind="destructive",le="2.5"} 0
+moot_request_seconds_bucket{kind="destructive",le="10"} 0
+moot_request_seconds_bucket{kind="destructive",le="+Inf"} 0
+moot_request_seconds_sum{kind="destructive"} 0
+moot_request_seconds_count{kind="destructive"} 0
+moot_request_seconds_bucket{kind="other",le="0.005"} *
+moot_request_seconds_bucket{kind="other",le="0.01"} *
+moot_request_seconds_bucket{kind="other",le="0.025"} *
+moot_request_seconds_bucket{kind="other",le="0.1"} *
+moot_request_seconds_bucket{kind="other",le="0.25"} *
+moot_request_seconds_bucket{kind="other",le="1"} *
+moot_request_seconds_bucket{kind="other",le="2.5"} *
+moot_request_seconds_bucket{kind="other",le="10"} *
+moot_request_seconds_bucket{kind="other",le="+Inf"} 1
+moot_request_seconds_sum{kind="other"} *
+moot_request_seconds_count{kind="other"} 1
+# HELP moot_db_wait_seconds Time waiting for database transactions in seconds.
+# TYPE moot_db_wait_seconds histogram
+moot_db_wait_seconds_bucket{kind="read",le="0.005"} *
+moot_db_wait_seconds_bucket{kind="read",le="0.01"} *
+moot_db_wait_seconds_bucket{kind="read",le="0.025"} *
+moot_db_wait_seconds_bucket{kind="read",le="0.1"} *
+moot_db_wait_seconds_bucket{kind="read",le="0.25"} *
+moot_db_wait_seconds_bucket{kind="read",le="1"} *
+moot_db_wait_seconds_bucket{kind="read",le="2.5"} *
+moot_db_wait_seconds_bucket{kind="read",le="10"} *
+moot_db_wait_seconds_bucket{kind="read",le="+Inf"} *
+moot_db_wait_seconds_sum{kind="read"} *
+moot_db_wait_seconds_count{kind="read"} *
+moot_db_wait_seconds_bucket{kind="write",le="0.005"} *
+moot_db_wait_seconds_bucket{kind="write",le="0.01"} *
+moot_db_wait_seconds_bucket{kind="write",le="0.025"} *
+moot_db_wait_seconds_bucket{kind="write",le="0.1"} *
+moot_db_wait_seconds_bucket{kind="write",le="0.25"} *
+moot_db_wait_seconds_bucket{kind="write",le="1"} *
+moot_db_wait_seconds_bucket{kind="write",le="2.5"} *
+moot_db_wait_seconds_bucket{kind="write",le="10"} *
+moot_db_wait_seconds_bucket{kind="write",le="+Inf"} *
+moot_db_wait_seconds_sum{kind="write"} *
+moot_db_wait_seconds_count{kind="write"} *
+# HELP moot_streams Open event streams.
+# TYPE moot_streams gauge
+moot_streams 0
+# HELP moot_connections Open chat HTTP connections, excluding event streams.
+# TYPE moot_connections gauge
+moot_connections 0
+# HELP moot_data_bytes Space used by moot in bytes.
+# TYPE moot_data_bytes gauge
+moot_data_bytes{what="databases"} 0
+moot_data_bytes{what="files"} 0
+moot_data_bytes{what="copies"} 0
+moot_data_bytes{what="log"} 0
+# HELP moot_disk_free_bytes Space available on the data disk in bytes.
+# TYPE moot_disk_free_bytes gauge
+moot_disk_free_bytes 0
+# HELP moot_push_total Pushes sent, failed or skipped.
+# TYPE moot_push_total counter
+# HELP moot_webhook_total Webhook deliveries by direction and result.
+# TYPE moot_webhook_total counter
+# HELP moot_webhook_oldest_waiting_seconds Age of the oldest waiting webhook event in seconds.
+# TYPE moot_webhook_oldest_waiting_seconds gauge
+moot_webhook_oldest_waiting_seconds 0
+# HELP moot_sign_in_total Sign-ins by method and result.
+# TYPE moot_sign_in_total counter
+moot_sign_in_total{with="demo",result="signed_in"} 1
+# HELP moot_wrong_keys_total Wrong keys received, including those over the limit.
+# TYPE moot_wrong_keys_total counter
+moot_wrong_keys_total{kind="token"} 0
+moot_wrong_keys_total{kind="session"} 0
+moot_wrong_keys_total{kind="invite"} 0
+moot_wrong_keys_total{kind="sign_in_link"} 0
+moot_wrong_keys_total{kind="setup_link"} 0
+moot_wrong_keys_total{kind="webhook"} 0
+# HELP moot_log_lines_total Log lines by level after grouping repeats.
+# TYPE moot_log_lines_total counter
+moot_log_lines_total{level="error"} 0
+moot_log_lines_total{level="warn"} 0
+moot_log_lines_total{level="info"} 0
+moot_log_lines_total{level="debug"} 0
+# HELP moot_log_lost_total Log lines lost to a full queue.
+# TYPE moot_log_lost_total counter
+moot_log_lost_total 0

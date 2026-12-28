@@ -22,6 +22,7 @@ beforeEach(() => {
     upload: { onprogress?: (event: { loaded: number; total: number }) => void } = {};
     status = 0; responseText = ""; url = "";
     onload = () => {}; onerror = () => {}; onabort = () => {};
+    getResponseHeader() { return null; }
     open(_: string, url: string) { this.url = url; }
     end(status: number, body: object) { this.status = status; this.responseText = JSON.stringify(body); this.onload(); }
     one?: Asked;

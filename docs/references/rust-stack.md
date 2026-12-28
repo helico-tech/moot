@@ -28,8 +28,8 @@ moot-server = { path = "crates/moot-server" }
 moot-web = { path = "crates/moot-web" }
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
-clap = { version = "4.6.10", features = ["env", "string"] }
-futures-util = "0.3.34"                # tests, and `moot watch`
+clap = { version = "4.6.10", features = ["string"] }
+futures-util = "0.3.34"                # tests, background tasks and `moot watch`
 getrandom = "0.4.4"
 http = "1.6.0"                         # names the type rmcp puts the request in
 hyper = { version = "1.13.1", features = ["http1", "server"] }   # what axum::serve uses, with a time limit (ADR 0002)
@@ -37,13 +37,17 @@ hyper-util = { version = "0.1.22", features = ["service", "tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustix = { version = "1.1.7", features = ["fs", "param", "process"] } # log files, free disk, clock ticks and the limit of open files (ADR 0009)
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+strsim = "0.11.1"                      # "Did you mean", for a setting (ADR 0010)
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }   # config.toml (ADR 0010)
 tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
+tracing = { version = "0.1.45", default-features = false, features = ["release_max_level_warn", "std"] }   # what libraries warn of (ADR 0009)
 web-push-native = "0.6.0"
 openidconnect = { version = "4.1.0", default-features = false }   # a login provider (ADR 0006)
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys (ADR 0004)
@@ -66,10 +70,10 @@ strip = "symbols"
 | Crate | Uses |
 |---|---|
 | `moot-api` | schemars, serde, serde_json |
-| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, tokio, web-push-native, webauthn-rs, webauthn-rs-proto |
-| `moot-server`, tests | futures-util, tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
+| `moot-server` | moot-api, axum, base64, futures-util, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, rustix, serde, serde_json, sha2, strsim, tokio, toml, tracing, web-push-native, webauthn-rs, webauthn-rs-proto |
+| `moot-server`, tests | tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
 | `moot-web` | axum |
-| `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, serde_json, tokio, tokio-tungstenite |
+| `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, rustix, serde_json, tokio, tokio-tungstenite |
 | `moot`, tests | base64, getrandom, sha2, tempfile, web-push-native: a passkey in software |
 
 Not in the program, but in the list: `hmac = "0.13.0"` (signs outgoing webhooks), `rpassword = "7.5.5"` (asks for the
@@ -77,7 +81,7 @@ token in `moot login`, and does not show it) and `tempfile = "3.27.0"` (tests). 
 accepts this list; another crate needs an ADR of its own.
 
 - Each crate has `[lints] workspace = true` and takes every dependency with `workspace = true`.
-- `clippy.toml`: `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, `allow-panic-in-tests = true`.
+- `clippy.toml`: `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, `allow-panic-in-tests = true`, and what would go around the log ([below](#the-log)).
 - `rustfmt.toml`: `max_width = 120`, `use_small_heuristics = "Max"`.
 - rusqlite's `bundled` brings SQLite 3.55.0, with FTS5 on.
 - `web-push-native`, not `web-push`: `web-push` 0.11.0 links OpenSSL (from Homebrew on a Mac), so the binary
@@ -1273,6 +1277,60 @@ The binary adds it: `moot_server::http::router(app).fallback(moot_web::asset)`.
   the file, and Chromium and WebKit open the app and a dialog with no report from the policy.
 - `create_dir_all` matters: Cargo rebuilds on every run while a watched path is missing.
 
+## `config.toml`
+
+As `moot-server/src/settings.rs` uses it. `toml` 1.2.3 without serde: `parse` reads, `std` gives its error `std::error::Error`. Leave `serde`, `display` and `unbounded` out. The last one is
+what lets 100,000 open brackets use up the stack. In the program it is 5 crates: `toml`, `toml_datetime`, `toml_parser`, `serde_spanned`, `winnow`.
+
+```rust
+let (table, broken) = DeTable::parse_recoverable(text);   // both: what it could read, and every mistake
+for (key, value) in table.into_inner() {
+    let at = key.span().start;                            // a byte in `text`: count the line ends before it
+    match value.get_ref() {
+        DeValue::String(text) => …,
+        DeValue::Integer(number) if number.radix() == 10 => number.as_str(),   // else 0x10 becomes 10
+        _ => …,
+    }
+}
+```
+
+- After a mistake the reader goes on and makes something of the broken line. Pass over each key on a line that has an error.
+- `e.message()` is a sentence of the library, with no text out of the file: "invalid float, expected nothing" for a value without quotes. So
+  show a good line beside it.
+- Everything behind `[section]` is inside that table.
+- `strsim` 0.11.1: `damerau_levenshtein` finds typing mistakes, `jaro_winkler` words that begin alike. Neither is enough alone for `log_level` or
+  `upload`: look also whether one is a part of the other. It was in the program already, through clap.
+
+## The log
+
+As `moot-server/src/log.rs` uses it ([ADR 0009](../adr/0009-log.md)).
+
+`tracing` 0.1.45, MIT, only `std` and `release_max_level_warn`. axum, rmcp and webauthn-rs bring it in any case.
+
+```rust
+impl tracing::Subscriber for Libraries {
+    fn enabled(&self, about: &Metadata<'_>) -> bool { about.is_event() && *about.level() <= Level::WARN }   // `<=`: ERROR is the smallest
+    fn max_level_hint(&self) -> Option<LevelFilter> { Some(LevelFilter::WARN) }    // else it asks `enabled` for each `trace!`
+    fn event(&self, event: &Event<'_>) { … event.metadata().target() … }          // never `event.record`: that has the words
+    …
+}
+tracing::subscriber::set_global_default(Libraries)   // once for a process, before anything else speaks
+```
+
+- `release_max_level_warn` takes all below `warn` out of every crate when `debug_assertions` are off. One crate that says it is enough. A dev build has them.
+- `target()` is the path of the module, `&'static str`, and `line()` is there for each event of the macros. `file()` has the folder of the builder.
+- What a library says through the crate `log` (`tungstenite`, `rustls-platform-verifier`) does not come here without `tracing-log`, and that takes its words along.
+- `std::panic::set_hook` hears a panic on every thread, also one that tokio catches. `info.payload()` is a `&'static str` only when the text
+  stands in the code as it is; one that was put together is a `String`.
+
+`rustix` 1.1.7, Apache-2.0 or MIT, features `fs`, `param` and `process`: ADR 0009 accepts it for opening logs (`OFlags::NOFOLLOW | OFlags::NONBLOCK` with `OpenOptionsExt::custom_flags`), the free disk (`statvfs`), CPU time on Linux (`clock_ticks_per_second`) and the limit of open files (`getrlimit`, `setrlimit`).
+`statvfs` gives the blocks available to this user in `f_bavail`, in units of `f_frsize`. In `Rlimit`, `None` means unlimited. Raise only `current`, never `maximum`.
+
+What is generic over each query of the store is in the program some hundred times. `task_local!`'s `sync_scope` there, and a second branch without
+it, made the program 2 MB larger; a `thread_local!` with a guard does the same work without that.
+
+`clippy.toml` has `disallowed-macros` and `disallowed-methods`. Both count in tests and in build scripts too, so those few places have an `#[allow]`.
+
 ## Build numbers
 
 | | |
@@ -1282,6 +1340,7 @@ The binary adds it: `moot_server::http::router(app).fallback(moot_web::asset)`.
 | Clean dev build | 13 s |
 | Dev build after a change in a handler | 0.8 s |
 | Release binary, web app almost empty | 10.8 MB, 4.9 MB with gzip |
+| Release binary of 0.8.0 so far, with the web app and the log | 18.1 MB |
 | Libraries it links on macOS | only the system's (`otool -L`) |
 | Packages compiled in | 235 |
 | Memory after a few calls | 13 MB |

@@ -4,6 +4,52 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+### When you upgrade
+
+- **Nobody has to change anything.** The variables, `/etc/moot.env`, `~/.homebrew/services/moot.env`, the unit for systemd that you have and `.moot/settings` in a project go on working.
+- **In a project folder the variables of your shell do not count any more.** They are meant for another server:
+
+  | In a project | Before | Now |
+  |---|---|---|
+  | `MOOT_DATA` with `serve`, `setup-link` and `sign-in-link` | counts | they stop and ask which server you mean |
+  | `MOOT_MAX_UPLOAD` | counts, with `start` too | does not. Write `max_upload = "200MB"` into `.moot/config.toml` |
+  | the four `MOOT_OIDC_…` | count with `serve` | do not. For a try with `serve` there are options, such as `--oidc-issuer` |
+
+- An empty `MOOT_URL` or `MOOT_MAX_UPLOAD` was an error, and is now the same as none. An empty `MOOT_DATA` is an error: moot would open another folder than you mean. So is a path for the data that is not UTF-8.
+- A wrong setting ends `moot serve` with exit code 2, and all that is wrong is said at once. The new `moot.service` then does not start moot again and again. Take that file too, or add `RestartPreventExitStatus=2` to yours.
+- **The setup link is not in the log any more.** `moot setup-link` makes it, with Docker `docker exec moot moot setup-link`. A terminal in which you type `moot serve` still shows it, and so does `moot start`.
+- The log has other lines. A program that searches it needs the new words: [all of them](docs/design/log.md#11-the-events).
+- **With Homebrew the log has moved** to `$(brew --prefix)/var/log/moot/moot.log`. Once the new service writes there, remove the old `$(brew --prefix)/var/log/moot.log` and any `newsyslog` rule you made for it. If moot does not start, look in `$(brew --prefix)/var/log/moot.out.log`.
+- With `docker run`, add `--log-driver json-file --log-opt max-size=10m --log-opt max-file=5` when you make the new container. Without a limit Docker can fill the disk.
+- Going back to 0.7.0 with a project that this version made needs one more file: [Upgrades](docs/design/release.md#upgrades) has it.
+
+### What is new
+
+- **One file for the settings.** `~/.config/moot/config.toml` with Homebrew and by hand, `/etc/moot/config.toml` with systemd and Docker, `.moot/config.toml` in a project. `url = "https://chat.example.com"` in it is all that most need; with systemd also `data = "/var/lib/moot"`. Each setting has one name: `max_upload` in the file is `--max-upload` and `MOOT_MAX_UPLOAD`, and a variable beats the file. [All of them](docs/design/settings.md#2-the-table), and [where the file is](docs/design/settings.md#3-the-order).
+- **The commands on the server know the file too.** `moot setup-link` and `moot sign-in-link` no longer need `--url` with Homebrew, nor `--data` and `--url` with systemd. There the file needs both lines, `data = "/var/lib/moot"` and `url`, also when you keep the unit that you have: the unit tells the folder only to the service.
+- **`moot config` shows the settings that count, and where each came from.** It finds a mistake before you restart: `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot`. A name that it does not know gets the nearest one: "Did you mean addr?"
+- At the start moot names the file that it read. It says when a variable beats a line in it, when `MOOT_ADRR` may be a typing mistake, and when everybody on the machine can write that file or read the secret.
+- The secret of a login provider can stand in a file of its own, `oidc_client_secret_file`. That is how Docker, Kubernetes and systemd give it to a program. `MOOT_OIDC_CLIENT_SECRET` still works.
+- `moot serve` has an option for every setting, but for that secret.
+- **How the server is.** Server admins can see what is wrong, how much disk space is left and which requests are slow. Open Server settings → How it is, or run `moot server check`. Even when moot has stopped, `moot status --data /data` shows the last report.
+- Look up a request number in the same place, or turn up the log for a while with `moot server set-log push=debug --for 30m`. It goes back by itself.
+- `/healthz/full` tells an uptime monitor when the disk is full or a database cannot be written. Keep using `/healthz` for restarts so people can still read.
+- **Who did what** shows admins a year of changes to their workspace or server. Filter by person in Settings, or use `moot workspace list-actions` or `moot server list-actions`. Your account shows when somebody else made a sign-in link for you.
+- **A log that you can read, search and trust.** Each line has a time, a level, a name that stays the same, and numbers instead of names: `WARN hook.failed A webhook did not arrive. moot goes on trying. workspace=1 webhook=3 reason=status status=502`. It leaves out message text, keys and people’s names. IP addresses appear only for repeated wrong keys and limits by address, never next to a person. [Every event](docs/design/log.md#11-the-events) says what to do about it.
+- `log = "info,push=debug"` sets how much is in it, for each part of moot. `log_format = "json"` makes every line an object, for a program that collects logs.
+- **When something goes wrong, there is a number to pass on.** "That didn’t work. Try again." has "Number 7k2m9xqd" under it in the web app, a press copies it, and the command line writes it too. Whoever runs the server searches the log for it and finds the one line that says what happened. A program finds it in `request` of every error, and in the header `x-request-id` of every answer.
+- **An answer that takes over a second has a line**, with how long it was in the database, how long it waited for its turn, and for which operation. `log_slow = "200ms"` sets it lower. `log = "info,http=debug"` writes a line for each request, and not who asked.
+- If the web app breaks, it tells your server which screen and which part of the code failed. It sends neither the address of the page nor the message of the error. Nothing goes to a third party.
+- **A script with an old token is told to wait** after 300 tries, and only it: whoever else is at the same address goes on, and can sign in. The log names the address after 20 tries.
+- The list of your tokens says how many calls came with each in the last hour. A token that writes over 200 messages in ten minutes is in the log: perhaps two bots answer each other.
+- The same problem again and again is one line with a count. Writing the log never holds up the chat.
+- **Log files stay small.** With Homebrew, in a project or with `log_file` in `config.toml`, moot keeps up to five files, 50 MB in all. Set `log_size` to change that. In a project the file is always `.moot/moot.log`.
+- **Search the log** with `moot logs 7k2m9xqd` or `moot logs --level warn --since 2h`, also in older files. `-f` follows it across a restart. [Where to look](docs/design/release.md#find-a-line-in-the-log) with each way to run moot.
+- **See whether a webhook works** in Settings → Webhooks or with `moot webhook list`. Each one shows when it last worked, what went wrong, how many deliveries wait and how many arrived in the last hour.
+- The log says when pushes, webhooks or the login provider fail and when they work again. It warns when the disk is nearly full and tells you if the last run ended unexpectedly.
+- **Prometheus can watch moot.** Set `metrics = "127.0.0.1:9464"` to serve `/metrics` on a separate port. It is off by default. [Four example alerts](docs/design/release.md#prometheus) cover downtime, health warnings, database waits and rejected keys.
+- `moot logs server.hour` shows the traffic and the slowest operation for each busy hour. Even a quiet server reports once a day.
+
 ## 0.7.0 (2026-12-28)
 
 ### When you upgrade

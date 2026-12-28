@@ -138,6 +138,7 @@ export default function Dialogs() {
       <Row>
         <li><Button onClick={() => toast("Saved.")}>Say something</Button></li>
         <li><Button onClick={() => toast("That didn’t work. Try again.", { kind: "error" })}>Say an error</Button></li>
+        <li><Button onClick={() => toast("That didn’t work. Try again.", { kind: "error", number: "7k2m9xqd" })}>Say a number</Button></li>
         <li><Button onClick={() => toast("You left #random.", { action: { label: "Undo", run: () => toast("You are back in #random.") } })}>Leave #random</Button></li>
       </Row>
     </main>

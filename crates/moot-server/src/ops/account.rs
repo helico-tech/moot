@@ -9,8 +9,9 @@ use moot_api::{
 use super::{Cx, Page, token};
 use crate::auth::SignedIn;
 use crate::folder::settle;
+use crate::log::event;
 use crate::store::View;
-use crate::{App, Server, auth, log, store, text, time};
+use crate::{App, Server, auth, store, text, time};
 
 /// The most workspaces in one answer.
 const MOST: u32 = 1000;
@@ -21,21 +22,34 @@ const MOST_OLD_HANDLES: usize = 5;
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
     let me = cx.account()?;
-    let (id, soonest) = (me.id, server.soonest());
+    let (id, soonest, clock) = (me.id, server.soonest(), server.clock.clone());
     let issuer = server.provider.as_ref().map(|one| one.issuer());
-    let (account, places, deleted, connected) = server
+    let (account, places, deleted, connected, sign_in_links) = server
         .accounts
         .read(move |tx| {
             let connected = issuer.is_some() && store::connected_to(tx, id)? == issuer;
             let deleted = store::deleted_workspaces_of(tx, id, soonest)?;
-            Ok((store::account(tx, id)?, store::workspaces_of(tx, id)?, deleted, connected))
+            Ok((
+                store::account(tx, id)?,
+                store::workspaces_of(tx, id)?,
+                deleted,
+                connected,
+                store::links_made(tx, id, clock.now())?,
+            ))
         })
         .await?;
     let mut items = deleted;
     for app in server.workspaces().into_iter().filter(|app| places.contains(&app.id)) {
         items.extend(mine(&app, me.uid).await?);
     }
-    Ok(AccountShown { account, connected, workspaces: by_name(items, |one| (&one.name, one.id)).items })
+    let server_wrong = account.server_admin.then(|| server.health.wrong(server));
+    Ok(AccountShown {
+        account,
+        connected,
+        server_wrong,
+        sign_in_links,
+        workspaces: by_name(items, |one| (&one.name, one.id)).items,
+    })
 }
 
 /// Workspaces as a list, in the order of their names.
@@ -84,7 +98,8 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Ac
             let handles = handles.clone();
             // The next start does it again, so nothing has failed for whoever asked.
             if let Err(e) = app.store.write(move |tx, out| settle(tx, out, &handles, None)).await {
-                log(format_args!("@{} still has the old handle in /{}: {e}", account.handle, app.address));
+                let (workspace, account) = (app.id, Some(account.id));
+                event::db::not_copied { what: "handle", workspace, account, user: None, cause: (&e).into() }.log();
             }
             server.step().await;
         }
@@ -117,13 +132,18 @@ pub async fn list(server: &Server, _: &Cx, input: ListAccounts) -> Result<List<S
     Ok(page.list(all, |one| one.id))
 }
 
-pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Account, ApiError> {
+pub async fn set_admin(
+    server: &Server,
+    cx: &Cx,
+    input: SetServerAdmin,
+    actor: store::Actor,
+) -> Result<Account, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
     let server_admin = input.server_admin;
-    let written = server.accounts.write(move |tx, _| {
-        let (by, before) = who_becomes_admin(tx, &me, &input, now)?;
+    let written = server.accounts.write(move |tx, out| {
+        let (_, before) = who_becomes_admin(tx, &me, &input, now)?;
         if before.server_admin == server_admin {
-            return Ok((before, None));
+            return Ok(before);
         }
         if !server_admin {
             // They may have made one for anybody, and could come back with it.
@@ -132,15 +152,11 @@ pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Resul
         store::set_server_admin(tx, before.id, server_admin)?;
         // What may manage does another thing from now on than what its person said yes to.
         store::forget_account_manage(tx, before.id)?;
-        Ok((store::account(tx, before.id)?, Some(by.handle)))
+        let role = if server_admin { "server_admin" } else { "account" };
+        out.note(actor.on("account", before.id).of(before.id).role(role));
+        store::account(tx, before.id)
     });
-    let (account, by) = written.await?;
-    if let Some(by) = by {
-        let does = if server_admin { "made" } else { "took server admin away from" };
-        let what = if server_admin { " a server admin" } else { "" };
-        log(format_args!("@{by} {does} @{}{what}", account.handle));
-    }
-    Ok(account)
+    Ok(written.await?)
 }
 
 /// Who asks for it, and whom it is about as they are now.
@@ -316,18 +332,23 @@ fn admins_only() -> ApiError {
     ApiError::new(ErrorCode::Forbidden, "Only a server admin can do this.")
 }
 
-pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<SignInLink, ApiError> {
+pub async fn sign_in_link(
+    server: &Server,
+    cx: &Cx,
+    input: MakeSignInLink,
+    actor: store::Actor,
+) -> Result<SignInLink, ApiError> {
     let me = cx.account()?.clone();
     let site = server.sites().first().unwrap_or(cx.site(server)?);
     let (token, now) = (auth::secret()?, server.clock.now());
     let url = format!("{}/link#{token}", site.address());
-    let (hash, for_program) = (auth::hash(&token), cx.browser.for_program);
-    let made = server.accounts.write(move |tx, _| {
-        let (by, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
-        Ok((store::add_sign_in_link(tx, of.id, Some(me.id), for_program, &hash, now)?, by.handle, of.handle))
+    let (hash, for_program) = (auth::hash(&token), cx.browser.for_token.is_some());
+    let made = server.accounts.write(move |tx, out| {
+        let (_, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
+        out.note(actor.on("account", of.id).of(of.id));
+        Ok((store::add_sign_in_link(tx, of.id, Some(me.id), for_program, &hash, now)?, of.handle))
     });
-    let (expires_at, by, handle) = made.await?;
-    log(format_args!("@{by} made a sign-in link for @{handle}"));
+    let (expires_at, handle) = made.await?;
     Ok(SignInLink { url, expires_at, handle })
 }
 

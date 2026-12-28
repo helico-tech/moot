@@ -14,7 +14,7 @@ import { forgetShifts } from "./scan";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M5";
+export const MILESTONE: `M${number}` = "M5.3";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -59,6 +59,10 @@ const signInWith = (whose?: { passkey?: Passkey }) => async (page: Page) => {
   await press(page, "Sign in with a passkey");
   await page.getByRole("alert").waitFor();
 };
+
+/** What the server answers when something goes wrong in it, with the number of the request. */
+const FAILED = { status: 500, json: { error: { code: "internal", message: "That didn’t work. Try again.", field: null, retry_after: null, request: "7k2m9xqd" } } };
+const fails = (operation: string) => (page: Page) => page.route(`**/api/v1/${operation}`, (route) => route.fulfill(FAILED));
 
 /** The file with the dialogs and the list of all channels never comes (`app/later.tsx`). */
 const noDialogs = (page: Page) => page.route("**/assets/later-parts*", () => {});
@@ -152,6 +156,36 @@ const connected = (only = false) => async (page: Page, server: TestServer) => {
   await page.route("**/api/v1/account.show", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()) as object, connected: true } }); });
   if (only) await page.route("**/api/v1/passkey.list", (route) => route.fulfill({ json: { items: [], count: 0, truncated: false, next: null } }));
 };
+/** While the server needs attention, the way to it carries a warning too. */
+const serverWarning = (page: Page) => page.route("**/api/v1/account.show", async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json() as Output<"account.show">, server_wrong: true } });
+});
+
+/** Fixed disk space and times, not those of the machine that takes the picture. */
+const health = (state: "well" | "wrong" | "empty" | "log") => async (page: Page, server: TestServer) => {
+  const wrong = state === "wrong", empty = state === "empty", at = 1_773_324_000_000;
+  if (wrong) await serverWarning(page);
+  if (state === "log") await callerOf(server, MIA)("server.set_log", { log: "http=debug", slow: "200ms" });
+  await page.route("**/api/v1/server.check", async (route) => {
+    const response = await route.fetch(), check = await response.json() as Output<"server.check">;
+    await route.fulfill({ response, json: {
+      ...check, started_at: at - 3_600_000, connected: empty ? 0 : 7,
+      wrong: wrong ? [{ what: "disk_low", message: "The disk is nearly full. Make room before writes fail." }] : [],
+      disk: { free: wrong ? 320_000_000 : 58_000_000_000, server: 136_000, log: 0, copies: 480_000, before: 0, backups: 0 },
+      workspaces: empty ? [] : [{ id: 1, database: 26_000_000, wal: 340_000, files: 108_000_000, slowest_op: "message.search", slowest_ms: 226, longest_wait_ms: 18 }],
+      pushes: empty ? [] : [{ service: "Apple", browsers: 3, sent: 14, failed: 0, skipped: [{ reason: "looking", count: 8 }], last_sent_at: at }],
+      webhooks: empty ? [] : [{ id: 2, workspace_id: 1, sent: 11, failed: 0, waiting: 0 }],
+      settings: { file: "config.toml", settings: [{ name: "url", source: "file" }, { name: "log", source: "option" }] },
+    } satisfies Output<"server.check"> });
+  });
+  const items: Output<"server.list_problems">["items"] = empty ? [] : [{
+    event: "http.slow", level: "warn", count: 2, first_at: at - 90_000, last_at: at,
+    line: "Answered, but slowly. op=message.search workspace=1 ms=226", requests: ["7k2m9xqd", "8kng2t0x"],
+  }];
+  await page.route("**/api/v1/server.list_problems", (route) => route.fulfill({ json: { items, count: items.length, limit: 5, truncated: false, next_cursor: null } }));
+};
+
 /** An item of the menu behind the name of the workspace. */
 const workspaceMenu = async (page: Page) => {
   await page.getByRole("button", { name: /^Harbour Bikes/ }).click();
@@ -344,6 +378,7 @@ export const screens: Screen[] = [
     },
   },
   { id: "signin/empty", path: "/login", server: "empty", before: setUp },
+  { id: "signin/not-set-up", path: "/login", server: "empty" },
   { id: "signin/failed", path: "/login", server: "empty", before: setUp, reach: signInWith() },
   { id: "signin/unknown", path: "/login", server: "empty", before: setUp, reach: signInWith(stranger()), allow: [/401/] },
   { id: "signin/named", path: "https://chat.example.com/login", server: "empty", before: async (page, server) => { await server.setup(); await under(page, server, "https://chat.example.com"); } },
@@ -462,6 +497,7 @@ export const screens: Screen[] = [
     before: ownServer,
   },
   { id: "home/workspace-menu", path: "/", reach: workspaceMenu },
+  { id: "home/server-warning", path: "/", before: serverWarning, reach: workspaceMenu },
   { id: "home/workspace-menu-member", path: "/", as: PRIYA, reach: workspaceMenu },
   { id: "workspace-new/empty", path: "/", reach: newWorkspace },
   {
@@ -499,6 +535,7 @@ export const screens: Screen[] = [
     reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
     allow: [/500/],
   },
+  { id: "conversation/failed-number", path: "/c/general", before: fails("message.list"), reach: (page) => page.getByText("Number 7k2m9xqd").waitFor(), allow: [/500/] },
   {
     id: "conversation/failed-unsent",
     path: "/c/general",
@@ -622,6 +659,13 @@ export const screens: Screen[] = [
     path: "/c/general",
     before: (page) => page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 })),
     reach: async (page) => { await send(page, SENT); await message(page, SENT).getByText("Not sent.").waitFor(); },
+    allow: [/500/],
+  },
+  {
+    id: "conversation/not-sent-number",
+    path: "/c/general",
+    before: fails("message.send"),
+    reach: async (page) => { await send(page, SENT); await message(page, SENT).getByText("Number 7k2m9xqd").waitFor(); },
     allow: [/500/],
   },
   {
@@ -792,6 +836,13 @@ export const screens: Screen[] = [
     reach: async (page) => { await jump("aiko")(page); await page.getByRole("option").first().click(); await page.getByRole("alert").waitFor(); },
     allow: [/500/],
   },
+  {
+    id: "palette/failed-number",
+    path: "/",
+    before: fails("dm.open"),
+    reach: async (page) => { await jump("aiko")(page); await page.getByRole("option").first().click(); await page.getByRole("alert").getByText("Number 7k2m9xqd").waitFor(); },
+    allow: [/500/],
+  },
   { id: "shortcuts/default", path: "/", reach: (page) => page.keyboard.press("ControlOrMeta+/") },
   { id: "settings/list", path: "/settings" },
   { id: "settings/profile", path: "/settings/profile" },
@@ -857,6 +908,23 @@ export const screens: Screen[] = [
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
+  { id: "settings/actions-empty", path: "/settings/actions", server: "empty", before: ownServer },
+  {
+    id: "settings/actions", path: "/settings/actions", server: "empty",
+    before: async (page, server) => {
+      const mia = await server.setup();
+      await signIn(page.context(), server, mia);
+      for (let i = 0; i < 21; i++) await mia.api("invite.create", {});
+      await mia.api("user.create_bot", { handle: "stock", name: "Stock Bot" });
+      await mia.api("token.create", { user: "stock", name: "Stock counter" });
+    },
+  },
+  { id: "settings/account-links", path: "/settings/account", server: "empty", before: async (page, server) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+    await mia.api("account.sign_in_link", { account: "ben" });
+    await server.link("ben");
+    await signIn(page.context(), server, ben);
+  }, reach: (page) => page.getByText("Made by Mia Larsen").scrollIntoViewIfNeeded() },
   { id: "settings/workspace", path: "/settings/workspace", reach: samePort },
   { id: "settings/account", path: "/settings/account" },
   {
@@ -904,6 +972,15 @@ export const screens: Screen[] = [
     allow: [/403/],
   },
   { id: "settings/tokens", path: "/settings/tokens" },
+  {
+    id: "settings/tokens-busy",
+    path: "/settings/tokens",
+    before: (page) => page.route("**/api/v1/token.list", async (route) => {
+      const response = await route.fetch(), list = (await response.json()) as Output<"token.list">;
+      await route.fulfill({ response, json: { ...list, items: list.items.map((one, n) => (n === 0 ? { ...one, last_hour: 1240 } : one)) } });
+    }),
+    reach: (page) => page.getByText("1,240 calls in the last hour").waitFor(),
+  },
   { id: "settings/tokens-empty", path: "/settings/tokens", as: PRIYA },
   { id: "settings/token-new", path: "/settings/tokens", reach: async (page) => { await press(page, "New token"); await page.getByRole("dialog").waitFor(); } },
   {
@@ -972,7 +1049,21 @@ export const screens: Screen[] = [
       await samePort(page);
     },
   },
-  { id: "settings/webhooks", path: "/settings/webhooks" },
+  {
+    id: "settings/webhooks",
+    path: "/settings/webhooks",
+    before: (page) => page.route("**/api/v1/webhook.list", async (route) => {
+      const response = await route.fetch(), list = (await response.json()) as Output<"webhook.list">;
+      const [incoming, outgoing] = list.items, now = 1_773_325_800_000;
+      const items = [
+        { ...incoming, arrived_at: now - 60_000, last_hour: 1_240 },
+        { ...incoming, id: 3, name: "Build bot", user_id: null },
+        { ...outgoing, arrived_at: now - 240_000, last_hour: 12 },
+        { ...outgoing, id: 4, name: "Stock room", host: "stock.example.com", arrived_at: now - 7_200_000, failed_at: now - 120_000, reason: "timeout", waiting: 34 },
+      ];
+      await route.fulfill({ response, json: { ...list, items, count: items.length } });
+    }),
+  },
   {
     id: "settings/webhooks-stopped",
     path: "/settings/webhooks",
@@ -1081,6 +1172,26 @@ export const screens: Screen[] = [
   { id: "server/workspace-menu", path: "/server/workspaces", at: "server", reach: about(ROWING.name) },
   { id: "server/workspace-delete", path: "/server/workspaces", at: "server", reach: async (page) => { await about(ROWING.name, "Delete")(page); await page.getByRole("alertdialog").waitFor(); } },
   { id: "server/workspaces-deleted", path: "/server/workspaces", at: "server", before: (_, server) => deleteRowing(server) },
+  {
+    id: "server/actions", path: "/server/actions", at: "server", server: "empty",
+    before: async (page, server) => {
+      const mia = await server.setup();
+      await signIn(page.context(), server, mia);
+      await server.join("ben", "Ben Okafor");
+      for (let i = 0; i < 21; i++) await mia.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
+      await mia.api("account.sign_in_link", { account: "ben" });
+      await mia.api("workspace.create", { name: "Canal Rowing Club", address: "canal-rowing" });
+    },
+  },
+  { id: "server/actions-empty", path: "/server/actions", at: "server", server: "empty", before: async (page, server) => {
+    await ownServer(page, server);
+    // As on a server that was set up more than a year ago.
+    await page.route("**/api/v1/server.list_actions", (route) => route.fulfill({ json: { items: [], count: 0, limit: 20, truncated: false, next_cursor: null } }));
+  } },
+  { id: "server/health", path: "/server/health", at: "server", before: health("well") },
+  { id: "server/health-wrong", path: "/server/health", at: "server", before: health("wrong") },
+  { id: "server/health-empty", path: "/server/health", at: "server", before: health("empty") },
+  { id: "server/health-log", path: "/server/health", at: "server", before: health("log"), reach: (page) => page.getByRole("button", { name: "Log more" }).scrollIntoViewIfNeeded() },
   { id: "server/people", path: "/server/people", at: "server" },
   { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Tom Becker") },
   {

@@ -14,7 +14,8 @@ const MOST_EMOJI: usize = 20;
 const MOST_FILES: usize = 10;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
-    let me = cx.caller()?.id;
+    let caller = cx.caller()?.clone();
+    let me = caller.id;
     let text = text::message(&input.text).map_err(|e| e.at("text"))?;
     if text.is_empty() && input.file_ids.is_empty() {
         return Err(invalid("Write something first.").at("text"));
@@ -60,6 +61,7 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
     let to_the_end = auth::to_the_end(async move {
         let (message, is_new) = app.store.write(send).await?;
         if is_new {
+            app.wrote(&caller);
             push::tell(&app, message.id);
         }
         Ok(message)
@@ -187,12 +189,13 @@ pub mod asks {
     }
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage) -> Result<Done, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let app = app.clone();
     let delete = move |tx: &Transaction, out: &mut Out| {
         let old = deletable(tx, input.message_id, &caller)?;
         let files = store::delete_message(tx, old.id, now)?;
+        out.note(actor.on("message", old.id).of(old.user_id).in_channel(old.channel_id));
         let message = store::message(tx, old.id)?;
         out.events.push(Sent {
             channel_id: Some(message.channel_id),

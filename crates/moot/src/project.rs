@@ -4,17 +4,17 @@
 use std::fs::{self, File, Metadata, TryLockError};
 use std::io::{self, ErrorKind, Read};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use clap::ArgMatches;
-use clap::parser::ValueSource;
 use moot_api::ErrorCode;
-use moot_server::{auth, store};
+use moot_server::settings::{Lines, quoted};
+use moot_server::store;
 
 use crate::cli::Failure;
-use crate::serve::{ADDR, folder, home};
+use crate::config;
+use crate::serve::home;
 
 const FOLDER: &str = ".moot";
 /// In the data folder: held by the server that runs there, and it says which one that is and where it listens.
@@ -39,6 +39,11 @@ impl Project {
         folder.join(FOLDER)
     }
 
+    /// Whether this folder is that of a project.
+    pub fn is_one(folder: &Path) -> bool {
+        folder.ends_with(FOLDER)
+    }
+
     /// Looks whether moot can trust it: it may have come with somebody else's files. "What moot trusts" in the contract.
     pub fn checked(folder: PathBuf) -> Result<Self, Failure> {
         let shown = folder.display();
@@ -49,7 +54,7 @@ impl Project {
         if !about.is_dir() {
             return Err(refused(format!("{shown} is not a folder, so moot does not use it.")));
         }
-        if !is_ours(&folder, &about)? {
+        if !is_ours(&about) {
             return Err(refused(format!(
                 "{shown} belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo."
             )));
@@ -69,8 +74,20 @@ impl Project {
         self.folder.join("data")
     }
 
-    pub fn settings(&self) -> PathBuf {
+    pub fn config(&self) -> PathBuf {
+        self.folder.join("config.toml")
+    }
+
+    /// The file of 0.5.0 to 0.7.0, which counts while there is no `config.toml`. moot never changes it.
+    fn old_settings(&self) -> PathBuf {
         self.folder.join("settings")
+    }
+
+    /// The one that counts, also when neither is there.
+    pub fn file(&self) -> PathBuf {
+        let (new, old) = (self.config(), self.old_settings());
+        let is_there = |file: &Path| fs::symlink_metadata(file).is_ok();
+        if !is_there(&new) && is_there(&old) { old } else { new }
     }
 
     pub fn log(&self) -> PathBuf {
@@ -82,36 +99,41 @@ impl Project {
         self.folder.join("stop")
     }
 
-    /// Where the next server listens, as `settings` says. Never the default: that is another moot.
-    pub fn address(&self) -> Result<SocketAddr, Failure> {
-        let file = self.settings();
-        let text = fs::read(&file).map_err(|e| match e.kind() {
-            ErrorKind::NotFound => refused(format!("{} is missing. moot init writes it.", file.display())),
-            _ => cannot_use(&file, e),
-        })?;
-        parse(&String::from_utf8_lossy(&text)).map_err(|why| refused(format!("{}{why}", file.display())))
+    /// The file that counts, and what it says. It always has an address, and never the default: that is another moot.
+    pub fn settings(&self) -> Result<(PathBuf, Lines), Failure> {
+        let file = self.file();
+        let shown = file.display().to_string();
+        let lines = if file == self.old_settings() {
+            let text = fs::read(&file).map_err(|e| cannot_use(&file, e))?;
+            let text = String::from_utf8_lossy(&text);
+            let addr = parse(&text).map_err(|why| refused(format!("{shown}{why}")))?;
+            let line = text.lines().take_while(|line| !line.trim().starts_with("MOOT_ADDR")).count() + 1;
+            Lines::from([("addr", (addr.to_string(), line))])
+        } else if fs::symlink_metadata(&file).is_ok() {
+            config::read(&file, &shown, true)?
+        } else {
+            return Err(refused(format!("{shown} is missing. moot init writes it.")));
+        };
+        if lines.contains_key("addr") {
+            return Ok((file, lines));
+        }
+        let old = fs::read(self.old_settings()).ok().and_then(|text| parse(&String::from_utf8_lossy(&text)).ok());
+        // Else the links in messages would lead nowhere.
+        let what = match old {
+            Some(addr) => format!("settings has it: addr = {}", quoted(&addr.to_string())),
+            None => "Write where moot listens, like addr = \"127.0.0.1:20417\"".into(),
+        };
+        Err(refused(format!("{shown}: addr is missing. {what}")))
+    }
+
+    /// Where the next server listens.
+    pub fn address(&self) -> Result<String, Failure> {
+        Ok(self.settings()?.1.remove("addr").map(|(addr, _)| addr).unwrap_or_default())
     }
 
     /// The server that has the data folder. `None`: nobody.
     pub fn server(&self) -> Result<Option<Held>, Failure> {
-        let file = self.data().join(LOCK);
-        let failed = |e| cannot_use(&file, e);
-        let mut lock = match File::open(&file) {
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            lock => lock.map_err(failed)?,
-        };
-        // A shared one, and let go of at once: a server that starts meanwhile tries again.
-        match lock.try_lock_shared() {
-            Ok(()) => return Ok(None),
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(e)) => return Err(failed(e)),
-        }
-        let mut text = Vec::new();
-        lock.read_to_end(&mut text).map_err(failed)?;
-        let text = String::from_utf8_lossy(&text);
-        let mut lines = whole_lines(&text);
-        let run = lines.next().filter(|run| !run.is_empty()).map(str::to_string);
-        Ok(Some(Held { run, addr: lines.next().and_then(|addr| addr.parse().ok()) }))
+        server_in(&self.data())
     }
 
     /// Where a command of the operation table goes: to the server that runs here, and nowhere else.
@@ -161,49 +183,58 @@ fn busy() -> Failure {
     Failure::here(ErrorCode::Unavailable, "moot is starting or stopping here. Try again.")
 }
 
-/// Which server a command on this machine means: `--data` or `MOOT_DATA`, then `.moot`, then the folder of the OS.
+/// The server that holds this data folder. `None`: nobody.
+pub fn server_in(data: &Path) -> Result<Option<Held>, Failure> {
+    let file = data.join(LOCK);
+    let failed = |e| cannot_use(&file, e);
+    let mut lock = match File::open(&file) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        lock => lock.map_err(failed)?,
+    };
+    // A shared one, and let go of at once: a server that starts meanwhile tries again.
+    match lock.try_lock_shared() {
+        Ok(()) => return Ok(None),
+        Err(TryLockError::WouldBlock) => {}
+        Err(TryLockError::Error(e)) => return Err(failed(e)),
+    }
+    let mut text = Vec::new();
+    lock.read_to_end(&mut text).map_err(failed)?;
+    let text = String::from_utf8_lossy(&text);
+    let mut lines = whole_lines(&text);
+    let run = lines.next().filter(|run| !run.is_empty()).map(str::to_string);
+    Ok(Some(Held { run, addr: lines.next().and_then(|addr| addr.parse().ok()) }))
+}
+
+/// Which server a command on this machine means: `config::find` says it.
 pub struct Where {
     pub data: PathBuf,
+    /// Where a server that starts now listens.
+    pub addr: String,
+    pub addr_is_typed: bool,
     pub url: Option<String>,
-    /// `Some`: nobody named a data folder, and this one is the nearest.
+    /// `Some`: nobody named another one, and this one is the nearest.
     pub project: Option<Project>,
-    /// In a project only when somebody typed it: whoever has `MOOT_ADDR` and `MOOT_URL` in their shell means another server.
-    addr: Option<String>,
 }
 
 impl Where {
-    pub fn of(args: &ArgMatches) -> Result<Self, Failure> {
-        let project = if args.value_source("data").is_some() { None } else { Project::find()? };
-        let counts = |name| project.is_none() || args.value_source(name) == Some(ValueSource::CommandLine);
-        let get = |name| args.get_one::<String>(name).filter(|_| counts(name)).cloned();
-        let data = match &project {
-            Some(project) => project.data(),
-            None => folder(args)?,
-        };
-        Ok(Self { data, addr: get("addr"), url: get("url"), project })
-    }
-
-    pub fn project(project: Project) -> Self {
-        Self { data: project.data(), addr: None, url: None, project: Some(project) }
-    }
-
-    /// Where a server that starts now listens.
-    pub fn addr(&self) -> Result<String, Failure> {
-        match (&self.addr, &self.project) {
-            (Some(addr), _) => Ok(addr.clone()),
-            (None, Some(project)) => Ok(project.address()?.to_string()),
-            (None, None) => Ok(ADDR.into()),
-        }
+    pub fn project(project: Project) -> Result<Self, Failure> {
+        Ok(Self {
+            data: project.data(),
+            addr: project.address()?,
+            addr_is_typed: false,
+            url: None,
+            project: Some(project),
+        })
     }
 
     /// Where people on this machine open it, as far as a command knows. In a project that is where the server really listens.
     pub fn home(&self) -> Result<String, Failure> {
-        if let (None, None, Some(project)) = (&self.url, &self.addr, &self.project)
+        if let (None, false, Some(project)) = (&self.url, self.addr_is_typed, &self.project)
             && let Some(held) = project.server()?
         {
             return Ok(home(None, &held.addr.ok_or_else(busy)?.to_string()));
         }
-        Ok(home(self.url.as_deref(), &self.addr()?))
+        Ok(home(self.url.as_deref(), &self.addr))
     }
 }
 
@@ -251,20 +282,9 @@ fn parse(text: &str) -> Result<SocketAddr, String> {
     found.ok_or_else(|| " has no MOOT_ADDR. Remove it, and moot init writes a new one.".into())
 }
 
-/// Whether the folder is of the user who runs moot: a file that is made in it for a moment says who that is.
-fn is_ours(folder: &Path, about: &Metadata) -> Result<bool, Failure> {
-    let secret = auth::secret().map_err(|e| Failure::here(ErrorCode::Internal, e.message))?;
-    let mine = folder.join(format!(".whose-{secret}"));
-    match File::options().write(true).create_new(true).mode(0o600).open(&mine) {
-        Ok(file) => {
-            let me = file.metadata().map(|mine| mine.uid());
-            let _ = fs::remove_file(&mine);
-            Ok(me.map_err(|e| cannot_use(folder, e))? == about.uid())
-        }
-        // Its owner could have made one.
-        Err(e) if e.kind() == ErrorKind::PermissionDenied && about.mode() & 0o300 == 0o300 => Ok(false),
-        Err(e) => Err(cannot_use(folder, e)),
-    }
+/// Even `status` on a full disk needs this check, without creating a file.
+fn is_ours(about: &Metadata) -> bool {
+    about.uid() == rustix::process::geteuid().as_raw()
 }
 
 /// Refuses a link anywhere in it, which could lead to files of somebody else or to another moot, and what is no file at all: moot
@@ -355,9 +375,9 @@ mod tests {
     #[test]
     fn a_folder_of_another_user_is_not_ours() {
         let var = Path::new("/var");
-        assert!(!is_ours(var, &fs::metadata(var).unwrap()).unwrap());
+        assert!(!is_ours(&fs::metadata(var).unwrap()));
         let mine = tempfile::tempdir().unwrap();
-        assert!(is_ours(mine.path(), &fs::metadata(mine.path()).unwrap()).unwrap());
+        assert!(is_ours(&fs::metadata(mine.path()).unwrap()));
         assert_eq!(fs::read_dir(mine.path()).unwrap().count(), 0, "it left something");
     }
 }

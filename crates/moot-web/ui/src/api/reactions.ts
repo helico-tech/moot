@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { toast } from "@/components/ui/toast";
-import { call, words } from "./client";
+import { call } from "./client";
+import { sorry } from "./failed";
 import { type Message, patchReaction, reacting, reactionKey } from "./messages";
 
 /** What somebody wants last, of each that is on its way. */
@@ -22,7 +22,7 @@ export async function react(qc: QueryClient, { id: message_id, channel_id, react
   } catch (error) {
     // An answer can get lost after the server did it. Its event has said so then.
     there = reacting.get(key) ?? there;
-    if (there !== wanted.get(key)) toast(words(error), { kind: "error" });
+    if (there !== wanted.get(key)) sorry(error);
   }
   reacting.delete(key);
   wanted.delete(key);

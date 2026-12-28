@@ -1,42 +1,54 @@
 //! The moot server: the store, the operations, the event stream and the router.
+// A test speaks as a library does. The build without tests has the lint.
+#![cfg_attr(test, allow(clippy::disallowed_macros))]
 
 mod addresses;
 pub mod auth;
 mod clock;
+mod counts;
+mod deliveries;
 pub mod demo;
 pub mod events;
 pub mod files;
 pub mod folder;
+mod health;
 mod hooks;
+mod hour;
 pub mod http;
 mod limits;
+pub mod log;
 mod mcp;
 mod mentions;
+pub mod metrics;
 mod ops;
 mod passkeys;
 pub mod provider;
 mod push;
 mod questions;
+pub mod settings;
+pub mod state;
 pub mod store;
 mod text;
 pub mod time;
 mod turns;
 
 use std::collections::{BTreeMap, HashMap};
-use std::fmt::Display;
-use std::io::Write;
 use std::ops::Deref;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use moot_api::{ApiError, Time};
 use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep};
 
+use auth::Caller;
 pub use clock::Clock;
 use clock::Running;
+use counts::Counts;
 use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;
@@ -51,7 +63,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Clone)]
 pub struct Settings {
     pub clock: Clock,
-    /// `MOOT_URL`: the address people open, without a slash at the end.
+    /// Finds the static path of a file built into this web app, for client.report.
+    pub asset: fn(&str) -> Option<&'static str>,
+    /// The setting `url`: the address people open, without a slash at the end.
     pub url: Option<String>,
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
@@ -62,16 +76,22 @@ pub struct Settings {
     pub names: Option<hooks::Names>,
     /// From which address the machine sends to that of an outgoing webhook. `None`: as the machine says. Only a test has its own.
     pub from: Option<hooks::SendsFrom>,
-    /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
+    /// The setting `max_upload`: the most bytes in one file.
     pub max_upload: u64,
-    /// `MOOT_OIDC_…`: where people can sign in too.
+    /// The settings `oidc_…`: where people can sign in too.
     pub provider: Option<Provider>,
+    /// A known file label and the sources of non-default settings. Never their values.
+    pub config_file: Option<String>,
+    pub sources: Vec<(String, String)>,
+    pub log_path: Option<PathBuf>,
+    pub last_stop_unclean: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             clock: Clock::default(),
+            asset: |_| None,
             url: None,
             limits: true,
             times: Default::default(),
@@ -80,6 +100,10 @@ impl Default for Settings {
             from: None,
             max_upload: 50_000_000,
             provider: None,
+            config_file: None,
+            sources: Vec::new(),
+            log_path: None,
+            last_stop_unclean: false,
         }
     }
 }
@@ -91,6 +115,9 @@ pub struct Shared {
     pub accounts: Arc<Store>,
     pub settings: Settings,
     pub buckets: Arc<limits::Limits>,
+    /// The calls of each token, and the messages that it wrote.
+    calls: Arc<Counts>,
+    messages: Arc<Counts>,
     /// Where passkeys work. Known once it listens, because the port is in one of them: until then nowhere.
     sites: Arc<OnceLock<Vec<Site>>>,
     /// What browsers are asked for a passkey right now.
@@ -104,6 +131,10 @@ pub struct Shared {
     pub turn: Arc<Mutex<()>>,
     /// The outgoing webhooks of all workspaces at work.
     senders: Arc<hooks::Senders>,
+    /// Successful posts and deliveries in the last hour, in either direction.
+    arrivals: Arc<Counts>,
+    pub(crate) deliveries: Arc<deliveries::Deliveries>,
+    pub(crate) health: Arc<health::Health>,
     /// After how many steps a test stops: see [`Shared::step`]. 0: never.
     pub stop_after: Arc<AtomicUsize>,
     /// What sends the pushes.
@@ -124,17 +155,23 @@ impl Deref for Shared {
 
 impl Shared {
     pub fn new(accounts: Arc<Store>, settings: Settings) -> Self {
+        let health = Arc::new(health::Health::new(settings.clock.now()));
         Self {
             accounts,
             running: Arc::new(Running::new(&settings.clock)),
             settings,
             buckets: Default::default(),
+            calls: Default::default(),
+            messages: Default::default(),
             sites: Default::default(),
             attempts: Default::default(),
             questions: Default::default(),
             demo: false,
             turn: Default::default(),
             senders: Default::default(),
+            arrivals: Default::default(),
+            deliveries: Default::default(),
+            health,
             stop_after: Default::default(),
             post: Default::default(),
             stopping: watch::Sender::new(false),
@@ -171,6 +208,15 @@ impl Shared {
     }
 }
 
+/// A permanent task returns only on shutdown. A panic must not turn it off until the next start.
+/// Keep it in the caller's task so cancellation also stops the work it supervises.
+async fn supervise<F: Future<Output = ()>>(what: &'static str, mut run: impl FnMut() -> F) {
+    while AssertUnwindSafe(async { run().await }).catch_unwind().await.is_err() {
+        sleep(Duration::from_secs(1)).await;
+        log::event::server::restarted { what, workspace: log::now().and_then(|r| r.workspace()) }.log();
+    }
+}
+
 /// The server: what is about accounts, and the way to its workspaces.
 #[derive(Clone)]
 pub struct Server {
@@ -203,6 +249,7 @@ impl Server {
             address: "".into(),
             store,
             streams: Default::default(),
+            timings: Default::default(),
             files: Default::default(),
             look_ups: Default::default(),
             closed: watch::Sender::new(false),
@@ -231,6 +278,7 @@ impl Server {
 
     /// From now on it is at its address.
     fn add(&self, app: App) {
+        self.post.add_workspace(app.id, &app.store);
         let mut all = self.workspaces.write().unwrap_or_else(PoisonError::into_inner);
         all.insert(app.address.to_string(), app);
     }
@@ -270,7 +318,8 @@ impl Server {
             address: address.into(),
             store,
             streams: Default::default(),
-            files: Arc::new(Files::new(folder)),
+            timings: Default::default(),
+            files: Arc::new(Files::new(id, folder)),
             look_ups: Default::default(),
             closed: watch::Sender::new(false),
             shared: self.shared.clone(),
@@ -286,6 +335,7 @@ pub struct App {
     pub address: Arc<str>,
     pub store: Arc<Store>,
     pub streams: Arc<events::Streams>,
+    timings: Arc<health::Timings>,
     /// The bytes that people uploaded.
     pub files: Arc<Files>,
     pub look_ups: hooks::LookUps,
@@ -313,6 +363,25 @@ impl App {
         if self.is_closed() { Err(auth::no_workspace()) } else { Ok(()) }
     }
 
+    /// Counts one more call of a token, for `last_hour` of `token.list`. The bot of a webhook has none.
+    fn used(&self, caller: &Caller) {
+        if let Some(token) = caller.token().filter(|id| *id > 0) {
+            self.calls.add((self.id, token), self.clock.now(), 1);
+        }
+    }
+
+    /// Counts one more message that a token wrote. Two programs that answer each other do not stop by themselves.
+    fn wrote(&self, caller: &Caller) {
+        const MINUTES: usize = 10;
+        const MANY: u32 = 200;
+        let Some(token) = caller.token().filter(|id| *id > 0) else { return };
+        let messages = self.messages.add((self.id, token), self.clock.now(), MINUTES);
+        if messages > MANY {
+            let (messages, minutes) = (messages.into(), MINUTES as i64);
+            log::event::http::busy { workspace: self.id, token, messages, minutes }.log();
+        }
+    }
+
     /// Waits until it is deleted.
     async fn closed(&self) {
         let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
@@ -334,11 +403,4 @@ impl App {
     fn may_make(&self, user: i64) -> Result<(), ApiError> {
         if self.limits { self.buckets.check_makes(self.id, user) } else { Ok(()) }
     }
-}
-
-/// The server's log is stderr. It never has a token, a cookie, what a passkey answered, message text, the path of `/hooks/` or the key of an
-/// address for a file.
-pub fn log(line: impl Display) {
-    // Not `eprintln!`, which panics when nobody reads the log any more.
-    let _ = writeln!(std::io::stderr(), "{line}");
 }

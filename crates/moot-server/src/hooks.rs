@@ -1,16 +1,15 @@
 //! Webhooks at work: what another tool posts, and the events that go out. The rules are in contract.md, section 8.
 
 use std::collections::HashMap;
-use std::error::Error;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use axum::http::header::CONTENT_TYPE;
+use axum::http::{StatusCode, header::CONTENT_TYPE};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
-use moot_api::{ApiError, ChannelRef, Delivered, ErrorCode, May, Role, SendMessage, SentFrom};
+use moot_api::{ApiError, ChannelRef, Delivered, ErrorCode, May, Role, SendMessage, SentFrom, Time};
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
@@ -21,17 +20,63 @@ use tokio::sync::Semaphore;
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{sleep, timeout};
 
-use crate::auth::{self, Asks, Browser, Caller, Key};
+use crate::auth::{self, Address, Asks, Browser, Caller, Key};
+use crate::log::{Cause, Request, event, ms, no_answer, within};
 use crate::ops::{self, Cx, invalid};
 use crate::store::{self, Delivery, Due};
-use crate::{App, Server, VERSION, log, text};
+use crate::{App, Server, VERSION, text};
 
 /// Says in the channel of an incoming webhook what was posted to it, as its bot.
-pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, address: IpAddr) -> Result<(), ApiError> {
+pub async fn take_in(
+    app: &App,
+    token: &str,
+    body: Result<Vec<u8>, ApiError>,
+    address: Address,
+) -> Result<(), ApiError> {
     let hash = auth::hash(token);
-    let hook = app.store.read(move |tx| store::webhook_behind(tx, &hash)).await?.ok_or_else(auth::nothing_here)?;
+    let hook = app.store.read(move |tx| store::webhook_behind(tx, &hash)).await?;
+    let hook = hook.ok_or_else(|| auth::wrong_key(app, "webhook", address, auth::nothing_here()))?;
+    // message.send commits even when the caller disconnects. Its accounting must follow it to the end too.
+    let app = app.clone();
+    auth::to_the_end(async move { receive(&app, hook, body, address).await }).await
+}
+
+async fn receive(
+    app: &App,
+    hook: store::Hook,
+    body: Result<Vec<u8>, ApiError>,
+    address: Address,
+) -> Result<(), ApiError> {
+    let webhook = hook.id;
+    let result = post(app, hook, body, address).await;
+    record(app, webhook, "incoming", result.is_ok());
+    let at = app.clock.now();
+    let noted = match &result {
+        Ok(()) => app.store.note(move |tx, _| store::delivered(tx, webhook, at, None)).await,
+        Err(e) => {
+            // Failures of the server already have the one line with the number of the request.
+            if e.code.status() < 500 {
+                event::hook::refused { workspace: app.id, webhook, code: e.code.word() }.log();
+            }
+            // A flood must not get a turn at the writer after the limit has stopped it.
+            if e.code == ErrorCode::RateLimited {
+                return result;
+            }
+            let code = e.code.word();
+            app.store.note(move |tx, _| store::webhook_failed(tx, webhook, at, code)).await.map(|()| None)
+        }
+    };
+    match noted {
+        Ok(Some((tries, waiting))) => event::hook::works_again { workspace: app.id, webhook, tries, waiting }.log(),
+        Ok(None) => (),
+        Err(e) => event::db::not_noted { what: "webhook", workspace: Some(app.id), cause: (&e).into() }.log(),
+    }
+    result
+}
+
+async fn post(app: &App, hook: store::Hook, body: Result<Vec<u8>, ApiError>, address: Address) -> Result<(), ApiError> {
     if app.limits {
-        app.buckets.check_hook(app.id, hook.id)?;
+        app.buckets.check_hook(app.id, hook.id, address)?;
     }
     let posted: Value = serde_json::from_slice(&body?).unwrap_or_default();
     let said = posted.get("text").and_then(Value::as_str);
@@ -51,7 +96,33 @@ pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, ad
         nonce: posted.get("nonce").and_then(Value::as_str).map(str::to_string),
         file_ids: Vec::new(),
     };
-    ops::send_message(app, &cx, input).await.map(drop)
+    let request = Request::new("message.send", "hook", Some(app.id)).by(Some(hook.user_id), None);
+    within(request, ops::send_message(app, &cx, input)).await.map(drop)
+}
+
+/// One way or the other, a tool that posts what it hears can run in circles.
+const MINUTES: usize = 10;
+const MANY: u32 = 200;
+
+pub(crate) fn busy(app: &App, webhook: i64, now: Time) -> bool {
+    app.arrivals.in_the_last((app.id, webhook), now, MINUTES) > MANY
+}
+
+fn record(app: &App, webhook: i64, way: &'static str, sent: bool) {
+    let workspace = app.id;
+    crate::hour::webhook(sent);
+    app.deliveries.webhook(workspace, webhook, way, sent);
+    if sent {
+        let deliveries = app.arrivals.add((workspace, webhook), app.clock.now(), MINUTES);
+        if deliveries > MANY {
+            event::hook::busy { workspace, webhook, way, deliveries: deliveries.into(), minutes: MINUTES as i64 }.log();
+        }
+    }
+}
+
+/// The backlog of the whole workspace, for the line of the hour.
+pub(crate) async fn waiting(app: &App) -> store::Result<i64> {
+    app.store.read(|tx| store::outgoing(tx)?.into_iter().map(|id| store::waiting_for(tx, id)).sum()).await
 }
 
 /// Slack's links and escapes as Markdown.
@@ -97,7 +168,10 @@ impl Senders {
     pub async fn start_in(&self, app: &App) {
         match app.store.read(store::outgoing).await {
             Ok(ids) => ids.into_iter().for_each(|id| self.start(app, id)),
-            Err(e) => log(format_args!("The webhooks of /{} send nothing: {e}", app.address)),
+            Err(e) => {
+                let (reason, cause) = ("database", Some((&e).into()));
+                event::hook::stopped { workspace: app.id, webhook: None, reason, cause }.log();
+            }
         }
     }
 
@@ -107,8 +181,13 @@ impl Senders {
             return;
         }
         let (key, app) = ((app.id, id), app.clone());
+        // It goes on for as long as the webhook is there, so it has no number of a request.
         let task = tokio::spawn(async move {
-            tokio::select! { () = app.ended() => {}, () = send_all(&app, id) => {} }
+            let work = async {
+                let sender = crate::supervise("webhook", || send_all(&app, id));
+                tokio::select! { () = app.ended() => {}, () = sender => {} }
+            };
+            within(Request::behind("webhooks", Some(app.id)), work).await;
         });
         self.lock().insert(key, task);
     }
@@ -118,6 +197,7 @@ impl Senders {
         if let Some(task) = self.lock().remove(&(app.id, id)) {
             task.abort();
         }
+        app.deliveries.deleted(app.id, id);
     }
 
     /// Waits until all of them have seen that the server stops.
@@ -136,31 +216,55 @@ impl Senders {
 /// An event that fails and is older than this is left out, in milliseconds: 3 days.
 const KEPT: i64 = 3 * 86_400_000;
 
+/// After a long outage, thousands can expire together. Report a run as one loss, at least once a minute.
+struct Losses {
+    workspace: i64,
+    webhook: i64,
+    count: i64,
+    since: Instant,
+}
+
+impl Losses {
+    fn add(&mut self) {
+        if self.count == 0 {
+            self.since = Instant::now();
+        }
+        self.count += 1;
+        if self.since.elapsed() >= Duration::from_secs(60) {
+            self.report();
+        }
+    }
+
+    fn report(&mut self) {
+        if self.count > 0 {
+            let events = Some(std::mem::take(&mut self.count));
+            event::hook::lost { workspace: self.workspace, webhook: self.webhook, events }.log();
+        }
+    }
+}
+
+impl Drop for Losses {
+    fn drop(&mut self) {
+        self.report();
+    }
+}
+
 /// Sends the events one after the other, for as long as the webhook is there.
 async fn send_all(app: &App, id: i64) {
     let to = Arc::new(Checked::default());
-    let http = reqwest::Client::builder()
-        .user_agent(format!("moot/{VERSION}"))
-        .timeout(app.times.hook)
-        .redirect(Policy::none())
-        // It would look the name up by itself, where nobody checks what it finds.
-        .no_proxy()
-        .dns_resolver(to.clone())
-        // A new connection for each event, so that each goes to an address that was looked at for it.
-        // shortcut: no connection is kept, keep one and look at its address when somebody has to catch up with thousands of events
-        .pool_max_idle_per_host(0)
-        .build();
-    let http = match http {
-        Ok(http) => http,
-        Err(e) => return log(format_args!("Webhook {id} of /{} sends nothing: {e}", app.address)),
-    };
+    let mut http = None;
     let mut live = app.store.subscribe();
+    let mut losses = Losses { workspace: app.id, webhook: id, count: 0, since: Instant::now() };
     // Up to where nothing was found, and how often the event that is due has failed.
-    let (mut seen, mut failed) = (0, 0);
+    let (mut seen, mut failed, mut stopped) = (0, 0, false);
     loop {
         // Before it looks: what is written after that wakes it.
         live = live.resubscribe();
         let due = app.store.read(move |tx| store::next_for(tx, id, seen)).await;
+        if !matches!(&due, Ok(Due::Send(event)) if app.clock.now().0.saturating_sub(event.at.0) > KEPT) {
+            losses.report();
+        }
+        let mut which = None;
         let done = match due {
             Ok(Due::Gone) => return,
             Ok(Due::Nothing { seq }) => {
@@ -169,65 +273,162 @@ async fn send_all(app: &App, id: i64) {
                 let _ = live.recv().await;
                 continue;
             }
-            Ok(Due::Skip { seq }) => app.store.write(move |tx, _| store::passed_over(tx, id, seq)).await,
-            Ok(Due::Send(event)) => {
-                let (seq, at) = (event.seq, event.at);
-                match send(app, &http, &to, id, *event).await {
-                    Ok(()) => app.store.write(move |tx, _| store::delivered(tx, id, seq)).await,
-                    Err(why) if app.clock.now().0 - at.0 > KEPT => {
-                        log(format_args!(
-                            "Webhook {id} of /{}: event {seq} did not arrive: {why}. It is more than 3 days old, and left out.",
-                            app.address
-                        ));
-                        app.store.write(move |tx, _| store::passed_over(tx, id, seq)).await
-                    }
-                    Err(why) => Err(store::Error::Other(format!("event {seq} did not arrive: {why}"))),
+            Ok(Due::Reset { seq, lost }) => {
+                seen = seq;
+                let moved = app.store.write(move |tx, _| store::passed_over(tx, id, seq, true)).await;
+                if matches!(moved, Ok(true)) && lost {
+                    // A reset makes a gap in the sequence. What was in it is no longer known.
+                    event::hook::lost { workspace: app.id, webhook: id, events: None }.log();
                 }
+                moved.map(drop).map_err(NotSent::from)
             }
-            Err(e) => Err(e),
+            Ok(Due::Stopped { seq }) => {
+                if !stopped {
+                    event::hook::stopped { workspace: app.id, webhook: Some(id), reason: "not_admin", cause: None }
+                        .log();
+                    stopped = true;
+                }
+                app.store
+                    .write(move |tx, _| store::passed_over(tx, id, seq, false))
+                    .await
+                    .map(drop)
+                    .map_err(NotSent::from)
+            }
+            Ok(Due::Send(event)) => {
+                stopped = false;
+                which = Some(event.seq);
+                deliver(app, &mut http, &to, id, *event, &mut losses).await
+            }
+            Err(e) => Err(e.into()),
         };
         let Err(why) = done else {
             failed = 0;
             continue;
         };
+        losses.report();
         let tries = app.times.hook_tries;
         let wait = tries[failed.min(tries.len() - 1)];
         failed += 1;
-        log(format_args!("Webhook {id} of /{}: {why}. Next try in {} seconds.", app.address, wait.as_secs()));
+        let NotSent { reason, status, cause } = why;
+        let (tries, again_seconds) = (failed as i64, wait.as_secs() as i64);
+        event::hook::failed { workspace: app.id, webhook: id, seq: which, reason, status, cause, tries, again_seconds }
+            .log();
         sleep(wait).await;
     }
 }
 
-/// Posts one event. Why not, without the address: it can have a secret of the receiver in it.
-async fn send(app: &App, http: &reqwest::Client, to: &Checked, webhook: i64, event: Delivery) -> Result<(), String> {
-    let url = Url::parse(&event.url).map_err(|e| e.to_string())?;
+/// An old event gets a try too. Leaving it out is not a recovery: only a delivery ends the run of failures.
+async fn deliver(
+    app: &App,
+    http: &mut Option<reqwest::Client>,
+    to: &Arc<Checked>,
+    webhook: i64,
+    event: Delivery,
+    losses: &mut Losses,
+) -> Result<(), NotSent> {
+    let (workspace, seq, at, began) = (app.id, event.seq, event.at, Instant::now());
+    let sent = send(app, http, to, webhook, event).await;
+    let now = app.clock.now();
+    record(app, webhook, "outgoing", sent.is_ok());
+    if let Err(why) = sent {
+        let expired = now.0.saturating_sub(at.0) > KEPT;
+        let reason = why.reason;
+        let lost = app
+            .store
+            .write(move |tx, _| {
+                store::webhook_failed(tx, webhook, now, reason)?;
+                Ok(expired && store::passed_over(tx, webhook, seq, false)?)
+            })
+            .await?;
+        if !expired {
+            return Err(why);
+        }
+        if lost {
+            losses.add();
+        }
+        return Ok(());
+    }
+    losses.report();
+    event::hook::sent { workspace, webhook, seq, ms: ms(began) }.log();
+    let back = app.store.write(move |tx, _| store::delivered(tx, webhook, now, Some(seq))).await?;
+    if let Some((tries, waiting)) = back {
+        event::hook::works_again { workspace, webhook, tries, waiting }.log();
+    }
+    Ok(())
+}
+
+/// Why something did not go out: a word for the log. Never the address, which can have a secret in it.
+#[derive(Debug)]
+pub struct NotSent {
+    pub reason: &'static str,
+    pub status: Option<i64>,
+    pub cause: Option<Cause>,
+}
+
+impl From<&'static str> for NotSent {
+    fn from(reason: &'static str) -> Self {
+        Self { reason, status: None, cause: None }
+    }
+}
+
+impl From<store::Error> for NotSent {
+    fn from(e: store::Error) -> Self {
+        Self { reason: "database", status: None, cause: Some((&e).into()) }
+    }
+}
+
+/// With what the other side answered.
+impl From<StatusCode> for NotSent {
+    fn from(status: StatusCode) -> Self {
+        Self { reason: "status", status: Some(status.as_u16().into()), cause: None }
+    }
+}
+
+/// Posts one event.
+async fn send(
+    app: &App,
+    http: &mut Option<reqwest::Client>,
+    to: &Arc<Checked>,
+    webhook: i64,
+    event: Delivery,
+) -> Result<(), NotSent> {
+    // Building the client needs the system's certificates. Try again on the same schedule as any other failure.
+    let http = match http {
+        Some(http) => http,
+        None => http.insert(
+            reqwest::Client::builder()
+                .user_agent(format!("moot/{VERSION}"))
+                .timeout(app.times.hook)
+                .redirect(Policy::none())
+                // A proxy would look the name up by itself, where nobody checks what it finds.
+                .no_proxy()
+                .dns_resolver(to.clone())
+                // Each event goes to an address that was checked for it.
+                // shortcut: no connection is kept, keep one and look at its address when somebody has to catch up with thousands of events
+                .pool_max_idle_per_host(0)
+                .build()
+                .map_err(|_| "tls")?,
+        ),
+    };
+    let url = Url::parse(&event.url).map_err(|_| "no_address")?;
     // As it is now: the name can lead somewhere else than yesterday, and its maker can have other rights.
     let inside = match event.maker {
-        Some(uid) => app.accounts.read(move |tx| store::is_server_admin(tx, &uid)).await.map_err(|e| e.to_string())?,
+        Some(uid) => app.accounts.read(move |tx| store::is_server_admin(tx, &uid)).await?,
         None => false,
     };
-    let found = look_up(app, &url).await.map_err(|e| format!("its host was not found: {e}"))?;
-    to.set(allowed(found, inside, |ip| from(app, ip)).map_err(|why| why.trim_end_matches('.'))?);
+    let found =
+        look_up(app, &url).await.map_err(|e| NotSent { cause: Some((&e).into()), ..NotSent::from("no_host") })?;
+    to.set(allowed(found, inside, |ip| from(app, ip)).map_err(|_| "not_allowed")?);
 
     let (id, time, secret) = (format!("{webhook}-{}", event.seq), app.clock.now().0 / 1000, event.secret.clone());
     let body = body(app, event);
     let signature = signature(&secret, &format!("{id}.{time}.{body}"))?;
     let request = http.post(url).header(CONTENT_TYPE, "application/json").header("webhook-id", id);
     let request = request.header("webhook-timestamp", time).header("webhook-signature", signature);
-    let answer = request.body(body).send().await.map_err(|e| {
-        if e.is_timeout() {
-            return format!("no answer within {} seconds", app.times.hook.as_secs());
-        }
-        let e = e.without_url();
-        let mut cause: &dyn Error = &e;
-        while let Some(deeper) = cause.source() {
-            cause = deeper;
-        }
-        cause.to_string()
-    })?;
+    let answer = request.body(body).send().await.map_err(|e| no_answer(&e))?;
     // Nobody reads what else it says.
     let status = answer.status();
-    if status.is_success() { Ok(()) } else { Err(format!("the answer was {}", status.as_u16())) }
+    if status.is_success() { Ok(()) } else { Err(status.into()) }
 }
 
 /// The event as the stream has it, and with it where it is from and who it was.
@@ -241,10 +442,10 @@ fn body(app: &App, event: Delivery) -> String {
 }
 
 /// Shows whoever knows the secret that something is from moot: the form of Standard Webhooks.
-fn signature(secret: &str, signed: &str) -> Result<String, String> {
+fn signature(secret: &str, signed: &str) -> Result<String, &'static str> {
     let key = secret.strip_prefix(auth::SIGNING_KEY).and_then(|key| STANDARD.decode(key).ok());
-    let key = key.ok_or("its signing secret does not work, so make a new webhook")?;
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|e| e.to_string())?;
+    let key = key.ok_or("broken_key")?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| "broken_key")?;
     mac.update(signed.as_bytes());
     Ok(format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes())))
 }
@@ -370,7 +571,7 @@ fn is_link_local(ip: IpAddr) -> bool {
 }
 
 /// Whether it is surely on the open internet: contract.md, section 8, "Where it may send". What is not, counts as inside.
-fn is_open(ip: IpAddr) -> bool {
+pub(crate) fn is_open(ip: IpAddr) -> bool {
     match meant(ip) {
         IpAddr::V4(ip) => !matches!(
             ip.octets(),

@@ -1,7 +1,8 @@
 import { useLocation } from "react-router";
 import { call } from "@/api/client";
 import { Page } from "@/app/Page";
-import { useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
+import { useMine, wayBack } from "@/app/ServerShell";
+import { WORKSPACES } from "@/features/server/pages";
 import { type Place, TokenList } from "@/features/settings/Tokens";
 
 const about = "A token lets the command line or an agent act as you at the server. It opens no workspace.";

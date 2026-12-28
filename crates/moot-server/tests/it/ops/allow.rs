@@ -123,9 +123,9 @@ mod answer {
 
     use super::*;
     use crate::ops::is;
-    use crate::ops::push::Browser;
     use crate::passkey::Passkey;
     use crate::provider::{new_person, server, through, with_a_passkey};
+    use crate::samples::Browser;
     use crate::server::{TestServer, nothing};
     use crate::signing_in::{another, origin, says_no, says_yes};
 
@@ -160,6 +160,14 @@ mod answer {
         is(e, 403, "Somebody said no to this in the browser.");
         assert_eq!(shows(&ada, &asked).await["outcome"], "no");
         assert_eq!(s.ask("SELECT json(count(*)) FROM invites").await, 1);
+        let list = s.owner().call("workspace.list_actions", nothing()).await;
+        assert_eq!(list["count"], 1);
+        let action = &list["items"][0];
+        assert_eq!(action["key"], "session");
+        assert_eq!(action["by_id"], ada.id);
+        assert_eq!(action["asked_by_token_id"], 1);
+        assert!(action["token_id"].is_null());
+        assert!(action["sentence"].as_str().unwrap().contains("Allow for the token “a test”"));
     }
 
     /// `passkey.create`: the button makes it, on the page.

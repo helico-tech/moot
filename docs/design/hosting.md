@@ -14,7 +14,7 @@ that nobody tried is not on the deploy page.
 | A disk that stays, not a network share | SQLite |
 | HTTPS with a name | passkeys ([contract.md](contract.md#where-passkeys-work)) |
 | A socket that may stay open, quiet for 30 seconds | live events |
-| Bodies as large as `MOOT_MAX_UPLOAD` | uploads |
+| Bodies as large as `max_upload` | uploads |
 
 256 MB of memory is enough to start with.
 
@@ -51,9 +51,18 @@ In each, in a folder with the name of the file: `moot`, both licences, and on Li
 script, no `.deb`, no `.rpm`. `just program` makes the one for the machine it runs on, and starts what came out. The workflow of the
 release makes them so, beside the image and from the same tag. The release fails when one is missing.
 
-With systemd, `MOOT_URL` and the other settings are in `/etc/moot.env`, one on a line. The user is one that systemd makes
-(`DynamicUser`), so nobody has to add it. Only root can look into `/var/lib/moot`, so the commands that work beside the server
-are for root, with `--data /var/lib/moot`.
+**The settings** are in one file, wherever moot runs: `/etc/moot/config.toml` with systemd and in a container,
+`~/.config/moot/config.toml` with Homebrew and by hand. [settings.md, section 3](settings.md#3-the-order) has each place and what comes
+before what. The variables work too, for a host that gives a program nothing else, and they beat the file.
+
+With systemd the head of the unit makes that file, with `data` and `url`. So the commands that work beside the server, such as
+`moot setup-link`, need no option. They are for root: the user is one that systemd makes (`DynamicUser`), so nobody has to add it, and
+only root can look into `/var/lib/moot`. The unit keeps `MOOT_DATA`, so the service has its folder without the file too. After a change:
+`moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot`. A wrong file stops moot with exit code 2, and
+systemd does not start it again and again (`RestartPreventExitStatus=2`): `journalctl -u moot` has the reason. The unit of 0.5.0 and
+its `/etc/moot.env` go on working with a newer moot. In that one `RestartPreventExitStatus` is missing, so there it tries every 5 seconds.
+
+`deploy/systemd/smoke.sh` does all of that in CI, with the lines as they are written, and with the unit of 0.5.0.
 
 A data folder that moot cannot write stops the start with one line, and exit code 1:
 
@@ -70,7 +79,7 @@ For a folder that is still to be made it says "Make the folder and give it to th
 ```sh
 helm install moot oci://ghcr.io/helico-tech/charts/moot --namespace moot --create-namespace \
   --set host=chat.example.com --set gateway.name=public --set gateway.namespace=gateway
-kubectl -n moot logs moot-0        # the setup link
+kubectl -n moot exec moot-0 -- moot setup-link        # open the link that it prints
 ```
 
 - A StatefulSet with one replica. There is no value for more, and no value `replicas`.

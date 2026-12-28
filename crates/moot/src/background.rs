@@ -1,37 +1,37 @@
 //! The moot of a project folder: `moot init` makes its `.moot`, and `start`, `stop`, `status` and `logs` are about the server
 //! there. contract.md, section 1, "In a project folder". No signal is sent and no number of a process is used.
 
+mod logs;
+
 use std::fs::{self, DirBuilder, File};
-use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::SocketAddr;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{ExitCode, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{ArgMatches, Command};
 use moot_api::ErrorCode;
-use moot_server::{VERSION, auth, log};
+use moot_server::log::{disk, is_line, tell};
+use moot_server::settings::{ALL, Setting};
+use moot_server::{VERSION, auth, state};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
+use crate::config::{self, For};
 use crate::help;
 use crate::links;
 use crate::project::{Held, Project, Where, cannot_use, first_line, is_taken};
-use crate::serve::{LISTENING, OIDC, home};
-use crate::show::plain;
+use crate::serve::{LISTENING, home};
+use crate::show::{plain, report};
 
 /// How long `stop` waits.
 const PATIENCE: Duration = Duration::from_secs(15);
-/// `start` puts a longer log aside.
-// shortcut: only at a start, upgrade when a server that nobody restarts fills a disk
-const LONG_LOG: u64 = 1_000_000;
 
 pub fn commands() -> [Command; 5] {
-    let follow = Arg::new("follow").short('f').long("follow").action(ArgAction::SetTrue);
-    let follow = follow.help("Go on until you press Ctrl+C");
     [
         help::page(
             Command::new("init").about("Create a moot for the project in this folder"),
@@ -47,17 +47,14 @@ pub fn commands() -> [Command; 5] {
         ),
         help::page(Command::new("stop").about("Stop the moot of this project"), "", &["moot stop"], false),
         help::page(
-            Command::new("status").about("Show whether the moot of this project runs, and where"),
-            "",
-            &["moot status"],
+            Command::new("status")
+                .about("Show how the server was at its last check")
+                .args(config::options(|setting| setting.name == "data")),
+            "It reads server.state, even when moot has stopped. In a project it also says whether moot runs and where.",
+            &["moot status", "moot status --data /data", "moot status --config /etc/moot/config.toml"],
             false,
         ),
-        help::page(
-            Command::new("logs").about("Print what the server of this project says").arg(follow),
-            "For the messages of a channel, use moot read.",
-            &["moot logs -f"],
-            false,
-        ),
+        logs::command(),
     ]
 }
 
@@ -67,8 +64,8 @@ pub fn run(name: &str, args: &ArgMatches) -> Option<ExitCode> {
         "init" => |_| init(),
         "start" => |_| start(),
         "stop" => |_| stop(),
-        "status" => |_| status(),
-        "logs" => |args| logs(args.get_flag("follow")),
+        "status" => status,
+        "logs" => logs::run,
         _ => return None,
     };
     Some(match command(args) {
@@ -91,12 +88,12 @@ fn init() -> Result<(), Failure> {
     };
     let project = Project::checked(folder)?;
     make(&project.folder.join(".gitignore"), 0o666, || Ok("*\n".into()))?;
-    make(&project.settings(), 0o600, || Ok(format!("MOOT_ADDR=127.0.0.1:{}\n", free_port(&here)?)))?;
+    make(&project.file(), 0o600, || Ok(format!("addr = \"127.0.0.1:{}\"\n", free_port(&here)?)))?;
     let addr = project.address()?;
     say(&format!("The moot of this project is in {}", project.folder.display()));
-    say(&format!("moot start runs it at {}", home(None, &addr.to_string())));
+    say(&format!("moot start runs it at {}", home(None, &addr)));
     if is_new {
-        log(
+        tell(
             "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and network shares, and put .moot in \
              .dockerignore.",
         );
@@ -139,7 +136,7 @@ fn start() -> Result<(), Failure> {
             None => {
                 if let Some(home) = launch(&project)? {
                     say(&format!("moot runs at {home}"));
-                    match links::new_setup_link(&Where::project(project)) {
+                    match Where::project(project).and_then(|place| links::new_setup_link(&place)) {
                         Ok(Some(link)) => say(&format!("Set up moot: {link}")),
                         Ok(None) => {}
                         // It runs all the same.
@@ -166,45 +163,39 @@ fn already(addr: SocketAddr) -> Result<(), Failure> {
 fn launch(project: &Project) -> Result<Option<String>, Failure> {
     // Here it is a usage error. The server would only write it down.
     project.address()?;
-    let file = project.log();
-    let failed = |e| cannot_use(&file, e);
-    if fs::metadata(&file).is_ok_and(|about| about.len() > LONG_LOG) {
-        fs::rename(&file, file.with_extension("log.1")).map_err(failed)?;
-    }
-    let mut log = File::options().read(true).append(true).create(true).mode(0o600).open(&file).map_err(failed)?;
-    let before = log.metadata().map_err(failed)?.len();
-
     let program = std::env::current_exe().map_err(|e| cannot_use(Path::new("moot"), e))?;
     let mut serve = std::process::Command::new(&program);
     serve.arg("serve").current_dir(project.folder.parent().unwrap_or(&project.folder));
     // Whoever has these in a shell means another server.
-    for name in ["MOOT_DATA", "MOOT_ADDR", "MOOT_URL"].into_iter().chain(OIDC) {
+    for name in ALL.iter().flat_map(Setting::variables).chain(["MOOT_CONFIG".into()]) {
         serve.env_remove(name);
     }
-    serve.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log.try_clone().map_err(failed)?);
+    // Only the server opens the log. Drain both streams together: a full stderr must not block the first line of stdout.
+    let failed = |e| cannot_use(&program, e);
+    let (read, write) = io::pipe().map_err(failed)?;
+    serve.stdin(Stdio::null()).stdout(write.try_clone().map_err(failed)?).stderr(write);
     // Out of reach of Ctrl+C, and of a terminal that closes.
     serve.process_group(0);
-    let mut serve = serve.spawn().map_err(|e| cannot_use(&program, e))?;
+    let mut child = serve.spawn().map_err(failed)?;
+    drop(serve); // Close our ends of the pipe so a failed start reaches EOF.
 
-    let said = serve.stdout.take().into_iter().flat_map(|out| BufReader::new(out).lines()).map_while(Result::ok);
-    for line in said {
+    let mut why = Vec::<String>::new();
+    for line in BufReader::new(read).lines() {
+        let line = line.map_err(failed)?;
         if let Some(home) = line.strip_prefix(LISTENING) {
+            why.iter().for_each(|note| tell(plain(note)));
             return Ok(Some(home.into()));
         }
+        if !is_line(&line) {
+            why.push(line);
+        }
     }
-    let ended = serve.wait().map_err(|e| cannot_use(&program, e))?;
+    let ended = child.wait().map_err(failed)?;
     if project.server()?.is_some() {
         return Ok(None);
     }
-    let mut why = Vec::new();
-    log.seek(SeekFrom::Start(before)).and_then(|_| log.read_to_end(&mut why)).map_err(failed)?;
-    let why = String::from_utf8_lossy(&why);
-    let mut why: Vec<_> = why.lines().collect();
-    let last = why.pop().map_or_else(|| format!("moot did not start ({ended})."), str::to_string);
-    for line in why {
-        moot_server::log(plain(line));
-    }
-    Err(Failure::here(ErrorCode::Internal, last))
+    let last = why.pop().unwrap_or_else(|| format!("moot did not start ({ended})."));
+    Err(Failure::here(ErrorCode::Internal, last).after(why))
 }
 
 fn stop() -> Result<(), Failure> {
@@ -242,9 +233,51 @@ fn stop() -> Result<(), Failure> {
     Ok(())
 }
 
-fn status() -> Result<(), Failure> {
-    let project = here(" If Homebrew runs your moot: brew services info moot")?;
-    let data = || say(&format!("Its data is in {}", project.data().display()));
+fn status(args: &ArgMatches) -> Result<(), Failure> {
+    let found = config::look(args, For::Status)?;
+    let place = &found.place;
+    // Keep the address, setup note and exit status of a project, even with no report or an older server.
+    let live = place.project.as_ref().map_or(Ok(()), project_status);
+    let saved = state::read(&place.data);
+    match disk::check(&place.data) {
+        Some((0, _)) => say("The disk is full. Make room on the data disk."),
+        Some((bytes, low)) if saved.is_ok() => {
+            let warning = if low { " The disk is nearly full." } else { "" };
+            say(&format!("Disk now: {bytes} bytes free.{warning}"));
+        }
+        None if saved.is_ok() => tell("Cannot check the disk now."),
+        _ => {}
+    }
+    match saved {
+        Ok((at, text)) => {
+            let seconds = at.elapsed().unwrap_or_default().as_secs();
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            say(&format!("Last report ({seconds} {unit} ago):"));
+            let _ = io::stdout().write_all(report(&text).as_bytes());
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if place.project.is_none() {
+                let why = if found.config.data.is_none() && found.file.is_none() {
+                    "There is no .moot here or in a folder above. If Homebrew runs your moot: brew services info moot"
+                } else {
+                    "There is no server.state in that data folder yet."
+                };
+                return Err(Failure::here(ErrorCode::NotFound, why));
+            }
+        }
+        Err(e) => {
+            let why = format!("Cannot read server.state: {e}");
+            if place.project.is_none() {
+                return Err(Failure::here(ErrorCode::Internal, why));
+            }
+            tell(why);
+        }
+    }
+    live
+}
+
+fn project_status(project: &Project) -> Result<(), Failure> {
+    let data = || say(&format!("Its data is in {}", plain(&project.data().to_string_lossy())));
     // Somebody typed another address than one of this machine. A command does not ask there, but this one knows where it runs.
     if let Some(Held { addr: Some(addr), .. }) = project.server()?
         && !addr.ip().is_loopback()
@@ -259,7 +292,7 @@ fn status() -> Result<(), Failure> {
     say(&format!("moot {version} runs at {}", home(None, &addr.to_string())));
     data();
     if info["needs_setup"] == true {
-        log("Nobody has set it up yet. moot setup-link makes the link.");
+        tell("Nobody has set it up yet. moot setup-link makes the link.");
     }
     other_version(&info);
     Ok(())
@@ -273,49 +306,6 @@ fn ask(addr: SocketAddr) -> Result<Value, Failure> {
 
 fn other_version(info: &Value) {
     if info["version"] != VERSION {
-        log(format_args!("This program is moot {VERSION}. To run that one: moot stop, then moot start."));
+        tell(format_args!("This program is moot {VERSION}. To run that one: moot stop, then moot start."));
     }
-}
-
-fn logs(follow: bool) -> Result<(), Failure> {
-    let file = here("")?.log();
-    let mut log = BufReader::new(File::open(&file).map_err(|e| match e.kind() {
-        ErrorKind::NotFound => Failure::here(ErrorCode::NotFound, "There is no log yet. moot start makes it."),
-        _ => cannot_use(&file, e),
-    })?);
-    let mut line = Vec::new();
-    loop {
-        // When the reader is gone there is nothing more to do.
-        if copy(&mut log, &mut line, !follow).is_err() || !follow {
-            return Ok(());
-        }
-        sleep(Duration::from_millis(200));
-        let which = |about: fs::Metadata| (about.dev(), about.ino());
-        let (Ok(now), Ok(open)) = (fs::metadata(&file).map(which), log.get_ref().metadata().map(which)) else {
-            continue;
-        };
-        // A start put it aside, after the last server had ended.
-        if now != open
-            && let Ok(next) = File::open(&file)
-        {
-            let _ = copy(&mut log, &mut line, true);
-            log = BufReader::new(next);
-        }
-    }
-}
-
-/// Prints the lines that are there. The log may have come with somebody else's project, so it does nothing to the terminal. `line`:
-/// one that has no end yet, which is printed when it has one, or when it is the `last`.
-fn copy(log: &mut impl BufRead, line: &mut Vec<u8>, last: bool) -> io::Result<()> {
-    let mut out = io::stdout().lock();
-    while log.read_until(b'\n', line)? > 0 && line.ends_with(b"\n") {
-        line.pop();
-        writeln!(out, "{}", plain(&String::from_utf8_lossy(line)))?;
-        line.clear();
-    }
-    if last && !line.is_empty() {
-        writeln!(out, "{}", plain(&String::from_utf8_lossy(line)))?;
-        line.clear();
-    }
-    out.flush()
 }

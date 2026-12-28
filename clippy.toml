@@ -1,3 +1,23 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# The ways around the table of events: docs/design/log.md, section 6. The few places that may have an `#[allow]` say why.
+disallowed-macros = [
+    { path = "std::println", reason = "write to stdout, and pass over a reader who is gone" },
+    { path = "std::print", reason = "write to stdout, and pass over a reader who is gone" },
+    { path = "std::eprintln", reason = "a line of the log is a row of log/table.rs; to a person at a terminal: log::tell" },
+    { path = "std::eprint", reason = "a line of the log is a row of log/table.rs; to a person at a terminal: log::tell" },
+    { path = "std::dbg", reason = "a line of the log is a row of log/table.rs" },
+    { path = "tracing::event", reason = "a line of the log is a row of log/table.rs" },
+    { path = "tracing::error", reason = "a line of the log is a row of log/table.rs" },
+    { path = "tracing::warn", reason = "a line of the log is a row of log/table.rs" },
+    { path = "tracing::info", reason = "a line of the log is a row of log/table.rs" },
+    { path = "tracing::debug", reason = "a line of the log is a row of log/table.rs" },
+    { path = "tracing::trace", reason = "a line of the log is a row of log/table.rs" },
+]
+disallowed-methods = [
+    { path = "std::io::stderr", reason = "a line of the log is a row of log/table.rs; to a person at a terminal: log::tell" },
+    { path = "std::string::String::leak", reason = "it would make a text of somebody fit in a line of the log" },
+    { path = "std::boxed::Box::leak", reason = "it would make a text of somebody fit in a line of the log" },
+]

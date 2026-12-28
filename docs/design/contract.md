@@ -21,7 +21,7 @@ One server, one host name, several workspaces. The first part of a path says whi
 
 | Of a workspace | Of the server |
 |---|---|
-| `/<workspace>/api/v1/<noun>.<verb>`, `/<workspace>/api/v1/events` | `/api/v1/<noun>.<verb>`, `/api/v1/openapi.json`, `/mcp`, `/healthz`, `/oidc/start`, `/oidc/callback` |
+| `/<workspace>/api/v1/<noun>.<verb>`, `/<workspace>/api/v1/events` | `/api/v1/<noun>.<verb>`, `/api/v1/openapi.json`, `/mcp`, `/healthz`, `/healthz/full`, `/oidc/start`, `/oidc/callback` |
 | `/<workspace>/files/{id}/{name}`, and `POST /<workspace>/api/v1/files` | |
 | `/<workspace>/hooks/{token}`, `/<workspace>/mcp` | |
 | the app: `/<workspace>/`, `/<workspace>/c/7`, `/<workspace>/invite#…`, … | the app: `/`, `/setup`, `/login`, `/link`, `/server`; its files, such as `/assets/…`, `/sw.js` |
@@ -59,9 +59,8 @@ In the rest of this page a path that belongs to a workspace is written without t
   workspace: else a program would get the page of the web app there, with 200, and save it as the file.
 - Answers carry `Cache-Control: no-store`. Every answer of the server, also a file and a page, carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
-- In an output every field is always there, `null` when it has no value. One exception: `Channel.me`
-  is left out when it does not apply (section 3). In an input, `null` means the same as leaving the
-  field out.
+- In an output every field is always there, `null` when it has no value. Exceptions: `Channel.me`, `Channel.message_count` and
+  `AccountShown.server_wrong` are left out when they do not apply. In an input, `null` means the same as leaving the field out.
 - An operation that finds nothing to change succeeds, returns the current object and writes no event.
   So joining twice, reacting twice or renaming to the same name is safe. A message has its [nonce](#a-second-try) for that.
 
@@ -99,6 +98,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
 | **`member_count` counts people and bots, `people_count` only people** | |
+| **`last_hour` is how often in the last hour** | of a token how many calls, of a webhook how many posts or events arrived. It is kept in memory, so after a start it counts from there |
 | **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
 | **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` does not: `moot status` asks servers of older versions for it. `delete` is for good, `revoke` ends a key |
 | **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
@@ -150,7 +150,7 @@ in it. Beside what OpenAPI has a field for:
 | `x-moot` at an operation | `who`, `right`, `asks` (`sure`, `passkey`, `browser` or `null`), `again`, `limit` with `per`, `size`, `every_ms` and perhaps `on_top`, `errors`, `command`, `tool` |
 | `responses` of an operation | one for each code of `errors`, under its HTTP status. Two codes with one status share it: `needs_person_or_forbidden`. `default` stands for a code of a later version |
 | `x-step-of` at a step | the operation or the page that it belongs to. Its `x-moot` has only `who` and `limit` |
-| the paths without an `operationId` | the ways that are no operation, from `ROUTES` in `moot-api`: files, the stream, incoming webhooks, MCP, the document, `/healthz`. The two of the login provider are left out: only a browser is sent there |
+| the paths without an `operationId` | the ways that are no operation, from `ROUTES` in `moot-api`: files, the stream, incoming webhooks, MCP, the document, `/healthz`, `/healthz/full`. The two of the login provider are left out: only a browser is sent there |
 | `x-close-codes` at the stream | `code`, `reason`, and what the client does `then` |
 | `webhooks` | what an outgoing webhook sends |
 | `x-errors` | each error code: `status`, `exit` of the command line, `is_for_now`, `meaning` |
@@ -223,7 +223,8 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 
 ```json
 { "error": { "code": "conflict", "message": "There is already a channel called #plans.", "field": "name", "retry_after": null,
-             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null } }
+             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
+             "request": "7k2m9xqd" } }
 ```
 
 | Field | What it is |
@@ -237,6 +238,11 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `expires_at` | when that question is over |
 | `prove` | for a browser with a session: `passkey` or `provider`, what to show again ([fresh sessions](#a-fresh-session)) |
 | `about` | what would happen, for a person who has to mean it: `{action, workspace?, lines, input}`. `invalid` with the field `sure` has it ([asking first](#asking-first)), and `needs_person` |
+| `request` | the number of the request, which every answer also has in the header `x-request-id`. With it the host finds [in the log](log.md#the-number-of-a-request) what happened. The server makes it: one that a client sends does not count. `null` only in an error that no server sent |
+
+**Who sees the number.** A person only under `internal` and `unavailable`: there it is all that they can do about it. The web app writes
+"Number 7k2m9xqd" small under the sentence, and a press copies it. The command line writes "Something went wrong on the server. Number 7k2m9xqd". A refusal
+says why itself, and so does a full disk. A program reads it in every error.
 
 **The input is compared with the schema of the operation** before the handler reads it, over HTTP and MCP alike, and the answer names the field:
 
@@ -433,8 +439,7 @@ the answer says what would:
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
 
-**The log** has a line for every row with `manage` or `sure` that a token called and that was done: when, the workspace when it was in one, who, which token, and what it hit,
-as numbers and handles. Never the text, and a channel never by its name. For a row that somebody allowed the line says which token asked, and who allowed it.
+**Who did what** is kept for one year in the database where the change was made. Only changes to the server also have a line in the log, with ids, never names. [Log 5](log.md#5-who-did-what) lists them all, including what happens when somebody presses Allow.
 
 ### A person says yes
 
@@ -539,6 +544,7 @@ is an operation.
 | `invite.start`, `invite.finish`, `invite.use_provider` | workspace | `invite.join`, for who has no account yet |
 | `push.key`, `push.keep` | workspace | `push.subscribe` |
 | `allow.show`, `allow.answer` | server | the page `/account/allow`, for every row where [a person says yes](#a-person-says-yes). In a terminal: the same command again, with `--question` |
+| `client.report` | server | every open page: `/`. Only with a browser session |
 | `presence.set` | workspace | every open page of a workspace: `/`. No person chooses it, so nobody misses it elsewhere |
 
 ### The texts
@@ -599,8 +605,8 @@ command" `--server` and `--json`.
 
 `--server <url>` says which workspace or server a command asks, before or after the command: `https://chat.example.com/harbour-bikes`,
 or `https://chat.example.com`. When nobody says it, a [project folder](#in-a-project-folder) decides, and then the last login. A command
-that asks no server has no `--server` and refuses it (exit 2): `serve`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`
-and `logs`.
+that asks no server has no `--server` and refuses it (exit 2): `serve`, `config`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`,
+`status` and `logs`.
 
 | | |
 |---|---|
@@ -643,8 +649,12 @@ An answer without fields prints "Done." on stderr, and with `--json` `{}` on std
 "moot send --help shows how." with the command that was meant.
 
 **Made by hand** are only the commands about a process, a folder or a login on this computer. A test holds the list: `serve`,
-`setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
+`config`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
 None of them has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on the whole tree.
+
+`moot config` prints the settings that count for a server started from this terminal, each with where it came from, in the form of a
+`config.toml`. It starts and writes nothing. When something in the file is wrong it says all of it and exits 2. The file, the names and the order
+are in [settings.md](settings.md).
 
 `moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`, and for a bot `…/settings/bots`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
@@ -679,6 +689,25 @@ For people an answer is a table, or one field per line; ids of people and channe
 `client.boot`), a time as `2026-03-12 14:30Z`. A message has its files below its text, each with the number that `moot download` takes:
 `[file 12: plan.pdf]`, and above them `(edited)` and the reactions, `[👍 2, 🎉 1]`. A list that goes on says on stderr which flag gives the rest.
 
+`moot server check` prints the `report` of [server.check](#server-setup). With `--json` it prints the whole answer.
+On the server's own machine, `moot status` reads `server.state` in the data folder without an account, even after the server stopped.
+It shows the last report and the last 20 problems, says how old they are and checks the disk itself. Give `--data <folder>` or
+`--config <file>`, or neither in a project or where `config.toml` names the folder. See [How the server is](log.md#3-how-the-server-is).
+
+### Reading the server log
+
+`moot logs` reads the [log](log.md#2-the-settings) on this machine. In a project it reads `.moot/moot.log`. Elsewhere it reads
+`log_file` from the settings. With no file set it says where to look instead. `--file <path>` names another file and `--file -`
+reads a pipe. It reads the older files too, `moot.log.4` first, and shows the last 200 matching lines in order.
+
+- `moot logs 7k2m9xqd` looks for a request. `moot logs push.failed workspace=1` looks for both, in text or JSON.
+- `--level warn` shows warnings and errors. `--since 2h` looks back two hours. For a line that counts, either its time or its
+  `since` can be in that time. A line that moot cannot read is shown only without filters.
+- `-n 50` shows the last 50 matches. `-f` or `--follow` goes on until Ctrl+C, over new files and restarts. The server does not notice.
+
+The lines go to stdout. Control characters and signs that turn the direction are shown as escapes: the file may be somebody else's.
+With no matches it says “No line fits.” on stderr and exits 0. A missing file is exit 4.
+
 ### In a project folder
 
 From 0.5.0 ([M3-07](../../work/epics/M3-files-and-search.md#m3-07-moot-in-a-project-folder)). `moot init` makes the folder `.moot`
@@ -689,9 +718,9 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 ```
 .moot/                0700
   .gitignore          *        so git sees nothing of it, this file included
-  settings            0600     MOOT_ADDR=127.0.0.1:20417
+  config.toml         0600     addr = "127.0.0.1:20417"
   data/               0700     the data folder of section 2; the first start makes it
-  moot.log            0600     what the server says, and moot.log.1, the one before
+  moot.log            0600     what the server says, and moot.log.1 to moot.log.4, the older files
   stop                0600     which server has to stop; `moot stop` makes it
 ```
 
@@ -700,16 +729,16 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 | `moot init` | makes `.moot` in the working folder and prints the folder and the address. It starts nothing. In a `.moot` that is there already it makes only what is missing, changes nothing, and prints the same | 0 |
 | `moot start` | starts the server in the background, waits until it listens, prints `moot runs at http://localhost:20417`, and `Set up moot: <link>` while nobody has. When it runs already: `moot already runs at …`, and on stderr when that is another version, as `status` does | 0; 1 when it did not start, with what it said |
 | `moot stop` | stops it and waits for that. When none runs it says so | 0; 6 when it still runs after 15 seconds |
-| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask: it prints the two lines without the version | 0; 6 when it does not run, is starting or stopping, or does not answer |
-| `moot logs` | prints `moot.log`; with `-f` it goes on until Ctrl+C, over restarts too. The server does not notice. Control characters are shown as escapes: the log may be somebody else's | 0; 4 when there is none yet |
+| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask. It also reads `server.state` when present, as [above](#on-the-command-line) | 0; 6 when it does not run, is starting or stopping, or does not answer |
+| `moot logs` | [reads the server log](#reading-the-server-log), here `moot.log` and the older files | 0; 4 when there is none yet |
 
 When `init` makes the folder it says on stderr: "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and
 network shares, and put .moot in .dockerignore." Two computers with one database damage it, and an image that somebody pushes would
 have every message in it.
 
-Without a `.moot` the last four say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
-`start`, `stop` and `status` add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot"
-(`start`, `info`). They are for the `.moot` only and take no `--data`, `--addr`, `--url` or `--server`: with one they do nothing and exit
+Without a `.moot` the commands `start` and `stop` say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
+They add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot" for `stop`.
+They are for the `.moot` only and take no `--data`, `--addr`, `--url` or `--server`: with one they do nothing and exit
 2. Else `moot stop --server …` would stop another one than was said.
 
 They are not operations, and never become any: they are about a process on this machine. Before `start` there is no server to ask,
@@ -718,27 +747,30 @@ and nobody who can reach a server over the network should be able to stop it. Th
 
 **Which server a command means.** The first that is there:
 
-| | `serve`, `setup-link`, `sign-in-link`, `backup` | The commands of the table |
+| | `serve`, `setup-link`, `sign-in-link`, `config`, `backup` | The commands of the table |
 |---|---|---|
-| 1 | `--data`, then `MOOT_DATA` | `--server` |
+| 1 | `--config` or `--data` | `--server` |
 | 2 | `.moot` | `.moot` |
-| 3 | the data folder of the OS | the last login |
+| 3 | `MOOT_DATA`, the file of `MOOT_CONFIG` or of the machine, or else the data folder of the OS | the last login |
 
-- A data folder and its address belong together. With `--data` or `MOOT_DATA` nothing of `.moot` counts. With `.moot` its address
-  counts, and `MOOT_ADDR` and `MOOT_URL` do not: whoever has them in a shell means another server. A typed `--addr` or `--url`
-  always counts. A [login provider](#a-login-provider) is not for a project: `start` leaves the four variables out. Only `serve`, in the
-  terminal, takes them there, for a try.
+- A data folder and its settings belong together. With `--config` or `--data` nothing of `.moot` counts. With `.moot` its file
+  counts and no variable does: whoever has those in a shell means another server. `serve` and `config` name the ones that they pass over. What
+  is typed always counts. [settings.md, section 3](settings.md#3-the-order) has the whole order.
+- **When `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project,** nobody can say which server is meant, so the
+  commands of the first column stop, exit 2: "This folder has a moot of its own, and MOOT_DATA names "/srv/team". Say which one you mean: --data
+  "/srv/team", or for this folder: env -u MOOT_DATA moot …". `init`, `start`, `stop`, `status` and `logs` go on: in a project they ignore those variables.
+- A [login provider](#a-login-provider) is not for a project. For a try, `serve` in the terminal has the options.
 - `serve` in such a folder runs its server in the terminal; `moot stop` and `moot status` work for that one too. One that was started
   with `--data .moot/data` is found as well, but does not hear `moot stop`. `serve --demo` does not look for a `.moot`.
 - **Where a command goes** is in `data/moot.lock` while a server holds it ([section 2](#2-tables)): the address where that server
-  really listens. `settings` only says where the next one will. So nothing goes to another program that has the port. When nobody
+  really listens. `config.toml` only says where the next one will. So nothing goes to another program that has the port. When nobody
   holds the lock a command sends nothing: "moot does not run here. moot start starts it.", exit 6. The same without an address in
   it: "moot is starting or stopping here. Try again.", exit 6. An address that is not loopback, which only a typed `--addr` gives, is
   not used either: "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000", exit 6. A command connects to
   `127.0.0.1` as it is written, and says `localhost`.
 - A command never asks a server on this machine through a proxy, whatever `HTTP_PROXY` says: not the one of the project, and not one
   at `localhost` or another loopback address that somebody typed, signed in to or has an invite link of.
-- `setup-link` and `sign-in-link` take that address too, and that of `settings` when no server runs. When the data is older than the
+- `setup-link` and `sign-in-link` take that address too, and that of `config.toml` when no server runs. When the data is older than the
   program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
 - **The workspace** is not in the settings. A command that needs one, and `moot login` without an address, take the only one there is.
   When the server has more they say the address of each: "Say which workspace: --server http://localhost:20417/shop, or --server
@@ -751,10 +783,16 @@ and nobody who can reach a server over the network should be able to stop it. Th
 - **Its server** one signs in to with its address: `moot login http://localhost:20417`. That never becomes the last login. Each command of the
   server in this folder then goes there, whatever login is the last.
 
-**The settings** are lines `NAME=value`; empty lines and lines with `#` are skipped. There is one name, `MOOT_ADDR`, and it must
-be a loopback address with a port. Anything else is a usage error (exit 2) that names the file and the line. So is a file without
-`MOOT_ADDR`, "Remove it, and moot init writes a new one.", and one that is missing, "moot init writes it.": moot never takes the
-default address instead, which is that of the Homebrew one. `init` writes `settings` last. A moot that others use has a name, HTTPS
+**The settings** are in `config.toml`, with the names of [settings.md](settings.md#2-the-table). It must have `addr`, a loopback address with a
+port, and can have what the table there allows a project. Anything else is a usage error (exit 2) that names the file and the line. So is a
+file without `addr`, and one that is missing, "moot init writes it.": moot never takes the default address instead, which is that of
+the Homebrew one. `init` writes `config.toml` last.
+
+**`settings`, the file of 0.5.0 to 0.7.0,** counts where there is no `config.toml`. It has lines `NAME=value`; empty lines and lines with `#` are
+skipped. There is one name, `MOOT_ADDR`, by the same rule. moot never writes, changes or removes it, and `init` makes no `config.toml`
+beside it. When both are there it is not read, but for one thing: a `config.toml` without `addr` is an error that says which one `settings` has.
+
+A moot that others use has a name, HTTPS
 and something that starts it again: that is Homebrew, Docker or systemd ([release.md](release.md#8-running-it-for-real)), or
 `moot serve --url …` in the folder.
 
@@ -763,14 +801,14 @@ projects that are stopped rarely get the same. Free means that nobody answers: a
 because `localhost` is both. One that hangs for a second counts as taken. To bind the port is no test: on macOS that succeeds beside a
 program that listens on all addresses, as many development servers do, and takes its visitors away. The numbers are
 below those that macOS and Linux give out by themselves. The port then stays: links have it in them. `serve` with a `.moot` looks
-in the same way just before it binds. When another program has the port it says so, names `settings`, and exits 1, and so
+in the same way just before it binds. When another program has the port it says so, names the file, and exits 1, and so
 does `start`. moot never takes another one by itself.
 
 **How it starts.** `start` runs its own program (`std::env::current_exe`) as `moot serve` in the folder of `.moot`, without
-`MOOT_DATA`, `MOOT_ADDR`, `MOOT_URL` and the four `MOOT_OIDC_…`, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
-Rust, and enough for Ctrl+C and a closed terminal not to reach it. stdout is a pipe. `serve` writes `Listening on …` there when
+`MOOT_CONFIG` and the variables of the settings, with nothing on stdin, stdout and stderr together in a pipe, and `process_group(0)`: safe
+Rust, and enough for Ctrl+C and a closed terminal not to reach it. Only `serve` opens `moot.log`, after taking the data lock. It writes `Listening on …` to the pipe when
 every database is open and the port is its own: then `start` is done. When the pipe ends without that line, the process has ended,
-and `start` prints what it added to `moot.log`. There is no time limit, because a new version may have much to change in the data;
+and `start` prints what it said to a person, without the lines of the log in front of it. There is no time limit, because a new version may have much to change in the data;
 Ctrl+C ends only the waiting. When another server holds the lock and has no address yet, `start` waits until it has one, or until the
 lock is free and it can start its own. `start` then makes the setup link itself, as `setup-link` does, so none is in the log. Before the
 first start `setup-link` says to run `moot start`. The server does not come back after a restart of the machine.
@@ -783,10 +821,9 @@ one; then it removes the file. After 15 seconds it gives up and leaves the file,
 never stops a server that was started after it. The server also stops when `data/moot.lock` is not there or has another first line:
 somebody removed or moved the project, and perhaps made a new one there at once. When it cannot read the file for another reason it
 goes on. Who only looks takes the lock as a shared one and lets go of it at once; so `serve` tries for a second before it says that
-another moot has the folder. The first line of the log has the number of the process, for a person whose server hangs.
+another moot has the folder. The first line of the log, `server.starting`, has the number of the process, for a person whose server hangs.
 
-**The log.** `start` renames `moot.log` to `moot.log.1` when it is over 1 MB. `shortcut: only at a start, upgrade when a server
-that nobody restarts fills a disk`.
+**The log.** `serve` turns the files by size and by month, as it does outside a project ([log, section 2](log.md#2-the-settings)).
 
 **Versions.** `start` with a newer moot does what `serve` does: a copy, then the migrations ([release.md](release.md#upgrades)).
 With an older one it is refused, and `start` says why. A server that runs goes on with the program it was started with.
@@ -800,11 +837,11 @@ With an older one it is refused, and `start` says why. A server that runs goes o
   |---|---|
   | have no bit of 0077. What git checks out normally has 0755, but so has one's own after an unpacked copy | "Others can look into <folder>/.moot, so moot does not use it. If you made it: chmod -R go= '<folder>/.moot'. If it came with somebody else's files, do not use it: say which server you mean with --server or --data." |
   | be a real folder | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is not a folder, so moot does not use it." |
-  | belong to who runs moot: a file that moot makes in it for a moment gets the same owner (`MetadataExt::uid`) | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
+  | belong to who runs moot: `MetadataExt::uid` matches the effective user id, even when the disk is full | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
   | have only real files and folders in it, at any depth. A link could lead to somebody's own files, which the clean-up would remove, or to the data of another moot; a named pipe would hold whoever opens it | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is no file and no folder, so moot does not use this .moot." |
 
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
-  token away from this machine. The address is loopback or refused, there is no setting for a public one, and it never holds a
+  token away from this machine. The address is loopback or refused, a public one, another data folder and a login provider are refused by name, and it never holds a
   token: those are in the config folder of the person, each for one address.
 - The names in its database lead nowhere else: a file of moot is called by its sha256, 64 characters of `0-9a-f`. In any other name moot
   neither reads nor removes anything, whatever path it is, and says so in the log ([section 7](#7-files)).
@@ -884,6 +921,9 @@ whole, with columns that later milestones use.
 | | `workspace/0009_token_ids.sql` | nothing: the id of a token is never used again |
 | | `server/0002_tokens.sql` | `tokens`, `old_handles` |
 | | `server/0003_deleted.sql` | `workspaces.deleted_at`, `workspaces.deleted_by` |
+| M5.3 Observability | `workspace/0010_webhook_delivery.sql` | the last arrival and failure of a webhook. Its id is never used again |
+| M5.3 Who did what | `server/0004_actions.sql` | `actions`; token ids are never used again |
+| | `workspace/0011_actions.sql` | `actions` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -892,13 +932,14 @@ still change; after that never.
 Every connection sets `journal_mode=WAL`, `synchronous=FULL` and `fullfsync=ON` (an accepted message is on
 disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON`, `busy_timeout=5000`, and from
 0.5.0 `secure_delete=ON`: what is deleted is overwritten in the file ([below](#deleting-a-message)).
-Only when a session or a token was used is noted with `synchronous=NORMAL`: a power cut may take that back, and nobody waits for it.
+The use of a session or token and the result of an incoming webhook are noted with `synchronous=NORMAL`: a power cut may take those notes back.
 
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
 prints `Another moot is already using <folder>.` and exits 1 (from 0.5.0 after it has tried for a second). From 0.5.0 it writes in
-that file, for the commands of a [project folder](#in-a-project-folder): as soon as it has the lock it empties it and writes a line of
-random letters; when it listens, a second line with the address; when it begins to stop, it takes the second line out again. A line
-counts only with its line end. What is in the file means nothing while nobody holds the lock. `backup`, `setup-link` and `sign-in-link` run beside
+that file, for the commands of a [project folder](#in-a-project-folder). Before opening the databases it writes a first line with a
+random id and the start time. When it listens it adds a second line with the address. It removes the address as it begins to stop,
+and the first line when it has finished. A line counts only with its line end. A first line with a time left from the previous run
+means `server.unclean_stop`. A command never uses the address while nobody holds the lock. `backup`, `setup-link` and `sign-in-link` run beside
 the server and do not take it. `serve` makes the folder with mode 0700. A folder that is already there keeps
 its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes the file of a new database before
 SQLite opens it; SQLite gives `-wal` and `-shm` the mode of the main file.
@@ -1212,6 +1253,35 @@ CREATE INDEX tokens_user ON tokens (user_id);
 ```
 
 ```sql
+-- workspace/0010_webhook_delivery.sql
+-- A webhook's id is never used again: its task and the count of the last hour know it by that id.
+CREATE TABLE new_webhooks (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT    NOT NULL CHECK (kind IN ('incoming', 'outgoing')),
+  name       TEXT    NOT NULL,
+  channel_id INTEGER REFERENCES channels (id),
+  user_id    INTEGER REFERENCES users (id),
+  hash       BLOB    UNIQUE,
+  url        TEXT,
+  secret     TEXT,
+  cursor_seq INTEGER,
+  created_by INTEGER NOT NULL REFERENCES users (id),
+  created_at INTEGER NOT NULL,
+  missed     INTEGER NOT NULL DEFAULT 0,
+  arrived_at INTEGER,
+  failed_at  INTEGER,
+  reason     TEXT,
+  tries      INTEGER NOT NULL DEFAULT 0,  -- failures since the last success
+  CHECK ((kind = 'incoming') = (channel_id IS NOT NULL AND user_id IS NOT NULL AND hash IS NOT NULL)),
+  CHECK ((kind = 'outgoing') = (url IS NOT NULL AND secret IS NOT NULL AND cursor_seq IS NOT NULL))
+) STRICT;
+INSERT INTO new_webhooks (id, kind, name, channel_id, user_id, hash, url, secret, cursor_seq, created_by, created_at, missed)
+  SELECT id, kind, name, channel_id, user_id, hash, url, secret, cursor_seq, created_by, created_at, missed FROM webhooks;
+DROP TABLE webhooks;
+ALTER TABLE new_webhooks RENAME TO webhooks;
+```
+
+```sql
 -- server/0002_tokens.sql
 CREATE TABLE tokens (                                -- access tokens of the server
   id           INTEGER PRIMARY KEY,
@@ -1274,7 +1344,7 @@ in who should not be, and that the same person can simply do it again.
 | Action | In this order | When it stops halfway |
 |---|---|---|
 | `setup.finish` | server: account (server admin), passkey, session; the setup row goes. Then as `workspace.create` | The person has an account and no workspace. They sign in with the passkey they just made and get "New workspace" |
-| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed, `<id>.new/` is synced to disk, becomes `<id>/`, and `workspaces/` is synced. Only then server: `ready` 1 and the membership. So a power cut never leaves a ready workspace without its folder | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
+| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address and, for Who did what, the account and token ids. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed, `<id>.new/` is synced to disk, becomes `<id>/`, and `workspaces/` is synced. Only then server: `ready` 1, the membership and the action, which takes the ids off the row. So a power cut never leaves a ready workspace without its folder | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
 | `workspace.delete` | server: `deleted_at` and `deleted_by`. Then the workspace closes in memory. Its database is not touched | It is deleted. The next start does not open it |
 | `workspace.restore` | workspace: brought up to date, the handles of the accounts. Server: who is in it, and its name. Only then server: `deleted_at` and `deleted_by` go, in the same transaction | It is still deleted, and somebody restores it again |
 | the end of a deleted one, in the clean-up | the folder `<id>/`. Then server: its memberships and its row | It is still deleted, and cannot be restored. The next clean-up goes on |
@@ -1362,8 +1432,8 @@ webhooks are removed.
   a month, or a server that was off for three weeks, does not take away what somebody came back for. The 24 hours are time that the server
   ran, and not the time of day. When the time of day moves a day or more by itself, they start again.
   `shortcut: a server that never runs for 24 hours keeps them, upgrade when somebody misses the space.` Restoring works meanwhile.
-- **At each start** the log says which ones go, and when: "/canal-rowing was deleted on 1 January. It goes on 15 January, unless a server admin
-  restores it." When that is within a day: "It goes in 24 hours, …".
+- **At each start** the log says which ones go, and when: `server.workspace_goes`, with the number of the workspace and the moment.
+  No address and no name: [log.md](log.md#6-privacy).
 - **Whoever needs the disk today** removes `workspaces/<id>/` by hand after deleting. That is no error, at the start or later. The row goes
   when its time is over.
 - **Half a request holds nothing open.** What is sent as JSON, to an operation, a webhook or `/mcp`, is for the workspace that is at the address when
@@ -1398,6 +1468,26 @@ struct ServerInfo {
   demo: Vec<DemoPerson>?,         // null, except for serve --demo
 }
 struct DemoPerson { id: Id, handle: String, name: String, role: Role }  // id: of their User in the oldest of their workspaces
+
+struct ServerCheck {
+  report: String, version: String, started_at: Time, connected: u64,
+  disk: DiskCheck, workspaces: Vec<WorkspaceCheck>, pushes: Vec<PushCheck>, webhooks: Vec<WebhookCheck>,
+  provider: ProviderCheck?, settings: ServerSettings, wrong: Vec<Wrong>, log: LogLevels,
+}
+struct DiskCheck { free: u64?, server: u64, log: u64, copies: u64, before: u64, backups: u64 } // bytes
+struct WorkspaceCheck {
+  id: Id, database: u64, wal: u64, files: u64,  // bytes
+  slowest_op: String?, slowest_ms: u64, longest_wait_ms: u64,  // last hour
+}
+struct PushCheck { service: String, sent: u64, failed: u64, skipped: Vec<PushSkipped>, last_sent_at: Time?, browsers: u64 }
+struct PushSkipped { reason: String, count: u64 }
+struct WebhookCheck { workspace_id: Id, id: Id, sent: u64, failed: u64, waiting: u64 }
+struct ProviderCheck { begun: u64, returned: u64, done: u64, failed: u64, last_done_at: Time? }
+struct ServerSettings { file: String?, settings: Vec<SettingSource> }
+struct SettingSource { name: String, source: String }
+struct Wrong { what: String, message: String }
+struct LogLevels { log: String, slow: String, by_id: Id?, expires_at: Time? }
+struct Problem { event: String, level: String, first_at: Time, last_at: Time, count: u64, line: String, requests: Vec<String> }
 
 struct Account { id: Id, handle: String, name: String, server_admin: bool, created_at: Time }
 
@@ -1532,6 +1622,7 @@ struct Token {
   id: Id, user_id: Id, name: String, may: "read" | "write" | "manage",    // may: what it may do now
   manage_until: Time?,                            // until then it may manage. Null when it may not
   created_by: Id, created_at: Time, last_used_at: Time?,
+  last_hour: u32,                                 // calls with it. Which of our five agents does all this?
   current: bool,                                  // the one that this call was made with
 }
 
@@ -1540,6 +1631,8 @@ struct Webhook {
   user_id: Id?,                                   // incoming: its bot
   host: String?,                                  // outgoing: where the events go. Never the whole address
   created_by: Id, created_at: Time,
+  arrived_at: Time?, failed_at: Time?, reason: String?,
+  waiting: i64, last_hour: u32,
 }
 
 struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }   // in the document a schema for each type: MessageCreatedEvent, …
@@ -1618,7 +1711,31 @@ person, which gives their open clients the `Membership`.
 
 Everything up to `workspace.create` is **of the server**: at `/api/v1/`, about accounts. It has no events.
 
+**`server.list_actions`**, **`workspace.list_actions`** — In: `{user?: UserRef, limit?, cursor?}`. Out: `List<Action>`, newest first. Who: server admins and workspace admins respectively. The filter is who did it, by account on the server and by user in a workspace. A sentence uses current names. Private channels outside the reader’s membership have neither names nor ids in the answer, nor do their messages or files. See [Who did what](log.md#5-who-did-what).
+
 **`server.info`** — In: nothing. Out: `ServerInfo`. Who: anyone. It does not say which workspaces there are.
+
+**`server.check`** — In: nothing. Out: `ServerCheck`. Who: server admin. `wrong` has a word and advice for each thing wrong now.
+The report has ids, not names, addresses or secrets. `settings` gives the file and where each non-default setting came from, not its value.
+`disk.before` counts bytes in `before-0.4.0`. In `workspaces`, `wal` counts bytes in the database's write-ahead log.
+See [How the server is](log.md#3-how-the-server-is) for the counts and the words.
+
+**`server.list_problems`** — In: `{request?: string, limit?, cursor?}`. Out: `List<Problem>`, newest first. Who: server admin.
+Warnings and errors since the start, even at a quieter log level. Repeats count as one entry. `request` looks for the number shown under
+an error among the last 20 of each entry.
+
+**`server.set_log`** — In: `{<log>?: string, slow?: string, for?: string = "15m"}`. Out: `LogLevels`. Who: server admin.
+Give `log`, `slow` or both, as in the [settings](log.md#2-the-settings). For each part the louder level counts, and for `slow` the shorter time.
+`for` takes minutes or hours, up to a day. The change ends then, on restart or with an empty call. Repeating a call starts its time again and records another action.
+`by_id` is the account that asked; it and `expires_at` are null when no change is in effect. It works even when the disk is full and the
+server cannot record the action. Events: none.
+
+**Health checks** — Anyone can ask. `GET /healthz` answers `200 ok`. `GET /healthz/full` answers `200 ok` or `503 not well` when
+the disk is full or a database cannot be written. It uses the last check, made once a minute. Do not use it to decide when to restart.
+
+**`client.report`** · Step of `/` — In: `kind`, `page` (route pattern), `error` (name), `version` (`this` or `older`), optional
+`build` (entry script), `location` (file:line:column) and, for an unreadable answer, its `request` number. Out: `{}`. Who: account with a session.
+Only the words and files of this app go into `app.failed`: [log 4](log.md#4-what-breaks-in-the-web-app).
 
 **A new passkey** is always two calls. `….start` checks everything and answers with `Start`; the browser asks the person;
 `….finish` takes `attempt: string` and `credential: object`, which is what the browser gave back. Both are steps. Until `finish` nothing is
@@ -1707,7 +1824,8 @@ What the page `/account/allow` and its server say to each other ([a person says 
 
 ### account
 
-**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace]}`, by name. Who: account.
+**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace], sign_in_links: [LinkMade], server_wrong?: bool}`. Who: account.
+Only a server admin gets `server_wrong`: whether `wrong` of `server.check` has any entries. Workspaces by name. Sign-in links made for you by others in the last year, newest first: `at`, `by_id` and `by_name` (both null for the command line).
 `connected` is whether the account is connected with the login provider that the server has now. It asks each
 workspace of the account's memberships whether the person is active there, and leaves out where not. One that was deleted is in it until it is
 gone or back, with who did it and until when it can come back, and with nothing new in it. The web app asks at the
@@ -1841,9 +1959,7 @@ none.
   Then it opens the workspace as a start does: brings the database up to date, gives everyone the handle of their account, and says in the server's
   database who is in it. Somebody who has a bot's handle by now gets it, and the bot another one.
 
-The log has a line for each workspace that is made, deleted or restored, with who did it, and with which token: "@mia restored /canal-rowing with
-token 3 of the server." "@mia deleted /canal-rowing. It can come back until 2027-01-10." Which token asked for that stands in the line below it,
-[as for everything that somebody allowed](#asking-first).
+A workspace that was made, deleted or restored has an action at the server, with who did it and which token asked, and a line in the log with the same ids.
 
 ### invite, on the server
 
@@ -2196,6 +2312,13 @@ its browser says it again. After that session it knows nothing of it any more: w
 **`webhook.list`** — In: nothing. Out: `List<Webhook>`. Who: admin. It shows the host that an outgoing one sends to, and never a
 secret, a `post_url` or a whole address: that is often a secret itself.
 A webhook on a private channel shows the channel's id only.
+
+- `arrived_at` is when a post last went through or the receiver last answered with 2xx. `last_hour` counts these, from the start
+  of the server when that was less than an hour ago.
+- `failed_at` and `reason` are the last failure and why, even after it worked again. Incoming: the error code of the post. An
+  unknown address or a post stopped at the rate limit leaves no note here. Outgoing: [the reason in the log](log.md#why-something-did-not-go-out),
+  never the reply. Each time and the reason are `null` until there is one to show. The times and the reason stay over a restart.
+- `waiting` counts the events that still have to go out, including the one being tried, never a private event. Zero for an incoming one.
 
 **`webhook.delete`** — In: `<webhook_id>: Id`, [`sure`](#asking-first). Out: `{}`. Who: admin. Events: `user.deactivated` for an
 incoming one, whose bot is deactivated and taken out of all its channels; its messages stay. An outgoing one:
@@ -2598,7 +2721,7 @@ HTTP.
 - **Every address that moot prints for this machine says `localhost`**, whatever loopback address it listens on.
 - **A page asked for at `http://127.0.0.1:<port>` or `http://[::1]:<port>`** is answered with 307 to the same path at
   `http://localhost:<port>`. The browser keeps what is behind `#`. The API there answers as ever, for programs.
-- **`moot serve` says it at the start**, on stderr, when others may reach it and it knows no https address: "Others need HTTPS and
+- **`moot serve` says it at the start**, in its log, when others may reach it and it knows no https address: "Others need HTTPS and
   a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a tunnel in front and set MOOT_URL: <address of the
   page in release 8>." That is when it listens on more than loopback, or `MOOT_URL` is neither https nor localhost. The app says
   the same where somebody opens it ([ui.md, 5.1](ui.md#51-signed-out-pages)). It starts all the same.
@@ -2614,11 +2737,11 @@ HTTP.
 One OpenID Connect provider per server, if the host sets it up; how, is in [login-provider.md](../references/login-provider.md), and
 what the host does in [release 8](release.md#a-login-provider).
 
-| Variable | |
+| [Setting](settings.md#2-the-table) | |
 |---|---|
-| `MOOT_OIDC_ISSUER` | the provider's address, to the letter as it calls itself. `https://`, or `http://localhost` for a try |
-| `MOOT_OIDC_CLIENT_ID`, `MOOT_OIDC_CLIENT_SECRET` | what the provider gave for moot |
-| `MOOT_OIDC_NAME` | what stands on the button: "Sign in with {name}". 1 to 40 characters |
+| `oidc_issuer` | the provider's address, to the letter as it calls itself. `https://`, or `http://localhost` for a try |
+| `oidc_client_id`, `oidc_client_secret_file` | what the provider gave for moot. The secret stands [in a file of its own](settings.md#5-secrets), or in `MOOT_OIDC_CLIENT_SECRET` |
+| `oidc_name` | what stands on the button: "Sign in with {name}". 1 to 40 characters |
 
 With some of them and not all, `serve` stops with one line that names what is missing. An empty one counts as missing. `serve --demo`
 has no provider. The server does not ask the provider anything at the start: it starts when that is down.
@@ -2694,7 +2817,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 | Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour, without waiting for the disk: a power cut can take that back, and the next request notes it again. When that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed; a person's also 90 days after its last use. It [may do](#what-a-token-may-do) as much as was chosen when it was made, in its workspace; in another one it is unknown. Use moves `last_used_at` at most once an hour: a call, a download, and a stream at its start and with each ping |
 | Token of the server | `moot_server_` + 43 characters, `Authorization: Bearer` | removed; 90 days after its last use; or until its person removes a passkey or disconnects the login provider. It [works at the server only](#a-token-of-the-server) |
-| Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
+| Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot setup-link` makes one. So does `moot start`, and `moot serve` in a terminal, at each start while there is no account. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
 | Sign-in link | `<url>/link#<token>` | 1 hour, or 10 minutes when a token asked for it; one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |
@@ -2707,7 +2830,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 
 - The token is behind `#`, so it is in no log and no `Referer`; the page sends it in the body.
 - `<url>` is `MOOT_URL`, or else the scheme and `Host` of the request; on the command line `--url` or `MOOT_URL`, or else
-  `http://localhost:` and the port. A terminal does not know the `MOOT_URL` of a Homebrew service, so there it is `--url`.
+  `http://localhost:` and the port. With `url` in [`config.toml`](settings.md#3-the-order) they are the same everywhere. A terminal does not know a `MOOT_URL` that only a service has, so there it is `--url`.
 - For the cookie and these links, a request is on HTTPS when `X-Forwarded-Proto` is `https`, or when `MOOT_URL` is an https address and the
   request's `Host` is its host. So `http://localhost:8484` on the machine itself keeps working beside it.
 - `setup-link` and `sign-in-link` write to `server.db` while the server runs. They touch `links` only, so nothing
@@ -2747,6 +2870,15 @@ loop made 311 of them in 0.6 seconds.
 The server has one set of buckets for all workspaces, so a browser with two workspaces open has one bucket for "every other
 operation". `/oidc/…` has none: it asks nobody anything without an attempt, and that was counted. There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
 again is dropped, so made-up addresses do not fill the memory.
+
+On top of the usual bucket, `client.report` takes at most 20 reports from one account in any hour. A page sends at most five.
+When 1,000 accounts have reported in the last hour, a new one gets 429 until there is room.
+
+**A key that does not work** takes one from a bucket that its address has only for that kind of key, as large as that of "every other operation": a wrong or ended token or session, a link for an
+invite, for signing in or for the setup that does not work, and a wrong address of a webhook. So does a request from another site. It is asked after the look-up, and only
+then: a script with an old token gets `rate_limited` after 300 tries, and who sits beside it goes on, with a good key or on the way to sign in.
+A browser whose session has ended hears `unauthorized` meanwhile, which is what leads it to the page for signing in. 20 wrong keys in
+ten minutes are a [line in the log](log.md#the-same-again-and-a-flood).
 
 The address is the connection's. Only when that is loopback, or when it is private and `MOOT_URL` is https, is
 there a proxy in front; then it is the last entry of `X-Forwarded-For`, if there is one. An IPv6 address counts as
@@ -2801,7 +2933,7 @@ nobody but the sender.
 | the connection breaks, or nothing comes for 30 seconds | nothing is kept. How long all of it takes does not matter: a large file on a slow line needs its time |
 | the disk fills up | `unavailable`, with the message of section 1; the part in `files/tmp` is removed at once |
 
-The limit is `MOOT_MAX_UPLOAD` in bytes, 50 000 000 by default; `serve` does not start with anything but a number over 0. The body is
+The limit is the setting `max_upload`, 50 MB by default; `serve` does not start with one that is no size over 0. The body is
 streamed to
 `files/tmp/<random>` and hashed on the way, never held in memory. Then it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
@@ -2926,10 +3058,12 @@ channel or a DM, and never `read.updated` or `notify.updated`. For those, use a 
 reads the stream. The receiver looks at the type and leaves out what it does not need.
 
 **Delivery.** `cursor_seq` starts at the newest event and moves on after a 2xx. Redirects are not followed, the answer's body is not
-read, the timeout is 10 seconds. Anything but 2xx is a failure, and one line in the server's log, without the address: the same event is
+read, the timeout is 10 seconds. Anything but 2xx is a failure. The [log](log.md#hook) counts repeats, without the address. The same event is
 tried again after 5 seconds, 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. Later events wait, so none comes out of order.
 **One that fails and is older than 3 days is left out**, and the next one goes. So each is tried at least once, however long the receiver
 or the server was away. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow receiver delays nothing else.
+The first delivery that goes through again says in the log how many tries failed and how many events still wait. More than 200
+arrivals in ten minutes, in either direction, is a warning: the tool may be posting back what it hears.
 
 **Its maker must still be an admin.** Before each delivery the server looks up `created_by`. When that person is
 not an active owner or admin, events are skipped and `cursor_seq` moves on. The web app says so beside the webhook.
@@ -2946,7 +3080,8 @@ webhook, in the same write that moves `cursor_seq`:
   has may never have happened;
 - `cursor_seq` is older than what is stored, because the events started over. That is where the stream says `reset`. It goes on from the
   oldest there is. The clean-up after 30 days moves `cursor_seq` itself, and sets `missed` only when there was an event for this webhook
-  among those that it removes.
+  among those that it removes. The log says how many were left out after 3 days or in the clean-up. After a reset there
+  is no way to count what is gone, so the line has no count.
 
 #### Where it may send
 
@@ -2988,6 +3123,8 @@ does what its account may do, when it may do at least what stands there. "no" is
 
 | Operation | Anyone | Account | Server admin | A token | Check on the thing |
 |---|---|---|---|---|---|
+| `server.check`, `server.list_problems`, `server.set_log` | no | no | yes | manage | |
+| `server.list_actions` | no | no | yes | manage | |
 | `server.info` | yes | yes | yes | yes | |
 | `setup.start`, `setup.finish` | yes | yes | yes | no | setup token, no account yet |
 | `auth.start`, `auth.finish` | yes | yes | yes | no | a passkey |
@@ -2997,6 +3134,7 @@ does what its account may do, when it may do at least what stands there. "no" is
 | `auth.logout` | no | yes | yes | read | |
 | `auth.list_sessions` | no | yes | yes | read | own |
 | `auth.revoke_session` | no | yes | yes | manage | says yes; own |
+| `client.report` | no | yes | yes | no | an open session |
 | `allow.show`, `allow.answer` | no | yes | yes | no | the secret of the link; the person whose key asked |
 | `account.show` | no | yes | yes | read | own |
 | `account.update` | no | yes | yes | write | own |
@@ -3035,6 +3173,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `invite.start`, `invite.finish`, `invite.use_provider` | yes | yes | yes | yes | invite link |
 | `client.boot` | no | yes | yes | yes | own channels |
 | `event.list` | no | yes | yes | yes | events for the caller |
+| `workspace.list_actions` | no | no | yes | no | |
 | `workspace.update` | no | no | yes | no | |
 | `user.list` | no | yes | yes | yes | |
 | `user.show` | no | yes | yes | yes | |

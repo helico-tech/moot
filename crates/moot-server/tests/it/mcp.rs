@@ -11,7 +11,7 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::{RoleClient, ServiceError};
 use serde_json::{Value, json};
 
-use crate::server::{Client, TestServer, nothing};
+use crate::server::{Client, TestServer, nothing, without_number};
 use crate::signing_in::{another, says_yes, secret_of};
 
 /// Connects with the token of this client to its workspace, or without one.
@@ -352,7 +352,7 @@ async fn a_person_says_yes_to_what_an_agent_asks() {
     let ask = async |input: Value| {
         let input = input.as_object().cloned().unwrap();
         let answer = mcp.call_tool(CallToolRequestParams::new("token_create").with_arguments(input)).await.unwrap();
-        (answer.is_error.unwrap(), answer.structured_content.unwrap())
+        (answer.is_error.unwrap(), without_number(answer.structured_content.unwrap()))
     };
     let (is_error, asked) = ask(json!({"name": "laptop"})).await;
     let asked = asked["error"].clone();

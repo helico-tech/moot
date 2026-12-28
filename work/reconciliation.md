@@ -2,7 +2,9 @@
 
 Checked on 28 December 2026. This is a snapshot, not a live ownership list. Recheck branches and working directories before resuming work; the procedure is in [README.md](README.md).
 
-## 0.8.0 is built on a milestone branch
+**Integration update:** The verified 0.8.0 implementation joined main after this snapshot. The storage plan and ADR 0011 remain the basis of 0.9.0. See [progress](progress.json) for the release status.
+
+## 0.8.0 was built on a milestone branch
 
 Main was at `ec3c22bb`; `lane/M5.3-all` was at `f0aaf4cd`. Main is an ancestor of that integration commit. No implementation was merged as part of this reconciliation.
 

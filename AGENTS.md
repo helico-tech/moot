@@ -12,7 +12,7 @@ just dev      # the server on :8585 with demo data and Vite on :5173, both reloa
 just ci       # fmt, clippy -D warnings, cargo test, contract checks, tsc, vitest, the UI build
 just e2e      # Playwright against the real binary; its WebKit part runs only on Linux, so on GitHub
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
-just gen      # rewrites docs/openapi.json, docs/api-examples.json and ui/src/api/schema.gen.ts
+just gen      # rewrites docs/openapi.json, docs/api-examples.json, the block in settings.md and ui/src/api/schema.gen.ts
 just speed    # the speed budgets, on a release binary
 just site     # from M6. The product site: fresh pictures, then photograph and scan it
 just program  # the program to download, for this kind of machine, into target/programs/
@@ -29,9 +29,9 @@ no service to start.
 | Path | What |
 |---|---|
 | `crates/moot-api` | the operation table, its types, event types, the OpenAPI document; no I/O |
-| `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp` |
+| `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp`, `settings` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
-| `crates/moot` | the binary: `serve`, `setup-link`, `sign-in-link`, the CLI made from the table; `init`, `start`, `stop`, `status`, `logs` (from M3-07), `watch` (from M5), `backup` (from M6) |
+| `crates/moot` | the binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table; `init`, `start`, `stop`, `status`, `logs` (from M3-07), `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
 | `deploy/` | Dockerfile; `moot.service` for systemd, the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
@@ -56,6 +56,12 @@ no service to start.
   [contract](docs/design/contract.md#the-texts), and the test `every_text_has_the_form` holds them.
 - **Events out.** An operation that changes data other people see writes its events in the same transaction.
   Nothing learns about a change any other way.
+- **A setting is a row** in `moot-server/src/settings.rs`: the option, the variable, the line in `config.toml`, the help and the page come from it
+  ([ADR 0010](docs/adr/0010-settings.md)). No other code reads a `MOOT_` variable. What somebody with the stolen session of an admin must not
+  change is a setting; everything else is an operation.
+- **A line of the log is a row** in `moot-server/src/log/table.rs`: its level, its sentence and its fields ([ADR 0009](docs/adr/0009-log.md)). No
+  text that somebody typed fits in a field: no message, name, handle, path of a request or sentence of an error, only ids and words of ours. A
+  new row gets a line in [log.md](docs/design/log.md) that says what to do about it. A command speaks to a person with `log::tell`.
 - **Only `store` has SQL.** User input reaches SQL only as bound parameters.
 - **Never crash.** No `unwrap`, `expect` or `panic!` outside tests; `unsafe` is forbidden. Request
   bodies, files, links, tokens and message text are hostile.
@@ -67,14 +73,14 @@ no service to start.
 - **The web app is thin.** It reads the cache and calls operations. Components come from
   `components/ui/`; colours, type and spacing come from tokens. A missing piece goes into
   `components/ui/`, not into a feature.
-- **Generated files are never edited by hand:** `docs/openapi.json`, `docs/api-examples.json`, `schema.gen.ts`. Run `just gen`. `docs/openapi-released.json` is
+- **Generated files are never edited by hand:** `docs/openapi.json`, `docs/api-examples.json`, the block in `docs/design/settings.md`, `schema.gen.ts`. Run `just gen`. `docs/openapi-released.json` is
   that of the last release: only the release script writes it.
 - **What is in the document stays.** [What stays](docs/design/contract.md#what-stays) says what may change, and a test compares with the last
   release. Before 1.0.0 a change that it finds goes into the changelog, under "Changed for programs", by name.
 - **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.
 - **Times are UTC, Unix milliseconds. Ids are integers.**
 - **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001,
-  0002, 0004, 0005 and 0006.
+  0002, 0004, 0005, 0006, 0009 and 0010.
   Rust versions live in the workspace manifest, web ones in the one `package.json`.
 - **Not on the list, not in the product.** [docs/vision.md](docs/vision.md) says what moot does not
   build. Do not add it; write an issue.

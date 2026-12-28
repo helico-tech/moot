@@ -1,7 +1,7 @@
 //! Where the browsers of the people in a workspace get their pushes, and the key that signs those.
 
 use moot_api::{ApiError, ErrorCode, Time};
-use rusqlite::{Row, Transaction, params};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
 
@@ -20,6 +20,32 @@ pub struct Subscription {
     pub auth: String,
 }
 
+impl Subscription {
+    /// Visit each browser with pushes on, until the caller has seen enough.
+    pub(crate) fn active(tx: &Transaction, mut visit: impl FnMut(&str) -> bool) -> Result<()> {
+        let mut all = tx.prepare_cached("SELECT endpoint FROM push_subscriptions WHERE off = 0")?;
+        let rows = all.query_map([], |row| Ok(visit(row.get_ref(0)?.as_str()?)))?;
+        for more in rows {
+            if !more? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// `None` for a service that has no browser here. Stop as soon as one did not fail.
+    pub(crate) fn all_failed(tx: &Transaction, failed: impl Fn(&str) -> Option<bool>) -> Result<Option<bool>> {
+        let mut found = None;
+        Self::active(tx, |endpoint| {
+            if let Some(one) = failed(endpoint) {
+                found = Some(one);
+            }
+            found != Some(false)
+        })?;
+        Ok(found)
+    }
+}
+
 /// The private key of the workspace. `None`: it is made at the next start.
 pub fn push_key(tx: &Transaction) -> Result<Option<Vec<u8>>> {
     Ok(tx.query_row("SELECT push_key FROM workspace", [], |r| r.get(0))?)
@@ -31,7 +57,8 @@ pub fn set_push_key(tx: &Transaction, key: &[u8]) -> Result<()> {
 }
 
 /// One that is known already goes to whoever has it now. When somebody has too many, the oldest go.
-pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Result<()> {
+/// Gives how many of their active subscriptions ended for that.
+pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Result<usize> {
     let Subscription { user_id, session_id, endpoint, p256dh, auth } = new;
     // A page says it again at each load, and does not know what was pressed elsewhere. What a browser subscribes to anew has another `auth`.
     let off = "SELECT EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off = 1)";
@@ -46,12 +73,16 @@ pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Resu
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![user_id, session_id, endpoint, p256dh, auth, now.0],
     )?;
-    tx.execute(
+    let mut end = tx.prepare_cached(
         "DELETE FROM push_subscriptions WHERE user_id = ?1 AND id NOT IN (
-           SELECT id FROM push_subscriptions WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)",
-        params![user_id, MOST],
+           SELECT id FROM push_subscriptions WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2) RETURNING off",
     )?;
-    Ok(())
+    let mut rows = end.query(params![user_id, MOST])?;
+    let mut ended = 0;
+    while let Some(row) = rows.next()? {
+        ended += usize::from(!row.get::<_, bool>(0)?);
+    }
+    Ok(ended)
 }
 
 /// Only one of their own.
@@ -62,10 +93,10 @@ pub fn remove_subscription(tx: &Transaction, user_id: i64, endpoint: &str) -> Re
 }
 
 /// Only while it is still of the same session: whoever signed in again since has a new one with the same endpoint.
-pub fn end_subscription(tx: &Transaction, old: &Subscription) -> Result<()> {
-    let sql = "DELETE FROM push_subscriptions WHERE endpoint = ?1 AND session_id = ?2";
-    tx.execute(sql, params![old.endpoint, old.session_id])?;
-    Ok(())
+pub fn end_subscription(tx: &Transaction, old: &Subscription) -> Result<bool> {
+    let sql = "DELETE FROM push_subscriptions WHERE endpoint = ?1 AND session_id = ?2 RETURNING off";
+    let off = tx.query_row(sql, params![old.endpoint, old.session_id], |row| row.get::<_, bool>(0)).optional()?;
+    Ok(off == Some(false))
 }
 
 /// Every one of this person.
@@ -101,10 +132,17 @@ pub fn subscribed_sessions(tx: &Transaction) -> Result<Vec<i64>> {
     Ok(all.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn end_subscriptions(tx: &Transaction, sessions: &[i64]) -> Result<()> {
-    let mut end = tx.prepare_cached("DELETE FROM push_subscriptions WHERE session_id = ?1")?;
+/// The user of each browser that no longer gets pushes.
+pub fn end_subscriptions(tx: &Transaction, sessions: &[i64]) -> Result<Vec<i64>> {
+    let mut end = tx.prepare_cached("DELETE FROM push_subscriptions WHERE session_id = ?1 RETURNING user_id, off")?;
+    let mut ended = Vec::new();
     for session in sessions {
-        end.execute([session])?;
+        let mut rows = end.query([session])?;
+        while let Some(row) = rows.next()? {
+            if !row.get::<_, bool>(1)? {
+                ended.push(row.get(0)?);
+            }
+        }
     }
-    Ok(())
+    Ok(ended)
 }

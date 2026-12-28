@@ -19,6 +19,10 @@ rust:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
 
+# That nothing private is in the log of a release build either: section 6 of docs/design/log.md
+private:
+    cargo test --release --locked -p moot --test cli private::
+
 # Generated types are current, tsc, the UI build, Vitest
 web: _npm
     cd {{ui}} && ! grep -rn waitForTimeout e2e/
@@ -40,9 +44,10 @@ speed: _npm _browser
     cargo build --release --locked -p moot
     MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} node scripts/speed.mjs
 
-# Rewrite docs/openapi.json, docs/api-examples.json and schema.gen.ts
+# Rewrite docs/openapi.json, docs/api-examples.json, the block in docs/design/settings.md and schema.gen.ts
 gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
+    UPDATE_SETTINGS=1 cargo test --quiet -p moot-server --lib the_page_is_current
     UPDATE_EXAMPLES=1 cargo test --quiet -p moot --bin moot every_example_works
     cd {{ui}} && npm run gen
 

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
-import { ApiError, call, words } from "@/api/client";
+import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from "react";
+import { ApiError, call } from "@/api/client";
+import { said, sorry } from "@/api/failed";
 import { ACCOUNT } from "@/app/account";
 import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
@@ -8,12 +9,11 @@ import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
-import { toast } from "@/components/ui/toast";
 import { openedFrom } from "@/lib/focus";
 import { addressFrom } from "@/lib/handle";
 import { useStill } from "@/lib/still";
 
-type Wrong = { name?: string; address?: string; other?: string };
+type Wrong = { name?: string; address?: string; other?: ReactNode };
 
 /** The dialog that makes a workspace and goes there, for a server admin. `ref` opens it. */
 export function NewWorkspace({ ref }: { ref: Ref<Ask> }) {
@@ -48,9 +48,9 @@ export function NewWorkspace({ ref }: { ref: Ref<Ask> }) {
       location.assign(`/${made.address}/c/general`); // and it says that it is on its way until that page is there
       return true;
     } catch (error) {
-      if (!still()) { toast(words(error), { kind: "error" }); return false; }
+      if (!still()) { sorry(error); return false; }
       const field = error instanceof ApiError && (error.field === "name" || error.field === "address") ? error.field : "other";
-      setWrong({ [field]: words(error) });
+      setWrong({ [field]: said(error) });
       setSending(false);
       return false;
     }

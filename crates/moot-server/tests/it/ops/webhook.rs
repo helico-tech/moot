@@ -16,6 +16,7 @@ mod create {
         let webhook = json!({
             "id": 1, "kind": "incoming", "name": "Workshop bot", "channel_id": s.general, "user_id": bot, "host": null,
             "created_by": ben.id, "created_at": s.clock().now().0,
+            "arrived_at": null, "failed_at": null, "reason": null, "waiting": 0, "last_hour": 0,
         });
         assert_eq!((&made["webhook"], &made["secret"]), (&webhook, &json!(null)));
         let url = made["post_url"].as_str().unwrap();

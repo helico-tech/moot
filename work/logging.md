@@ -1,6 +1,6 @@
 # A log that one can use, and a look at how moot is
 
-**Historical 0.8.0 plan, recovered from `lane/M5.3-all` at `f0aaf4cd`.** Implementation is integrated on that branch, not main. The original build-status statements and later-milestone assumptions below record when this plan was written. Use [the reconciliation record](reconciliation.md) for branch status and [the storage epic](epics/M5.5-storage.md) for current 0.9.0 scope. The authoritative design page arrives with the 0.8.0 implementation.
+**Historical 0.8.0 plan, recovered from `lane/M5.3-all` at `f0aaf4cd`.** The original build-status statements and later-milestone assumptions below record when this plan was written. Use [the reconciliation record](reconciliation.md) for branch status and [the storage epic](epics/M5.5-storage.md) for current 0.9.0 scope.
 
 27 December 2026, second version, after two readers. This is the plan for logging and observability in 0.8.0, milestone M5.3. It was written on the
 code of 0.7.0 and [the plan for the whole API](full-api.md), and none of it is built yet. [The plan for the settings](config.md) is built before it, and what that changes is

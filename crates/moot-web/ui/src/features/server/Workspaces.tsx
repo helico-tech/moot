@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { call, type Schema, words } from "@/api/client";
-import { ACCOUNT } from "@/app/account";
+import { call, type Schema } from "@/api/client";
+import { sorry, whyNone } from "@/api/failed";
+import { ACCOUNT, SERVER_WARNING } from "@/app/account";
 import { useNewWorkspace } from "@/app/later";
 import { Page } from "@/app/Page";
-import { PEOPLE, useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
+import { useMine, wayBack } from "@/app/ServerShell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
@@ -14,6 +15,7 @@ import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
 import { people } from "@/features/conversation/channels";
+import { ACTIONS, HEALTH, PEOPLE, WORKSPACES } from "@/features/server/pages";
 import { Content } from "@/features/settings/Content";
 import { OF_SERVER } from "@/features/settings/pages";
 import { openedFrom } from "@/lib/focus";
@@ -53,7 +55,7 @@ export default function Workspaces() {
       // The button that was pressed is gone.
       requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById(`workspace-${id}`)?.focus(); });
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
     setRestoring((all) => all.filter((one) => one !== id));
   };
@@ -106,7 +108,7 @@ export default function Workspaces() {
             inline
             icon="warning"
             title="Can’t load the workspaces"
-            text="Check your connection and try again."
+            text={whyNone(error)}
             action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : <ListSkeleton rows={3} className="-mx-2 mt-4" />}
@@ -114,6 +116,8 @@ export default function Workspaces() {
         {phone && (data || error) && (
           <ul className="-mx-2 mt-6">
             <ListRow title={PEOPLE.name} text="Everyone with an account on this server" to={PEOPLE.to} onward lined />
+            <ListRow title={HEALTH.name} text="Disk, activity and the log" wrong={mine.server_wrong ? SERVER_WARNING : undefined} to={HEALTH.to} onward />
+            <ListRow title={ACTIONS.name} text="Changes to this server" to={ACTIONS.to} onward />
             <ListRow title={OF_SERVER.name} text="For the command line or an agent, at the server" to={OF_SERVER.to} onward />
           </ul>
         )}

@@ -1,15 +1,42 @@
 //! One valid input per operation, for a server that has been set up. The tests that go through the whole table use them.
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
+use web_push_native::p256::{SecretKey, elliptic_curve::sec1::ToSec1Point};
 
-use crate::ops::push::Browser;
+/// The keys of a browser, and where its pushes go.
+#[derive(Clone)]
+pub struct Browser {
+    pub secret: SecretKey,
+    pub auth: [u8; 16],
+    pub endpoint: String,
+}
+
+impl Browser {
+    pub fn at(endpoint: &str) -> Self {
+        Self { secret: SecretKey::from_slice(&[7; 32]).unwrap(), auth: [9; 16], endpoint: endpoint.into() }
+    }
+
+    pub fn p256dh(&self) -> String {
+        URL_SAFE_NO_PAD.encode(self.secret.public_key().to_sec1_point(false).as_bytes())
+    }
+
+    /// What `push.keep` takes.
+    pub fn input(&self) -> Value {
+        json!({"endpoint": self.endpoint, "p256dh": self.p256dh(), "auth": URL_SAFE_NO_PAD.encode(self.auth)})
+    }
+}
 
 pub fn sample(id: &str) -> Value {
     match id {
         "server.info"
+        | "server.check"
+        | "server.list_problems"
         | "auth.logout"
         | "auth.list_sessions"
         | "account.show"
+        | "server.list_actions"
+        | "workspace.list_actions"
         | "account.list_tokens"
         | "workspace.list"
         | "client.boot"
@@ -19,6 +46,7 @@ pub fn sample(id: &str) -> Value {
         | "passkey.start"
         | "passkey.list"
         | "push.key" => json!({}),
+        "server.set_log" => json!({"log": "push=debug", "slow": "200ms", "for": "30m"}),
         "event.list" => json!({"since": 0}),
         "setup.start" => json!({
             "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga",
@@ -86,6 +114,7 @@ pub fn sample(id: &str) -> Value {
         "file.show" | "file.download" | "file.delete" => json!({"file_id": 1}),
         // `%PDF-1.7`
         "file.upload" => json!({"name": "plan.pdf", "content": "JVBERi0xLjc="}),
+        "client.report" => json!({"kind": "crash", "page": "/c/:channel", "error": "TypeError", "version": "this"}),
         "presence.set" => json!({"state": "active"}),
         "push.keep" => Browser::at("https://fcm.googleapis.com/fcm/send/test").input(),
         "push.unsubscribe" => json!({"endpoint": "https://fcm.googleapis.com/fcm/send/test"}),

@@ -46,7 +46,7 @@ Not chosen:
 
 ## What follows
 
-- From 0.8.0 on a change to files, streams, timers or outgoing HTTP is made for both homes. CI builds and tests both.
+- From 0.9.0 on a change to files, streams, timers or outgoing HTTP is made for both homes. CI builds and tests both.
 - What Cloudflare cannot do is in one list ([hosting.md](../design/hosting.md#5-cloudflare)), and the deploy page says it too.
 - Data can move from Cloudflare to the binary. The other way is not built.
 - When something shows up that cannot be solved with one code for both homes, stories 02 to 05 of M5.5 stop, this page says why, and

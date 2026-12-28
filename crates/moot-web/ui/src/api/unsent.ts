@@ -1,13 +1,13 @@
 import { notifyManager, type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { base } from "@/lib/address";
 import { keep, kept } from "@/lib/kept";
-import { ApiError, call, type Schema } from "./client";
+import { ApiError, call, numberOf, type Schema } from "./client";
 import { listKey, type Message, type Page, patchLists } from "./messages";
 
 /* My own messages until the server has them: ui.md, section 6, "Sending". The browser keeps them too, so a reload loses none. */
 
 /** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person (Failures.tsx tells them). Without it: the server has it, and there is no list yet to hold it. */
-export type Unsent = Message & { failed?: boolean };
+export type Unsent = Message & { failed?: boolean; /** Of the last try, when the server did something wrong. */ request?: string };
 /** What the browser keeps of one. */
 type Kept = { nonce: string; channel: number; thread?: number; text: string; files?: Schema<"File">[]; at: number };
 
@@ -82,7 +82,7 @@ export function send(qc: QueryClient, me: number, channel: number, text: string,
 
 /** Sends one that failed once more. Its nonce is the same, so it cannot arrive twice. */
 export function sendAgain(qc: QueryClient, nonce: string) {
-  change(qc, (all) => all.map((one) => (one.nonce === nonce ? { ...one, failed: false, created_at: Date.now() } : one)));
+  change(qc, (all) => all.map((one) => (one.nonce === nonce ? { ...one, failed: false, request: undefined, created_at: Date.now() } : one)));
   void work(qc);
 }
 
@@ -135,7 +135,7 @@ async function work(qc: QueryClient) {
     } catch (error) {
       // Without an answer the ones behind it would not get through either.
       const refused = error instanceof ApiError && error.code !== "network";
-      change(qc, (all) => all.map((one) => (one.failed === false && (one.nonce === nonce || !refused) ? { ...one, failed: true } : one)));
+      change(qc, (all) => all.map((one) => (one.failed === false && (one.nonce === nonce || !refused) ? { ...one, failed: true, request: numberOf(error) } : one)));
     } finally {
       clearTimeout(timer);
     }
