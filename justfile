@@ -19,6 +19,13 @@ rust:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
 
+# Disposable Postgres 17 clusters. Put its bin directory on PATH first. No network listener.
+postgres:
+    scripts/test-postgres.sh cargo test --locked -p moot-server --lib -- --ignored store::schema:: store::instance:: store::backend:: store::postgres:: store::uploads::tests::postgres_
+    scripts/test-postgres.sh cargo test --locked -p moot --test postgres -- --ignored
+    scripts/test-postgres.sh cargo test --locked -p moot-server --test it -- --ignored postgres
+    scripts/test-postgres.sh env MOOT_TEST_POSTGRES=1 cargo test --locked -p moot-server --test it -- ops:: access::
+
 # That nothing private is in the log of a release build either: section 6 of docs/design/log.md
 private:
     cargo test --release --locked -p moot --test cli private::

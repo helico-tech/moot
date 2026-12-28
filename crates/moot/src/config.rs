@@ -129,6 +129,30 @@ pub(crate) fn env(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name)
 }
 
+/// None means SQLite. Only the first `serve` may use the request to create the Postgres schemas.
+pub(crate) fn database() -> Result<Option<(moot_server::store::Database, bool)>, String> {
+    let backend = env("MOOT_DATABASE").unwrap_or_else(|| "sqlite".into());
+    let url = env("MOOT_POSTGRES_URL");
+    let init = env("MOOT_POSTGRES_INIT");
+    match backend.to_str() {
+        Some("sqlite") if url.is_none() && init.is_none() => return Ok(None),
+        Some("sqlite") => return Err("MOOT_POSTGRES_URL and MOOT_POSTGRES_INIT are only for Postgres.".into()),
+        Some("postgres") => {}
+        _ => return Err("MOOT_DATABASE takes sqlite or postgres.".into()),
+    }
+    let initialize = match init {
+        None => false,
+        Some(value) if value == "1" => true,
+        Some(_) => return Err("MOOT_POSTGRES_INIT takes 1 on the first start only.".into()),
+    };
+    let url = url.as_ref().and_then(|value| value.to_str()).ok_or("Postgres needs a URL in MOOT_POSTGRES_URL.")?;
+    if url.contains(char::is_whitespace) || url.contains(char::is_control) {
+        return Err("MOOT_POSTGRES_URL cannot contain white space or control characters.".into());
+    }
+    let database = moot_server::store::Database::parse(url).map_err(|why| format!("MOOT_POSTGRES_URL: {why}"))?;
+    Ok(Some((database, initialize)))
+}
+
 /// What may be wrong and does not stop moot: `serve` writes it in its log, and other commands say it.
 pub type Notes = Vec<Own>;
 
@@ -384,6 +408,9 @@ pub fn run(args: &ArgMatches) -> ExitCode {
         Ok(found) => found,
         Err(failure) => return failure.print(false),
     };
+    if let Err(why) = database() {
+        return wrong(why).print(false);
+    }
     if let Err(why) = moot_server::uploads::Uploads::from_env(&env) {
         return wrong(why).print(false);
     }

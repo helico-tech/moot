@@ -70,6 +70,9 @@ mod start {
             assert_eq!(s.nobody().fails("setup.start", wrong).await.code, "invalid");
         }
         assert!(!s.dir().join("workspaces").exists());
+        if s.dir().join("postgres.instance").exists() {
+            assert!(crate::ops::workspace::databases(&s).await.is_empty());
+        }
     }
 }
 
@@ -112,10 +115,6 @@ mod finish {
         });
         let me = json!({"user": user, "notify": "mentions"});
         let there = s.server.at("harbour-bikes");
-        let ask = async |sql: &'static str| {
-            let text = there.store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await;
-            serde_json::from_str::<Value>(&text.unwrap()).unwrap()
-        };
 
         let boot = mia.call("client.boot", nothing()).await;
         let place = json!({
@@ -147,8 +146,16 @@ mod finish {
             ("read.updated", json!({"membership": place})),
         ];
         assert_eq!(told, expected.iter().map(|(kind, data)| (*kind, data)).collect::<Vec<_>>());
-        let to = "SELECT json_group_array(json_array(channel_id, user_id)) FROM events";
-        assert_eq!(ask(to).await, json!([[null, null], [null, null], [null, null], [1, 1], [null, 1]]));
+        let to = there
+            .store
+            .read(|tx| {
+                let mut query = tx.prepare("SELECT channel_id, user_id FROM events ORDER BY seq")?;
+                let rows = query.query_map([], |row| row.try_into())?;
+                Ok(rows.collect::<Result<Vec<(Option<i64>, Option<i64>)>, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(json!(to), json!([[null, null], [null, null], [null, null], [1, 1], [null, 1]]));
         general["me"] = place;
         assert_eq!(boot["channels"], json!([general]));
 
@@ -213,6 +220,6 @@ mod finish {
         let made = "SELECT json_array((SELECT count(*) FROM accounts), (SELECT count(*) FROM workspaces),
                                       (SELECT count(*) FROM passkeys), count(*)) FROM sessions";
         assert_eq!(s.ask_server(made).await, json!([1, 1, 1, 1]));
-        assert_eq!(std::fs::read_dir(s.dir().join("workspaces")).unwrap().count(), 1);
+        assert_eq!(crate::ops::workspace::databases(&s).await, ["1"]);
     }
 }

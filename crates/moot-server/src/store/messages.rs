@@ -1,19 +1,23 @@
 use moot_api::{Message, MessagePage, ThreadState, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
+use rusqlite::{OptionalExtension, types::Type};
 use serde::de::DeserializeOwned;
 
 use super::{
-    Result,
+    Result, Transaction,
+    bind::params,
     channels::can_read,
     files::{self, file_json},
+    row::Row,
 };
 use crate::mentions::Named;
 
 /// What a `Message` is made from, in the order `message_of` reads it.
-const MESSAGE: &str = concat!(
+const MESSAGE: &str =
     "m.id, m.channel_id, m.user_id, m.text, m.thread_id, m.nonce, m.created_at, m.edited_at, m.deleted_at,
-    m.reply_count, m.last_reply_at,
-    iif(m.reply_count = 0, '[]', (SELECT json_group_array(user_id ORDER BY newest DESC) FROM (
+    m.reply_count, m.last_reply_at";
+
+const SQLITE_LISTS: &str = concat!(
+    "iif(m.reply_count = 0, '[]', (SELECT json_group_array(user_id ORDER BY newest DESC) FROM (
       SELECT user_id, max(id) AS newest FROM messages WHERE thread_id = m.id AND deleted_at IS NULL
       GROUP BY user_id ORDER BY newest DESC LIMIT 3))),
     (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id AND reason IN ('user', 'channel')),
@@ -25,6 +29,27 @@ const MESSAGE: &str = concat!(
     file_json!(),
     " ORDER BY f.position) FROM files f WHERE f.message_id = m.id)"
 );
+
+// ARRAY(SELECT ...) gives an empty array, not null, when there are no rows.
+const POSTGRES_LISTS: &str = concat!(
+    "CASE WHEN m.reply_count = 0 THEN '[]' ELSE array_to_json(ARRAY(
+      SELECT user_id FROM messages WHERE thread_id = m.id AND deleted_at IS NULL
+      GROUP BY user_id ORDER BY max(id) DESC LIMIT 3))::text END,
+    array_to_json(ARRAY(SELECT user_id FROM mentions WHERE message_id = m.id AND reason IN ('user', 'channel')
+                        ORDER BY user_id))::text,
+    array_to_json(ARRAY(SELECT user_id FROM mentions WHERE message_id = m.id ORDER BY user_id))::text,
+    array_to_json(ARRAY(
+      SELECT json_build_object('emoji', emoji, 'user_ids', array_agg(user_id ORDER BY created_at))
+      FROM reactions WHERE message_id = m.id GROUP BY emoji ORDER BY min(created_at)))::text,
+    array_to_json(ARRAY(SELECT ",
+    file_json!(postgres),
+    " FROM files f WHERE f.message_id = m.id ORDER BY f.position))::text"
+);
+
+fn message_lists(tx: &Transaction) -> &'static str {
+    if tx.is_postgres() { POSTGRES_LISTS } else { SQLITE_LISTS }
+}
+
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
@@ -66,11 +91,12 @@ pub fn add_message(
     nonce: Option<&str>,
     now: Time,
 ) -> Result<i64> {
-    tx.execute(
-        "INSERT INTO messages (channel_id, user_id, text, thread_id, nonce, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    let id: i64 = tx.query_row(
+        "INSERT INTO messages (channel_id, user_id, text, thread_id, nonce, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
         params![channel_id, user_id, text, thread, nonce, now.0],
+        |r| r.get(0),
     )?;
-    let id = tx.last_insert_rowid();
     if thread.is_some() {
         count_replies(tx, id)?;
     }
@@ -92,14 +118,14 @@ fn count_replies(tx: &Transaction, reply: i64) -> Result<()> {
 pub fn root_of(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>> {
     let sql = format!(
         "SELECT m.id FROM messages m WHERE {SHOWN}
-           AND m.id = (SELECT ifnull(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2)"
+           AND m.id = (SELECT coalesce(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2)"
     );
     Ok(tx.prepare_cached(&sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
 }
 
 /// The same, also when that root or the message no longer shows.
 pub fn thread_with(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>> {
-    let sql = "SELECT ifnull(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2";
+    let sql = "SELECT coalesce(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2";
     Ok(tx.prepare_cached(sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
 }
 
@@ -113,20 +139,28 @@ pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<
 /// in the thread or was named there.
 pub fn set_mentions(tx: &Transaction, id: i64, thread: Option<i64>, named: &Named) -> Result<()> {
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
-    let sql = "INSERT INTO mentions (user_id, channel_id, message_id, reason)
-               WITH named (handle) AS (SELECT value FROM json_each(?2)),
-                 thread (id) AS (SELECT id FROM messages WHERE id = ?4 UNION SELECT id FROM messages WHERE thread_id = ?4),
-                 inside (id) AS (
-                   SELECT user_id FROM messages WHERE id IN thread AND (id = ?4 OR deleted_at IS NULL)
-                   UNION SELECT user_id FROM mentions WHERE message_id IN thread AND reason = 'user')
-               SELECT u.id, m.channel_id, m.id, CASE
-                 WHEN u.handle IN named THEN 'user' WHEN c.kind = 'dm' THEN 'dm'
-                 WHEN ?3 AND u.kind = 'human' THEN 'channel' ELSE 'thread' END
-               FROM messages m JOIN channels c ON c.id = m.channel_id
-                 JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
-               WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL
-                 AND (u.handle IN named OR c.kind = 'dm' OR (?3 AND u.kind = 'human') OR u.id IN inside)";
-    tx.prepare_cached(sql)?.execute(params![id, serde_json::to_string(&named.handles)?, named.channel, thread])?;
+    let handles = if tx.is_postgres() {
+        "SELECT json_array_elements_text(?2::text::json)"
+    } else {
+        "SELECT value FROM json_each(?2)"
+    };
+    let sql = format!(
+        "INSERT INTO mentions (user_id, channel_id, message_id, reason)
+         WITH named (handle) AS ({handles}),
+           thread (id) AS (SELECT id FROM messages WHERE id = ?4 UNION SELECT id FROM messages WHERE thread_id = ?4),
+           inside (id) AS (
+             SELECT user_id FROM messages WHERE id IN (SELECT id FROM thread) AND (id = ?4 OR deleted_at IS NULL)
+             UNION SELECT user_id FROM mentions WHERE message_id IN (SELECT id FROM thread) AND reason = 'user')
+         SELECT u.id, m.channel_id, m.id, CASE
+           WHEN u.handle IN (SELECT handle FROM named) THEN 'user' WHEN c.kind = 'dm' THEN 'dm'
+           WHEN ?3 AND u.kind = 'human' THEN 'channel' ELSE 'thread' END
+         FROM messages m JOIN channels c ON c.id = m.channel_id
+           JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
+         WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL
+           AND (u.handle IN (SELECT handle FROM named) OR c.kind = 'dm' OR (?3 AND u.kind = 'human')
+                OR u.id IN (SELECT id FROM inside))"
+    );
+    tx.prepare_cached(&sql)?.execute(params![id, serde_json::to_string(&named.handles)?, named.channel, thread])?;
     Ok(())
 }
 
@@ -149,7 +183,7 @@ pub fn thread_of(tx: &Transaction, message: &Message) -> Result<Option<ThreadSta
 
 /// The one that somebody sent with this nonce.
 pub fn message_with_nonce(tx: &Transaction, user_id: i64, nonce: &str) -> Result<Option<Message>> {
-    let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.user_id = ?1 AND m.nonce = ?2");
+    let sql = format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.user_id = ?1 AND m.nonce = ?2", message_lists(tx));
     Ok(tx.prepare_cached(&sql)?.query_row(params![user_id, nonce], message_of).optional()?)
 }
 
@@ -167,19 +201,19 @@ pub fn message_count(tx: &Transaction, channel_id: i64) -> Result<u32> {
 
 /// The newest one of a channel, replies and deleted ones too. 0 when there is none.
 pub fn newest_message(tx: &Transaction, channel_id: i64) -> Result<i64> {
-    let sql = "SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = ?1";
+    let sql = "SELECT coalesce(max(id), 0) FROM messages WHERE channel_id = ?1";
     Ok(tx.prepare_cached(sql)?.query_row([channel_id], |r| r.get(0))?)
 }
 
 /// One message as everybody sees it.
 pub fn message(tx: &Transaction, id: i64) -> Result<Message> {
-    let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.id = ?1");
+    let sql = format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.id = ?1", message_lists(tx));
     Ok(tx.prepare_cached(&sql)?.query_row([id], message_of)?)
 }
 
 /// The same, when it still shows and this person can read its channel.
 pub fn message_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<Message>> {
-    let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.id = ?1 AND {SHOWN}");
+    let sql = format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.id = ?1 AND {SHOWN}", message_lists(tx));
     let found = tx.prepare_cached(&sql)?.query_row([id], message_of).optional()?;
     let Some(message) = found else { return Ok(None) };
     Ok(can_read(tx, message.channel_id, user_id)?.then_some(message))
@@ -209,7 +243,7 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
     };
     let from = format!("FROM messages m WHERE {of} AND {SHOWN}");
     let read = |sql: &str, count: u32| -> Result<Vec<Message>> {
-        let mut found = tx.prepare_cached(&format!("SELECT {MESSAGE} {from} {sql} LIMIT ?3"))?;
+        let mut found = tx.prepare_cached(&format!("SELECT {MESSAGE}, {} {from} {sql} LIMIT ?3", message_lists(tx)))?;
         Ok(found.query_map(params![list, place, count], message_of)?.collect::<rusqlite::Result<_>>()?)
     };
     let mut items = read("AND m.id <= ?2 ORDER BY m.id DESC", older)?;
@@ -217,7 +251,7 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
     items.extend(read("AND m.id > ?2 ORDER BY m.id", newer)?);
 
     let there_is = |sql: &str, id: i64| -> Result<bool> {
-        Ok(tx.prepare_cached(&format!("SELECT 1 {from} {sql}"))?.exists([list, id])?)
+        Ok(tx.prepare_cached(&format!("SELECT 1 {from} {sql} LIMIT 1"))?.exists([list, id])?)
     };
     let has_older = match items.first() {
         Some(first) => there_is("AND m.id < ?2", first.id)?,
@@ -233,7 +267,7 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
 #[derive(Debug)]
 pub struct Search {
     /// From `fts_query`.
-    pub words: String,
+    pub words: Vec<(String, bool)>,
     pub channel: Option<i64>,
     pub author: Option<i64>,
     /// Included; `to` is not.
@@ -243,9 +277,8 @@ pub struct Search {
     pub before: i64,
 }
 
-/// What somebody typed, as an FTS5 expression. Nothing in it is FTS5 syntax: each word and each phrase is a string of its own,
-/// and what could end one is taken out. `None` when there is no letter or digit in it.
-pub fn fts_query(typed: &str) -> Option<String> {
+/// Each part and whether its last word is a prefix. Quotes never reach a part.
+pub fn fts_query(typed: &str) -> Option<Vec<(String, bool)>> {
     // FTS5 stops reading at a NUL. A phone types curly quotes.
     let typed: String = typed.chars().filter(|c| c.is_whitespace() || !c.is_control()).collect();
     let typed = typed.replace(['“', '”', '„'], "\"");
@@ -254,29 +287,57 @@ pub fn fts_query(typed: &str) -> Option<String> {
     for (i, piece) in typed.split('"').enumerate() {
         // Between two quotes are the odd ones. A lone quote at the end opens nothing.
         if i % 2 == 1 && i < balanced {
-            parts.push(format!("\"{piece}\""));
+            parts.push((piece.to_owned(), false));
         } else {
-            parts.extend(piece.split_whitespace().map(|word| format!("\"{word}\"*")));
+            parts.extend(piece.split_whitespace().map(|word| (word.to_owned(), true)));
         }
     }
-    parts.retain(|part| part.chars().any(char::is_alphanumeric));
+    parts.retain(|(part, _)| part.chars().any(char::is_alphanumeric));
     parts.truncate(10);
-    (!parts.is_empty()).then(|| parts.join(" "))
+    (!parts.is_empty()).then_some(parts)
+}
+
+fn sqlite_query(parts: &[(String, bool)]) -> String {
+    parts
+        .iter()
+        .map(|(part, prefix)| format!("\"{part}\"{}", if *prefix { "*" } else { "" }))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The messages with these words in the channels that this person can read (the rule of `readable`), the newest first.
 pub fn search(tx: &Transaction, user_id: i64, search: &Search, most: u32) -> Result<Vec<Message>> {
+    let Search { words, channel, author, from, to, before } = search;
+    if tx.is_postgres() {
+        // Bound parts are literal text, never tsquery operators or LIKE patterns. A space on each side
+        // matches whole words. Drop the trailing space for a prefix, but never for a quoted phrase.
+        let sql = format!(
+            "WITH parts AS MATERIALIZED (
+               SELECT ' ' || moot_words(part->>0) || CASE WHEN (part->>1)::boolean THEN '' ELSE ' ' END AS needle
+               FROM json_array_elements(?1::text::json) part)
+             SELECT {MESSAGE}, {POSTGRES_LISTS} FROM messages m JOIN channels c ON c.id = m.channel_id
+             WHERE m.id < ?2 AND m.deleted_at IS NULL
+               AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM members p WHERE p.channel_id = c.id AND p.user_id = ?3))
+               AND (?4::bigint IS NULL OR c.id = ?4) AND (?5::bigint IS NULL OR m.user_id = ?5)
+               AND (?6::bigint IS NULL OR m.created_at >= ?6) AND (?7::bigint IS NULL OR m.created_at < ?7)
+               AND NOT EXISTS (SELECT 1 FROM parts WHERE strpos(m.search_text, needle) = 0)
+             ORDER BY m.id DESC LIMIT ?8"
+        );
+        let parts = serde_json::to_string(words)?;
+        let values = params![parts, before, user_id, channel, author, from.map(|at| at.0), to.map(|at| at.0), most];
+        return Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<rusqlite::Result<_>>()?);
+    }
     // The index gives the messages in this order, so that only one page of them is read. In the order of `m.id` SQLite would read
     // and sort all; and with a plain JOIN it may begin at the channel, and look up each of its messages in the index.
     let sql = format!(
-        "SELECT {MESSAGE} FROM messages_fts CROSS JOIN messages m ON m.id = messages_fts.rowid CROSS JOIN channels c ON c.id = m.channel_id
+        "SELECT {MESSAGE}, {SQLITE_LISTS} FROM messages_fts CROSS JOIN messages m ON m.id = messages_fts.rowid CROSS JOIN channels c ON c.id = m.channel_id
          WHERE messages_fts MATCH ?1 AND messages_fts.rowid < ?2 AND m.deleted_at IS NULL
            AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM members p WHERE p.channel_id = c.id AND p.user_id = ?3))
            AND (?4 IS NULL OR c.id = ?4) AND (?5 IS NULL OR m.user_id = ?5)
            AND (?6 IS NULL OR m.created_at >= ?6) AND (?7 IS NULL OR m.created_at < ?7)
          ORDER BY messages_fts.rowid DESC LIMIT ?8"
     );
-    let Search { words, channel, author, from, to, before } = search;
+    let words = sqlite_query(words);
     let values = params![words, before, user_id, channel, author, from.map(|at| at.0), to.map(|at| at.0), most];
     Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<rusqlite::Result<_>>()?)
 }
@@ -304,7 +365,7 @@ mod tests {
             ("- 5 🎉 é 会", r#""5"* "é"* "会"*"#),
             ("1 2 3 4 5 6 7 8 9 10 11", r#""1"* "2"* "3"* "4"* "5"* "6"* "7"* "8"* "9"* "10"*"#),
         ] {
-            assert_eq!(fts_query(typed).as_deref(), Some(query), "{typed}");
+            assert_eq!(super::sqlite_query(&fts_query(typed).unwrap()), query, "{typed}");
         }
         for typed in ["", " ", "\"", "\"\"", "*", "\" - \"", "🎉", "\0", "()"] {
             assert_eq!(fts_query(typed), None, "{typed}");

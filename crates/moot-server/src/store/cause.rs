@@ -47,6 +47,11 @@ impl From<&E> for Cause {
             E::IntegralValueOutOfRange(at, _) => {
                 Own::says("column {} has a number that is too large", &[(*at).into()]).into()
             }
+            E::ToSqlConversionFailure(reason)
+                if let Some(pg) = reason.downcast_ref::<super::transaction::PostgresFailure>() =>
+            {
+                pg.0.into()
+            }
             E::QueryReturnedNoRows => "no row".into(),
             _ => "another error of SQLite".into(),
         }

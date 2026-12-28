@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use moot_api::{ApiError, ErrorCode, MyWorkspace, ServerWorkspace, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 
 use super::accounts::SESSION;
-use super::{Actor, Out, Result, Uid, look_into, version};
+use super::{Actor, Out, Result, Transaction, Uid, bind::params, look_into, row::Row, version};
 
 /// How long a deleted workspace can be restored, in milliseconds.
 const KEPT: i64 = 14 * 86_400_000;
@@ -48,15 +48,16 @@ pub fn workspaces_in(file: &Path) -> Result<Option<Vec<Place>>> {
         _ => PLACES,
     };
     let mut all = conn.prepare(places)?;
-    Ok(Some(all.query_map([], place)?.collect::<rusqlite::Result<_>>()?))
+    Ok(Some(all.query_map([], |r| place(&Row::Sqlite(r)))?.collect::<rusqlite::Result<_>>()?))
 }
 
-/// Those that are whole, with how many people are in each, and those that were deleted and are not gone. The first two parameters say when
-/// one is gone: `max` is null when one of its values is.
+/// Those that are whole, with how many people are in each, and those that were deleted and are not gone.
+/// A deleted workspace goes after `?1` milliseconds, but not before `?2`. An open one has no such time.
 const WORKSPACES: &str = "SELECT w.id, w.address, w.name, w.created_at,
         (SELECT count(*) FROM memberships WHERE workspace_id = w.id),
-        w.deleted_at, max(w.deleted_at + ?1, ?2), (SELECT handle FROM accounts WHERE id = w.deleted_by)
-    FROM workspaces w WHERE w.ready = 1";
+        w.deleted_at, CASE WHEN w.deleted_at + ?1 < ?2 THEN ?2 ELSE w.deleted_at + ?1 END,
+        (SELECT handle FROM accounts WHERE id = w.deleted_by)
+    FROM workspaces w WHERE w.ready";
 
 fn server_workspace(r: &Row) -> rusqlite::Result<ServerWorkspace> {
     let time = |at: usize| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(at)?.map(Time));
@@ -149,12 +150,22 @@ pub fn add_workspace(
         };
         return Err(ApiError::new(ErrorCode::Conflict, text).at("address").into());
     }
-    tx.execute(
+    let sql = if tx.is_postgres() {
+        "WITH next_id AS (
+           UPDATE workspace_ids SET last_id = greatest(last_id, ?1) + 1 WHERE singleton = 1 RETURNING last_id
+         )
+         INSERT INTO workspaces (id, address, name, created_at, making_by, making_token)
+         SELECT last_id, ?2, ?3, ?4, ?5, ?6 FROM next_id RETURNING id"
+    } else {
         "INSERT INTO workspaces (id, address, name, created_at, making_by, making_token) VALUES (
-           1 + max(?1, ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'workspaces'), 0)), ?2, ?3, ?4, ?5, ?6)",
+           1 + max(?1, ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'workspaces'), 0)), ?2, ?3, ?4, ?5, ?6)
+         RETURNING id"
+    };
+    Ok(tx.query_row(
+        sql,
         params![above, address, name, now.0, actor.map(|a| a.by), actor.and_then(|a| a.token)],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 /// It is whole: from here on it is there.
@@ -169,13 +180,13 @@ pub fn make_ready(tx: &Transaction, out: &mut Out, id: i64) -> Result<()> {
             Actor { op: "workspace.create", by, token, asked_by: None, server: true, noting: moot_api::Noting::Always };
         out.note(actor.on("workspace", id));
     }
-    tx.execute("UPDATE workspaces SET ready = 1, making_by = NULL, making_token = NULL WHERE id = ?1", [id])?;
+    tx.execute("UPDATE workspaces SET ready = TRUE, making_by = NULL, making_token = NULL WHERE id = ?1", [id])?;
     Ok(())
 }
 
 /// Lets go of the address of one that was never ready. Says whether it did.
 pub fn remove_unready(tx: &Transaction, id: i64) -> Result<bool> {
-    Ok(tx.execute("DELETE FROM workspaces WHERE id = ?1 AND ready = 0", [id])? > 0)
+    Ok(tx.execute("DELETE FROM workspaces WHERE id = ?1 AND NOT ready", [id])? > 0)
 }
 
 pub fn call_workspace(tx: &Transaction, id: i64, name: &str) -> Result<()> {
@@ -184,7 +195,7 @@ pub fn call_workspace(tx: &Transaction, id: i64, name: &str) -> Result<()> {
 }
 
 pub fn add_membership(tx: &Transaction, account_id: i64, workspace_id: i64) -> Result<()> {
-    let sql = "INSERT OR IGNORE INTO memberships (account_id, workspace_id) VALUES (?1, ?2)";
+    let sql = "INSERT INTO memberships (account_id, workspace_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING";
     tx.execute(sql, [account_id, workspace_id])?;
     Ok(())
 }
@@ -192,7 +203,8 @@ pub fn add_membership(tx: &Transaction, account_id: i64, workspace_id: i64) -> R
 /// The same for whom the workspace knows, or the other way round. Nothing for an account that is not there.
 pub fn set_membership(tx: &Transaction, uid: &Uid, workspace_id: i64, is_in: bool) -> Result<()> {
     let sql = if is_in {
-        "INSERT OR IGNORE INTO memberships (account_id, workspace_id) SELECT id, ?2 FROM accounts WHERE uid = ?1"
+        "INSERT INTO memberships (account_id, workspace_id) SELECT id, ?2 FROM accounts WHERE uid = ?1
+         ON CONFLICT DO NOTHING"
     } else {
         "DELETE FROM memberships WHERE account_id = (SELECT id FROM accounts WHERE uid = ?1) AND workspace_id = ?2"
     };

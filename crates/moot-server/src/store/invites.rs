@@ -1,7 +1,7 @@
 use moot_api::{ApiError, ErrorCode, Invite, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 
-use super::Result;
+use super::{Result, Transaction, bind::params, row::Row};
 
 /// What an `Invite` is made from, in the order `invite_of` reads it.
 const INVITE: &str = "id, created_by, created_at, expires_at, max_uses, uses";
@@ -37,13 +37,17 @@ pub fn add_invite(
 
 /// The invites that still work, newest first: those of one person, or of everyone.
 pub fn open_invites(tx: &Transaction, of: Option<i64>, now: Time) -> Result<Vec<Invite>> {
-    let sql = format!("SELECT {INVITE} FROM invites WHERE {OPEN} AND (?2 IS NULL OR created_by = ?2) ORDER BY id DESC");
+    let sql = format!(
+        "SELECT {INVITE} FROM invites WHERE {OPEN} AND (CAST(?2 AS BIGINT) IS NULL OR created_by = ?2) ORDER BY id DESC"
+    );
     Ok(tx.prepare_cached(&sql)?.query_map(params![now.0, of], invite_of)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// One invite. `None`: it lets nobody in any more. With `of`, only one that this person made: any other does not exist for them.
 pub fn invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<Option<Invite>> {
-    let sql = format!("SELECT {INVITE}, {OPEN} FROM invites WHERE id = ?2 AND (?3 IS NULL OR created_by = ?3)");
+    let sql = format!(
+        "SELECT {INVITE}, {OPEN} FROM invites WHERE id = ?2 AND (CAST(?3 AS BIGINT) IS NULL OR created_by = ?3)"
+    );
     let found = tx.prepare_cached(&sql)?.query_row(params![now.0, id, of], |r| Ok((invite_of(r)?, r.get(6)?)));
     let found: Option<(Invite, bool)> = found.optional()?;
     let (invite, open) = found.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That invite doesn’t exist."))?;
@@ -101,6 +105,6 @@ const ENDED: i64 = 30 * 86_400_000;
 
 /// One that was used up counts from the day on which it would have expired: when the last one joined is not written down.
 pub(super) fn remove_old_invites(tx: &Transaction, now: Time) -> Result<()> {
-    tx.execute("DELETE FROM invites WHERE ifnull(revoked_at, expires_at) <= ?1", [now.0 - ENDED])?;
+    tx.execute("DELETE FROM invites WHERE coalesce(revoked_at, expires_at) <= ?1", [now.0 - ENDED])?;
     Ok(())
 }

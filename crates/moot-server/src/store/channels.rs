@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Level, Member, Membership, Time, Workspace};
-use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
+use rusqlite::{OptionalExtension, types::Type};
 
-use super::{Result, id_in};
+use super::{Result, Transaction, bind::params, id_in, row::Row};
 
 /// `None` until it is set up.
 pub fn workspace_name(tx: &Transaction) -> Result<Option<String>> {
@@ -26,7 +26,8 @@ pub fn workspace(tx: &Transaction) -> Result<Workspace> {
 /// Writes down which workspace of the server this is, for its answers and the addresses of its files. Says whether that is new: then the
 /// events that are there have something else in them, or nothing.
 pub fn set_place(tx: &Transaction, id: i64, address: &str) -> Result<bool> {
-    let sql = "UPDATE workspace SET server_id = ?1, address = ?2 WHERE server_id IS NOT ?1 OR address IS NOT ?2";
+    let sql = "UPDATE workspace SET server_id = ?1, address = ?2
+               WHERE server_id IS DISTINCT FROM ?1 OR address IS DISTINCT FROM ?2";
     Ok(tx.execute(sql, params![id, address])? > 0)
 }
 
@@ -56,11 +57,12 @@ pub fn add_channel(
         ChannelKind::Private => "private",
         ChannelKind::Dm => "dm",
     };
-    tx.execute(
-        "INSERT INTO channels (kind, name, topic, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+    Ok(tx.query_row(
+        "INSERT INTO channels (kind, name, topic, created_by, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
         params![kind, name, topic, created_by, now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 /// What a direct message of these people is known by: contract.md, section 6, "Direct messages".
@@ -76,9 +78,8 @@ pub fn dm(tx: &Transaction, key: &str) -> Result<Option<i64>> {
 
 /// A new one, with nobody in it yet.
 pub fn add_dm(tx: &Transaction, key: &str, created_by: i64, now: Time) -> Result<i64> {
-    let sql = "INSERT INTO channels (kind, dm_key, created_by, created_at) VALUES ('dm', ?1, ?2, ?3)";
-    tx.execute(sql, params![key, created_by, now.0])?;
-    Ok(tx.last_insert_rowid())
+    let sql = "INSERT INTO channels (kind, dm_key, created_by, created_at) VALUES ('dm', ?1, ?2, ?3) RETURNING id";
+    Ok(tx.query_row(sql, params![key, created_by, now.0], |r| r.get(0))?)
 }
 
 /// Whether a channel has this name: an archived one too, and one that is not for whoever asks.
@@ -101,7 +102,7 @@ pub fn archive(tx: &Transaction, channel_id: i64, at: Option<Time>) -> Result<()
 pub fn add_member(tx: &Transaction, channel_id: i64, user_id: i64, now: Time) -> Result<()> {
     tx.execute(
         "INSERT INTO members (channel_id, user_id, joined_at, last_read_id)
-         VALUES (?1, ?2, ?3, (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = ?1))",
+         VALUES (?1, ?2, ?3, (SELECT coalesce(max(id), 0) FROM messages WHERE channel_id = ?1))",
         params![channel_id, user_id, now.0],
     )?;
     Ok(())
@@ -128,7 +129,7 @@ pub fn set_notify(tx: &Transaction, channel_id: i64, user_id: i64, level: Level)
         Level::None => Some("none"),
         Level::Default => None,
     };
-    let sql = "UPDATE members SET notify = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND notify IS NOT ?3";
+    let sql = "UPDATE members SET notify = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND notify IS DISTINCT FROM ?3";
     Ok(tx.execute(sql, params![channel_id, user_id, level])? > 0)
 }
 
@@ -137,7 +138,7 @@ pub fn notified(tx: &Transaction, message_id: i64) -> Result<Vec<i64>> {
     let sql = "SELECT u.id FROM messages m
                  JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
                WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL AND u.kind = 'human'
-                 AND CASE ifnull(p.notify, u.notify) WHEN 'none' THEN FALSE
+                 AND CASE coalesce(p.notify, u.notify) WHEN 'none' THEN FALSE
                    WHEN 'all' THEN m.thread_id IS NULL OR u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id)
                    ELSE u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id) END
                ORDER BY u.id";
@@ -212,18 +213,28 @@ const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at
      WHERE m.channel_id = c.id AND u.deactivated_at IS NULL),
     (SELECT max(id) FROM messages WHERE channel_id = c.id),
     (SELECT created_at FROM messages WHERE channel_id = c.id ORDER BY id DESC LIMIT 1), c.dm_key";
+
 /// What a `Membership` is made from, after its channel: contract.md, section 6, "Unread and mention counts".
-const PLACE: &str = "me.last_read_id, me.notify,
-    (SELECT count(*) FROM (SELECT 1 FROM messages
-       WHERE channel_id = me.channel_id AND id > me.last_read_id AND thread_id IS NULL
-         AND deleted_at IS NULL AND user_id <> me.user_id LIMIT 100)),
-    (SELECT count(*) FROM (SELECT 1 FROM mentions
-       WHERE user_id = me.user_id AND channel_id = me.channel_id AND message_id > me.last_read_id LIMIT 100)),
-    (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = me.channel_id),
-    (SELECT json_group_array(id ORDER BY id) FROM (SELECT DISTINCT m.thread_id AS id
-       FROM mentions n JOIN messages m ON m.id = n.message_id
-       WHERE n.user_id = me.user_id AND n.channel_id = me.channel_id AND n.message_id > me.last_read_id
-         AND m.thread_id IS NOT NULL ORDER BY m.thread_id LIMIT 100))";
+fn place_columns(tx: &Transaction) -> String {
+    let threads = if tx.is_postgres() {
+        "coalesce(json_agg(id ORDER BY id)::text, '[]')"
+    } else {
+        "json_group_array(id ORDER BY id)"
+    };
+    format!(
+        "me.last_read_id, me.notify,
+         (SELECT count(*) FROM (SELECT 1 FROM messages
+            WHERE channel_id = me.channel_id AND id > me.last_read_id AND thread_id IS NULL
+              AND deleted_at IS NULL AND user_id <> me.user_id LIMIT 100) AS unread),
+         (SELECT count(*) FROM (SELECT 1 FROM mentions
+            WHERE user_id = me.user_id AND channel_id = me.channel_id AND message_id > me.last_read_id LIMIT 100) AS mine),
+         (SELECT coalesce(max(id), 0) FROM messages WHERE channel_id = me.channel_id),
+         (SELECT {threads} FROM (SELECT DISTINCT m.thread_id AS id
+            FROM mentions n JOIN messages m ON m.id = n.message_id
+            WHERE n.user_id = me.user_id AND n.channel_id = me.channel_id AND n.message_id > me.last_read_id
+              AND m.thread_id IS NOT NULL ORDER BY m.thread_id LIMIT 100) AS threads)"
+    )
+}
 
 fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
     let kind = match r.get_ref(1)?.as_str()? {
@@ -263,8 +274,9 @@ pub(super) fn public_channel(tx: &Transaction, channel_id: i64) -> Result<Option
 /// The channels that somebody is in, archived ones too, each with their own place in it.
 pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
     let sql = format!(
-        "SELECT {CHANNEL}, {PLACE} FROM members me JOIN channels c ON c.id = me.channel_id
-         WHERE me.user_id = ?1 ORDER BY c.id"
+        "SELECT {CHANNEL}, {} FROM members me JOIN channels c ON c.id = me.channel_id
+         WHERE me.user_id = ?1 ORDER BY c.id",
+        place_columns(tx)
     );
     Ok(tx.prepare_cached(&sql)?.query_map([user_id], channel_and_place)?.collect::<rusqlite::Result<_>>()?)
 }
@@ -272,26 +284,27 @@ pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
 /// The channels that somebody can read and that have an id above `after`, the first `most` of them: those of `readable`.
 pub fn channels(tx: &Transaction, user_id: i64, archived: bool, after: i64, most: u32) -> Result<Vec<Channel>> {
     let sql = format!(
-        "SELECT {CHANNEL}, {PLACE}
+        "SELECT {CHANNEL}, {}
          FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?1
          WHERE (c.kind = 'public' OR me.user_id IS NOT NULL) AND (?2 OR c.archived_at IS NULL) AND c.id > ?3
-         ORDER BY c.id LIMIT ?4"
+         ORDER BY c.id LIMIT ?4",
+        place_columns(tx)
     );
     let mut all = tx.prepare_cached(&sql)?;
-    let all = all.query_map(params![user_id, archived, after, most], channel_and_place)?;
-    Ok(all.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map(params![user_id, archived, after, most], channel_and_place)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// A channel as one person sees it: with their own place, when they are in it.
 pub fn channel_for(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Channel> {
     let sql = format!(
-        "SELECT {CHANNEL}, {PLACE}
-         FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?2 WHERE c.id = ?1"
+        "SELECT {CHANNEL}, {}
+         FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?2 WHERE c.id = ?1",
+        place_columns(tx)
     );
     Ok(tx.prepare_cached(&sql)?.query_row([channel_id, user_id], channel_and_place)?)
 }
 
-/// What `CHANNEL` and `PLACE` make. Without a read mark they are not a member.
+/// What `CHANNEL` and `place_columns` make. Without a read mark they are not a member.
 fn channel_and_place(r: &Row) -> rusqlite::Result<Channel> {
     let channel = channel_of(r)?;
     let is_in = r.get::<_, Option<i64>>(11)?.is_some();
@@ -301,11 +314,11 @@ fn channel_and_place(r: &Row) -> rusqlite::Result<Channel> {
 
 /// Somebody's own place in a channel they are in.
 pub fn membership(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Membership> {
-    let sql = format!("SELECT {PLACE} FROM members me WHERE me.channel_id = ?1 AND me.user_id = ?2");
+    let sql = format!("SELECT {} FROM members me WHERE me.channel_id = ?1 AND me.user_id = ?2", place_columns(tx));
     Ok(tx.prepare_cached(&sql)?.query_row([channel_id, user_id], |r| place_of(channel_id, r, 0))?)
 }
 
-/// `PLACE`, from this column on.
+/// `place_columns`, from this column on.
 fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership> {
     let threads = r.get_ref(at + 5)?.as_str()?;
     let wrong = |e| rusqlite::Error::FromSqlConversionFailure(at + 5, Type::Text, Box::new(e));

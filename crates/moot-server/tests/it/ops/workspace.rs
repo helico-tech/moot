@@ -1,5 +1,28 @@
+/// Workspace databases on disk or in Postgres, independent of the server's list of reservations.
+pub(super) async fn databases(s: &crate::server::TestServer) -> Vec<String> {
+    let mut all: Vec<String> = if s.dir().join("postgres.instance").exists() {
+        let sql = "SELECT substr(nspname::text, length('moot_workspace_') + 1) FROM pg_catalog.pg_namespace
+                   WHERE starts_with(nspname::text, 'moot_workspace_')";
+        s.server
+            .accounts
+            .read(move |tx| {
+                let mut query = tx.prepare(sql)?;
+                let names = query.query_map([], |row| row.get::<_, String>(0))?;
+                Ok(names.collect::<Result<Vec<_>, _>>()?)
+            })
+            .await
+            .unwrap()
+    } else {
+        let entries = std::fs::read_dir(s.dir().join("workspaces")).unwrap();
+        entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect()
+    };
+    all.sort();
+    all
+}
+
 mod list {
-    use moot_server::store::newest_seq;
+    use moot_api::Time;
+    use moot_server::store::{self, newest_seq};
     use serde_json::{Value, json};
 
     use crate::server::{TestServer, nothing};
@@ -19,8 +42,7 @@ mod list {
         dock.owner().call("channel.create", json!({"name": "secret-plans"})).await;
         dock.owner().call("message.send", json!({"channel": "secret-plans", "text": "Nobody knows"})).await;
         // One that is still being made is not there yet.
-        let half = "INSERT INTO workspaces (address, name, created_at) VALUES ('half', 'Half', 0)";
-        s.server.accounts.write(move |tx, _| Ok(tx.execute(half, [])?)).await.unwrap();
+        s.server.accounts.write(|tx, _| store::add_workspace(tx, 0, "half", "Half", Time(0), None)).await.unwrap();
         let root = s.outside("root", true).await;
         // What `gone` leaves in the server's own list, `user.deactivate` takes out.
         let out = "DELETE FROM memberships WHERE account_id = (SELECT id FROM accounts WHERE handle = 'gus')";
@@ -71,16 +93,9 @@ mod create {
 
     use serde_json::{Value, json};
 
+    use super::databases;
     use crate::ops::types;
     use crate::server::{ApiError, TestServer, nothing};
-
-    /// The folders of the workspaces.
-    fn folders(s: &TestServer) -> Vec<String> {
-        let all = fs::read_dir(s.dir().join("workspaces")).unwrap();
-        let mut all: Vec<_> = all.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
-        all.sort();
-        all
-    }
 
     #[tokio::test]
     async fn works() {
@@ -118,9 +133,16 @@ mod create {
         assert!(shown["workspaces"].as_array().unwrap().contains(&mine), "{shown}");
         assert!(olga.call("workspace.list", nothing()).await["items"].as_array().unwrap().contains(&made));
 
-        assert_eq!(folders(&s), ["1", "2"]);
+        assert_eq!(databases(&s).await, ["1", "2"]);
         let mode = |path: &str| fs::metadata(s.dir().join(path)).unwrap().permissions().mode() & 0o777;
-        assert_eq!((mode("workspaces"), mode("workspaces/2"), mode("workspaces/2/moot.db")), (0o700, 0o700, 0o600));
+        if s.dir().join("postgres.instance").exists() {
+            assert_eq!(mode("postgres.instance"), 0o600);
+            let public = "SELECT 1 FROM pg_catalog.pg_namespace, aclexplode(nspacl)
+                          WHERE nspname = 'moot_workspace_2' AND grantee = 0";
+            assert!(!s.server.accounts.read(move |tx| Ok(tx.prepare(public)?.exists([])?)).await.unwrap());
+        } else {
+            assert_eq!((mode("workspaces"), mode("workspaces/2"), mode("workspaces/2/moot.db")), (0o700, 0o700, 0o600));
+        }
 
         // And it is still there after a restart.
         let s = s.restart().await;
@@ -146,7 +168,7 @@ mod create {
                 assert_eq!((e.status, e.message.as_str(), e.field), (status, message, None));
             }
         }
-        assert_eq!(folders(&s), ["1", "2"]);
+        assert_eq!(databases(&s).await, ["1", "2"]);
     }
 
     #[tokio::test]
@@ -183,7 +205,7 @@ mod create {
         for wrong in [json!({"name": "Dock"}), json!({"address": "dock"}), json!({"name": 1, "address": "dock"})] {
             assert_eq!(olga.fails("workspace.create", wrong).await.code, "invalid");
         }
-        assert_eq!(folders(&s), ["1"]);
+        assert_eq!(databases(&s).await, ["1"]);
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM workspaces").await, Value::from(1));
         for name in ["harbour-bikes", &"a".repeat(32), "a1"] {
             olga.call("workspace.create", json!({"name": "Dock", "address": name})).await;
@@ -195,14 +217,27 @@ mod create {
     async fn leaves_nothing_when_it_fails() {
         let s = TestServer::start().await;
         let olga = s.owner();
-        let stuck = "CREATE TRIGGER stuck BEFORE UPDATE ON workspaces BEGIN SELECT raise(ABORT, 'stuck'); END";
+        let (stuck, release) = if s.dir().join("postgres.instance").exists() {
+            // Fail inside schema creation. Once the schema commits, a restart finishes the reservation.
+            (
+                "CREATE FUNCTION stuck() RETURNS event_trigger LANGUAGE plpgsql AS $$
+                     BEGIN RAISE EXCEPTION 'stuck'; END; $$;
+                 CREATE EVENT TRIGGER stuck ON ddl_command_end WHEN TAG IN ('CREATE SCHEMA') EXECUTE FUNCTION stuck()",
+                "DROP EVENT TRIGGER stuck; DROP FUNCTION stuck()",
+            )
+        } else {
+            (
+                "CREATE TRIGGER stuck BEFORE UPDATE ON workspaces BEGIN SELECT raise(ABORT, 'stuck'); END",
+                "DROP TRIGGER stuck",
+            )
+        };
         s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(stuck)?)).await.unwrap();
         let input = json!({"name": "Dock", "address": "dock"});
         let e = olga.fails("workspace.create", input.clone()).await;
         assert_eq!((e.status, e.message.as_str()), (500, "That didn’t work. Try again."));
-        assert_eq!(folders(&s), ["1"]);
+        assert_eq!(databases(&s).await, ["1"]);
         assert_eq!(s.ask_server("SELECT json_group_array(id) FROM workspaces").await, json!([1]));
-        s.server.accounts.write(|tx, _| Ok(tx.execute_batch("DROP TRIGGER stuck")?)).await.unwrap();
+        s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(release)?)).await.unwrap();
         assert_eq!(olga.call("workspace.create", input).await["id"], 3);
     }
 
@@ -220,7 +255,7 @@ mod create {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (409, "conflict", words));
         };
         full(olga.fails("workspace.create", make(11)).await);
-        assert_eq!(folders(&s).len(), 10);
+        assert_eq!(databases(&s).await.len(), 10);
 
         olga.call("workspace.delete", json!({"address": "dock-2"})).await;
         let e = olga.fails("workspace.create", make(2)).await;
@@ -240,7 +275,8 @@ mod create {
 }
 
 mod delete {
-    use moot_api::May;
+    use moot_api::{May, Time};
+    use moot_server::store;
     use serde_json::{Value, json};
 
     use crate::access::NO_WORKSPACE;
@@ -368,9 +404,15 @@ mod delete {
         let input = json!({"address": "zoo"});
         let asked = agent.needs_a_yes("workspace.delete", input.clone()).await;
         let pressed = yes(&olga, &key, &asked).await;
-        let other = "UPDATE workspaces SET address = 'old-zoo' WHERE address = 'zoo';
-                     INSERT INTO workspaces (address, name, created_at, ready) VALUES ('zoo', 'zoo', 0, 1)";
-        s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(other)?)).await.unwrap();
+        s.server
+            .accounts
+            .write(|tx, out| {
+                tx.execute("UPDATE workspaces SET address = 'old-zoo' WHERE address = 'zoo'", [])?;
+                let id = store::add_workspace(tx, 0, "zoo", "zoo", Time(0), None)?;
+                store::make_ready(tx, out, id)
+            })
+            .await
+            .unwrap();
         let e = olga.fails("allow.answer", pressed).await;
         assert_eq!((e.status, e.code.as_str()), (409, "conflict"), "{e:?}");
         assert_eq!(
@@ -468,14 +510,19 @@ mod restore {
         }
     }
 
-    /// Somebody removed its folder by hand, or put back a backup without it.
+    /// Somebody removed its folder or schema by hand, or put back a backup without it.
     #[tokio::test]
     async fn without_its_folder() {
         let s = TestServer::start().await;
         drop(s.workspace("dock").await);
         let (olga, input) = (s.owner(), json!({"address": "dock"}));
         olga.call("workspace.delete", input.clone()).await;
-        std::fs::remove_dir_all(s.dir().join("workspaces/2")).unwrap();
+        if s.dir().join("postgres.instance").exists() {
+            let drop_schema = "DROP SCHEMA moot_workspace_2 CASCADE";
+            s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(drop_schema)?)).await.unwrap();
+        } else {
+            std::fs::remove_dir_all(s.dir().join("workspaces/2")).unwrap();
+        }
         for _ in 0..2 {
             let e = olga.fails("workspace.restore", input.clone()).await;
             assert_eq!(e.code, "conflict");

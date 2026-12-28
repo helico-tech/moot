@@ -234,6 +234,7 @@ pub struct Server {
     /// `<data>/workspaces`. `None`: everything is in memory.
     folder: Option<PathBuf>,
     remote: Option<uploads::Remote>,
+    postgres: Option<Arc<store::Instance>>,
 }
 
 impl Deref for Server {
@@ -264,6 +265,7 @@ impl Server {
             nowhere: Arc::new(nowhere),
             folder,
             remote: None,
+            postgres: None,
         }
     }
 

@@ -842,6 +842,75 @@ fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, Str
 }
 
 #[test]
+fn database_settings_are_private_and_checked_even_with_a_config_file() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("config.toml");
+    fs::write(&file, "max_upload = \"20MB\"\n").unwrap();
+    let args = ["config", "--config", "config.toml"];
+    let postgres = ("MOOT_DATABASE", "postgres");
+    let sqlite = ("MOOT_DATABASE", "sqlite");
+    let url = ("MOOT_POSTGRES_URL", "postgresql://moot:not-a-real-password@db.example.invalid/team");
+    let init = ("MOOT_POSTGRES_INIT", "1");
+    let (code, defaults, warning) = run(home.path(), &args);
+    assert_eq!((code, warning.as_str()), (Some(0), ""));
+    for vars in [&[sqlite][..], &[postgres, url], &[postgres, url, init]] {
+        let (code, mut shown, warning) = run_in(moot(home.path()).args(args), vars);
+        assert_eq!((code, warning.as_str()), (Some(0), ""));
+        for (name, _) in vars {
+            let comment = format!("# {name}, not shown\n");
+            assert!(shown.contains(&comment));
+            shown = shown.replace(&comment, "");
+        }
+        assert_eq!(shown, defaults);
+    }
+    for vars in [
+        &[("MOOT_DATABASE", "")][..],
+        &[("MOOT_DATABASE", "not-a-real-backend")],
+        &[url],
+        &[init],
+        &[sqlite, url],
+        &[sqlite, ("MOOT_POSTGRES_INIT", "")],
+        &[postgres],
+        &[postgres, ("MOOT_POSTGRES_URL", "")],
+        &[postgres, ("MOOT_POSTGRES_URL", "not-a-real-url")],
+        &[postgres, ("MOOT_POSTGRES_URL", "postgresql://moot@db.example.invalid/team\n")],
+        &[postgres, url, ("MOOT_POSTGRES_INIT", "")],
+        &[postgres, url, ("MOOT_POSTGRES_INIT", "0")],
+        &[postgres, url, ("MOOT_POSTGRES_INIT", "not-a-real-flag")],
+    ] {
+        let (code, shown, warning) = run_in(moot(home.path()).args(args), vars);
+        assert_eq!((code, shown.as_str()), (Some(2), ""));
+        assert!(warning.contains("MOOT_") && !warning.contains("not-a-real"));
+    }
+    fs::write(file, format!("postgres_url = \"{}\"\n", url.1)).unwrap();
+    let (code, shown, warning) = run(home.path(), &args);
+    assert_eq!((code, shown.as_str()), (Some(2), ""));
+    assert!(warning.contains("MOOT_POSTGRES_URL") && !warning.contains("not-a-real-password"));
+}
+
+#[test]
+fn a_bad_postgres_url_never_opens_sqlite_or_appears_in_the_log() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    for args in [&["serve", "--addr", "127.0.0.1:0"][..], &["setup-link"], &["sign-in-link", "mia"]] {
+        let out = must_end(
+            moot(home.path())
+                .args(args)
+                .arg("--data")
+                .arg(&data)
+                .env("MOOT_DATABASE", "postgres")
+                .env("MOOT_POSTGRES_URL", "postgresql://moot:not-a-real-password@db.example.invalid/"),
+        );
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        let why = text(out.stderr);
+        assert!(why.contains("MOOT_POSTGRES_URL"));
+        assert!(!why.contains("not-a-real-password") && !why.contains("db.example.invalid"));
+        assert!(!data.join("server.db").exists());
+    }
+}
+
+#[test]
 fn upload_settings_keep_credentials_private_and_refuse_fallback() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
@@ -879,7 +948,13 @@ fn upload_settings_keep_credentials_private_and_refuse_fallback() {
 async fn the_demo_is_in_memory() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
-    let env = [("MOOT_DATA", data.to_str().unwrap()), ("MOOT_LOG_FILE", "real.log")];
+    let env = [
+        ("MOOT_DATA", data.to_str().unwrap()),
+        ("MOOT_LOG_FILE", "real.log"),
+        ("MOOT_DATABASE", "postgres"),
+        ("MOOT_POSTGRES_URL", "not-a-real-url"),
+        ("MOOT_POSTGRES_INIT", "1"),
+    ];
     let mut server = Server::start_ready(home.path(), &["--demo"], &env);
     let url = server.url();
     assert_eq!(server.line(), format!("Open {url} and pick somebody.\n"));
@@ -915,6 +990,7 @@ async fn the_demo_is_in_memory() {
 
     let (status, stdout, log) = server.end("-TERM").await;
     assert_eq!((status.code(), stdout.as_str()), (Some(0), ""), "{log}");
+    assert!(!log.contains("not-a-real-url") && !log.contains("MOOT_POSTGRES"));
     let made: Vec<_> = fs::read_dir(home.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(made, ["log"], "it wrote something");
 }

@@ -1,9 +1,8 @@
 //! Who did what. The write keeps only ids and fixed words. The read supplies today's names and visibility.
 
 use moot_api::{Action, ApiError, ErrorCode, LinkMade, Noting, Time, UserRef};
-use rusqlite::{Transaction, params};
 
-use super::{Out, Result};
+use super::{Out, Result, Transaction, bind::params, row::Row};
 use crate::{log::event, text, time};
 
 /// Supplied by the operation table and the request, also when a person presses Allow.
@@ -82,14 +81,19 @@ impl Change {
     }
 }
 
+// Match each database's partial index on pending commands. SQLite does not match `logged = FALSE` to `logged = 0`.
+fn pending_links(tx: &Transaction) -> &'static str {
+    if tx.is_postgres() { "key = 'command' AND NOT logged" } else { "key = 'command' AND logged = 0" }
+}
+
 /// The command cannot share the server's rotating log. Only the server drains these committed actions.
 pub(crate) async fn log_links(accounts: &std::sync::Arc<super::Store>) -> Result<()> {
     loop {
         let pending = accounts
             .read(|tx| {
-                let mut query = tx.prepare_cached(
-                    "SELECT seq, target_id FROM actions WHERE key = 'command' AND logged = 0 ORDER BY seq LIMIT 100",
-                )?;
+                let sql =
+                    format!("SELECT seq, target_id FROM actions WHERE {} ORDER BY seq LIMIT 100", pending_links(tx));
+                let mut query = tx.prepare_cached(&sql)?;
                 let rows = query.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)))?;
                 Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
             })
@@ -101,7 +105,8 @@ pub(crate) async fn log_links(accounts: &std::sync::Arc<super::Store>) -> Result
         }
         accounts
             .write(move |tx, _| {
-                tx.execute("UPDATE actions SET logged = 1 WHERE key = 'command' AND logged = 0 AND seq <= ?1", [last])?;
+                let sql = format!("UPDATE actions SET logged = TRUE WHERE {} AND seq <= ?1", pending_links(tx));
+                tx.execute(&sql, [last])?;
                 Ok(())
             })
             .await?;
@@ -153,7 +158,7 @@ pub(crate) fn links_made(tx: &Transaction, account: i64, now: Time) -> Result<Ve
         "SELECT a.time, a.by_id, p.name FROM actions a LEFT JOIN accounts p ON p.id = a.by_id
          WHERE a.target_id = ?1 AND a.time >= ?2 AND a.op IN ('account.sign_in_link', 'sign-in-link') ORDER BY a.seq DESC",
     )?;
-    let link = |row: &rusqlite::Row| Ok(LinkMade { at: Time(row.get(0)?), by_id: row.get(1)?, by_name: row.get(2)? });
+    let link = |row: &Row| Ok(LinkMade { at: Time(row.get(0)?), by_id: row.get(1)?, by_name: row.get(2)? });
     Ok(list.query_map([account, oldest(now)], link)?.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -194,10 +199,10 @@ pub(crate) fn actions(
         (
             "accounts",
             "w.name, NULL, NULL",
-            "LEFT JOIN workspaces w ON w.id = a.target_id AND a.\"on\" = 'workspace' AND ?4 IS NULL",
+            "LEFT JOIN workspaces w ON w.id = a.target_id AND a.\"on\" = 'workspace' AND CAST(?4 AS BIGINT) IS NULL",
         )
     };
-    let filter = if by.is_some() { "a.by_id = ?3" } else { "?3 IS NULL" };
+    let filter = if by.is_some() { "a.by_id = ?3" } else { "CAST(?3 AS BIGINT) IS NULL" };
     let mut list = tx.prepare_cached(&format!(
         "SELECT a.seq, a.time, a.op, a.by_id, a.key, a.token_id, a.asked_by, a.\"on\", a.target_id, a.channel_id, a.role,
                 p.name, target.name, t.name, {names}
@@ -210,7 +215,7 @@ pub(crate) fn actions(
     Ok(list.query_map(params![before, most, by, viewer, oldest(now)], read)?.collect::<rusqlite::Result<_>>()?)
 }
 
-fn read(row: &rusqlite::Row) -> rusqlite::Result<Action> {
+fn read(row: &Row) -> rusqlite::Result<Action> {
     let mut action = Action {
         id: row.get(0)?,
         at: Time(row.get(1)?),

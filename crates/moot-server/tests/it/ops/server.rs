@@ -147,7 +147,12 @@ mod list_problems {
         let problem = &page["items"][0];
         assert_eq!(problem["event"], "http.failed");
         assert_eq!(problem["level"], "error");
-        assert!(problem["line"].as_str().unwrap().contains("no such column"));
+        let line = problem["line"].as_str().unwrap();
+        assert!(line.contains("no such column"), "{line}");
+        if s.dir().join("postgres.instance").exists() {
+            assert!(line.contains(r#"cause="Postgres: no such column""#) && line.contains("op=message.list"), "{line}");
+            assert!(!line.contains("SQLite") && !line.contains("SELECT"), "{line}");
+        }
         assert!(problem["requests"].as_array().unwrap().contains(&json!(number)));
         assert!(problem["first_at"].as_i64().unwrap() <= problem["last_at"].as_i64().unwrap());
     }

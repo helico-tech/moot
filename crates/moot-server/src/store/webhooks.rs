@@ -1,9 +1,9 @@
 use moot_api::{ApiError, Channel, ErrorCode, Time, User, UserRef, Webhook, WebhookKind, Workspace};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 use serde_json::Value;
 
 use super::events::frame_text;
-use super::{Error, Out, Result, Uid, newest_seq, user, workspace};
+use super::{Error, Out, Result, Transaction, Uid, bind::params, newest_seq, row::Row, user, workspace};
 
 /// What the two kinds have that the other has not.
 pub enum Way<'a> {
@@ -13,19 +13,21 @@ pub enum Way<'a> {
 
 /// An outgoing one starts behind the newest event.
 pub fn add_webhook(tx: &Transaction, name: &str, way: Way, created_by: i64, now: Time) -> Result<Webhook> {
-    match way {
-        Way::Incoming { channel_id, user_id, hash } => tx.execute(
+    let id: i64 = match way {
+        Way::Incoming { channel_id, user_id, hash } => tx.query_row(
             "INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
-             VALUES ('incoming', ?1, ?2, ?3, ?4, ?5, ?6)",
+             VALUES ('incoming', ?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
             params![name, channel_id, user_id, hash, created_by, now.0],
+            |r| r.get(0),
         )?,
-        Way::Outgoing { url, secret } => tx.execute(
+        Way::Outgoing { url, secret } => tx.query_row(
             "INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
-             VALUES ('outgoing', ?1, ?2, ?3, ?4, ?5, ?6)",
+             VALUES ('outgoing', ?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
             params![name, url, secret, newest_seq(tx)?, created_by, now.0],
+            |r| r.get(0),
         )?,
     };
-    webhook(tx, tx.last_insert_rowid())
+    webhook(tx, id)
 }
 
 /// What a `Webhook` is made from, in the order `webhook_of` reads it.
@@ -158,7 +160,7 @@ pub fn next_for(tx: &Transaction, id: i64, seen: i64) -> Result<Due> {
         return Ok(Due::Gone);
     };
     let newest = newest_seq(tx)?;
-    let before: i64 = tx.query_row("SELECT ifnull(min(seq), 1) - 1 FROM events", [], |r| r.get(0))?;
+    let before: i64 = tx.query_row("SELECT coalesce(min(seq), 1) - 1 FROM events", [], |r| r.get(0))?;
     if cursor > newest || cursor < before {
         // Written down before anything is sent: new events would make a place of later one that counts again.
         return Ok(Due::Reset { seq: before, lost: cursor < before });
@@ -224,12 +226,11 @@ pub(crate) struct WebhookQueue {
 /// Only ids and counts, never names, addresses or the contents of events.
 pub(crate) fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
     let mut all = tx.prepare_cached("SELECT id, tries > 0, kind = 'outgoing' FROM webhooks ORDER BY id")?;
-    let mut queues = Vec::new();
-    let mut rows = all.query([])?;
-    while let Some(row) = rows.next()? {
-        let id = row.get(0)?;
-        let (waiting, oldest) = if row.get(2)? { backlog(tx, id)? } else { (0, None) };
-        queues.push(WebhookQueue { id, failing: row.get(1)?, waiting: waiting as u64, oldest: oldest.map(Time) });
+    let hooks = all.query_map([], |r| <(i64, bool, bool)>::try_from(r))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut queues = Vec::with_capacity(hooks.len());
+    for (id, failing, outgoing) in hooks {
+        let (waiting, oldest) = if outgoing { backlog(tx, id)? } else { (0, None) };
+        queues.push(WebhookQueue { id, failing, waiting: waiting as u64, oldest: oldest.map(Time) });
     }
     Ok(queues)
 }
@@ -247,7 +248,7 @@ pub fn delivered(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Resul
     let tries = before.query_row([id], |r| r.get(0)).optional()?;
     // The clean-up can have moved past this event while it was on its way. Never take that back.
     let sql = "UPDATE webhooks SET arrived_at = ?2, tries = 0,
-                 missed = CASE WHEN cursor_seq < ?3 THEN 0 ELSE missed END,
+                 missed = CASE WHEN cursor_seq < ?3 THEN FALSE ELSE missed END,
                  cursor_seq = CASE WHEN cursor_seq < ?3 THEN ?3 ELSE cursor_seq END
                WHERE id = ?1";
     tx.prepare_cached(sql)?.execute(params![id, at.0, seq])?;
@@ -256,7 +257,7 @@ pub fn delivered(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Resul
 
 /// The webhook goes on behind this event, and something up to it did not arrive.
 pub fn passed_over(tx: &Transaction, id: i64, seq: i64, reset: bool) -> Result<bool> {
-    let sql = "UPDATE webhooks SET cursor_seq = ?2, missed = 1 WHERE id = ?1 AND (?3 OR cursor_seq < ?2)";
+    let sql = "UPDATE webhooks SET cursor_seq = ?2, missed = TRUE WHERE id = ?1 AND (?3 OR cursor_seq < ?2)";
     Ok(tx.prepare_cached(sql)?.execute(params![id, seq, reset])? != 0)
 }
 

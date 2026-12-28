@@ -41,7 +41,7 @@ fn on_disk(s: &TestServer) -> Vec<String> {
 const HI: &str = "8f/8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4";
 
 async fn rows(s: &TestServer) -> Value {
-    s.ask("SELECT json(count(*)) FROM files").await
+    s.ask("SELECT CAST(count(*) AS TEXT) FROM files").await
 }
 
 /// An upload as it is: `query` stands behind the address.
@@ -185,9 +185,20 @@ async fn private_attachment_on_a_remote_service() {
     private_attachment(Uploads::from_env(&|name| std::env::var_os(name)).unwrap(), true).await;
 }
 
-/// Two file records may share the bytes, but never the right to read them.
 async fn private_attachment(uploads: Uploads, remote: bool) {
     let s = TestServer::with(Options { uploads, ..Default::default() }).await;
+    check_private_attachment(s, remote).await;
+}
+
+#[tokio::test]
+#[ignore = "needs scripts/test-postgres.sh"]
+async fn private_attachment_with_postgres() {
+    let s = TestServer::with(Options { postgres: true, uploads: Uploads::in_memory(), ..Default::default() }).await;
+    check_private_attachment(s, true).await;
+}
+
+/// Two file records may share the bytes, but never the right to read them.
+async fn check_private_attachment(s: TestServer, remote: bool) {
     let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
     let channel = s.private("plans", &[ada.id, ben.id]).await;
     let first = ada.upload("plan.png", "image/png", PNG).await;
@@ -202,7 +213,9 @@ async fn private_attachment(uploads: Uploads, remote: bool) {
     let res = get(&ben, &url, &[]).await;
     assert_eq!(res.status(), 200);
     let tag = header(&res, "etag").to_owned();
-    assert_eq!(tag, s.ask("SELECT json_quote(sha256) FROM files").await.to_string());
+    let digest: String =
+        s.app.store.read(|tx| Ok(tx.query_row("SELECT sha256 FROM files", [], |r| r.get(0))?)).await.unwrap();
+    assert_eq!(tag, format!("\"{digest}\""));
     assert_eq!(res.bytes().await.unwrap(), PNG);
     let cached = [("if-none-match", tag.as_str())];
     assert_eq!(get(&ben, &url, &cached).await.status(), 304);
@@ -214,7 +227,18 @@ async fn private_attachment(uploads: Uploads, remote: bool) {
     let link = gives(&ben, first).await;
     assert_eq!(get(&s.nobody(), &link, &range).await.bytes().await.unwrap(), &PNG[4..10]);
 
-    let keys = async |s: &TestServer| s.ask("SELECT json_group_array(object_key) FROM upload_objects").await;
+    let keys = async |s: &TestServer| {
+        let keys: Vec<String> = s
+            .app
+            .store
+            .read(|tx| {
+                let mut query = tx.prepare("SELECT object_key FROM upload_objects ORDER BY object_key")?;
+                Ok(query.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+            })
+            .await
+            .unwrap();
+        json!(keys)
+    };
     let original = keys(&s).await;
     assert_eq!(original.as_array().unwrap().len(), usize::from(remote));
     let second = cara.upload("copy.png", "image/png", PNG).await;
@@ -950,13 +974,11 @@ async fn a_name_in_the_database_leads_to_no_other_file() {
         // One that is deleted, one that goes with its message, and one that the clean-up finds.
         for _ in 0..3 {
             let (sql, name) = (
-                "INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES (?1, 'x', 'text/plain', 6, ?2, ?3)",
+                "INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES (?1, 'x', 'text/plain', 6, ?2, ?3) RETURNING id",
                 sha256.clone(),
             );
-            let add = s.app.store.write(move |tx, _| {
-                tx.execute(sql, (me, name, now))?;
-                Ok(tx.last_insert_rowid())
-            });
+            let add =
+                s.app.store.write(move |tx, _| Ok(tx.query_row(sql, (me, name, now), |row| row.get::<_, i64>(0))?));
             files.push(add.await.unwrap());
         }
     }
