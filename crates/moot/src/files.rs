@@ -298,8 +298,8 @@ pub async fn download(client: &Client, op: &Op, input: Value, path: Option<&str>
 /// Nobody looks at the name before it is there: `CLAUDE.md` and `GNUmakefile` do something in the folder of a project.
 pub fn say_where(id: &Value) -> Failure {
     let text = format!(
-        "Say where to save it: moot download {id} <path>. Its name was given by somebody else, and in this folder a program \
-         could run a file with that name, or obey it."
+        "Say where to save it, and under which name: moot download {id} <folder>/<name>. Its own name was given by somebody \
+         else, and a program could run a file with that name, or obey it."
     );
     Failure::here(ErrorCode::Invalid, text).at("path")
 }

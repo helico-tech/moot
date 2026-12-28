@@ -74,7 +74,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const nobody = (typed: string) => {
     const wanted = typed.trim(), one = active.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));
     if (!wanted) return `You picked every${bots ? " bot" : "one"}.`;
-    return !one ? `Nobody matches “${wanted}”` : `${one.name} is already ${picked.includes(one.id) ? "picked" : `in #${name}`}.`;
+    return !one ? `${bots ? "No bot" : "Nobody"} matches “${wanted}”` : `${one.name} is already ${picked.includes(one.id) ? "picked" : `in #${name}`}.`;
   };
 
   return everyone ? (

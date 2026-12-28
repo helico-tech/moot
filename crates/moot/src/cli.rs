@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::net::{IpAddr, SocketAddr};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -115,7 +116,10 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
             "file.upload" if input["content"].is_null() => files::upload(&client, input).await?,
             "file.download" => {
                 let path = args.get_one::<String>("path").map(String::as_str);
-                if path.is_none() && input["inline"] != true && !at_a_terminal() {
+                // Whoever sent it gave it its name, and nobody here looks at that before the file is there.
+                let takes_its_name =
+                    path.map_or(input["inline"] != true, |path| path != "-" && Path::new(path).is_dir());
+                if takes_its_name && !at_a_terminal() {
                     return Err(files::say_where(&input["file_id"]));
                 }
                 match files::download(&client, op, input, path).await? {

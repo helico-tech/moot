@@ -661,7 +661,7 @@ mod reactivate {
         let ola = s.person("ola", Role::Owner).await;
         let program = ben.with_token_that(May::Manage).await;
         let cleo_is = json!({"user": "cleo"});
-        assert_eq!(program.asks("user.deactivate", cleo_is.clone()).await["lines"], json!(["@cleo, “cleo”"]));
+        assert_eq!(program.asks("user.deactivate", cleo_is.clone()).await["lines"][0], "@cleo, “cleo”");
         program.call("user.deactivate", cleo_is.clone()).await;
         assert_eq!(program.call("user.reactivate", cleo_is).await["role"], "member");
         assert_eq!(cleo.call("client.boot", nothing()).await["me"]["user"]["role"], "member");

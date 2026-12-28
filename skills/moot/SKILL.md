@@ -90,7 +90,7 @@ moot send website "The drawing." --files plan.pdf --json    # a path on this com
 moot download 12 <folder>/plan.pdf                # saves file 12 there. It never writes over a file that is there
 ```
 
-**Always say where a file goes, with a name of your own,** in a new temporary folder outside the project. Its name was given by somebody else, and a
+**Always say where a file goes, with a name of your own** (`moot` refuses a folder alone), in a new temporary folder outside the project. Its name was given by somebody else, and a
 `CLAUDE.md` or a `GNUmakefile` in the folder where you work can be obeyed or run without anybody opening it.
 
 

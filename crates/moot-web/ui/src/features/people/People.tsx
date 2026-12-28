@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { call, type Schema, words } from "@/api/client";
+import { call, type Schema, warnings, words } from "@/api/client";
 import { CHANNELS, MEMBERS } from "@/api/events";
 import { readAgain } from "@/api/messages";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -39,7 +39,7 @@ type Person = Schema<"User">;
 function List({ channel }: { channel: Schema<"Channel"> }) {
   const boot = useBoot(), { users, workspace, me } = boot, { ask: invite, dialog, waits: inviting } = useInvite({}), { ask: add, dialog: adder, waits: adding } = useAddPeople({ channel, invite });
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
-  const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false), phone = usePhone();
+  const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), [warned, setWarned] = useState<string[]>([]), gone = useRef(false), phone = usePhone();
 
   // Who is there comes first, and who looks is there. While somebody points at a row, or is on one, no other takes its place. A finger says nothing
   // before it presses: there the order stays until the page opens again, and only the dots change.
@@ -67,6 +67,15 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
     qc.setQueryData<typeof data>([...MEMBERS, channel.id], (all) => all && { ...all, items: all.items.filter(({ user_id }) => user_id !== id) });
     readAgain(qc, { queryKey: CHANNELS });
   };
+  const askOut = async (user: Person) => {
+    // A webhook can post with a bot, and then it stops.
+    const lines = user.kind === "bot" ? await warnings("channel.remove_member", { channel: channel.id, user: user.id }) : [];
+    if (channel.kind === "private") lines.unshift("They can come back only when someone adds them.");
+    if (lines.length === 0) return remove(user);
+    setWarned(lines);
+    setAsked(user);
+    setAsks(true);
+  };
   /** The ⋯ of somebody, or the pane once they are out: their row can be gone before the menu or the question has closed. */
   const back = ({ id }: Person) => (gone.current ? null : document.getElementById(`more-${id}`)) ?? box.current?.closest("aside") ?? null;
   const more = (user: Person) => (
@@ -77,17 +86,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
       trigger={<IconButton id={`more-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" className="data-popup-open:bg-accent pointer-fine:opacity-0 pointer-fine:group-hover/person:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:data-popup-open:opacity-100" />}
     >
       {phone && <MenuTitle title={user.name} text={`@${user.handle}`} />}
-      <MenuItem
-        icon="leave"
-        onClick={() => {
-          // There is no way back into a private one.
-          if (channel.kind === "public") return void remove(user).catch((error) => toast(words(error), { kind: "error" }));
-          setAsked(user);
-          setAsks(true);
-        }}
-      >
-        Remove from channel
-      </MenuItem>
+      <MenuItem icon="leave" onClick={() => void askOut(user).catch((error) => toast(words(error), { kind: "error" }))}>Remove from channel</MenuItem>
     </Menu>
   );
   return (
@@ -149,7 +148,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
       {asked && (
         <Ask
           title={`Remove ${asked.name} from #${channel.name}?`}
-          text="They can come back only when someone adds them."
+          text={warned.join(" ")}
           verb="Remove"
           open={asks}
           onClose={() => setAsks(false)}

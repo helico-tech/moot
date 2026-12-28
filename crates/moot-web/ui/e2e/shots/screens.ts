@@ -609,6 +609,7 @@ export const screens: Screen[] = [
       await page.getByRole("menu").waitFor();
     },
   },
+  { id: "conversation/people-remove-bot", path: "/c/deploys/people", reach: async (page) => { await about("Workshop bot", "Remove from channel")(page); await page.getByRole("alertdialog").waitFor(); }, allow: [/400/] },
   {
     id: "conversation/sending",
     path: "/c/general",
@@ -840,7 +841,7 @@ export const screens: Screen[] = [
   { id: "settings/people-menu", path: "/settings/people", reach: about("Tom Becker") },
   { id: "settings/people-make-member", path: "/settings/people", reach: about("Tom Becker", "Make member") },
   { id: "settings/people-make-owner", path: "/settings/people", reach: about("Tom Becker", "Make owner") },
-  { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate") },
+  { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate"), allow: [/400/] }, // what it would do is asked for first
   {
     id: "settings/people-deactivated",
     path: "/settings/people",
@@ -851,6 +852,7 @@ export const screens: Screen[] = [
       await group.getByText("Tom Becker").waitFor();
       await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
     },
+    allow: [/400/],
   },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
@@ -935,7 +937,7 @@ export const screens: Screen[] = [
   { id: "settings/bots", path: "/settings/bots", before: stockBot },
   { id: "settings/bot-menu", path: "/settings/bots", before: stockBot, reach: about("Stock bot") },
   { id: "settings/bot-edit", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Edit") },
-  { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate") },
+  { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate"), allow: [/400/] },
   {
     id: "settings/bots-deactivated",
     path: "/settings/bots",
@@ -947,6 +949,7 @@ export const screens: Screen[] = [
       await group.getByText("Stock bot").waitFor();
       await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
     },
+    allow: [/400/],
   },
   { id: "settings/bots-empty", path: "/settings/bots", server: "empty", before: ownServer },
   {

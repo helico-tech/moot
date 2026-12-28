@@ -170,7 +170,12 @@ pub mod asks {
                 leaving(&channel, &name)
             } else {
                 let is_in = store::member(tx, channel.id, user.id)?.is_some();
-                is_in.then(|| vec![format!("@{}, out of #{name}", user.handle)])
+                let posts = store::webhooks(tx)?
+                    .iter()
+                    .any(|hook| (hook.user_id, hook.channel_id) == (Some(user.id), Some(channel.id)));
+                let stops = posts.then(|| "Its webhook stops until somebody adds the bot again.".into());
+                let line = format!("@{}, out of #{name}", user.handle);
+                is_in.then(|| std::iter::once(line).chain(stops).collect())
             };
             Asked::new(member(&channel, &user, input.sure), lines)
         });

@@ -116,7 +116,7 @@ pub fn details(op: &Op) -> String {
         "event.list" => Some("To follow along, use moot watch."),
         "file.upload" => Some("moot sends the file there itself."),
         "file.download" => Some(
-            "moot never writes over a file that is there. Its name was given by somebody else, so a program has to say where to save it.",
+            "moot never writes over a file that is there. Its name was given by somebody else, so a program has to say where to save it, and under which name.",
         ),
         _ => None,
     };
@@ -142,8 +142,8 @@ pub fn uploads(input: &Map<String, Value>) -> Vec<String> {
     fields(input).filter(|(.., shape)| is_one(shape)).map(|(name, ..)| name.clone()).collect()
 }
 
-fn whole_number(typed: &str) -> Result<Value, &'static str> {
-    typed.parse::<i64>().map(Value::from).map_err(|_| "that is no whole number")
+pub fn whole_number(typed: &str) -> Result<i64, &'static str> {
+    typed.parse().map_err(|_| "that is no whole number")
 }
 
 /// `17` is an id, and anything else is a path. `many`: `17,18` are two of them, as an error of `moot send` writes them.
@@ -177,7 +177,7 @@ pub fn from_schema(op: &str, input: &Map<String, Value>, positional: &[&str]) ->
                 .value_name("yes|no")
                 .hide_possible_values(true)
                 .value_parser(PossibleValuesParser::new(["yes", "no"]).map(|yes| Value::from(yes == "yes"))),
-            (Shape::Int, _) => arg.value_name(kind(name)).value_parser(whole_number),
+            (Shape::Int, _) => arg.value_name(kind(name)).value_parser(|s: &str| whole_number(s).map(Value::from)),
             (Shape::Upload, _) => arg.value_name(kind(name)).value_parser(move |s: &str| upload(s, many)),
             (Shape::Choice(values), _) => arg
                 .value_name(values.join("|"))

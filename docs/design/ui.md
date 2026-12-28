@@ -626,7 +626,7 @@ A few replies stand at the top. There are no day lines: a time from another day 
 
 **People pane** (`channel.list_members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people", and "Add a bot" below it while there is one that is not in it), then two-line rows: avatar with
 presence (from M4), name, and handle with the status behind it; active first (from M4), then by name. While somebody points at a row, or is on one, nobody changes places; on a touch screen not until the page opens again. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
-(`channel.remove_member`, admin or creator; asks for private channels; in `#general` only on a bot, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
+(`channel.remove_member`, admin or creator; asks for private channels, and for the bot that a webhook posts with there; in `#general` only on a bot, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
 read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
 States: loading and failed, both below the filter and the first row, which are there at once; nobody found.
@@ -1073,9 +1073,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Files of a message | Open {photo.png} · More about {frame-plan.pdf} · Download · Delete file · Can’t show this file |
 | Image viewer | Picture before · Next picture · {2} of {4} (its tooltips, and on a phone the count) |
 | File refused (the server) | That file is gone. · Only an admin can do this, or the person who uploaded it. · This is somebody’s picture. Change it in their profile. |
-| Add a bot to #general | Add a bot · Bots · Pick at least one bot. · You picked every bot. |
+| Add a bot to #general | Add a bot · Bots · Pick at least one bot. · No bot matches “{x}” · You picked every bot. |
 | Add people to a private channel | They can then read all {1,240} messages in #{money}. (one: They can then read the one message in #{money}. None: They can then read what is written in #{money}.) |
-| Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. |
+| Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. (the bot of a webhook, also from a public channel; the server) Its webhook stops until somebody adds the bot again. |
 | Leave private channel | Leave #{money}? · You can come back only when someone adds you. (the last one in it: Nobody else is in it. Once you leave, nobody can read it any more.) |
 | Left | You left #{random}. · Undo |
 | Removed | You’re no longer in #{money}. |
@@ -1150,7 +1150,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invites failed | Can’t load the invites · Check your connection and try again. |
 | Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · What you hear about, and on which device · For the command line, a script or an agent · Who is in {Harbour Bikes} · Links that let people in · Accounts for programs · Other tools post here, or get moot’s events · {Harbour Bikes} |
 | People in settings | Invite people · Message · Make owner · Make admin · Make member · With a new role, their Manage tokens can only write. (in the menu, below the roles) · Deactivate · Make {Priya Nair} a member? · They no longer run {Harbour Bikes}. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. · Make {Priya Nair} an owner? · An owner can do everything you can, also change your role or deactivate you. · Deactivated · Whoever comes back is a member. (below it) · Reactivate |
-| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. (below it) Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. (below it) If they are a server admin, they can still get in with a sign-in link. Take that away first, in Server settings, People. (who is no server admin reads: Ask a server admin to take that away first.) |
+| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. (below it) Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. (below it) If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People. (from "Open invite links" on it is the server that says it, as to a program) |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} (in more than one workspace: {Tom} in #{website} · {Harbour Bikes}) |
 | Saved | Saved. |
@@ -1279,6 +1279,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/people` | `#general`, people button (phone: the name) | M1 |
 | `conversation/people-bot` | `#general`, people button, while a bot is not in it | M5 |
 | `conversation/people-menu` | `#website`, people button, ⋯ on a person | M2 |
+| `conversation/people-remove-bot` | `#deploys`, people button, ⋯ on the bot of the webhook, Remove from channel | M5 |
 | `conversation/notify-menu` | the bell in the header | M2 |
 | `conversation/back-count` | `#website`, while Tom's direct message is unread (phone only) | M2 |
 | `conversation/mentioned` | `#website`, at the mention of Mia | M2 |

@@ -34,9 +34,10 @@ test("E5-02 roles @webkit", async ({ server }) => {
   await expect(his.getByRole("menu")).toContainText("With a new role, their Manage tokens can only write.");
   await his.keyboard.press("Escape");
   // He may not run the server, and then he cannot close it for somebody who does.
+  ben.expectErrors(/400/); // what it would do is asked for first
   await pick(his, "Cara Diaz", "Deactivate");
   const out = his.getByRole("alertdialog", { name: "Deactivate Cara Diaz?" });
-  await expect(out).toContainText("If they are a server admin, they can still get in with a sign-in link. Ask a server admin to take that away first.");
+  await expect(out).toContainText("If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People.");
   await out.getByRole("button", { name: "Cancel" }).click();
   await link.click();
   await expect(his.getByRole("textbox", { name: "Name" })).toHaveValue("Test");
@@ -83,10 +84,11 @@ test("E5-03 a deactivated user @webkit", async ({ server, page: stranger, expect
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("People");
   await page.getByRole("option", { name: "People", exact: true }).click();
+  mia.expectErrors(/400/); // what it would do is asked for first
   await pick(page, "Ben Okafor", "Deactivate");
   const ask = page.getByRole("alertdialog", { name: "Deactivate Ben Okafor?" });
   await expect(ask).toContainText("They can’t open Test until you reactivate them.");
-  await expect(ask).toContainText("If they are a server admin, they can still get in with a sign-in link. Take that away first, in Server settings, People.");
+  await expect(ask).toContainText("If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People.");
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
   await pick(page, "Ben Okafor", "Deactivate");

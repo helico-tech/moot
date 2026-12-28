@@ -158,7 +158,7 @@ test("E4-07 a bot gets another name, handle, picture and status, is taken out, a
   await bot("channel.join", { channel: "general" });
   await bot("message.send", { channel: "general", text: "12 crates left" });
   const page = await mia.open("/settings/bots"), his = await ben.open("/c/general"), more = button(page, "More about Stock bot");
-  mia.expectErrors(/409/, /500/);
+  mia.expectErrors(/409/, /500/, /400/); // 400: what a deactivation would do is asked for first
   const edit = page.getByRole("dialog", { name: "Edit Stock bot" }), asks = page.getByRole("alertdialog", { name: "Deactivate Stock bot?" });
 
   await more.click();
@@ -250,6 +250,8 @@ test("a bot goes into #general from the browser, and out of it", async ({ server
   const add = page.getByRole("dialog", { name: "Add a bot" }), bots = add.getByRole("combobox", { name: "Bots" });
   await add.getByRole("button", { name: "Add" }).click();
   await expect(bots).toHaveAccessibleDescription("Pick at least one bot.");
+  await bots.fill("deploystock");
+  await expect(add.page().getByText("No bot matches “deploystock”")).toBeVisible();
   await bots.fill("stock");
   await bots.press("Enter");
   await add.getByRole("button", { name: "Add" }).click();
@@ -262,6 +264,7 @@ test("a bot goes into #general from the browser, and out of it", async ({ server
   await page.keyboard.press("Escape");
 
   // An admin takes it out, and nobody else. A person stays: everyone is in it.
+  mia.expectErrors(/400/); // what that would do is asked for first
   const people = (page: Page) => page.getByRole("complementary", { name: "People in #general" });
   await expect(people(his).getByRole("listitem")).toHaveText([/Invite people/, /./, /./, /Stock bot/]);
   await expect(people(his).getByRole("button", { name: /^More about/ })).toHaveCount(0);
@@ -278,6 +281,22 @@ test("a bot goes into #general from the browser, and out of it", async ({ server
   await his.getByRole("combobox", { name: "Bots" }).press("Enter");
   await his.getByRole("dialog").getByRole("button", { name: "Add" }).click();
   await expect.poll(async () => (await bot("message.send", { channel: "general", text: "11 crates left" })).status).toBe(200);
+
+  // One that a webhook posts with is not taken out before somebody has read that the webhook stops then.
+  const { post_url } = await mia.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
+  const post = async () => (await fetch(post_url!, { method: "POST", body: JSON.stringify({ text: "built" }) })).status;
+  await button(page, "More about CI").click();
+  await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+  const asks = page.getByRole("alertdialog", { name: "Remove CI from #general?" });
+  await expect(asks).toHaveAccessibleDescription("Its webhook stops until somebody adds the bot again.");
+  await asks.getByRole("button", { name: "Cancel" }).click();
+  await expect(button(page, "More about CI")).toBeFocused();
+  expect(await post()).toBe(200);
+  await button(page, "More about CI").click();
+  await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+  await asks.getByRole("button", { name: "Remove" }).click();
+  await expect(button(page, "More about CI")).toHaveCount(0);
+  expect(await post()).toBe(403);
 });
 
 test("a new token shows also when the list of them fails meanwhile", async ({ server }) => {

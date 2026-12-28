@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ApiError, call, type Schema, upload, words } from "@/api/client";
+import { ApiError, call, type Schema, upload, warnings, words } from "@/api/client";
 import { applyEvent, putUser } from "@/api/events";
 import { useBoot } from "@/app/boot";
 import { Avatar } from "@/components/ui/avatar";
@@ -52,8 +52,14 @@ export function Bots() {
   const start = useRef<HTMLButtonElement>(null), makeFor = (bot: User | "new") => () => { setBot(bot); setMakes(true); };
   const buttonOf = (id?: number) => document.getElementById(`new-token-${id}`) ?? start.current, revoked = useRef<number>(undefined);
   const revoke = useRevoke((id) => qc.setQueryData<Has>(key, (has) => has && { ...has, tokens: has.tokens.filter((one) => one.id !== id) }), () => buttonOf(revoked.current));
-  const [busy, setBusy] = useState<number>(), moves = useRef<number>(undefined), put = (user: User) => applyEvent(qc, { type: "user.updated", at: 0, data: { user } });
+  const [busy, setBusy] = useState<number>(), [warned, setWarned] = useState<string[]>([]), moves = useRef<number>(undefined), put = (user: User) => applyEvent(qc, { type: "user.updated", at: 0, data: { user } });
   const takeOut = async ({ id }: User) => { put(await call("user.deactivate", { user: id, sure: true })); moves.current = id; };
+  const askOut = async (bot: User) => {
+    if (busy !== undefined) return;
+    setBusy(bot.id);
+    try { setWarned(await warnings("user.deactivate", { user: bot.id })); setOne(bot); setDoes("out"); } catch (error) { toast(words(error), { kind: "error" }); }
+    setBusy(undefined);
+  };
   const letIn = async ({ id }: User) => {
     if (busy !== undefined) return;
     setBusy(id);
@@ -69,13 +75,13 @@ export function Bots() {
 
   const make = <Button ref={start} variant="primary" icon="plus" onClick={makeFor("new")}>New bot</Button>;
   const card = (bot: User, { tokens, posts }: Has) => {
-    const { id, name, handle } = bot, its = tokens.filter(({ user_id }) => user_id === id), asks = (what: "edit" | "out") => () => { setOne(bot); setDoes(what); };
+    const { id, name, handle } = bot, its = tokens.filter(({ user_id }) => user_id === id), edit = () => { setOne(bot); setDoes("edit"); };
     const menu = (
-      <Menu align="end" trigger={<IconButton id={`bot-${id}`} icon="more" label={`More about ${name}`} size="sm" />}>
+      <Menu align="end" trigger={<IconButton id={`bot-${id}`} icon="more" label={`More about ${name}`} size="sm" loading={busy === id} />}>
         {phone && <MenuTitle title={name} text={`@${handle}`} />}
-        <MenuItem icon="edit" onClick={asks("edit")}>Edit</MenuItem>
+        <MenuItem icon="edit" onClick={edit}>Edit</MenuItem>
         {/* That of a webhook goes with it. */}
-        {!posts.includes(id) && <><MenuLine /><MenuItem icon="ban" danger onClick={asks("out")}>Deactivate</MenuItem></>}
+        {!posts.includes(id) && <><MenuLine /><MenuItem icon="ban" danger onClick={() => void askOut(bot)}>Deactivate</MenuItem></>}
       </Menu>
     );
     let rest: ReactNode = <p className="px-4 py-3 text-muted-foreground">Posts for a webhook, and has no tokens. <Link to={WEBHOOKS.to} aria-label={`See the webhooks, for ${name}`} className="relative rounded-sm text-link underline underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-1 max-sm:before:-inset-y-3">See the webhooks</Link></p>;
@@ -136,7 +142,7 @@ export function Bots() {
           <EditBot bot={bots.find(({ id }) => id === one.id) ?? one} open={does === "edit"} onClose={() => setDoes(undefined)} back={() => openedFrom(moreOf(one.id))} />
           <Ask
             title={`Deactivate ${one.name}?`}
-            text="Its tokens stop working at once, and it can’t post any more. Its messages stay. You can reactivate it here, and then make a new token."
+            text={[...warned, "Its messages stay. You can reactivate it here, and then make a new token."].join(" ")}
             verb="Deactivate"
             open={does === "out"}
             onClose={() => setDoes(undefined)}

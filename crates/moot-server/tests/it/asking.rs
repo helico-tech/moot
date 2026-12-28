@@ -62,7 +62,22 @@ async fn each_says_what_it_hits() {
     assert_eq!(says("channel.archive", channel.clone()).await, ["#website, 3 people"]);
     let out = json!({"channel": "website", "user": "aiko"});
     assert_eq!(says("channel.remove_member", out.clone()).await, ["@aiko, out of #website"]);
-    assert_eq!(says("user.deactivate", json!({"user": "aiko"})).await, ["@aiko, “aiko”"]);
+    let hook = olga.call("webhook.create", json!({"kind": "incoming", "name": "CI", "channel": "website"})).await;
+    s.channel(ChannelKind::Public, "builds", &[olga.id, hook["webhook"]["user_id"].as_i64().unwrap()]).await;
+    let ci = |channel: &str| json!({"channel": channel, "user": "ci"});
+    let stops = "Its webhook stops until somebody adds the bot again.";
+    assert_eq!(says("channel.remove_member", ci("website")).await, ["@ci, out of #website", stops]);
+    assert_eq!(says("channel.remove_member", ci("builds")).await, ["@ci, out of #builds"]); // it does not post there
+    let says_all = [
+        "@aiko, “aiko”",
+        "Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop \
+         until an admin makes new ones.",
+        "If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, \
+         in Server settings, People.",
+    ];
+    assert_eq!(says("user.deactivate", json!({"user": "aiko"})).await, says_all);
+    let says_all = ["@ci, “CI”", "Its tokens stop working at once, and it can’t post any more."];
+    assert_eq!(says("user.deactivate", json!({"user": "ci"})).await, says_all);
 
     let made = tom.call("invite.create", json!({"days": 20, "max_uses": 100})).await["invite"]["id"].clone();
     let invite = json!({"invite_id": made});
@@ -105,6 +120,29 @@ async fn each_says_what_it_hits() {
     ] {
         olga.call(op, input.clone()).await;
         at_once(&olga, op, input).await;
+    }
+}
+
+/// A session is not asked by the server at a row with `passkey`: the web app asks, in words of its own. They are those that a program gets.
+#[tokio::test]
+async fn the_web_app_says_the_same() {
+    let s = TestServer::start().await;
+    s.member("ada").await;
+    s.admin("ben").await;
+    s.host("cara").await;
+    let program = s.owner().with_token_that(May::Manage).await;
+    let of_the_server = s.owner().with_server_token(May::Manage).await;
+    let features = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../moot-web/ui/src/features");
+    for (client, op, input, page) in [
+        (&program, "user.set_role", json!({"user": "ada", "role": "owner"}), "settings/People.tsx"),
+        (&program, "user.set_role", json!({"user": "ben", "role": "member"}), "settings/People.tsx"),
+        (&of_the_server, "account.set_admin", json!({"account": "ada", "server_admin": true}), "server/People.tsx"),
+        (&of_the_server, "account.set_admin", json!({"account": "cara", "server_admin": false}), "server/People.tsx"),
+    ] {
+        let asked = client.needs_a_yes(op, input).await;
+        let [_, says] = &asked["about"]["lines"].as_array().unwrap()[..] else { panic!("{asked}") };
+        let page = std::fs::read_to_string(features.join(page)).unwrap();
+        assert!(page.contains(&format!("\"{}\"", says.as_str().unwrap())), "the page does not say {says}");
     }
 }
 
@@ -227,7 +265,8 @@ async fn nothing_ends_the_quote() {
     all.push(line);
     all.extend(lines(&s, &eve, "file.delete", file).await);
     all.extend(lines(&s, &olga, "channel.archive", json!({"channel": "traps"})).await);
-    all.extend(lines(&s, &olga, "user.deactivate", json!({"user": "eve"})).await);
+    // The others below it are the server's own words.
+    all.extend(lines(&s, &olga, "user.deactivate", json!({"user": "eve"})).await.into_iter().take(1));
     all.extend(lines(&s, &eve, "token.revoke", json!({"token_id": made})).await);
     assert_eq!(all.len(), 6);
     for line in all {

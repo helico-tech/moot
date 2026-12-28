@@ -701,7 +701,8 @@
               "action": "Make somebody a server admin, or take that away",
               "workspace": null,
               "lines": [
-                "@tom, “Tom Becker”: a server admin from now on"
+                "@tom, “Tom Becker”: a server admin from now on",
+                "Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here."
               ],
               "input": {
                 "account": "tom",
@@ -5614,7 +5615,9 @@
               "action": "Take somebody out of the workspace",
               "workspace": "Harbour Bikes",
               "lines": [
-                "@priya, “Priya Nair”"
+                "@priya, “Priya Nair”",
+                "Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones.",
+                "If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People."
               ],
               "input": {
                 "user": 3

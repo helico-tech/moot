@@ -1703,9 +1703,10 @@ async fn watch_since() {
         assert_eq!(texts(&watch.until("@mia five")), ["@mia five"], "{more:?}");
     }
 
-    for wrong in ["-1", "yesterday"] {
-        let (code, _, stderr) = run(home, &["watch", "--since", wrong]);
-        assert_eq!(code, Some(2), "{stderr}");
+    for (wrong, why) in [("-1", "the least is 0"), ("yesterday", "that is no whole number")] {
+        let (code, _, stderr) = run(home, &["watch", &format!("--since={wrong}")]);
+        let says = format!("Invalid value '{wrong}' for '--since <seq>': {why}. moot watch --help shows how.\n");
+        assert_eq!((code, stderr), (Some(2), says));
     }
 }
 
@@ -2126,18 +2127,25 @@ async fn a_file_there_and_back() {
     // A program says where, for what comes into a project with a name of somebody else can be run or obeyed there: `CLAUDE.md`.
     for name in ["CLAUDE.md", "GNUmakefile"] {
         let id = json(&["file", "upload", name, "--content", "aGk="])["file"]["id"].to_string();
-        for args in [&["download", &id][..], &["file", "download", &id]] {
+        for args in [
+            &["download", &id][..],
+            &["file", "download", &id],
+            &["download", &id, "."],
+            &["download", &id, "./"],
+            &["download", &id, "work"],
+            &["download", &id, "work", "--inline"],
+        ] {
             let (code, stdout, stderr) = run(home, args);
             let says = format!(
-                "Say where to save it: moot download {id} <path>. Its name was given by somebody else, and in this folder a \
-                 program could run a file with that name, or obey it.\n"
+                "Say where to save it, and under which name: moot download {id} <folder>/<name>. Its own name was given by \
+                 somebody else, and a program could run a file with that name, or obey it.\n"
             );
             assert_eq!((code, stdout.as_str(), stderr), (Some(2), "", says));
         }
         let (_, _, stderr) = run(home, &["download", &id, "--json"]);
         let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
         assert_eq!((&error["code"], &error["field"]), (&json!("invalid"), &json!("path")));
-        assert!(!home.join(name).exists());
+        assert!(!home.join(name).exists() && !work.join(name).exists());
     }
 
     // Somebody at a terminal gets it here, with its own name. Elsewhere; in a folder; and on stdout.
@@ -2147,7 +2155,8 @@ async fn a_file_there_and_back() {
     let saved = json(&["file", "download", &plan_id, "work/new.pdf"]);
     assert_eq!((&saved["path"], &saved["file"]["id"]), (&json!("work/new.pdf"), &files[0]["id"]));
     assert!(fs::read(work.join("new.pdf")).unwrap() == plan);
-    assert_eq!(ok(&["download", &files[2]["id"].to_string(), "work"]), "work/12\n");
+    let in_work = |id: &str| at_a_terminal(home, &["download", id, "work"], "");
+    assert_eq!(in_work(&files[2]["id"].to_string()), (Some(0), "work/12\n".into()));
     let out = moot(home).args(["download", &plan_id, "-"]).output().unwrap();
     assert!(out.status.success() && out.stdout == plan && out.stderr.is_empty());
     let inline = json(&["download", &notes_id, "--inline"]);
@@ -2158,12 +2167,12 @@ async fn a_file_there_and_back() {
     std::os::unix::fs::symlink(home.join("elsewhere"), home.join("link")).unwrap();
     let there = format!("There is already a plan.pdf here. Say where to save it: moot download {plan_id} <path>\n");
     assert_eq!(at_a_terminal(home, &["download", &plan_id], ""), (Some(5), there));
+    assert_eq!(at_a_terminal(home, &["download", &plan_id, "."], "").0, Some(5));
     for path in ["plan.pdf", "link", "work/plan.pdf"] {
         let (code, _, stderr) = run(home, &["download", &plan_id, path]);
         let says = format!("There is already a {path}, and moot never writes over a file. Say another path.\n");
         assert_eq!((code, stderr), (Some(5), says));
     }
-    assert_eq!(run(home, &["download", &plan_id, "."]).0, Some(5));
     assert_eq!(fs::read_to_string(home.join("plan.pdf")).unwrap(), "mine");
     assert!(!home.join("elsewhere").exists());
     assert_eq!(run(home, &["download", &plan_id, "nowhere/x.pdf"]).0, Some(2));
@@ -2172,8 +2181,7 @@ async fn a_file_there_and_back() {
     fs::write(home.join(".zshrc"), "mine too").unwrap();
     for (name, here) in [("../x", "x"), (".zshrc", "zshrc"), ("..", "file")] {
         let id = json(&["file", "upload", name, "--content", "aGk="])["file"]["id"].to_string();
-        let shown = ok(&["download", &id, "work"]);
-        assert_eq!(shown, format!("work/{here}\n"), "{name}");
+        assert_eq!(in_work(&id), (Some(0), format!("work/{here}\n")), "{name}");
         assert_eq!(fs::read_to_string(work.join(here)).unwrap(), "hi");
     }
     assert!(!home.join("x").exists());
