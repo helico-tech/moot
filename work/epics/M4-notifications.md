@@ -157,15 +157,15 @@ shows on a real phone.
 
 **Done when**
 
-- [ ] The gates `ci`, `e2e`, `design` and `security` of M4 are `pass`, and `work/design-review/M4.md` is written.
+- [x] The gates `ci`, `e2e`, `design` and `security` of M4 are `pass`, and `work/design-review/M4.md` is written.
 - [x] The owner tried it before the release, on an address with HTTPS: an iPhone with moot on the Home Screen, the keyboard, a real push
       for each of two workspaces, pressing it, and signing in with a passkey in the app on the Home Screen. No machine can check this
       (testing, "Not in v1"). Done on 28 December 2026: each step was right ([M4.md](../design-review/M4.md#on-a-real-iphone)).
 - [ ] The same on Android. Not tried on Android yet: there is no phone and no emulator here. The release does not wait for it.
 - [x] README and CHANGELOG say what works now, and that it is not tried on Android yet.
-- [ ] `just release 0.6.0` ends without an error (release 6): tag, GitHub release, image, formula.
-- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.6.0`, the service runs.
-- [ ] `work/progress.json` has M4 as `released`, `v0.6.0`, in Homebrew.
+- [x] `just release 0.6.0` ends without an error (release 6): tag, GitHub release, image, formula.
+- [x] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.6.0`, the service runs.
+- [x] `work/progress.json` has M4 as `released`, `v0.6.0`, in Homebrew.
 
 **Test**
 
