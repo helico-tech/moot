@@ -71,14 +71,14 @@ fails when another appears.
 | Crate | Job | May depend on |
 |---|---|---|
 | `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
-| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider) |
+| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them). | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
-| `moot` | The binary: `serve`, `init`, `start`, `stop`, `status`, `logs`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
+| `moot` | The binary: `serve`, `config`, `init`, `start`, `stop`, `status`, `logs`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both, 0002, 0004 and 0006 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
+ADR 0001 accepts both, 0002, 0004, 0006 and 0010 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
 
 ## Stack
 
@@ -366,7 +366,7 @@ orders found in it. A picture that is asked for with `file.download` comes as a 
 address and a token, made in the browser, in the user's config folder. `moot logout` ends it, and `moot whoami` shows them all. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own
-machine: `serve`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`; and for a moot of one project `init`, `start`, `stop`,
+machine: `serve`, `config`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`; and for a moot of one project `init`, `start`, `stop`,
 `status` and `logs`. In such a folder every command goes to that moot by itself
 ([contract](design/contract.md#in-a-project-folder)).
 
@@ -392,16 +392,20 @@ in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to th
 
 ## Running it
 
-| Setting | Flag, env | In a project folder | Default |
-|---|---|---|---|
-| Address | `--addr`, `MOOT_ADDR` | `MOOT_ADDR` in `.moot/settings`: loopback, with a port of its own | `127.0.0.1:8484` |
-| Data folder | `--data`, `MOOT_DATA` | `.moot/data` | the OS data folder (`~/Library/Application Support/moot`, `~/.local/share/moot`) |
-| Public URL | `--url`, `MOOT_URL` | none | from the request. Needed as soon as others use it: `https://` and a name |
-| Upload limit | `MOOT_MAX_UPLOAD` | the same variable | 50 MB |
-| Login provider | `MOOT_OIDC_ISSUER`, `MOOT_OIDC_CLIENT_ID`, `MOOT_OIDC_CLIENT_SECRET`, `MOOT_OIDC_NAME`: all four or none | the same variables | none |
+One table in `moot-server/src/settings.rs` has each setting once ([ADR 0010](adr/0010-settings.md)). `max_upload` in `config.toml` is
+`--max-upload` and `MOOT_MAX_UPLOAD`, and the first of these counts: option, variable, file, default. Which file, and all the names, are in
+[settings.md](design/settings.md). `moot config` shows what counts and where it came from.
 
-A project folder is one with a `.moot`, made by `moot init`, and all folders below it. `--data` or `MOOT_DATA` comes before it, and
-then nothing in it counts; without a `.moot` there is no config file. `moot serve --demo` runs a made-up team in memory, for
+| Setting | In a project folder | Default |
+|---|---|---|
+| `addr` | loopback, with a port of its own | `127.0.0.1:8484` |
+| `data` | `.moot/data` | the OS data folder (`~/Library/Application Support/moot`, `~/.local/share/moot`) |
+| `url` | none | from the request. Needed as soon as others use it: `https://` and a name |
+| `max_upload` | in its `config.toml` | 50 MB |
+| the login provider, `oidc_…`: all four or none | none | none |
+
+A project folder is one with a `.moot`, made by `moot init`, and all folders below it. It has a `config.toml` of its own, and no variable counts
+there. A typed `--config` or `--data` comes before it, and then nothing in it counts. `moot serve --demo` runs a made-up team in memory, for
 looking at the app and for screenshots. TLS comes from what is in front: Caddy, `tailscale serve` or a Cloudflare
 Tunnel. On the machine itself `http://localhost:8484` is enough. SQLite needs a local disk: never a network share.
 The places where it can run, and their settings, are in [hosting.md](design/hosting.md).

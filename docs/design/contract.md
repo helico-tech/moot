@@ -598,8 +598,8 @@ command" `--server` and `--json`.
 
 `--server <url>` says which workspace or server a command asks, before or after the command: `https://chat.example.com/harbour-bikes`,
 or `https://chat.example.com`. When nobody says it, a [project folder](#in-a-project-folder) decides, and then the last login. A command
-that asks no server has no `--server` and refuses it (exit 2): `serve`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`
-and `logs`.
+that asks no server has no `--server` and refuses it (exit 2): `serve`, `config`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`,
+`status` and `logs`.
 
 | | |
 |---|---|
@@ -642,8 +642,12 @@ An answer without fields prints "Done." on stderr, and with `--json` `{}` on std
 "moot send --help shows how." with the command that was meant.
 
 **Made by hand** are only the commands about a process, a folder or a login on this computer. A test holds the list: `serve`,
-`setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
+`config`, `setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
 None of them has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on the whole tree.
+
+`moot config` prints the settings that count for a server started from this terminal, each with where it came from, in the form of a
+`config.toml`. It starts and writes nothing. When something in the file is wrong it says all of it and exits 2. The file, the names and the order
+are in [settings.md](settings.md).
 
 `moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`, and for a bot `…/settings/bots`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
@@ -688,7 +692,7 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 ```
 .moot/                0700
   .gitignore          *        so git sees nothing of it, this file included
-  settings            0600     MOOT_ADDR=127.0.0.1:20417
+  config.toml         0600     addr = "127.0.0.1:20417"
   data/               0700     the data folder of section 2; the first start makes it
   moot.log            0600     what the server says, and moot.log.1, the one before
   stop                0600     which server has to stop; `moot stop` makes it
@@ -717,27 +721,30 @@ and nobody who can reach a server over the network should be able to stop it. Th
 
 **Which server a command means.** The first that is there:
 
-| | `serve`, `setup-link`, `sign-in-link`, `backup` | The commands of the table |
+| | `serve`, `setup-link`, `sign-in-link`, `config`, `backup` | The commands of the table |
 |---|---|---|
-| 1 | `--data`, then `MOOT_DATA` | `--server` |
+| 1 | `--config` or `--data` | `--server` |
 | 2 | `.moot` | `.moot` |
-| 3 | the data folder of the OS | the last login |
+| 3 | `MOOT_DATA`, the file of `MOOT_CONFIG` or of the machine, or else the data folder of the OS | the last login |
 
-- A data folder and its address belong together. With `--data` or `MOOT_DATA` nothing of `.moot` counts. With `.moot` its address
-  counts, and `MOOT_ADDR` and `MOOT_URL` do not: whoever has them in a shell means another server. A typed `--addr` or `--url`
-  always counts. A [login provider](#a-login-provider) is not for a project: `start` leaves the four variables out. Only `serve`, in the
-  terminal, takes them there, for a try.
+- A data folder and its settings belong together. With `--config` or `--data` nothing of `.moot` counts. With `.moot` its file
+  counts and no variable does: whoever has those in a shell means another server. `serve` and `config` name the ones that they pass over. What
+  is typed always counts. [settings.md, section 3](settings.md#3-the-order) has the whole order.
+- **When `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project,** nobody can say which server is meant, so the
+  commands of the first column stop, exit 2: "This folder has a moot of its own, and MOOT_DATA names "/srv/team". Say which one you mean: --data
+  "/srv/team", or for this folder: env -u MOOT_DATA moot …". `init`, `start`, `stop`, `status` and `logs` are about the `.moot` only, and go on.
+- A [login provider](#a-login-provider) is not for a project. For a try, `serve` in the terminal has the options.
 - `serve` in such a folder runs its server in the terminal; `moot stop` and `moot status` work for that one too. One that was started
   with `--data .moot/data` is found as well, but does not hear `moot stop`. `serve --demo` does not look for a `.moot`.
 - **Where a command goes** is in `data/moot.lock` while a server holds it ([section 2](#2-tables)): the address where that server
-  really listens. `settings` only says where the next one will. So nothing goes to another program that has the port. When nobody
+  really listens. `config.toml` only says where the next one will. So nothing goes to another program that has the port. When nobody
   holds the lock a command sends nothing: "moot does not run here. moot start starts it.", exit 6. The same without an address in
   it: "moot is starting or stopping here. Try again.", exit 6. An address that is not loopback, which only a typed `--addr` gives, is
   not used either: "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000", exit 6. A command connects to
   `127.0.0.1` as it is written, and says `localhost`.
 - A command never asks a server on this machine through a proxy, whatever `HTTP_PROXY` says: not the one of the project, and not one
   at `localhost` or another loopback address that somebody typed, signed in to or has an invite link of.
-- `setup-link` and `sign-in-link` take that address too, and that of `settings` when no server runs. When the data is older than the
+- `setup-link` and `sign-in-link` take that address too, and that of `config.toml` when no server runs. When the data is older than the
   program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
 - **The workspace** is not in the settings. A command that needs one, and `moot login` without an address, take the only one there is.
   When the server has more they say the address of each: "Say which workspace: --server http://localhost:20417/shop, or --server
@@ -750,10 +757,16 @@ and nobody who can reach a server over the network should be able to stop it. Th
 - **Its server** one signs in to with its address: `moot login http://localhost:20417`. That never becomes the last login. Each command of the
   server in this folder then goes there, whatever login is the last.
 
-**The settings** are lines `NAME=value`; empty lines and lines with `#` are skipped. There is one name, `MOOT_ADDR`, and it must
-be a loopback address with a port. Anything else is a usage error (exit 2) that names the file and the line. So is a file without
-`MOOT_ADDR`, "Remove it, and moot init writes a new one.", and one that is missing, "moot init writes it.": moot never takes the
-default address instead, which is that of the Homebrew one. `init` writes `settings` last. A moot that others use has a name, HTTPS
+**The settings** are in `config.toml`, with the names of [settings.md](settings.md#2-the-table). It must have `addr`, a loopback address with a
+port, and can have what the table there allows a project. Anything else is a usage error (exit 2) that names the file and the line. So is a
+file without `addr`, and one that is missing, "moot init writes it.": moot never takes the default address instead, which is that of
+the Homebrew one. `init` writes `config.toml` last.
+
+**`settings`, the file of 0.5.0 to 0.7.0,** counts where there is no `config.toml`. It has lines `NAME=value`; empty lines and lines with `#` are
+skipped. There is one name, `MOOT_ADDR`, by the same rule. moot never writes, changes or removes it, and `init` makes no `config.toml`
+beside it. When both are there it is not read, but for one thing: a `config.toml` without `addr` is an error that says which one `settings` has.
+
+A moot that others use has a name, HTTPS
 and something that starts it again: that is Homebrew, Docker or systemd ([release.md](release.md#8-running-it-for-real)), or
 `moot serve --url …` in the folder.
 
@@ -762,11 +775,11 @@ projects that are stopped rarely get the same. Free means that nobody answers: a
 because `localhost` is both. One that hangs for a second counts as taken. To bind the port is no test: on macOS that succeeds beside a
 program that listens on all addresses, as many development servers do, and takes its visitors away. The numbers are
 below those that macOS and Linux give out by themselves. The port then stays: links have it in them. `serve` with a `.moot` looks
-in the same way just before it binds. When another program has the port it says so, names `settings`, and exits 1, and so
+in the same way just before it binds. When another program has the port it says so, names the file, and exits 1, and so
 does `start`. moot never takes another one by itself.
 
 **How it starts.** `start` runs its own program (`std::env::current_exe`) as `moot serve` in the folder of `.moot`, without
-`MOOT_DATA`, `MOOT_ADDR`, `MOOT_URL` and the four `MOOT_OIDC_…`, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
+`MOOT_CONFIG` and the variables of the settings, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
 Rust, and enough for Ctrl+C and a closed terminal not to reach it. stdout is a pipe. `serve` writes `Listening on …` there when
 every database is open and the port is its own: then `start` is done. When the pipe ends without that line, the process has ended,
 and `start` prints what it added to `moot.log`. There is no time limit, because a new version may have much to change in the data;
@@ -803,7 +816,7 @@ With an older one it is refused, and `start` says why. A server that runs goes o
   | have only real files and folders in it, at any depth. A link could lead to somebody's own files, which the clean-up would remove, or to the data of another moot; a named pipe would hold whoever opens it | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is no file and no folder, so moot does not use this .moot." |
 
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
-  token away from this machine. The address is loopback or refused, there is no setting for a public one, and it never holds a
+  token away from this machine. The address is loopback or refused, a public one, another data folder and a login provider are refused by name, and it never holds a
   token: those are in the config folder of the person, each for one address.
 - The names in its database lead nowhere else: a file of moot is called by its sha256, 64 characters of `0-9a-f`. In any other name moot
   neither reads nor removes anything, whatever path it is, and says so in the log ([section 7](#7-files)).
@@ -2591,11 +2604,11 @@ HTTP.
 One OpenID Connect provider per server, if the host sets it up; how, is in [login-provider.md](../references/login-provider.md), and
 what the host does in [release 8](release.md#a-login-provider).
 
-| Variable | |
+| [Setting](settings.md#2-the-table) | |
 |---|---|
-| `MOOT_OIDC_ISSUER` | the provider's address, to the letter as it calls itself. `https://`, or `http://localhost` for a try |
-| `MOOT_OIDC_CLIENT_ID`, `MOOT_OIDC_CLIENT_SECRET` | what the provider gave for moot |
-| `MOOT_OIDC_NAME` | what stands on the button: "Sign in with {name}". 1 to 40 characters |
+| `oidc_issuer` | the provider's address, to the letter as it calls itself. `https://`, or `http://localhost` for a try |
+| `oidc_client_id`, `oidc_client_secret_file` | what the provider gave for moot. The secret stands [in a file of its own](settings.md#5-secrets), or in `MOOT_OIDC_CLIENT_SECRET` |
+| `oidc_name` | what stands on the button: "Sign in with {name}". 1 to 40 characters |
 
 With some of them and not all, `serve` stops with one line that names what is missing. An empty one counts as missing. `serve --demo`
 has no provider. The server does not ask the provider anything at the start: it starts when that is down.
@@ -2778,7 +2791,7 @@ nobody but the sender.
 | the connection breaks, or nothing comes for 30 seconds | nothing is kept. How long all of it takes does not matter: a large file on a slow line needs its time |
 | the disk fills up | `unavailable`, with the message of section 1; the part in `files/tmp` is removed at once |
 
-The limit is `MOOT_MAX_UPLOAD` in bytes, 50 000 000 by default; `serve` does not start with anything but a number over 0. The body is
+The limit is the setting `max_upload`, 50 MB by default; `serve` does not start with one that is no size over 0. The body is
 streamed to
 `files/tmp/<random>` and hashed on the way, never held in memory. Then it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
