@@ -40,8 +40,9 @@ export function report(kind: Report["kind"], why: unknown, number?: string | nul
       location: version === "this" ? at : undefined, // after an upgrade this file need not be there any more
       request: kind === "answer" && number && /^[0-9a-hjkmnp-tv-z]{8}$/.test(number) ? number : undefined,
     };
-    void fetch(pathOf("client.report", ""), {
-      method: "POST", mode: "same-origin", redirect: "error", referrer: "", keepalive: true,
+    // WebKit sends Origin: null in same-origin mode without a Referer. Pin the destination instead.
+    void fetch(location.origin + pathOf("client.report", ""), {
+      method: "POST", mode: "cors", redirect: "error", referrer: "", keepalive: true,
       headers: { "content-type": "application/json" }, body: JSON.stringify(input),
     }).catch(() => {});
   } catch { /* Even an error with a broken stack must not lead to another report. */ }

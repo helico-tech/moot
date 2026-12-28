@@ -24,8 +24,8 @@ test("only a pattern, known words and a place in our code leave the page", async
   const error = fail(22);
   error.name = marker;
   report("crash", error);
-  expect(sent.mock.calls[0]![0]).toBe("/api/v1/client.report");
-  expect(sent.mock.calls[0]![1]).toMatchObject({ referrer: "", mode: "same-origin", redirect: "error" });
+  expect(sent.mock.calls[0]![0]).toBe(`${location.origin}/api/v1/client.report`);
+  expect(sent.mock.calls[0]![1]).toMatchObject({ referrer: "", mode: "cors", redirect: "error" });
   expect(body(0)).toEqual({ build: "/assets/index-example1.js", kind: "crash", page: "/c/:channel", error: "other", location: "/assets/index-example.js:1:22", version: "this" });
   markOutdated(true);
   report("uncaught", fail(23));
