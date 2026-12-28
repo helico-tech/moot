@@ -310,8 +310,11 @@ impl From<store::Error> for Why {
     }
 }
 
-/// Back to a page, which says why.
+/// Back to a page, which says why. What a person did there is a line here: the others have theirs.
 fn back(page: &str, why: Why) -> String {
+    if !matches!(why, Why::Failed | Why::Unreachable) {
+        event::auth::not_signed_in { with: "provider", reason: why.word() }.log();
+    }
     format!("{page}{}provider={}", if page.contains('?') { '&' } else { '?' }, why.word())
 }
 
@@ -549,13 +552,14 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
 async fn sign_in(server: &Server, cx: &Cx, who: Identity, asked_at: Option<Time>) -> Result<bool, Why> {
     let ((session, opening), sites) = (Opening::of(server, cx)?, server.sites().to_vec());
     let known = server.accounts.write(move |tx, out| {
-        let Some(id) = store::account_at(tx, &who)? else { return Ok(false) };
+        let Some(id) = store::account_at(tx, &who)? else { return Ok(None) };
         opening.open_from_provider(tx, out, id, &sites, asked_at)?;
-        Ok(true)
+        Ok(Some(id))
     });
     let known = known.await?;
-    if known {
+    if let Some(account) = known {
+        event::auth::signed_in { account, with: "provider" }.log();
         cx.browser.keep(&session);
     }
-    Ok(known)
+    Ok(known.is_some())
 }

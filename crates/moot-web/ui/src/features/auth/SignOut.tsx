@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
-import { ApiError, call, words } from "@/api/client";
+import { ApiError, call } from "@/api/client";
+import { said } from "@/api/failed";
 import { Button } from "@/components/ui/button";
 import { FormNotice } from "@/components/ui/form-notice";
 import { TextButton } from "@/components/ui/text-button";
@@ -8,7 +9,7 @@ import { forget } from "@/lib/kept";
 
 /** Signs this browser out from a page without a stream, and goes `to` another. The others have their own way: their stream says it too. */
 function useSignOut(to = "/login") {
-  const [leaving, setLeaving] = useState(false), [failure, setFailure] = useState<string>();
+  const [leaving, setLeaving] = useState(false), [failure, setFailure] = useState<ReactNode>();
   const signOut = async () => {
     setLeaving(true);
     setFailure(undefined);
@@ -16,7 +17,7 @@ function useSignOut(to = "/login") {
       await call("auth.logout", {});
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) { // else it was over already
-        setFailure(words(error));
+        setFailure(said(error));
         setLeaving(false);
         return;
       }

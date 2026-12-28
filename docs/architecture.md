@@ -406,7 +406,7 @@ start which file it read and what looks wrong.
 | `url` | none | from the request. Needed as soon as others use it: `https://` and a name |
 | `max_upload` | in its `config.toml` | 50 MB |
 | the login provider, `oidc_…`: all four or none | none | none |
-| `log`, `log_format` | in its `config.toml` | `info`, `text` |
+| `log`, `log_format`, `log_slow` | in its `config.toml` | `info`, `text`, `1s` |
 
 A project folder is one with a `.moot`, made by `moot init`, and all folders below it. It has a `config.toml` of its own, and no variable counts
 there. A typed `--config` or `--data` comes before it, and then nothing in it counts. `moot serve --demo` runs a made-up team in memory, for

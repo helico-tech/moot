@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::Time;
+use crate::{Number, Time};
 
 /// What went wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -100,6 +100,11 @@ impl ErrorCode {
     }
 }
 
+/// What everybody reads who can do nothing about it.
+pub const DID_NOT_WORK: &str = "That didn’t work. Try again.";
+/// It says why already, so nobody has to look for it in the log.
+pub const DISK_FULL: &str = "The server’s disk is full. Ask the person who runs it to make room.";
+
 // Boxes keep it below 128 bytes: every `Result` has room for one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ApiError {
@@ -107,7 +112,7 @@ pub struct ApiError {
     /// One plain sentence that a person can act on.
     pub message: String,
     /// The input at fault. `null` when it is about none.
-    pub field: Option<String>,
+    pub field: Option<Box<str>>,
     /// Whole seconds to wait before the next try.
     pub retry_after: Option<u32>,
     /// The page where a person can solve it.
@@ -122,6 +127,15 @@ pub struct ApiError {
     pub prove: Option<Prove>,
     /// What a person has to say yes to.
     pub about: Option<Box<About>>,
+    /// The number of this request. With it whoever runs the server finds in the log what happened. `null` when no server said this.
+    #[serde(default)]
+    pub request: Option<Number>,
+}
+
+/// The number that a person sees under an error of a server, as they can pass it on: only when something went wrong that they cannot know.
+pub fn number_to_tell(code: Option<ErrorCode>, message: &str, request: Option<Number>) -> Option<Number> {
+    let is_known = !matches!(code, Some(ErrorCode::Internal | ErrorCode::Unavailable)) || message == DISK_FULL;
+    request.filter(|_| !is_known)
 }
 
 /// What shows that it is you.
@@ -170,6 +184,7 @@ impl ApiError {
             expires_at: None,
             prove: None,
             about: None,
+            request: None,
         }
     }
 

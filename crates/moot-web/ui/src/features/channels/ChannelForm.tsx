@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { ApiError, call, words } from "@/api/client";
+import { ApiError, call } from "@/api/client";
+import { said, sorry } from "@/api/failed";
 import { putChannel } from "@/api/events";
 import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,6 @@ import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { toast } from "@/components/ui/toast";
 import type { Channel } from "@/features/conversation/channels";
 import { openedFrom } from "@/lib/focus";
 import { useStill } from "@/lib/still";
@@ -32,7 +32,7 @@ type Props = { channel?: Channel };
 /** The dialog for the name and the topic of a new channel, or of the one that is given. `ref` opens it. */
 export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
   const qc = useQueryClient(), navigate = useNavigate(), [open, setOpen] = useState(false), [sending, setSending] = useState(false);
-  const [name, setName] = useState(""), [topic, setTopic] = useState(""), [secret, setSecret] = useState(false), [wrong, setWrong] = useState<{ field: string | null; text: string }>();
+  const [name, setName] = useState(""), [topic, setTopic] = useState(""), [secret, setSecret] = useState(false), [wrong, setWrong] = useState<{ field: string | null; text: ReactNode }>();
   // What was there when it opened, and what was pressed to open it: an item of a menu is gone by the time it closes.
   const before = useRef({ name: "", topic: "" }), opener = useRef<Element>(null), made = useRef(false);
   // The name up to a dash at its end that was a space: the keyboard of a phone puts one behind each word.
@@ -86,8 +86,8 @@ export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
       setOpen(false);
       if (!channel) navigate(`/c/${saved.id}`);
     } catch (error) {
-      if (!still()) { toast(words(error), { kind: "error" }); return false; }
-      setWrong({ field: error instanceof ApiError ? error.field : null, text: words(error) });
+      if (!still()) { sorry(error); return false; }
+      setWrong({ field: error instanceof ApiError ? error.field : null, text: said(error) });
     }
     setSending(false);
     return done;

@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Dispatch, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router";
-import { ApiError, words } from "@/api/client";
+import { ApiError } from "@/api/client";
+import { sorry, whyNone } from "@/api/failed";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage, readRun } from "@/api/messages";
 import { react } from "@/api/reactions";
@@ -12,6 +13,7 @@ import { hasBar, useConnection } from "@/app/connection";
 import { useImageViewer } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { RequestNumber } from "@/components/ui/request-number";
 import { toast } from "@/components/ui/toast";
 import { replies, ThreadLine } from "@/features/thread/ThreadLine";
 import { ThreadSkeleton } from "@/features/thread/ThreadSkeleton";
@@ -190,9 +192,10 @@ export function Messages(props: Props) {
   }, [live, qc, id, thread]);
 
   // Above what I wrote it stays while the list is asked for again, or everything would move with each message.
-  const [failed, setFailed] = useState(false);
-  if (isError && !failed) setFailed(true);
-  const lost = isError || (failed && unsent.length > 0), instead = lost ? <CantLoad as="h2" what={thread === undefined ? undefined : "this thread"} again={again} loading={!isError} /> : thread === undefined ? <ConversationSkeleton /> : <ThreadSkeleton />, shared = { ...props, unsent, view, setView, line, setLine, written, reading };
+  // And it still says why: until the answer is there, that is all that is known.
+  const [failed, setFailed] = useState<Error | null>(null);
+  if (error && error !== failed) setFailed(error);
+  const lost = isError || (failed !== null && unsent.length > 0), instead = lost ? <CantLoad as="h2" what={thread === undefined ? undefined : "this thread"} why={error ?? failed} again={again} loading={!isError} /> : thread === undefined ? <ConversationSkeleton /> : <ThreadSkeleton />, shared = { ...props, unsent, view, setView, line, setLine, written, reading };
   return (
     <div className="relative min-h-0 flex-1">
       {page ? <Shown key="list" {...shared} page={page} />
@@ -251,7 +254,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
     setView(({ round }) => ({ round: round + 1, ...(at !== undefined && { at }), takes, wrote: false }));
     setLit(at);
   }, [qc, id, thread, setView]);
-  const jump = (message?: number, quiet?: boolean) => void show(message, undefined, quiet).catch((error) => toast(words(error), { kind: "error" }));
+  const jump = (message?: number, quiet?: boolean) => void show(message, undefined, quiet).catch((error) => sorry(error));
 
   // Not again on the way back from a pane, which has an address of its own.
   const been = useRef(wanted.key);
@@ -512,30 +515,34 @@ function News({ count, onOpen }: { count: number; onOpen: () => void }) {
 }
 
 /** Below a message that did not get through. */
-export function NotSent({ message: { nonce }, again }: { message: Unsent; again: (() => void) | undefined }) {
+export function NotSent({ message: { nonce, request }, again }: { message: Unsent; again: (() => void) | undefined }) {
   const qc = useQueryClient();
   const press = (run: (nonce: string) => void) => (event: MouseEvent) => {
     focusPage(pageOf(event.currentTarget)); // the button goes, and the focus would go with it
     run(nonce!);
   };
   return (
-    <div className="flex items-center gap-2 pt-1 pb-0.5 text-sm">
-      <p className="mr-1 text-destructive">Not sent.</p>
-      <Button size="sm" variant={again && "ghost" /* the one that loads the list leads */} onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
-      <Button size="sm" variant="ghost" className="-ml-1 max-sm:-ml-2" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
+    <div className="pt-1 pb-0.5 text-sm">
+      <div className="flex items-center gap-2">
+        <p className="mr-1 whitespace-nowrap text-destructive">Not sent.</p>
+        <Button size="sm" variant={again && "ghost" /* the one that loads the list leads */} onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
+        <Button size="sm" variant="ghost" className="-ml-1 max-sm:-ml-2" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
+      </div>
+      {/* On a phone a finger that is meant for the number must not meet the buttons, and it stays away from the next message. */}
+      {request && <div className="max-sm:pt-3 max-sm:pb-2"><RequestNumber number={request} /></div>}
     </div>
   );
 }
 
 /** In place of the messages. `h1` where the page has no other title. */
-export const CantLoad = ({ as, what = "these messages", again, loading = false }: { as: "h1" | "h2"; what?: string; again: () => void; loading?: boolean }) => (
+export const CantLoad = ({ as, what = "these messages", why, again, loading = false }: { as: "h1" | "h2"; what?: string; why: unknown; again: () => void; loading?: boolean }) => (
   // A group: a message below it that was not sent has a button of the same name.
   <div role="group" aria-label={`Can’t load ${what}`} className="h-full">
     <EmptyState
       as={as}
       icon="warning"
       title={`Can’t load ${what}`}
-      text="Check your connection and try again."
+      text={whyNone(why)}
       action={<Button loading={loading} onClick={(event) => { pageOf(event.currentTarget)?.focus(); again(); }}>Try again</Button>}
     />
   </div>

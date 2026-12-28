@@ -99,6 +99,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
 | **`member_count` counts people and bots, `people_count` only people** | |
+| **`last_hour` is how often in the last hour** | of a token how many calls. It is kept in memory, so after a start it counts from there |
 | **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
 | **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` does not: `moot status` asks servers of older versions for it. `delete` is for good, `revoke` ends a key |
 | **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
@@ -223,7 +224,8 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 
 ```json
 { "error": { "code": "conflict", "message": "There is already a channel called #plans.", "field": "name", "retry_after": null,
-             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null } }
+             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
+             "request": "7k2m9xqd" } }
 ```
 
 | Field | What it is |
@@ -237,6 +239,11 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `expires_at` | when that question is over |
 | `prove` | for a browser with a session: `passkey` or `provider`, what to show again ([fresh sessions](#a-fresh-session)) |
 | `about` | what would happen, for a person who has to mean it: `{action, workspace?, lines, input}`. `invalid` with the field `sure` has it ([asking first](#asking-first)), and `needs_person` |
+| `request` | the number of the request, which every answer also has in the header `x-request-id`. With it the host finds [in the log](log.md#the-number-of-a-request) what happened. The server makes it: one that a client sends does not count. `null` only in an error that no server sent |
+
+**Who sees the number.** A person only under `internal` and `unavailable`: there it is all that they can do about it. The web app writes
+"Number 7k2m9xqd" small under the sentence, and a press copies it. The command line writes "Something went wrong on the server. Number 7k2m9xqd". A refusal
+says why itself, and so does a full disk. A program reads it in every error.
 
 **The input is compared with the schema of the operation** before the handler reads it, over HTTP and MCP alike, and the answer names the field:
 
@@ -1545,6 +1552,7 @@ struct Token {
   id: Id, user_id: Id, name: String, may: "read" | "write" | "manage",    // may: what it may do now
   manage_until: Time?,                            // until then it may manage. Null when it may not
   created_by: Id, created_at: Time, last_used_at: Time?,
+  last_hour: u32,                                 // calls with it. Which of our five agents does all this?
   current: bool,                                  // the one that this call was made with
 }
 
@@ -2760,6 +2768,12 @@ loop made 311 of them in 0.6 seconds.
 The server has one set of buckets for all workspaces, so a browser with two workspaces open has one bucket for "every other
 operation". `/oidc/…` has none: it asks nobody anything without an attempt, and that was counted. There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
 again is dropped, so made-up addresses do not fill the memory.
+
+**A key that does not work** takes one from a bucket that its address has only for that kind of key, as large as that of "every other operation": a wrong or ended token or session, a link for an
+invite, for signing in or for the setup that does not work, and a wrong address of a webhook. So does a request from another site. It is asked after the look-up, and only
+then: a script with an old token gets `rate_limited` after 300 tries, and who sits beside it goes on, with a good key or on the way to sign in.
+A browser whose session has ended hears `unauthorized` meanwhile, which is what leads it to the page for signing in. 20 wrong keys in
+ten minutes are a [line in the log](log.md#the-same-again-and-a-flood).
 
 The address is the connection's. Only when that is loopback, or when it is private and `MOOT_URL` is https, is
 there a proxy in front; then it is the last entry of `X-Forwarded-For`, if there is one. An IPv6 address counts as

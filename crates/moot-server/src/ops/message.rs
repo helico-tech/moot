@@ -14,7 +14,8 @@ const MOST_EMOJI: usize = 20;
 const MOST_FILES: usize = 10;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
-    let me = cx.caller()?.id;
+    let caller = cx.caller()?.clone();
+    let me = caller.id;
     let text = text::message(&input.text).map_err(|e| e.at("text"))?;
     if text.is_empty() && input.file_ids.is_empty() {
         return Err(invalid("Write something first.").at("text"));
@@ -60,6 +61,7 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
     let to_the_end = auth::to_the_end(async move {
         let (message, is_new) = app.store.write(send).await?;
         if is_new {
+            app.wrote(&caller);
             push::tell(&app, message.id);
         }
         Ok(message)

@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useEffectEvent, useRef, useState } from "react";
-import { call, words } from "@/api/client";
+import { call } from "@/api/client";
+import { sorry } from "@/api/failed";
 import type { Boot } from "@/api/events";
 import { changed, type Message } from "@/api/messages";
 import { Button } from "@/components/ui/button";
-import { toast } from "@/components/ui/toast";
 import { taken } from "@/lib/esc";
 import { focusPage, pageOf } from "@/lib/focus";
 import { keep, kept } from "@/lib/kept";
@@ -60,7 +60,7 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
       changed(qc, await call("message.edit", { message_id: message.id, text: shown }));
       leave();
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
       setSending(false);
     }
   };

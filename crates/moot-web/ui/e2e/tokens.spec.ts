@@ -41,7 +41,7 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
   await expect(tokens(page)).toHaveText([/^laptopWrite · Not used yet/]);
   expect((await withToken(server.url, token)).status).toBe(200);
   await page.reload();
-  await expect(tokens(page)).toHaveText([/^laptopWrite · Last used today/]);
+  await expect(tokens(page)).toHaveText([/^laptopWrite · 1 call in the last hour/]);
   expect(await page.content(), "it was shown only once").not.toContain(token);
 
   // The next one starts anew. What it may do: Write is chosen, and only one that may manage has days.
@@ -78,7 +78,7 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
   await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
   await expect(tokens(page)).toHaveCount(1);
 
-  const asks = page.getByRole("alertdialog", { name: "Revoke “laptop”?" }), revoke = button(page, "Revoke laptop, Write · Last used today");
+  const asks = page.getByRole("alertdialog", { name: "Revoke “laptop”?" }), revoke = page.getByRole("button", { name: /^Revoke laptop, Write · \d+ calls? in the last hour$/ });
   await revoke.click();
   await expect(asks).toHaveAccessibleDescription("Anything using it stops working at once.");
   await asks.getByRole("button", { name: "Cancel" }).click();

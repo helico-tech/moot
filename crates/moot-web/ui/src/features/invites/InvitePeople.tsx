@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { call, type Output, words } from "@/api/client";
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { call, type Output } from "@/api/client";
+import { said, sorry } from "@/api/failed";
 import { ACCOUNT, type Mine } from "@/app/account";
 import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,6 @@ import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { FormNotice } from "@/components/ui/form-notice";
 import { notANumber, NumberLine, numberIn } from "@/components/ui/number-line";
 import { OutLink, RUN_IT } from "@/components/ui/out-link";
-import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { isLocal } from "@/lib/address";
 import { openedFrom } from "@/lib/focus";
@@ -34,7 +34,7 @@ export const OnlyHere = () => (
 export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
   const qc = useQueryClient(), [open, setOpen] = useState(false);
   const [days, setDays] = useState("7"), [uses, setUses] = useState("10"), [wrong, setWrong] = useState<{ days?: string; uses?: string }>({});
-  const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), waits = useStill(open);
+  const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false), waits = useStill(open);
 
   // What was pressed to open it: an item of a menu is gone by then.
   const opener = useRef<Element>(null), back = () => openedFrom(opener.current), { fresh, dialog } = usePasskeyAgain(qc.getQueryData<Mine>(ACCOUNT)!.account.id, back);
@@ -68,8 +68,8 @@ export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
       }, still, () => setOpen(false));
       if (link) { setMade(link); setOpen(true); }
     } catch (error) {
-      if (still()) setFailure(words(error));
-      else toast(words(error), { kind: "error" });
+      if (still()) setFailure(said(error));
+      else sorry(error);
     }
     if (still()) setSending(false);
     return false; // it can be sent again

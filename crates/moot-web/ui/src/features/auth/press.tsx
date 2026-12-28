@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { ApiError, words } from "@/api/client";
+import { ApiError } from "@/api/client";
+import { said } from "@/api/failed";
 import { FormNotice } from "@/components/ui/form-notice";
 
 /** What a press waits for: the server, the person at the browser's own window, or the browser on its way to the login provider. */
@@ -10,8 +11,8 @@ type Asking = <T>(answer: Promise<T>) => Promise<T>;
 /** The way of one press on these pages: to the server, mostly to the browser's own window, and back to the server. And what went wrong with it. */
 export function usePress() {
   const [busy, setBusy] = useState<Busy>(), [wait, setWait] = useState<number>();
-  const [failure, setFailure] = useState<{ text: string; times: number }>(); // `times`: the same words again are said again
-  const forget = () => setFailure(undefined), say = (text: string) => setFailure((before) => ({ text, times: (before?.times ?? 0) + 1 }));
+  const [failure, setFailure] = useState<{ text: ReactNode; times: number }>(); // `times`: the same words again are said again
+  const forget = () => setFailure(undefined), say = (text: ReactNode) => setFailure((before) => ({ text, times: (before?.times ?? 0) + 1 }));
 
   useEffect(() => {
     if (!wait) return;
@@ -35,7 +36,7 @@ export function usePress() {
     } catch (error) {
       setBusy(undefined);
       if (elsewhere?.(error)) forget();
-      else say(words(error));
+      else say(said(error));
       if (error instanceof ApiError && error.retryAfter) setWait(error.retryAfter);
       return false;
     }

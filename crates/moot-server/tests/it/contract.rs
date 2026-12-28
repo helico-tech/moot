@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{Method, Request};
 use axum::response::Response;
 use moot_api::{
@@ -273,6 +274,11 @@ async fn the_routes_are_these() {
     }
     assert_eq!(ours, ROUTES.iter().map(|route| route.path).collect(), "the router and `ROUTES`");
     assert_eq!(ours.len(), ROUTES.len(), "one of `ROUTES` is there twice");
+
+    // What the log says of each. One that is not in there is a page in the log.
+    ours.extend(["/oidc/start", "/oidc/callback", "/api/v1/{op}", "/{workspace}/api/v1/{op}"]);
+    assert!(ours.remove("/{workspace}/hooks/{token}"), "a webhook has a name of its own");
+    assert_eq!(ours, http::PATTERNS.into(), "the router and `PATTERNS`");
 
     let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
     let nobody = s.nobody();
@@ -543,7 +549,8 @@ async fn a_file_that_is_not_there_is_a_page_for_a_person() {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let request = Request::try_from(request.build().unwrap()).unwrap().map(|_| Body::empty());
+        let mut request = Request::try_from(request.build().unwrap()).unwrap().map(|_| Body::empty());
+        request.extensions_mut().insert(ConnectInfo(client.addr));
         let res = router.clone().oneshot(request).await.unwrap();
         let header = |name| res.headers().get(name).map_or("", |v| v.to_str().unwrap()).to_string();
         let (status, kind, policy) = (res.status().as_u16(), header("content-type"), header("content-security-policy"));
@@ -976,7 +983,7 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
 const PLACES: [&str; 8] = ["after", "around", "before", "counted_to", "seq", "since", "from", "to"];
 
 /// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
-const NUMBERS: [&str; 24] = [
+const NUMBERS: [&str; 25] = [
     "after",
     "around",
     "before",
@@ -985,6 +992,7 @@ const NUMBERS: [&str; 24] = [
     "since", // places
     "count",
     "days",
+    "last_hour",
     "limit",
     "manage_days",
     "max_uses",

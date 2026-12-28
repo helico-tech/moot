@@ -32,7 +32,7 @@ export function ServerShell() {
   usePageFocus();
   useEffect(fetchServer, []);
 
-  if (!data) return error && !(error instanceof ApiError && error.status === 401) && <CantAsk again={() => void refetch()} loading={isFetching} />;
+  if (!data) return error && !(error instanceof ApiError && error.status === 401) && <CantAsk why={error} again={() => void refetch()} loading={isFetching} />;
   if (!data.account.server_admin && !pathname.startsWith("/account")) return <NoPage />;
   return (
     <div className="flex h-(--screen) overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">

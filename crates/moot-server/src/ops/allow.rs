@@ -10,10 +10,11 @@ use serde_json::{Map, Value};
 use super::question::{Asked, Hit, about};
 use super::{Cx, Place, Row, admit, auth as signing_in, request, run};
 use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn, With};
+use crate::log::{self, event};
 use crate::passkeys::{self, Site, What, Whose};
 use crate::questions::{self, By, Question, Seen, State};
 use crate::store::{self, View};
-use crate::{App, Server, Shared, log};
+use crate::{App, Server, Shared, limits};
 
 /// Who asks, by the key that they came with.
 fn by(cx: &Cx) -> Option<By> {
@@ -93,7 +94,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         bearer: cx.browser.bearer,
         asked_with,
         how: cx.browser.how,
-        from: cx.address,
+        from: cx.address.ip,
         op: *op,
         workspace: app.map(|app| (app.id, app.address.clone())),
         about: about(app, op, found.lines.unwrap_or_default(), &found.input).await?,
@@ -103,7 +104,10 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     // Where people open moot and can sign in, wherever the program asked. A browser stays where it is signed in.
     let here = cx.browser.site.as_ref().filter(|_| !is_program);
     let address = here.or(shared.sites().first()).map_or_else(|| shared.open_url(), Site::address);
-    Err(shared.questions.ask(&address, new, shared.clock.now())?)
+    let asked = shared.questions.ask(&address, new, shared.clock.now());
+    Err(asked.inspect_err(|_| {
+        event::http::limited { limit: "questions", who: limits::who(cx), behind_proxy: None }.log();
+    })?)
 }
 
 /// The person whose yes is needed, and the token that asks.

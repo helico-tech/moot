@@ -2,13 +2,12 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
 
 use moot_api::{ChannelKind, ChannelRef, May, Role, Time, User, UserRef};
 use reqwest::Url;
 use serde_json::{Value, json};
 
-use crate::auth::{Asks, Browser, Caller, Key};
+use crate::auth::{Address, Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
 use crate::passkeys::New;
 use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid, Way};
@@ -523,7 +522,7 @@ async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Resul
     let mut browser = Browser::default();
     browser.address = Some("http://localhost".into());
     let caller = Some(Caller::new(user.id, app.id, user.role, Key::Session(0), May::Manage, Some(then)));
-    let cx = Cx { asks: Asks { account: None, caller }, address: Ipv4Addr::LOCALHOST.into(), browser };
+    let cx = Cx { asks: Asks { account: None, caller }, address: Address::here(), browser };
     let row = ops::find(op).ok_or_else(|| store::Error::Other("there is no such operation".into()))?;
     Ok(ops::call(&Place::Workspace(app), &cx, row, Ok(input)).await?)
 }

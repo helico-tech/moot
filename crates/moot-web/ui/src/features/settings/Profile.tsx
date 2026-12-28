@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { ApiError, call, upload, words } from "@/api/client";
+import { ApiError, call, upload } from "@/api/client";
+import { said } from "@/api/failed";
 import { putUser } from "@/api/events";
 import { useBoot } from "@/app/boot";
 import { setTheme, useTheme } from "@/app/theme";
@@ -37,7 +38,7 @@ export function Profile() {
 function You() {
   const { user } = useBoot().me, qc = useQueryClient(), { state, key } = useLocation();
   const [name, setName] = useState<string>(), [status, setStatus] = useState<string>(), [picked, setPicked] = useState<Picked>();
-  const [wrong, setWrong] = useState<{ name?: string; status?: string }>({}), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [wrong, setWrong] = useState<{ name?: string; status?: string }>({}), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false);
   const line = useRef<HTMLInputElement>(null);
   // What stands there is what is saved again: it changes along when it is changed in another tab.
   if (name === user.name) setName(undefined);
@@ -63,7 +64,7 @@ function You() {
       toast("Saved.");
     } catch (error) {
       if (error instanceof ApiError && (error.field === "name" || error.field === "status")) setWrong({ [error.field]: error.message });
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     setSending(false);
     return false; // it can be sent again

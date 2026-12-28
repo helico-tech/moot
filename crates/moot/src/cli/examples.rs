@@ -246,7 +246,7 @@ impl Api {
         all.keys().filter(|name| !passed.contains(&name.as_str())).cloned().collect()
     }
 
-    /// An answer with a made-up one in place of each secret, and nothing else changed.
+    /// An answer with a made-up one in place of each secret and of the number of the request, and nothing else changed.
     fn shown(&self, schema: &Value, mut value: Value) -> Value {
         self.hide(schema, &mut value);
         value
@@ -258,6 +258,9 @@ impl Api {
         }
         if let ("secret", Some(text)) = (schema["format"].as_str().unwrap_or_default(), value.as_str()) {
             *value = made_up(text).into();
+        }
+        if schema["format"] == "request-number" && value.is_string() {
+            *value = "7k2m9xqd".into();
         }
         for one in ["anyOf", "oneOf", "allOf"].iter().filter_map(|kind| schema[*kind].as_array()).flatten() {
             self.hide(one, value);

@@ -60,6 +60,10 @@ const signInWith = (whose?: { passkey?: Passkey }) => async (page: Page) => {
   await page.getByRole("alert").waitFor();
 };
 
+/** What the server answers when something goes wrong in it, with the number of the request. */
+const FAILED = { status: 500, json: { error: { code: "internal", message: "That didn’t work. Try again.", field: null, retry_after: null, request: "7k2m9xqd" } } };
+const fails = (operation: string) => (page: Page) => page.route(`**/api/v1/${operation}`, (route) => route.fulfill(FAILED));
+
 /** The file with the dialogs and the list of all channels never comes (`app/later.tsx`). */
 const noDialogs = (page: Page) => page.route("**/assets/later-parts*", () => {});
 
@@ -500,6 +504,7 @@ export const screens: Screen[] = [
     reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
     allow: [/500/],
   },
+  { id: "conversation/failed-number", path: "/c/general", before: fails("message.list"), reach: (page) => page.getByText("Number 7k2m9xqd").waitFor(), allow: [/500/] },
   {
     id: "conversation/failed-unsent",
     path: "/c/general",
@@ -623,6 +628,13 @@ export const screens: Screen[] = [
     path: "/c/general",
     before: (page) => page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 })),
     reach: async (page) => { await send(page, SENT); await message(page, SENT).getByText("Not sent.").waitFor(); },
+    allow: [/500/],
+  },
+  {
+    id: "conversation/not-sent-number",
+    path: "/c/general",
+    before: fails("message.send"),
+    reach: async (page) => { await send(page, SENT); await message(page, SENT).getByText("Number 7k2m9xqd").waitFor(); },
     allow: [/500/],
   },
   {
@@ -793,6 +805,13 @@ export const screens: Screen[] = [
     reach: async (page) => { await jump("aiko")(page); await page.getByRole("option").first().click(); await page.getByRole("alert").waitFor(); },
     allow: [/500/],
   },
+  {
+    id: "palette/failed-number",
+    path: "/",
+    before: fails("dm.open"),
+    reach: async (page) => { await jump("aiko")(page); await page.getByRole("option").first().click(); await page.getByRole("alert").getByText("Number 7k2m9xqd").waitFor(); },
+    allow: [/500/],
+  },
   { id: "shortcuts/default", path: "/", reach: (page) => page.keyboard.press("ControlOrMeta+/") },
   { id: "settings/list", path: "/settings" },
   { id: "settings/profile", path: "/settings/profile" },
@@ -905,6 +924,15 @@ export const screens: Screen[] = [
     allow: [/403/],
   },
   { id: "settings/tokens", path: "/settings/tokens" },
+  {
+    id: "settings/tokens-busy",
+    path: "/settings/tokens",
+    before: (page) => page.route("**/api/v1/token.list", async (route) => {
+      const response = await route.fetch(), list = (await response.json()) as Output<"token.list">;
+      await route.fulfill({ response, json: { ...list, items: list.items.map((one, n) => (n === 0 ? { ...one, last_hour: 1240 } : one)) } });
+    }),
+    reach: (page) => page.getByText("1,240 calls in the last hour").waitFor(),
+  },
   { id: "settings/tokens-empty", path: "/settings/tokens", as: PRIYA },
   { id: "settings/token-new", path: "/settings/tokens", reach: async (page) => { await press(page, "New token"); await page.getByRole("dialog").waitFor(); } },
   {

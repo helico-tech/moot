@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { ApiError, call, type Input as InputOf, type Output, type Schema, words } from "@/api/client";
+import { ApiError, call, type Input as InputOf, type Output, type Schema } from "@/api/client";
+import { said, sorry, whyNone } from "@/api/failed";
 import { ACCOUNT, type Mine } from "@/app/account";
 import { runsIt, useBoot } from "@/app/boot";
 import { Avatar } from "@/components/ui/avatar";
@@ -17,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { OutLink } from "@/components/ui/out-link";
-import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
 import { channelIcon, useChannels } from "@/features/conversation/channels";
@@ -48,7 +48,7 @@ export function Webhooks() {
     <EmptyState
       icon="warning"
       title="Can’t load the webhooks"
-      text="Check your connection and try again."
+      text={whyNone(error)}
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
     />
   ) : <WebhooksSkeleton />;
@@ -221,7 +221,7 @@ type NewProps = Props & {
 
 /** Asks, makes it, and shows once what it is used with. When a passkey is asked for in between, that takes its place. */
 function NewWebhook({ open, setOpen, back, title, input, check, made: show, children }: NewProps) {
-  const qc = useQueryClient(), [made, setMade] = useState<Schema<"NewWebhook">>(), [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<string>();
+  const qc = useQueryClient(), [made, setMade] = useState<Schema<"NewWebhook">>(), [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<ReactNode>();
   const [sending, setSending] = useState(false), waits = useStill(open);
   const { fresh, dialog } = usePasskeyAgain(qc.getQueryData<Mine>(ACCOUNT)!.account.id, back);
   // The button that made it is gone.
@@ -242,9 +242,9 @@ function NewWebhook({ open, setOpen, back, title, input, check, made: show, chil
       }, still, () => setOpen(false));
       if (made) { setMade(made); setOpen(true); }
     } catch (error) {
-      if (!still()) toast(words(error), { kind: "error" });
+      if (!still()) sorry(error);
       else if (error instanceof ApiError && (error.field === "name" || error.field === "channel" || error.field === "url")) setWrong({ [error.field]: error.message });
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     if (still()) setSending(false);
     return false; // it can be sent again

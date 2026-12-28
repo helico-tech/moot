@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { words } from "@/api/client";
+import { sorry } from "@/api/failed";
+import { numberOf } from "@/api/client";
 import { type Level, setMyNotify } from "@/api/notify";
 import { useBoot } from "@/app/boot";
 import { myLevel } from "@/features/conversation/channels";
@@ -52,7 +53,8 @@ function Device() {
     try {
       await (on ? turnOn() : turnOff());
     } catch (error) {
-      toast(on ? whyNot(error) : words(error), { kind: "error" });
+      if (on) toast(whyNot(error), { kind: "error", number: numberOf(error) });
+      else sorry(error);
     }
     setNext(undefined);
   };
@@ -68,7 +70,7 @@ function Everywhere() {
     try {
       await turnOffAll();
       toast(`You get no more notifications from ${workspace.name}.`);
-    } catch (error) { toast(words(error), { kind: "error" }); }
+    } catch (error) { sorry(error); }
     setSending(false);
   };
   return <Button loading={sending} onClick={() => void press()}>Turn off on all my devices</Button>;

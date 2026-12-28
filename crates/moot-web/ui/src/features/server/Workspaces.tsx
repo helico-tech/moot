@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { call, type Schema, words } from "@/api/client";
+import { call, type Schema } from "@/api/client";
+import { sorry, whyNone } from "@/api/failed";
 import { ACCOUNT } from "@/app/account";
 import { useNewWorkspace } from "@/app/later";
 import { Page } from "@/app/Page";
@@ -53,7 +54,7 @@ export default function Workspaces() {
       // The button that was pressed is gone.
       requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById(`workspace-${id}`)?.focus(); });
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
     setRestoring((all) => all.filter((one) => one !== id));
   };
@@ -106,7 +107,7 @@ export default function Workspaces() {
             inline
             icon="warning"
             title="Can’t load the workspaces"
-            text="Check your connection and try again."
+            text={whyNone(error)}
             action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : <ListSkeleton rows={3} className="-mx-2 mt-4" />}

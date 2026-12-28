@@ -1,8 +1,31 @@
 //! One valid input per operation, for a server that has been set up. The tests that go through the whole table use them.
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
+use web_push_native::p256::{SecretKey, elliptic_curve::sec1::ToSec1Point};
 
-use crate::ops::push::Browser;
+/// The keys of a browser, and where its pushes go.
+#[derive(Clone)]
+pub struct Browser {
+    pub secret: SecretKey,
+    pub auth: [u8; 16],
+    pub endpoint: String,
+}
+
+impl Browser {
+    pub fn at(endpoint: &str) -> Self {
+        Self { secret: SecretKey::from_slice(&[7; 32]).unwrap(), auth: [9; 16], endpoint: endpoint.into() }
+    }
+
+    pub fn p256dh(&self) -> String {
+        URL_SAFE_NO_PAD.encode(self.secret.public_key().to_sec1_point(false).as_bytes())
+    }
+
+    /// What `push.keep` takes.
+    pub fn input(&self) -> Value {
+        json!({"endpoint": self.endpoint, "p256dh": self.p256dh(), "auth": URL_SAFE_NO_PAD.encode(self.auth)})
+    }
+}
 
 pub fn sample(id: &str) -> Value {
     match id {

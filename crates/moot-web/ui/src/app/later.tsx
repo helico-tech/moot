@@ -1,8 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { type ComponentType, type ReactNode, type Ref, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { words } from "@/api/client";
-import { toast } from "@/components/ui/toast";
+import { sorry } from "@/api/failed";
 import { LAYERS } from "./back";
 import { late, renew } from "./Pane";
 
@@ -45,7 +44,7 @@ export async function come(still: () => boolean) {
     await get();
     return still();
   } catch (why) {
-    if (still() && !(await renew())) toast(words(why), { kind: "error" }); // else this page is on its way out
+    if (still() && !(await renew())) sorry(why); // else this page is on its way out
     return false;
   }
 }

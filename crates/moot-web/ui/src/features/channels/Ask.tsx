@@ -1,8 +1,7 @@
 import { type ComponentProps, type ReactNode, useState } from "react";
-import { words } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
-import { toast } from "@/components/ui/toast";
 import { useStill } from "@/lib/still";
 
 type Props = Pick<ComponentProps<typeof Dialog>, "title" | "open" | "back"> & {
@@ -30,7 +29,7 @@ export function Ask({ verb, no, safe = false, onClose, onYes, ...props }: Props)
       await onYes(still);
       if (still()) onClose();
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
     if (still()) setSending(false);
   };

@@ -1,6 +1,6 @@
 //! Who is asking: a browser by its session cookie, a program by its bearer token.
 
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
@@ -9,7 +9,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Role, Time};
 use sha2::{Digest, Sha256};
 
-use crate::log::{self, event};
+use crate::log::{self, Host, event};
 use crate::ops::Cx;
 use crate::passkeys::{self, New, Site};
 use crate::provider::Identity;
@@ -218,13 +218,7 @@ impl Browser {
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
         let user_agent: String = user_agent.unwrap_or_default().chars().take(300).collect();
-        let bearer = bearer(headers).map(hash);
-        let how = match bearer {
-            None => AskedHow::Web,
-            // So our own command line begins.
-            Some(_) if user_agent.starts_with("moot/") => AskedHow::Cli,
-            Some(_) => AskedHow::Http,
-        };
+        let (bearer, how) = (bearer(headers).map(hash), how(headers));
         let https = is_https(server, headers);
         let (name, tie_name) = (cookie_name(COOKIE, https, headers), cookie_name(TIE, https, headers));
         Self {
@@ -242,6 +236,12 @@ impl Browser {
             sent: OnceLock::new(),
             tie: OnceLock::new(),
         }
+    }
+
+    /// The word for the key that came along, one that works or not. With a token the cookie does not count.
+    pub fn key(&self) -> Option<&'static str> {
+        let session = self.session.as_ref().map(|_| "session");
+        self.bearer.map(|_| "token").or(session)
     }
 
     /// Sends the cookie of a session with the answer: the browser keeps it for 90 days from now. The first one counts.
@@ -327,9 +327,14 @@ pub fn hash(secret: &str) -> [u8; 32] {
 
 /// Who is behind a request to the server or to a workspace. One that comes with a cookie must come from moot's own pages, else
 /// it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored.
-pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
+pub async fn identify(
+    server: &Shared,
+    app: Option<&App>,
+    headers: &HeaderMap,
+    from: Address,
+) -> Result<Asks, ApiError> {
     if bearer(headers).is_none() && session_cookie(server, headers).is_some() && !same_origin(headers) {
-        return Err(another_site());
+        return Err(another_site(server, headers, from));
     }
     who(server, app, headers).await
 }
@@ -638,10 +643,25 @@ pub async fn to_the_end<T: Send + 'static>(
     log::spawn(work).await.map_err(store::Error::from)?
 }
 
+/// Where a request comes from.
+#[derive(Debug, Clone, Copy)]
+pub struct Address {
+    pub ip: IpAddr,
+    /// A proxy is in front, and this is its own address: it does not say who asks, or moot cannot believe it. Then all share one limit.
+    pub of_a_proxy: bool,
+}
+
+impl Address {
+    /// For what moot does by itself.
+    pub fn here() -> Self {
+        Self { ip: Ipv4Addr::LOCALHOST.into(), of_a_proxy: false }
+    }
+}
+
 /// Where a request comes from, for the limits: a whole /64 counts as one, because that is what one person gets. It is the
 /// address of the connection, or what the proxy in front says it was. Only a connection from this machine is a proxy, and
 /// one from a private address when `MOOT_URL` is https: anybody else could write there what they like.
-pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
+pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> Address {
     // `::ffff:10.0.0.1` is what an IPv4 address looks like to a server that listens on `[::]`.
     let peer = peer.to_canonical();
     let private = match peer {
@@ -653,14 +673,36 @@ pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     // The last one is what our own proxy added; those before it came with the request.
     let last = headers.get_all("x-forwarded-for").into_iter().next_back().filter(|_| proxy);
     let said = last.and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
-    match said.map_or(peer, |ip| ip.to_canonical()) {
+    let ip = match said.map_or(peer, |ip| ip.to_canonical()) {
         IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
         ip => ip,
-    }
+    };
+    // moot itself speaks no TLS.
+    Address { ip, of_a_proxy: said.is_none() && is_https(server, headers) }
 }
 
-pub fn another_site() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "This request came from another site.")
+/// For a request that a page of another site sent, or that looks so because a proxy changes `Host`. It counts for its address.
+pub fn another_site(server: &Shared, headers: &HeaderMap, from: Address) -> ApiError {
+    let host = |name| text(headers, name).map(|text| Host::of(text.split_once("://").map_or(text, |(_, host)| host)));
+    let origin = host("origin");
+    event::auth::wrong_site { host: host("host").unwrap_or_else(|| Host::of("")), origin }.log();
+    let e = ApiError::new(ErrorCode::Forbidden, "This request came from another site.");
+    slow_down(server, "site", from).unwrap_or(e)
+}
+
+/// For a key that does not work: a token, a session, a link, the address of a webhook. `e` is what one hears of it, until too many of
+/// that kind come from one address. It is asked only here, behind the look-up: else one script with an old token would shut out everybody beside it.
+/// docs/design/log.md, section 1, "Wrong keys".
+pub fn wrong_key(server: &Shared, kind: &'static str, from: Address, e: ApiError) -> ApiError {
+    event::auth::bad_key { kind }.log();
+    if let Some(tries) = server.buckets.guessed(from.ip) {
+        event::auth::guessing { ip: from.ip, tries: tries.into() }.log();
+    }
+    slow_down(server, kind, from).unwrap_or(e)
+}
+
+fn slow_down(server: &Shared, kind: &'static str, from: Address) -> Option<ApiError> {
+    server.limits.then(|| server.buckets.check_wrong(kind, from).err()).flatten()
 }
 
 /// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing
@@ -699,6 +741,16 @@ pub fn no_workspace() -> ApiError {
 
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
+}
+
+/// Over what a request came, but for MCP and webhooks: their address says it.
+pub fn how(headers: &HeaderMap) -> AskedHow {
+    match bearer(headers) {
+        None => AskedHow::Web,
+        // So our own command line begins.
+        Some(_) if text(headers, "user-agent").is_some_and(|agent| agent.starts_with("moot/")) => AskedHow::Cli,
+        Some(_) => AskedHow::Http,
+    }
 }
 
 /// Whether it came with a bearer token, one that works or not.
@@ -812,7 +864,7 @@ mod tests {
                 headers.append("x-forwarded-for", HeaderValue::from_str(line).unwrap());
             }
             let got = address(&server, &headers, peer.parse().unwrap());
-            assert_eq!(got, from.parse::<IpAddr>().unwrap(), "{url:?}, {peer}, {forwarded:?}");
+            assert_eq!(got.ip, from.parse::<IpAddr>().unwrap(), "{url:?}, {peer}, {forwarded:?}");
         }
     }
 }

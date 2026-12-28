@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { ApiError } from "@/api/client";
+import { NO_ANSWER, whyNone } from "@/api/failed";
 import { Button } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
 import { Toasts } from "@/components/ui/toast";
@@ -40,7 +41,7 @@ export function Entrance() {
 
   // Who was signed in here is told that it is over.
   if (error instanceof ApiError && error.status === 401) return <Navigate to="/login" replace state={data || inUse() ? { from: "/", why: "signed out" } satisfies Way : null} />;
-  if (!data) return error && <CantAsk again={() => void refetch()} loading={isFetching} />;
+  if (!data) return error && <CantAsk why={error} again={() => void refetch()} loading={isFetching} />;
   if (to !== null) return null;
 
   const { account } = data, none = !all.some(isOpen), make = account.server_admin && (
@@ -70,8 +71,8 @@ export function Entrance() {
 }
 
 /** In place of a page of the server, when that did not say who is signed in. */
-export const CantAsk = ({ again, loading }: { again: () => void; loading: boolean }) => (
-  <Card title="Can’t load your messages" text="moot didn’t answer. Check your connection and try again."><Button size="lg" className="w-full" loading={loading} onClick={again}>Try again</Button></Card>
+export const CantAsk = ({ why, again, loading }: { why: unknown; again: () => void; loading: boolean }) => (
+  <Card title="Can’t load your messages" text={whyNone(why, NO_ANSWER)}><Button size="lg" className="w-full" loading={loading} onClick={again}>Try again</Button></Card>
 );
 
 /** In place of a workspace that is not there for you. The server does not say why. */

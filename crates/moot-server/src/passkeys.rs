@@ -163,7 +163,7 @@ pub enum Whose {
 
 impl Whose {
     pub fn of(cx: &Cx) -> Self {
-        cx.asks.account.as_ref().map_or(Self::Address(cx.address), |account| Self::Account(account.id))
+        cx.asks.account.as_ref().map_or(Self::Address(cx.address.ip), |account| Self::Account(account.id))
     }
 
     /// The same, with all of one IPv6 /48 as one.
@@ -251,6 +251,7 @@ pub fn elsewhere(sites: &[Site]) -> ApiError {
 
 /// For an attempt that is not there, and for one of another operation.
 pub fn too_late() -> ApiError {
+    event::auth::not_signed_in { with: "passkey", reason: "late" }.log();
     invalid("That took too long. Try again.")
 }
 
@@ -385,6 +386,7 @@ pub fn check_size(credential: &Map<String, Value>) -> Result<(), ApiError> {
 
 /// For one that is not known, or not that of the account that it names.
 pub fn unknown() -> ApiError {
+    event::auth::not_signed_in { with: "passkey", reason: "unknown" }.log();
     let text = "moot does not know this passkey. It may have been removed, or made at another address.";
     ApiError::new(ErrorCode::Unauthorized, text)
 }

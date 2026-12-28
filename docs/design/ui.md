@@ -342,12 +342,13 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
 | `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
 | `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500 and in `--text`. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name. A bot has its tag at the end |
-| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer. While a dialog is open: 8 px under the top of the window, and the dialog, the sheet or a phone's palette makes room below them, so that a toast lies on none of it. 5 s, errors 10 s and a ✕, "Close notice", because what is open has a "Close" of its own; at most 3. The same error again takes the place of the first one, unless its action leads somewhere else |
+| `toast` | `info`, `error`; optional action; optional number of a request | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer. While a dialog is open: 8 px under the top of the window, and the dialog, the sheet or a phone's palette makes room below them, so that a toast lies on none of it. 5 s, errors 10 s, and 20 s with a number to pass on; an error has a ✕, "Close notice", because what is open has a "Close" of its own; at most 3. The same error again takes the place of the first one, unless its action leads somewhere else |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron. What is wrong with it takes the place of the second line, in `--danger` and never cut off: the row grows with it |
 | `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it, and on the right what can be done with it, behind ⋯; what belongs to it below a hairline. Cards stand 16 apart |
+| `request-number` | | the number of a request that went wrong, "Number 7k2m9xqd", `small` in `--text-dim`, with a small copy icon behind it, on a line of its own below what is said, and below the buttons of a message that was not sent. Its tooltip says for whom it is. A press copies it, and it says "Copied" behind it for 2 s; where the browser does not let moot copy, as in `copy-field`. It takes the mouse in 24 px and a finger in 44, and no more room than its line |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -732,7 +733,7 @@ Workspace
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." Last, "On all my devices": "Turn off on all my devices", which does it at once and says so in a toast. A device that was off or away hears of it the next time that moot opens there: its switch is off then. Not one where you were signed out in between: there they can come back when you sign in again | `push.key`, `push.keep`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
 | Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8). Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
-| Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
+| Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", or how many calls in the last hour, "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin, Make member (asks, because what it stops does not come back), Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner (asks), and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, what it may do, last used, Revoke), "New token" with Read or Write, ⋯ Edit (Name, Handle, Status, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. Below the cards the group "Deactivated", when there is one: a row for each, with Reactivate. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `user.reactivate`, `webhook.list` | none yet, just made, one that is out |
@@ -780,6 +781,7 @@ minutes ago, as everywhere.
 | Any call answers "not signed in", or the stream closes with `signed out` | the app tries once more after 0.2 s, because a passkey that was used in another tab has just changed the cookie. The same again: `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
 | The workspace is not there for you: a wrong address, you were taken out of it, or it was deleted | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`: when one of yours was deleted it shows the list. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
+| Something went wrong in the server (`internal`, `unavailable`) | below the sentence the number of the request (`request-number`), with which whoever runs the server finds the line in the log ([log](log.md)): in a toast, in a dialog, on a page that could not load, and below "Not sent.". Such a page says "That didn’t work. Try again." and nothing of the connection, for the server did answer. No number with a refusal, which says why, nor with a full disk, nor when no answer came |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
 | The address of a file, opened as a page | signed out: `/login`, and after it the file. Gone, or in a conversation that you are not in: the not-found page with "That file is gone". Never JSON |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again, and for what the server had answered, and does not reload the page. The sidebar is a pane too |
@@ -924,7 +926,7 @@ Messages go out one after the other, so that none overtakes another. When one ge
 | Alt+Up, Alt+Down | previous, next conversation |
 | Alt+Shift+Up, Alt+Shift+Down | previous, next unread one; after the last one comes the first |
 | Mod+/ | keyboard shortcuts |
-| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, and again: back to where you were |
+| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, on its action when it has one, and again: back to where you were |
 | Esc | closes the top layer, and a tooltip along with it; then an edit; then the pane; then marks the conversation read and goes to the newest message |
 | Enter, Shift+Enter | send, new line |
 | Mod+B, Mod+I | bold, italic |
@@ -1114,6 +1116,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. (on the command line: Add --sure when you mean it.) · (in a terminal) {Delete a message for everyone}? · In {Harbour Bikes}. · Go on? [y/N] · Nothing happened. |
 | Tokens none | No tokens yet · A token lets the command line, a script or an agent act as you. (With tokens, above them, and: For {Harbour Bikes} only.) |
 | Token never used | Not used yet |
+| Token that a program works with (in the place of Last used today) | {1,240} calls in the last hour (one: 1 call) |
 | Tokens of a workspace, at the end | To look after your account and the server from the command line, make an access token of the server. (the last five words are a link) |
 | Tokens of the server | Access tokens of the server (in the navigation: Access tokens) · A token lets the command line or an agent act as you at the server. It opens no workspace. |
 | New token of the server | as a new token, and: It opens no workspace. (in the place of For {Harbour Bikes} only.) · Read: Look at your account, your passkeys and where you are signed in · Write: Also change your handle, and name your passkeys · Manage: Do everything that you may do. For the big things it still asks you (for a server admin: Do everything that you may do, also with workspaces and people. For the big things it still asks you) · On the command line, run this and paste the token: `moot login {https://chat.example.com}` · For an agent, the MCP address: `{https://chat.example.com}/mcp` |
@@ -1158,6 +1161,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Text and code of a message | Copy text · Copied. · Copy code (the button on a code block) |
 | Message actions, for screen readers | More about your message · More about {Tom Becker}’s message · More about {Tom Becker} (in the list of people) · Edit message (the box) · Deleted message, {9:20 AM} |
 | Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
+| Number of a request | Number {7k2m9xqd} · Copied (behind it, after a press) · Copy this for the person who runs the server (tooltip) |
 
 ## 9. Identity
 
@@ -1263,6 +1267,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/archived-member` | the same as Priya | M1 |
 | `conversation/loading` | `#general`, `message.list` held back | M1 |
 | `conversation/failed` | `message.list` answers 500 | M1 |
+| `conversation/failed-number` | the same, and the answer has a number | M5.3 |
 | `conversation/failed-unsent` | the same, and a message that was not sent | M1 |
 | `conversation/hover` | the mouse on a message of Tom (desktop only) | M1 |
 | `conversation/hover-joined` | the mouse on a joined message: its time shows (desktop only) | M1 |
@@ -1272,6 +1277,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/delete` | your own message, Delete | M1 |
 | `conversation/sending` | send with `message.send` held back | M1 |
 | `conversation/not-sent` | send with `message.send` answering 500 | M1 |
+| `conversation/not-sent-number` | the same, and the answer has a number | M5.3 |
 | `conversation/channel-menu` | ⋯ in the header | M1 |
 | `conversation/reconnecting` | server stopped, 4 s | M1 |
 | `conversation/unreachable` | server stopped, 31 s | M1 |
@@ -1359,6 +1365,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `palette/none` | `zzz` | M1 |
 | `palette/opening` | a person without a conversation, `dm.open` on its way | M2 |
 | `palette/failed` | the same, refused: the toast above it | M2 |
+| `palette/failed-number` | the same, and the answer has a number | M5.3 |
 | `shortcuts/default` | Mod+/ | M1 |
 | `settings/account` | `/settings/account`, with two passkeys, one of another host name, and three sessions besides this one | M2.5 |
 | `settings/account-taken` | handle `tom`, Save | M2.5 |
@@ -1417,6 +1424,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/invites-empty` | the same on a server just set up | M1 |
 | `settings/workspace` | `/settings/workspace` | M1 |
 | `settings/tokens` | `/settings/tokens`, one of each kind | M5 |
+| `settings/tokens-busy` | the same, one of them had 1,240 calls in the last hour | M5.3 |
 | `settings/tokens-empty` | the same as Priya | M5 |
 | `settings/token-new` | New token | M5 |
 | `settings/token-new-manage` | then Manage | M5 |

@@ -24,7 +24,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use crate::addresses::{self, Addresses, Claim, Coming};
-use crate::auth::{self, Browser};
+use crate::auth::{self, Address, Browser};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
 use crate::log::{self, Request, event, via, within};
@@ -461,7 +461,7 @@ pub async fn upload(
 ) -> Result<Response, Fail> {
     let (address, browser) = (auth::address(&app, &headers, peer.ip()), Browser::of(&app, &headers));
     let over = over(&asked, &browser);
-    let request = |user| Request { user, ..Request::new("file.upload", over, Some(app.id)) };
+    let request = |user| Request::new("file.upload", over, Some(app.id)).by(user, None);
     let taken = match asked.get("key") {
         Some(key) => match within(request(None), Claim::of(&app, key)).await {
             Err(e) => Err(e),
@@ -472,7 +472,7 @@ pub async fn upload(
                 file.map(|file| (file, HeaderMap::new()))
             }
         },
-        None => match within(request(None), auth::identify(&app, Some(&app), &headers)).await {
+        None => match within(request(None), auth::identify(&app, Some(&app), &headers, address)).await {
             Err(e) => Err(e),
             Ok(asks) => {
                 let cx = Cx { asks, address, browser };
@@ -501,6 +501,14 @@ pub async fn upload(
     }
 }
 
+/// Whoever came with a key that does not work hears that, and slows down after many of them.
+fn nobody(app: &App, browser: &Browser, from: Address, e: ApiError) -> ApiError {
+    match browser.key() {
+        Some(kind) if e.code == ErrorCode::Unauthorized => auth::wrong_key(app, kind, from, e),
+        _ => e,
+    }
+}
+
 async fn take(
     app: &App,
     cx: &Cx,
@@ -511,12 +519,13 @@ async fn take(
 ) -> Result<File, ApiError> {
     // In the order of an operation: contract.md, section 1, "Errors".
     if cx.asks.caller.is_none() {
-        cx.account()?;
+        cx.account().map_err(|e| nobody(app, &cx.browser, cx.address, e))?;
     }
     if app.limits {
         app.buckets.check(cx, Limit::Uploads)?;
     }
     let caller = cx.caller()?;
+    app.used(caller);
     if caller.may < May::Write {
         return Err(caller.token_may_not());
     }
@@ -548,7 +557,7 @@ async fn take(
     // A large file takes its time on a slow line: it is between two pieces that nobody waits for long.
     loop {
         let next = tokio::select! {
-            next = timeout(app.times.body, frame(body)) => next.unwrap_or_else(|_| Err(broke_off()))?,
+            next = log::apart(timeout(app.times.body, frame(body))) => next.unwrap_or_else(|_| Err(broke_off()))?,
             () = app.closed() => return Err(auth::no_workspace()),
         };
         let Some(data) = next else { break };
@@ -620,13 +629,15 @@ pub async fn add(
 /// `GET /<workspace>/files/{id}/{name}`: any name gives the file. With `?key=…` it is an address of `file.download`.
 pub async fn download(
     At(app): At,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     id: Id,
     Query(asked): Query<HashMap<String, String>>,
     uri: Uri,
     headers: HeaderMap,
 ) -> Result<Response, Fail> {
-    let request = Request::new("file.download", over(&asked, &Browser::of(&app, &headers)), Some(app.id));
-    within(request, give(app, id, asked, uri, headers)).await
+    let (browser, address) = (Browser::of(&app, &headers), auth::address(&app, &headers, peer.ip()));
+    let request = Request::new("file.download", over(&asked, &browser), Some(app.id));
+    within(request, give(app, id, asked, uri, headers, (browser, address))).await
 }
 
 async fn give(
@@ -635,6 +646,7 @@ async fn give(
     asked: HashMap<String, String>,
     uri: Uri,
     headers: HeaderMap,
+    (browser, address): (Browser, Address),
 ) -> Result<Response, Fail> {
     let id = id.ok().and_then(|path| path.get("id")?.parse().ok());
     let me = match asked.get("key") {
@@ -643,7 +655,9 @@ async fn give(
         None => {
             // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.
             let asks = auth::who(&app, Some(&app), &headers).await?;
-            let caller = asks.caller().map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?;
+            let caller = asks.caller().map_err(|e| nobody(&app, &browser, address, e));
+            let caller = caller.map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?;
+            app.used(caller);
             auth::use_token(&app, caller, caller.used_at).await;
             caller.id
         }
@@ -680,7 +694,7 @@ async fn give(
     };
     let place = match app.limits {
         true => Some(tokio::select! {
-            place = app.files.going.wait(me, limits::DOWNLOADS, app.times.body) => place?,
+            place = log::apart(app.files.going.wait(me, limits::DOWNLOADS, app.times.body)) => place?,
             () = app.closed() => return Err(auth::no_workspace().into()),
         }),
         false => None,

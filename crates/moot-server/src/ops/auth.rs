@@ -8,6 +8,7 @@ use webauthn_rs::prelude::DiscoverableAuthentication;
 
 use super::Cx;
 use crate::auth::{Opening, SignedIn};
+use crate::log::event;
 use crate::passkeys::{self, Site, What, Whose};
 use crate::provider::{self, Aim};
 use crate::store::Uid;
@@ -29,6 +30,7 @@ pub async fn finish(server: &Server, cx: &Cx, input: Finish) -> Result<Account, 
     };
     let (session, me) = show_passkey(server, cx, site, state, input.credential, None).await?;
     let account = server.accounts.read(move |tx| store::account(tx, me.id)).await?;
+    event::auth::signed_in { account: account.id, with: "passkey" }.log();
     cx.browser.keep(&session);
     Ok(account)
 }
@@ -70,7 +72,7 @@ pub async fn show_passkey(
 pub async fn use_link(server: &Server, cx: &Cx, input: UseSignInLink) -> Result<Account, ApiError> {
     cx.site(server)?;
     let (token, now) = (auth::hash(&input.token), server.clock.now());
-    enter(server, cx, move |tx| store::use_sign_in_link(tx, &token, now)).await
+    enter(server, cx, "link", move |tx| store::use_sign_in_link(tx, &token, now)).await
 }
 
 pub async fn use_provider(server: &Server, cx: &Cx, input: UseProvider) -> Result<ToProvider, ApiError> {
@@ -85,13 +87,14 @@ pub async fn demo(server: &Server, cx: &Cx, input: PickDemoPerson) -> Result<Acc
     cx.site(server)?;
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
     let nobody = ApiError::new(ErrorCode::NotFound, format!("There is nobody called @{handle}."));
-    enter(server, cx, move |tx| store::account_with(tx, &handle)?.ok_or_else(|| nobody.into())).await
+    enter(server, cx, "demo", move |tx| store::account_with(tx, &handle)?.ok_or_else(|| nobody.into())).await
 }
 
 /// Signs somebody in without a passkey: `who` says whom, in the same transaction.
 async fn enter(
     server: &Server,
     cx: &Cx,
+    with: &'static str,
     who: impl FnOnce(&store::Transaction) -> store::Result<i64> + Send + 'static,
 ) -> Result<Account, ApiError> {
     let (session, opening) = Opening::of(server, cx)?;
@@ -101,6 +104,7 @@ async fn enter(
         store::account(tx, id)
     });
     let account = account.await?;
+    event::auth::signed_in { account: account.id, with }.log();
     cx.browser.keep(&session);
     Ok(account)
 }

@@ -13,10 +13,10 @@
 //! moot_server::log::event::push::failed { workspace, service: Some(&text), reason: "gone", status, cause }.log();
 //! ```
 
+mod request;
 mod table;
 mod values;
 
-use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::{self, Display, Write as _};
 use std::fs::File;
@@ -29,10 +29,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use moot_api::AskedHow;
-use tokio::task::{JoinHandle, spawn_blocking};
+use moot_api::Number;
 
 use crate::time::{DAY, civil};
+pub use request::{
+    HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,
+};
 pub use table::{PARTS, event};
 pub use values::{Cause, Host, Own, Value, Who, no_answer};
 
@@ -142,88 +144,13 @@ pub struct Row {
 
 type Field = (&'static str, Value);
 
-/// One request, and what its lines have in common.
-pub struct Request {
-    /// The operation, `message.send`.
-    pub op: &'static str,
-    /// Over what it came: `web`, `cli`, `mcp`, `api` or `hook`.
-    pub via: &'static str,
-    pub workspace: Option<i64>,
-    /// Who asks: in a workspace the user, at the server the account.
-    pub user: Option<i64>,
-    pub account: Option<i64>,
-    pub began: Instant,
-}
-
-impl Request {
-    /// As long as nobody knows who asks. `op` is the pattern of the route for what is no operation.
-    pub fn new(op: &'static str, via: &'static str, workspace: Option<i64>) -> Self {
-        Self { op, via, workspace, user: None, account: None, began: Instant::now() }
-    }
-}
-
-/// The word for how somebody asked.
-pub fn via(how: AskedHow) -> &'static str {
-    match how {
-        AskedHow::Cli => "cli",
-        AskedHow::Mcp => "mcp",
-        AskedHow::Http => "api",
-        AskedHow::Web => "web",
-    }
-}
-
-tokio::task_local! {
-    static REQUEST: Option<Arc<Request>>;
-}
-
-thread_local! {
-    /// The same for a thread that `on_a_thread` uses.
-    static ON_THREAD: RefCell<Option<Arc<Request>>> = const { RefCell::new(None) };
-}
-
-fn request() -> Option<Arc<Request>> {
-    let of_the_task = REQUEST.try_with(Clone::clone).ok().flatten();
-    of_the_task.or_else(|| ON_THREAD.with_borrow(Clone::clone))
-}
-
-/// From here on every line of this work is of this request.
-pub async fn within<T>(request: Request, work: impl Future<Output = T>) -> T {
-    REQUEST.scope(Some(Arc::new(request)), work).await
-}
-
-/// A new task forgets the request, so this takes it along.
-pub fn spawn<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> JoinHandle<T> {
-    tokio::spawn(REQUEST.scope(request(), work))
-}
-
-/// Takes the request off the thread again, also after a panic: other work comes to it.
-struct Off;
-
-impl Drop for Off {
-    fn drop(&mut self) {
-        ON_THREAD.set(None);
-    }
-}
-
-/// The same for work that waits, on a thread for that. Each query of the store has a copy of this in the program, so it is small:
-/// with `sync_scope` of tokio, and another way for work of no request, the program was 2 MB larger.
-pub fn on_a_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> JoinHandle<T> {
-    let one = request();
-    spawn_blocking(move || {
-        ON_THREAD.set(one);
-        let _off = Off;
-        work()
-    })
-}
-
-/// For how long the request runs, in milliseconds. `None`: this is in none.
-pub fn so_far() -> Option<f64> {
-    request().map(|one| ms(one.began))
-}
-
 /// Since then, in milliseconds.
 pub fn ms(since: Instant) -> f64 {
-    since.elapsed().as_secs_f64() * 1000.0
+    ms_of(since.elapsed())
+}
+
+fn ms_of(took: Duration) -> f64 {
+    took.as_secs_f64() * 1000.0
 }
 
 /// How many lines can wait for the thread that writes.
@@ -236,6 +163,8 @@ const KEYS: usize = 1000;
 const LINES_A_MINUTE: u32 = 60;
 /// How many different problems of one event are kept.
 const PROBLEMS: usize = 50;
+/// The numbers of how many requests each of them has.
+const NUMBERS: usize = 20;
 /// The longest text in a field, in characters.
 const LONGEST: usize = 2000;
 /// These say where something happened. A line that counts has one only when all that it counts happened there.
@@ -250,6 +179,8 @@ pub struct Log {
     /// A minute. Shorter in a test.
     minute: Duration,
     levels: Levels,
+    /// The setting `log_slow`.
+    slow: Option<Duration>,
     held: Mutex<Held>,
     to: SyncSender<Line>,
     /// How many lines are in the queue, and how many did not get in.
@@ -303,13 +234,23 @@ pub struct Problem {
     pub count: u64,
     /// The fields of the last one, as in the form for people.
     pub fields: String,
+    /// Of the last requests that it happened to, the newest at the end. Somebody may have been told one.
+    pub requests: VecDeque<Number>,
 }
 
 /// How the log is.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Settings {
     pub levels: Levels,
     pub json: bool,
+    /// From when on something is slow. `None`: never.
+    pub slow: Option<Duration>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { levels: Levels::default(), json: false, slow: Some(Duration::from_secs(1)) }
+    }
 }
 
 static LOG: OnceLock<Arc<Log>> = OnceLock::new();
@@ -323,8 +264,7 @@ pub fn start(settings: Settings) -> io::Result<()> {
         journal: is_the_journal(),
         minute: Duration::from_secs(60),
     };
-    let log = Log::new(settings, form, Box::new(io::stderr()))?;
-    if LOG.set(log).is_err() {
+    if !start_to(settings, form, Box::new(io::stderr()))? {
         return Ok(());
     }
     // It fails when there is an ear already, and there is none.
@@ -336,6 +276,17 @@ pub fn start(settings: Settings) -> io::Result<()> {
         event::server::panic { at, said }.log();
     }));
     Ok(())
+}
+
+/// The same, to elsewhere, and without what a panic says. For a test, which looks what was written.
+pub fn start_in_a_test(settings: Settings, out: Box<dyn Write + Send>) -> io::Result<()> {
+    let form = Form { colour: false, journal: false, minute: Duration::from_secs(60) };
+    start_to(settings, form, out).map(drop)
+}
+
+/// Whether it is the first one.
+fn start_to(settings: Settings, form: Form, out: Box<dyn Write + Send>) -> io::Result<bool> {
+    Ok(LOG.set(Log::new(settings, form, out)?).is_ok())
 }
 
 /// Waits until everything that was said is written, for so long at most. The log goes on after it.
@@ -399,6 +350,7 @@ impl Log {
             journal,
             minute,
             levels: settings.levels,
+            slow: settings.slow,
             held: Mutex::default(),
             to,
             waiting: AtomicUsize::new(0),
@@ -428,7 +380,10 @@ impl Log {
 
     fn write(&self, row: &'static Row, mut fields: Vec<Field>) {
         fields.retain(|(_, value)| !matches!(value, Value::None));
-        let request = request();
+        let one = now();
+        // Work that nobody waits for says itself what it is.
+        let request = one.as_ref().filter(|one| !one.is_behind).map(|one| one.what);
+        let number = one.as_ref().and_then(|one| one.number());
         // What the event says itself comes first.
         let add = |fields: &mut Vec<Field>, name: &'static str, value: Value| {
             if !matches!(value, Value::None) && !fields.iter().any(|(one, _)| *one == name) {
@@ -440,17 +395,21 @@ impl Log {
             add(&mut fields, "workspace", one.workspace.into());
         }
         // Nobody has asked for a `debug` line to be held back.
-        if row.level < Level::Debug && !self.goes_out(row, &fields) {
+        if row.level < Level::Debug && !self.goes_out(row, &fields, number) {
             return;
         }
         if let Some(one) = &request {
             add(&mut fields, "via", one.via.into());
             // Who asks for what, all day, is nobody's business: only when it went wrong. And never beside an address.
-            let has_address = fields.iter().any(|(_, value)| matches!(value, Value::Who(_) | Value::Ip(_)));
-            if row.level <= Level::Warn && !has_address {
+            let has_somebody = fields.iter().any(|(_, value)| matches!(value, Value::Who(_) | Value::Ip(_)));
+            if row.level <= Level::Warn && !has_somebody {
                 add(&mut fields, "user", one.user.into());
                 add(&mut fields, "account", one.account.into());
             }
+        }
+        // It would lead from an address to a person who stands in another line.
+        if !fields.iter().any(|(_, value)| matches!(value, Value::Who(Who::Ip(_)) | Value::Ip(_))) {
+            add(&mut fields, "request", number.into());
         }
         let line = self.whole(row, &self.all(&fields, self.json));
         let room = if row.level == Level::Debug { ROOM_FOR_DEBUG } else { ROOM };
@@ -478,7 +437,7 @@ impl Log {
     }
 
     /// Whether it has a line of its own now. It also notes a problem, whatever the levels are.
-    fn goes_out(&self, row: &'static Row, fields: &[Field]) -> bool {
+    fn goes_out(&self, row: &'static Row, fields: &[Field], number: Option<Number>) -> bool {
         let mut key = row.event.to_string();
         for by in row.per.unwrap_or_default() {
             // Between two of them something that no value has.
@@ -492,7 +451,7 @@ impl Log {
         let Held { same, events } = &mut *held;
         let event = events.entry(row.event).or_default();
         if row.level <= Level::Warn {
-            event.note(row, &key, now.1, self.all(fields, false));
+            event.note(row, &key, now.1, self.all(fields, false), number);
         }
         if !self.is_on(row) {
             return false;
@@ -635,9 +594,13 @@ impl Event {
         self.lines < LINES_A_MINUTE
     }
 
-    fn note(&mut self, row: &Row, key: &str, now: SystemTime, fields: String) {
+    fn note(&mut self, row: &Row, key: &str, now: SystemTime, fields: String, number: Option<Number>) {
         if let Some(one) = self.problems.iter_mut().find(|one| one.key == key) {
             (one.last, one.count, one.fields) = (now, one.count + 1, fields);
+            one.requests.extend(number);
+            if one.requests.len() > NUMBERS {
+                one.requests.pop_front();
+            }
             return;
         }
         if self.problems.len() >= PROBLEMS {
@@ -653,6 +616,7 @@ impl Event {
             last: now,
             count: 1,
             fields,
+            requests: number.into_iter().collect(),
         });
     }
 }
@@ -671,6 +635,7 @@ fn put(line: &mut String, json: bool, name: &str, value: &Value) {
         Value::Text(text) => word(line, json, name, text),
         Value::Ip(ip) => word(line, json, name, &ip.to_string()),
         Value::Who(Who::User(id)) => number(line, "user", format_args!("{id}")),
+        Value::Who(Who::Account(id)) => number(line, "account", format_args!("{id}")),
         Value::Who(Who::Token(id)) => number(line, "token", format_args!("{id}")),
         Value::Who(Who::Webhook(id)) => number(line, "webhook", format_args!("{id}")),
         Value::Who(Who::Ip(ip)) => word(line, json, "ip", &ip.to_string()),

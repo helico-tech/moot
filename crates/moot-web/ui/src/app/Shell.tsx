@@ -140,7 +140,7 @@ export function Booted() {
   const { boot, failed, end, again } = useOutletContext<Start>();
   if (end) return <ToLogin why={end} />;
   if (boot) return <Outlet context={boot} />;
-  return failed ? <Page><CantBoot again={again} /></Page> : <ConversationFrame />;
+  return failed ? <Page><CantBoot why={failed} again={again} /></Page> : <ConversationFrame />;
 }
 
 /** Around the pages for admins. For everyone else they are not there, and they go at once when somebody stops being one. */

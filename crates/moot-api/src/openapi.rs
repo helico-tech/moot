@@ -1,10 +1,12 @@
 //! The OpenAPI document, made from the table.
 
 use schemars::generate::{Contract, SchemaSettings};
-use schemars::{Schema, SchemaGenerator};
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde_json::{Map, Value, json};
 
-use crate::{Again, Delivered, ErrorBody, ErrorCode, Event, Limit, OPS, Op, ROUTES, Right, STEPS, Scope, Who, event};
+use crate::{
+    Again, Delivered, ErrorBody, ErrorCode, Event, Limit, Number, OPS, Op, ROUTES, Right, STEPS, Scope, Who, event,
+};
 
 /// What stays: contract.md, section 1, "What can be added", has it word for word.
 pub const PROMISE: &str = "From 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, \
@@ -257,6 +259,18 @@ fn webhook(output: &mut SchemaGenerator) -> Value {
     })
 }
 
+/// Every answer has the number of its request in this header.
+const NUMBER: &str = "x-request-id";
+
+/// Says so in each of these answers, but for the ones that only point to another place.
+fn number(answers: Option<&mut Value>) {
+    let all = answers.and_then(Value::as_object_mut).into_iter().flat_map(Map::values_mut);
+    for answer in all.filter_map(Value::as_object_mut).filter(|answer| !answer.contains_key("$ref")) {
+        let headers = answer.entry("headers").or_insert_with(|| json!({}));
+        headers[NUMBER] = json!({"$ref": format!("#/components/headers/{NUMBER}")});
+    }
+}
+
 /// The document, and the names of types whose input and output shapes differ.
 fn build() -> (Value, Vec<String>) {
     // An input may leave out a field with a default; an output always has it. So: one generator each.
@@ -310,6 +324,11 @@ fn build() -> (Value, Vec<String>) {
         call(step.id, step.summary(), step.scope, step.who, (step.input, step.output), more, &[]);
     }
     add_routes(&mut paths, &mut output);
+    for item in paths.values_mut().filter_map(Value::as_object_mut) {
+        item.values_mut().for_each(|way| number(way.get_mut("responses")));
+    }
+    let mut responses = Value::Object(responses);
+    number(Some(&mut responses));
     let webhook = webhook(&mut output);
     let mut schemas = input.take_definitions(true);
     let mut clash = Vec::new();
@@ -341,6 +360,13 @@ fn build() -> (Value, Vec<String>) {
         "components": {
             "schemas": schemas,
             "responses": responses,
+            "headers": {
+                NUMBER: {
+                    "description": "The number of this request. With it whoever runs the server finds what happened. The server makes \
+                        it: one that you send does not count.",
+                    "schema": Number::json_schema(&mut SchemaGenerator::default()),
+                },
+            },
             "securitySchemes": {
                 "token": {
                     "type": "http", "scheme": "bearer",

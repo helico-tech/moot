@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::http::{StatusCode, header::CONTENT_TYPE};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -20,18 +20,24 @@ use tokio::sync::Semaphore;
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{sleep, timeout};
 
-use crate::auth::{self, Asks, Browser, Caller, Key};
+use crate::auth::{self, Address, Asks, Browser, Caller, Key};
 use crate::log::{Cause, Request, event, no_answer, within};
 use crate::ops::{self, Cx, invalid};
 use crate::store::{self, Delivery, Due};
 use crate::{App, Server, VERSION, text};
 
 /// Says in the channel of an incoming webhook what was posted to it, as its bot.
-pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, address: IpAddr) -> Result<(), ApiError> {
+pub async fn take_in(
+    app: &App,
+    token: &str,
+    body: Result<Vec<u8>, ApiError>,
+    address: Address,
+) -> Result<(), ApiError> {
     let hash = auth::hash(token);
-    let hook = app.store.read(move |tx| store::webhook_behind(tx, &hash)).await?.ok_or_else(auth::nothing_here)?;
+    let hook = app.store.read(move |tx| store::webhook_behind(tx, &hash)).await?;
+    let hook = hook.ok_or_else(|| auth::wrong_key(app, "webhook", address, auth::nothing_here()))?;
     if app.limits {
-        app.buckets.check_hook(app.id, hook.id)?;
+        app.buckets.check_hook(app.id, hook.id, address)?;
     }
     let posted: Value = serde_json::from_slice(&body?).unwrap_or_default();
     let said = posted.get("text").and_then(Value::as_str);
@@ -51,14 +57,7 @@ pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, ad
         nonce: posted.get("nonce").and_then(Value::as_str).map(str::to_string),
         file_ids: Vec::new(),
     };
-    let request = Request {
-        op: "message.send",
-        via: "hook",
-        workspace: Some(app.id),
-        user: Some(hook.user_id),
-        account: None,
-        began: Instant::now(),
-    };
+    let request = Request::new("message.send", "hook", Some(app.id)).by(Some(hook.user_id), None);
     within(request, ops::send_message(app, &cx, input)).await.map(drop)
 }
 
@@ -118,8 +117,12 @@ impl Senders {
             return;
         }
         let (key, app) = ((app.id, id), app.clone());
+        // It goes on for as long as the webhook is there, so it has no number of a request.
         let task = tokio::spawn(async move {
-            tokio::select! { () = app.ended() => {}, () = send_all(&app, id) => {} }
+            let work = async {
+                tokio::select! { () = app.ended() => {}, () = send_all(&app, id) => {} }
+            };
+            within(Request::behind("webhooks", Some(app.id)), work).await;
         });
         self.lock().insert(key, task);
     }

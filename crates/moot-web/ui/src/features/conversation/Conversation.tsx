@@ -180,10 +180,10 @@ export function Closed({ channel, boot, thread = false }: { channel: Of; boot: B
 }
 
 /** An address without a channel, until the list is there or for good. The list is read again with each change: what was found missing stays so meanwhile. */
-function Missing({ loading, failed, again }: { loading: boolean; failed: boolean; again: () => void }) {
+function Missing({ loading, failed, again }: { loading: boolean; failed: Error | null; again: () => void }) {
   const [sure, setSure] = useState(false), none = sure || !(loading || failed);
   if (none && !sure) setSure(true);
-  return none ? <Nothing /> : loading ? <ConversationFrame /> : <Page><CantLoad as="h1" again={again} /></Page>;
+  return none ? <Nothing /> : loading ? <ConversationFrame /> : <Page><CantLoad as="h1" why={failed} again={again} /></Page>;
 }
 
 /** One text for what does not exist and for what is not yours: nobody learns which it is. */

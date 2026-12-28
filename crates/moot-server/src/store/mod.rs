@@ -28,14 +28,14 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use moot_api::{ApiError, ErrorCode, EventBody, Time};
+use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
 pub use rusqlite::Transaction;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
 use tokio::task::JoinError;
 
 use crate::Clock;
-use crate::log::{self, Cause, Own, event};
+use crate::log::{self, Cause, HeldBy, Own, Turn, event};
 pub use account_tokens::{
     NewAccountToken, account_of_token, account_token, account_tokens, add_account_token, forget_account_manage,
     remove_account_token, remove_account_tokens, use_account_token,
@@ -204,11 +204,9 @@ impl Error {
             Self::Older | Self::Start(_) | Self::Other(_) => None,
         };
         let (code, text) = match code {
-            Some(rusqlite::ErrorCode::DiskFull) => {
-                (ErrorCode::Unavailable, "The server’s disk is full. Ask the person who runs it to make room.")
-            }
-            Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, "That didn’t work. Try again."),
-            _ => (ErrorCode::Internal, "That didn’t work. Try again."),
+            Some(rusqlite::ErrorCode::DiskFull) => (ErrorCode::Unavailable, DISK_FULL),
+            Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, DID_NOT_WORK),
+            _ => (ErrorCode::Internal, DID_NOT_WORK),
         };
         ApiError::new(code, text)
     }
@@ -220,20 +218,23 @@ impl From<Error> for ApiError {
         if let Error::Api(e) = e {
             return e;
         }
-        let (cause, ms) = (Cause::from(&e), log::so_far());
+        let cause = Cause::from(&e);
         let answer = e.answer();
-        match answer.code {
-            ErrorCode::Unavailable => event::http::unavailable { ms, waited_ms: None, cause }.log(),
-            _ => event::http::failed { ms, cause }.log(),
-        }
+        log::failed(answer.code, cause);
         answer
     }
 }
 
+/// A connection, and which operation had it last: whoever waits for it can then say for whom.
+struct Held {
+    conn: Connection,
+    by: HeldBy,
+}
+
 pub struct Store {
-    readers: Vec<Mutex<Connection>>,
+    readers: Vec<Mutex<Held>>,
     // After the readers, so it closes last: only a connection that can write puts the `-wal` back into the database.
-    writer: Mutex<Connection>,
+    writer: Mutex<Held>,
     next: AtomicUsize,
     // shortcut: one process holds the open streams, upgrade when someone needs two nodes
     live: broadcast::Sender<Arc<Live>>,
@@ -285,11 +286,12 @@ impl Store {
     fn connect(path: &Path, files: &[&str], uri: OpenFlags, clock: Clock) -> Result<Arc<Self>> {
         let mut writer = connect(path, uri | OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
         migrate(&mut writer, files)?;
+        let held = |conn| Mutex::new(Held { conn, by: None });
         let readers = (0..READERS)
-            .map(|_| connect(path, uri | OpenFlags::SQLITE_OPEN_READ_ONLY).map(Mutex::new))
+            .map(|_| connect(path, uri | OpenFlags::SQLITE_OPEN_READ_ONLY).map(held))
             .collect::<Result<_>>()?;
         let live = broadcast::Sender::new(BEHIND);
-        Ok(Arc::new(Self { readers, writer: Mutex::new(writer), next: AtomicUsize::new(0), live, clock }))
+        Ok(Arc::new(Self { readers, writer: held(writer), next: AtomicUsize::new(0), live, clock }))
     }
 
     /// Everything that is sent from now on.
@@ -319,26 +321,41 @@ impl Store {
         synchronous: &'static str,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let store = self.clone();
+        let (store, mut turn) = (self.clone(), Turn::asks());
         blocking(move || {
-            let mut conn = lock(&store.writer);
-            // Each one says it for itself, so that none takes it from the one before.
-            conn.pragma_update(None, "synchronous", synchronous)?;
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut out = Out::default();
-            let value = f(&tx, &mut out)?;
-            let at = store.clock.now();
-            let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
-            tx.commit()?;
-            // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
-            // that skips what it has seen would drop one.
-            let checks = out.check.into_iter().map(Live::Check);
-            for live in frames.into_iter().map(Live::Event).chain(checks) {
-                let _ = store.live.send(Arc::new(live));
-            }
-            Ok(value)
+            let mut held = lock(&store.writer);
+            turn.gets(held.by);
+            let done = store.transaction(&mut held.conn, &mut turn, synchronous, f);
+            held.by = turn.ends();
+            done
         })
         .await
+    }
+
+    fn transaction<T>(
+        &self,
+        conn: &mut Connection,
+        turn: &mut Turn,
+        synchronous: &'static str,
+        f: impl FnOnce(&Transaction, &mut Out) -> Result<T>,
+    ) -> Result<T> {
+        // Each one says it for itself, so that none takes it from the one before.
+        conn.pragma_update(None, "synchronous", synchronous)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        turn.begins();
+        let mut out = Out::default();
+        let value = f(&tx, &mut out)?;
+        let at = self.clock.now();
+        let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
+        tx.commit()?;
+        turn.wrote(frames.last().and_then(|frame| frame.seq));
+        // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
+        // that skips what it has seen would drop one.
+        let checks = out.check.into_iter().map(Live::Check);
+        for live in frames.into_iter().map(Live::Event).chain(checks) {
+            let _ = self.live.send(Arc::new(live));
+        }
+        Ok(value)
     }
 
     /// Tells these people, or everyone, what is over in a moment. It is stored nowhere, and has no place among the events.
@@ -352,11 +369,15 @@ impl Store {
         self: &Arc<Self>,
         f: impl FnOnce(&Transaction) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let store = self.clone();
+        let (store, mut turn) = (self.clone(), Turn::asks());
         blocking(move || {
             let i = store.next.fetch_add(1, Ordering::Relaxed) % READERS;
-            let mut conn = lock(&store.readers[i]);
-            f(&conn.transaction()?)
+            let mut held = lock(&store.readers[i]);
+            turn.gets(held.by);
+            turn.begins();
+            let done = held.conn.transaction().map_err(Error::from).and_then(|tx| f(&tx));
+            held.by = turn.ends();
+            done
         })
         .await
     }
@@ -367,7 +388,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 /// Goes on after a panic: the open transaction was rolled back when it was dropped.
-fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+fn lock(conn: &Mutex<Held>) -> MutexGuard<'_, Held> {
     conn.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -540,7 +561,7 @@ mod tests {
         let store = Store::open(&dir.path().join("moot.db"), Kind::Workspace, Clock::default()).unwrap();
         assert_eq!(store.readers.len(), 4);
         for (i, conn) in std::iter::once(&store.writer).chain(&store.readers).enumerate() {
-            let conn = lock(conn);
+            let conn = &lock(conn).conn;
             // Only the first one, the writer, can write: a write in `Store::read` would send no events.
             assert_eq!(conn.is_readonly("main").unwrap(), i > 0);
             let get = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap();
@@ -705,7 +726,7 @@ mod tests {
         impl Wake for Look {
             fn wake(self: Arc<Self>) {
                 let taken = self.0.writer.try_lock().is_err();
-                let seq = lock(&self.1).query_row("SELECT max(seq) FROM events", [], |r| r.get(0)).unwrap();
+                let seq = self.1.lock().unwrap().query_row("SELECT max(seq) FROM events", [], |r| r.get(0)).unwrap();
                 self.2.lock().unwrap().push((taken, seq));
             }
         }

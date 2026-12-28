@@ -136,7 +136,7 @@ events! {
     }
     http {
         /// Answered.
-        request: Debug { code: &'static str, ms: f64, db_ms: f64, waited_ms: f64 }
+        request: Debug { code: &'static str, ms: f64, db_ms: f64, waited_ms: f64, seq: Option<i64> }
         /// Refused.
         refused: Debug { code: &'static str, field: Option<&'static str> }
         /// Answered, but slowly.
@@ -144,9 +144,13 @@ events! {
         /// One token writes very many messages. Perhaps two programs answer each other.
         busy: Warn per workspace token { workspace: i64, token: i64, messages: i64, minutes: i64 }
         /// Failed. This is a bug.
-        failed: Error each true per workspace op cause { ms: Option<f64>, cause: Cause }
+        failed: Error each true per workspace op cause {
+            ms: Option<f64>, db_ms: Option<f64>, waited_ms: Option<f64>, held_by: Option<&'static str>, cause: Cause
+        }
         /// Could not be done now.
-        unavailable: Warn per workspace op cause { ms: Option<f64>, waited_ms: Option<f64>, cause: Cause }
+        unavailable: Warn per workspace op cause {
+            ms: Option<f64>, db_ms: Option<f64>, waited_ms: Option<f64>, held_by: Option<&'static str>, cause: Cause
+        }
         /// Too many tries.
         limited: Warn per limit workspace who { limit: &'static str, who: Who, behind_proxy: Option<&'static str> }
         /// Nobody new gets in.

@@ -14,7 +14,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::ErrorCode;
 use moot_server::log::{self, Own, event};
 use moot_server::provider::Provider;
-use moot_server::settings::{Format, public_url};
+use moot_server::settings::{Config, Format, public_url};
 use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, store};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -90,7 +90,10 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
     // When it is a setting that is wrong, the form of the lines may be too.
     let form = found.as_ref().map_or_else(
         |_| log::Settings::default(),
-        |found| log::Settings { levels: found.config.log, json: found.config.log_format == Format::Json },
+        |found| {
+            let Config { log, log_format, log_slow, .. } = &found.config;
+            log::Settings { levels: *log, json: *log_format == Format::Json, slow: log_slow.0 }
+        },
     );
     // Without a log it does not run: nobody would know why anything is wrong.
     log::start(form).map_err(|e| failed(format!("Cannot start the log: {e}")))?;

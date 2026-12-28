@@ -3,7 +3,7 @@
 What moot writes about itself, and what to do about each line. Why it is so: [ADR 0009](../adr/0009-log.md), and [the plan](../../work/logging.md) with
 what was tried, what it costs and what is not followed. The sections have the numbers that they have there, so 7, 9, 10 and 12 are missing.
 
-The table, both forms, `log`, `log_format` and the rules against a flood are built. What comes with a later story says so.
+The table, both forms, `log`, `log_format`, `log_slow`, the number of a request and the rules against a flood are built. What comes with a later story says so.
 
 ## 1. The log
 
@@ -15,8 +15,8 @@ For a person (`text`, the default):
 2026-12-27 16:25:13.340Z WARN  server.unclean_stop The last run did not end well: a crash, a kill, or the power. started="2026-12-26 08:01:00.000Z"
 2026-12-27 16:25:13.340Z INFO  server.starting  moot starts. version=0.8.0 process=4711 place="settings in ~/.config/moot/config.toml, data in ~/moot"
 2026-12-27 16:25:13.340Z INFO  server.ready     moot is ready. version=0.8.0 address=127.0.0.1:8484 workspaces=2 ms=412.0
-2026-12-27 16:25:13.340Z ERROR http.failed      Failed. This is a bug. ms=3.1 cause="JSON, line 1, column 15" op=message.list workspace=1 via=mcp user=4 request=a9m5mjpd
-2026-12-27 16:25:13.340Z WARN  http.unavailable Could not be done now. ms=212.0 waited_ms=0.1 cause="No space left on device (os error 28)" op=file.upload workspace=1 via=web user=4 request=pz2s8ed8
+2026-12-27 16:25:13.340Z ERROR http.failed      Failed. This is a bug. ms=3.1 db_ms=2.4 waited_ms=0.1 cause="JSON, line 1, column 15" op=message.list workspace=1 via=mcp user=4 request=a9m5mjpd
+2026-12-27 16:25:13.340Z WARN  http.unavailable Could not be done now. ms=212.0 db_ms=1.9 waited_ms=0.1 cause="No space left on device (os error 28)" op=file.upload workspace=1 via=web user=4 request=pz2s8ed8
 2026-12-27 16:25:13.340Z WARN  http.slow        Answered, but slowly. ms=1840.2 db_ms=212.0 waited_ms=1620.7 held_by=client.boot op=message.search workspace=1 via=cli user=4 request=hsfq93gw
 2026-12-27 16:25:13.340Z WARN  auth.wrong_site  Refused as from another site. Often a proxy that changes Host. host=10.0.0.5:8484 origin=chat.example.com
 2026-12-27 16:25:13.340Z WARN  push.failed      A push did not go out. workspace=1 service=fcm.googleapis.com reason=timeout
@@ -34,7 +34,7 @@ The same again is one line that counts:
 For a machine (`json`), one flat object on a line:
 
 ```json
-{"time":"2026-12-27T16:25:13.343Z","level":"error","event":"http.failed","message":"Failed. This is a bug.","ms":3.1,"cause":"JSON, line 1, column 15","op":"message.list","workspace":1,"via":"mcp","user":4,"request":"08r5x2nk"}
+{"time":"2026-12-27T16:25:13.343Z","level":"error","event":"http.failed","message":"Failed. This is a bug.","ms":3.1,"db_ms":2.4,"waited_ms":0.1,"cause":"JSON, line 1, column 15","op":"message.list","workspace":1,"via":"mcp","user":4,"request":"08r5x2nk"}
 {"time":"2026-12-27T16:25:13.344Z","level":"warn","event":"http.slow","message":"Answered, but slowly.","ms":1840.2,"db_ms":212.0,"waited_ms":1620.7,"held_by":"client.boot","op":"message.search","workspace":1,"via":"cli","user":4,"request":"8kng2t0x"}
 {"time":"2026-12-27T16:25:13.344Z","level":"info","event":"action.done","message":"Done.","op":"account.set_admin","by":4,"token":12,"on":"account","id":9}
 ```
@@ -85,7 +85,7 @@ event::push::failed { workspace, service, reason: "status", status: Some(403), c
     - JSON: line and column only. A file: what the system says to its number. An HTTP client: `timeout`, `connect`, `tls` or the status, never the URL.
     - `store::Error::Other` holds a `Cause`. The sentences for whoever starts moot, which have folders in them, are `store::Error::Start`, and no line has one.
   - `Host`: the letters of a host name out of a header, at most 100.
-  - `Who`: a user, a token, a webhook **or** an IP address. So a line cannot say where a known person is.
+  - `Who`: a user, an account, a token, a webhook **or** an IP address. So a line cannot say where a known person is.
   - `Own`: moot's own address, folder, time, the name of a setting, a place in the code, or a fixed sentence with those in it. A folder below the home folder begins with `~`, because the home folder is the name of a person. A place in the code has no folder of the machine that built it: `hyper-1.8.1/src/lib.rs:7`.
 - One failure is one line, written where it is answered. The places in between give their cause upwards, and log nothing.
 - A panic is a line with its place. Its text only when it stands in the code as it is: a text that was put together can have a piece of a message in it.
@@ -115,16 +115,16 @@ Ids and never names: a name can change, and is of a person. In a workspace `user
 
 A test sends 100,000 lines with a new host and a new address each, and 50 real failures between them: all 50 are there, the log is under 100 KB, and memory grows by less than 2 MB.
 
-**Wrong keys** (M5.3-02). Until then a wrong token, a wrong address of a webhook and a wrong site are refused before any limit is asked, so nobody is ever told to slow down. Then each takes one from the bucket of its address (`Others`: 300, one back each 50 ms). When that is empty the answer is 429.
-It is asked **after** the look-up and only for a key that is wrong. Else one script with an old token would shut out a whole office behind one address.
+**Wrong keys.** A wrong token, a session that ended, a link that does not work, a wrong address of a webhook and a wrong site each take one from a bucket that their address has for that kind (as large as `Others`: 300, one back each 50 ms). When that is empty the answer is 429.
+It is asked **after** the look-up and only for a key that is wrong. Else one script with an old token would shut out a whole office behind one address. For the same reason the bucket is not the one of who has no key: the page for signing in needs that. And each kind has its own: a browser whose session has ended has to hear 401 to get to that page.
 20 wrong ones from one address in ten minutes are `auth.guessing`, `warn`, once and then with a count. Mostly it is a script with an old key. A secret has 32 random bytes, so nobody guesses one.
+A wrong site has no key, so it takes from that bucket and is not counted as guessing. The address for the bytes of one file has a key of its own that ends by itself: a wrong one is refused, and no more.
 
 ### The number of a request
 
-M5.3-02 builds it.
-
 1. **The server makes it**, for each request and each call of an MCP tool: 8 letters and digits without i, l, o and u, so one can read it out. It is random and says nothing. One that a client sends does not count: it could be a text.
-2. It is in every line that the request leads to, also from the thread that writes the database.
+2. It is in every line that the request leads to, also from the thread that writes the database, and from what goes on after the answer, such as its pushes. Those lines have the number and nothing else of the request.
+   **But not in a line with an IP address.** Else the number would lead from the address to the person in another line.
 3. **It goes back**: header `x-request-id` on each answer, and `request` in the error: `{ "error": { "code": "internal", "message": "…", "request": "7k2m9xqd" } }`.
 4. Who sees it:
 
@@ -138,13 +138,15 @@ M5.3-02 builds it.
 
 **Which numbers can be found.** Of a failure that is a bug: all, up to 60 a minute, and the last 20 of each kind after that. Of `unavailable`: the first in the log, and the last 20 of each kind in "How it is". Of a refusal and of what went well: only while `http=debug` is on.
 
-A request that wrote something also has `seq`, the number of its last event, in its line at `debug`. Pushes and webhooks have that `seq`, and so does the one who gets the webhook. That is the thread from "sent" to "arrived".
+A request that wrote something also has `seq`, the number of its last event, in its line at `debug`. Pushes and webhooks get that `seq` with M5.3-04, and the one who gets the webhook has it already. That is the thread from "sent" to "arrived".
 
 When no answer came back there is no number, and the app does not make one up.
 
+**One line for one request**, when it ends: `http.failed` or `http.unavailable` when something went wrong, else `http.slow` when it was slow, else `http.refused` or `http.request`. `code` of `http.request` is `ok`, or `broke_off` when whoever asked did not wait for the answer. It is `internal` or `unavailable` when another line, such as `files.not_read`, has said why. The request of a stream ends when it begins, and that of a download when its first bytes go out.
+
 ## 2. The settings
 
-Six rows of [the table of settings](settings.md#2-the-table). `log` and `log_format` are built. The other four come with M5.3-02 (`log_slow`), M5.3-03 (`log_file`, `log_size`) and M5.3-07 (`metrics`). Each is an option of `serve`, a variable and a line in `config.toml`, in that order.
+Six rows of [the table of settings](settings.md#2-the-table). `log`, `log_format` and `log_slow` are built. The other three come with M5.3-03 (`log_file`, `log_size`) and M5.3-07 (`metrics`). Each is an option of `serve`, a variable and a line in `config.toml`, in that order.
 
 | Key | Values | Default |
 |---|---|---|
@@ -223,8 +225,8 @@ It is about a file on this machine, so it stays a command and no operation, as c
 
 ## 3. How the server is
 
-None of this is built yet. The operations, `server.state` and `/healthz/full` are M5.3-06, but for who did what, which is M5.3-08; what happens in the background and the line of each hour are M5.3-04; `log_slow` is M5.3-02; the metrics are M5.3-07.
-What `server.list_problems` will show is kept from M5.3-01 on.
+Little of this is built yet: `log_slow` with its three times, `http.busy`, and `last_hour` in `token.list`. The operations, `server.state` and `/healthz/full` are M5.3-06, but for who did what, which is M5.3-08; what happens in the background and the line of each hour are M5.3-04; the metrics are M5.3-07.
+What `server.list_problems` will show is kept already.
 
 ### Five operations
 
@@ -417,10 +419,10 @@ What stands there is what the proxy in front said. Release 8 says that it must o
 1. **It does not compile.** An example in the docs of `log.rs` that must not compile, with its twin beside it that must: a text that somebody typed, as a field.
 2. **No way around.** `clippy.toml` forbids `println!`, `eprintln!`, `dbg!`, the macros of `tracing`, `io::stderr`, `String::leak` and `Box::leak`. The few places that may have an `#[allow]` say why. `ci` has clippy with `-D warnings`.
 3. **What libraries say below `warn` is not in the program:** `release_max_level_warn` of `tracing`. `rmcp` writes whole messages at `trace`, `webauthn-rs` a credential at `debug`, and nothing of moot goes through `tracing`. It works in a release only, so CI runs the fourth lock on a release build too.
-4. **The test `nothing_private_is_logged`** (M5.3-02), with the real program at `debug`, once in text and once in JSON. It goes over **all rows and steps of the table**, by itself: each text field gets a marker of its own, once in a good call and once in a broken one. Then uploads, downloads, a stream, webhooks both ways, a push, the login provider, MCP, a database that lost a column, one with a JSON that has an unknown word and one with a text where a number belongs, and an answer that breaks off.
-   Then it looks for each marker in stdout, stderr, the files, `server.state`, `server.list_problems`, `server.check`, the metrics and the actions: as it is, percent-encoded, escaped for JSON, and in base64. The home folder and the user name of the machine are markers too, and so is `SELECT`. It must find none, and must find one known line for each event it caused, so that a silent log does not pass. No line below `warn` names a person for something that they read. A new operation is in the test without anybody thinking of it.
+4. **The test `nothing_private_is_logged`**, with the real program at `debug`, once in text and once in JSON. It goes over **all rows and steps of the table**, by itself: each text field gets a marker of its own, once in a good call and once in a broken one. Then uploads, downloads, a stream, webhooks both ways, a push, the login provider, MCP, a database that lost a column, one with a JSON that has an unknown word and one with a text where a number belongs, and an answer that breaks off.
+   Then it looks for each marker in stdout, stderr, the files, `server.state`, `server.list_problems`, `server.check`, the metrics and the actions: as it is, percent-encoded, escaped for JSON, and in base64. The home folder and the user name of the machine are markers too, and so is `SELECT`. It must find none, and must find one known line for each event it caused, so that a silent log does not pass. No line below `warn` names a person for something that they read. A new operation is in the test without anybody thinking of it. `just private` runs it on a release build. The state, the problems, the check, the metrics and the files come in with the stories that build them.
 
-Until then `no_secret_is_written_down` in `crates/moot/tests/cli.rs` looks for a list of secrets.
+Beside it `no_secret_is_written_down` in `crates/moot/tests/cli.rs` looks for the secrets that moot made.
 
 ## 8. What moot does not build
 
@@ -487,33 +489,33 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `http.request` | debug | Answered. | `code`, `ms`, `db_ms`, `waited_ms` | Nothing | M5.3-02 |
-| `http.refused` | debug | Refused. | `code`, `field` | Nothing. `code` is that of the answer | M5.3-02 |
-| `http.slow` | warn | Answered, but slowly. | `ms`, `db_ms`, `waited_ms`, `held_by`; **`workspace`**, **`op`** of the request | When `waited_ms` is the larger part, look at `held_by`: that had the database. Else it is `op` itself, or a slow disk | M5.3-02 |
-| `http.busy` | warn | One token writes very many messages. Perhaps two programs answer each other. | **`workspace`**, **`token`**, `messages`, `minutes` | Ask whose token it is. Two bots that answer each other need a rule for when to stop | M5.3-02 |
-| `http.failed` | error | Failed. This is a bug. | `ms`, **`cause`**; **`workspace`**, **`op`** of the request | Report it, with `op`, `cause` and the version of moot |  |
-| `http.unavailable` | warn | Could not be done now. | `ms`, `waited_ms`, **`cause`**; **`workspace`**, **`op`** of the request | `cause` is a disk that is full or a database that another program holds: end a backup or a tool that has it open |  |
-| `http.limited` | warn | Too many tries. | **`limit`**, **`who`**, `behind_proxy`; **`workspace`** of the request | When it is everybody at once, the proxy in front does not say who asks: release 8 | M5.3-02 |
+| `http.request` | debug | Answered. | `code`, `ms`, `db_ms`, `waited_ms`, `seq` | Nothing. `broke_off`: whoever asked did not wait |  |
+| `http.refused` | debug | Refused. | `code`, `field` | Nothing. `code` is that of the answer |  |
+| `http.slow` | warn | Answered, but slowly. | `ms`, `db_ms`, `waited_ms`, `held_by`; **`workspace`**, **`op`** of the request | When `waited_ms` is the larger part, look at `held_by`: that had the database. Else it is `op` itself, or a slow disk |  |
+| `http.busy` | warn | One token writes very many messages. Perhaps two programs answer each other. | **`workspace`**, **`token`**, `messages`, `minutes` | Ask whose token it is. Two bots that answer each other need a rule for when to stop |  |
+| `http.failed` | error | Failed. This is a bug. | `ms`, `db_ms`, `waited_ms`, `held_by`, **`cause`**; **`workspace`**, **`op`** of the request | Report it, with `op`, `cause` and the version of moot |  |
+| `http.unavailable` | warn | Could not be done now. | `ms`, `db_ms`, `waited_ms`, `held_by`, **`cause`**; **`workspace`**, **`op`** of the request | `cause` is a disk that is full or a database that another program holds: end a backup or a tool that has it open |  |
+| `http.limited` | warn | Too many tries. | **`limit`**, **`who`**, `behind_proxy`; **`workspace`** of the request | When it is everybody at once, the proxy in front does not say who asks: release 8 |  |
 | `http.not_accepted` | error | Nobody new gets in. | **`cause`**, `open`, `most` | Raise the limit of open files | M5.3-04 |
 
 ### `auth`
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `auth.signed_in` | info | Signed in. | `account`, `with` | Nothing | M5.3-02 |
-| `auth.not_signed_in` | info | Did not get in. | **`with`**, **`reason`** | `with` is `passkey` or `provider`. For a passkey `reason` is `another_address` (it was started, or made, at another address of moot), `another_challenge` (the page was open for too long), `nobody_confirmed`, `used_before` (a copy of the passkey may be in use), `long_id`, `no_passkey`, or `does_not_fit`. For a provider it is the code of the refusal: `not_found` (nobody here has that login), `conflict`, `forbidden`, `invalid`, `unauthorized` |  |
-| `auth.bad_key` | info | A key that does not work. | **`kind`** | A program has an old token, or a link was used twice | M5.3-02 |
-| `auth.guessing` | warn | Many wrong keys come from one address. Often a script with an old one. | **`ip`**, `tries` | Mostly a script with an old key at that address. Give it a new one, or stop it | M5.3-02 |
+| `auth.signed_in` | info | Signed in. | `account`, `with` | Nothing |  |
+| `auth.not_signed_in` | info | Did not get in. | **`with`**, **`reason`** | `with` is `passkey` or `provider`. For a passkey `reason` is `another_address` (it was started, or made, at another address of moot), `another_challenge` (the page was open for too long), `nobody_confirmed`, `used_before` (a copy of the passkey may be in use), `long_id`, `no_passkey`, `unknown` (moot does not know this passkey), `late`, or `does_not_fit`. For a provider: `unknown` (nobody here has that login), `cancelled` (at the provider), `late`, `taken` (somebody else here has it), `other` (another person signed in there), `stale` (they were asked too long ago), or the code with which moot refused it |  |
+| `auth.bad_key` | info | A key that does not work. | **`kind`** | A program has an old token, or a link was used twice |  |
+| `auth.guessing` | warn | Many wrong keys come from one address. Often a script with an old one. | **`ip`**, `tries` | Mostly a script with an old key at that address. Give it a new one, or stop it |  |
 | `auth.provider_failed` | warn | The login provider did not let moot finish a sign-in. | **`step`**, **`reason`**, `status`, `cause` | By its `reason`, below |  |
 | `auth.provider_works_again` | info | The login provider works again. | `failed` | Nothing | M5.3-04 |
-| `auth.wrong_site` | warn | Refused as from another site. Often a proxy that changes Host. | `host`, `origin` | Let the proxy pass `Host` and set `X-Forwarded-Proto`: release 8 | M5.3-02 |
-| `auth.wrong_address` | warn | Opened at an address where passkeys do not work. | `host` | Open moot at the address in `url`, or change that one | M5.3-02 |
+| `auth.wrong_site` | warn | Refused as from another site. Often a proxy that changes Host. | `host`, `origin` | Let the proxy pass `Host` and set `X-Forwarded-Proto`: release 8 |  |
+| `auth.wrong_address` | warn | Opened at an address where passkeys do not work. | `host` | Open moot at the address in `url`, or change that one |  |
 
 ### `db`
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `db.slow` | warn | Slow, outside of a request. | **`what`**, **`workspace`**, `ms`, `waited_ms`, `held_by` | Look at the disk, and at `held_by` | M5.3-02 |
+| `db.slow` | warn | Slow, outside of a request. | **`what`**, **`workspace`**, `ms`, `waited_ms`, `held_by` | Look at the disk, and at `held_by` |  |
 | `db.not_copied` | warn | A workspace and the server do not agree. The next start puts it right. | `what`, `workspace`, `account`, `user`, `cause` | Restart moot when it suits you: the start puts it right. `what`: `is_in`, `is_out`, `handle`, `name` or `workspace_name` |  |
 | `db.not_noted` | warn | It could not be noted that a key was used. The key still works. | **`what`**, `workspace`, `cause` | Nothing for one line. `what`: `session`, `token` or `server_token`. When it goes on, `cause` is the reason: a full disk, or another program that holds the database |  |
 

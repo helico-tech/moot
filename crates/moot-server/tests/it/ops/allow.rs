@@ -123,9 +123,9 @@ mod answer {
 
     use super::*;
     use crate::ops::is;
-    use crate::ops::push::Browser;
     use crate::passkey::Passkey;
     use crate::provider::{new_person, server, through, with_a_passkey};
+    use crate::samples::Browser;
     use crate::server::{TestServer, nothing};
     use crate::signing_in::{another, origin, says_no, says_yes};
 

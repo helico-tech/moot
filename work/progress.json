@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T10:36:22.490Z",
+  "updated": "2026-12-28T11:41:28.919Z",
   "phase": "build",
-  "now": "",
+  "now": "Keep the log small and make it searchable with moot logs.",
   "milestones": [
     {
       "id": "M0",
@@ -631,7 +631,7 @@
       "id": "M5.3",
       "title": "One configuration, logging and observability",
       "version": "0.8.0",
-      "status": "todo",
+      "status": "doing",
       "gates": {
         "ci": "pending",
         "e2e": "pending",
@@ -642,35 +642,35 @@
         {
           "id": "M5.3-10",
           "title": "One table of settings, and config.toml",
-          "status": "todo",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.3-11",
           "title": "The file wherever moot runs",
-          "status": "todo",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.3-01",
           "title": "One table of events",
-          "status": "todo",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.3-02",
           "title": "Every request has a number",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "CI and 47 Chromium tests passed. UX scan found nothing in 16 pictures.",
           "ui": true
         },
         {
           "id": "M5.3-03",
           "title": "Files that stay small, and `moot logs`",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
@@ -851,6 +851,34 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T11:41:28.893Z",
+      "text": "M5.3-03 doing"
+    },
+    {
+      "at": "2026-12-28T11:41:28.863Z",
+      "text": "M5.3-02 done: CI and 47 Chromium tests passed. UX scan found nothing in 16 pictures."
+    },
+    {
+      "at": "2026-12-28T11:33:18.090Z",
+      "text": "M5.3-02 review"
+    },
+    {
+      "at": "2026-12-28T11:33:18.067Z",
+      "text": "M5.3-01 done"
+    },
+    {
+      "at": "2026-12-28T11:33:18.044Z",
+      "text": "M5.3-11 done"
+    },
+    {
+      "at": "2026-12-28T11:33:18.020Z",
+      "text": "M5.3-10 done"
+    },
+    {
+      "at": "2026-12-28T11:33:17.995Z",
+      "text": "M5.3 doing"
+    },
+    {
       "at": "2026-12-28T10:36:22.490Z",
       "text": "M5-09 done: Not tried: a real login provider, Android, Claude Code by hand"
     },
@@ -941,34 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.671Z",
       "text": "M5-10 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.646Z",
-      "text": "M5-08 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.621Z",
-      "text": "M5-07 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.597Z",
-      "text": "M5-06 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.572Z",
-      "text": "M5-05 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.546Z",
-      "text": "M5-04 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.521Z",
-      "text": "M5-02 done"
-    },
-    {
-      "at": "2026-12-28T08:34:18.230Z",
-      "text": "M4-06 done: Not tried on Android yet"
     }
   ]
 }

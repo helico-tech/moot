@@ -72,16 +72,18 @@ one can copy: take the `#` away before a line and change it. Never by hand: `jus
 
 # How a line of the log looks: text for people, json for a program that reads it. Without it text. A project can have it.
 #log_format = "json"
+
+# From how long an answer takes the log says that it was slow: a time, or off. Without it 1s. A project can have it.
+#log_slow = "200ms"
 ```
 <!-- end -->
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
 
-`log` and `log_format`: what each value does is in [log.md](log.md#2-the-settings). Four more come with the log. The story that builds one adds its row and takes it out of this list:
+`log`, `log_format` and `log_slow`: what each value does is in [log.md](log.md#2-the-settings). Three more come with the log. The story that builds one adds its row and takes it out of this list:
 
 | Key | Default | In a project | From |
 |---|---|---|---|
-| `log_slow` | `1s` | yes | M5.3-02 |
 | `log_file` | none | no: `.moot/moot.log` | M5.3-03 |
 | `log_size` | `50MB` | yes | M5.3-03 |
 | `metrics` | none | on this machine | M5.3-07 |

@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { call, type Schema, warnings, words } from "@/api/client";
+import { call, type Schema, warnings } from "@/api/client";
+import { sorry, whyNone } from "@/api/failed";
 import { CHANNELS, MEMBERS } from "@/api/events";
 import { readAgain } from "@/api/messages";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -17,7 +18,6 @@ import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tag } from "@/components/ui/tag";
-import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
 import { lacksBot, nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
@@ -86,7 +86,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
       trigger={<IconButton id={`more-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" className="data-popup-open:bg-accent pointer-fine:opacity-0 pointer-fine:group-hover/person:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:data-popup-open:opacity-100" />}
     >
       {phone && <MenuTitle title={user.name} text={`@${user.handle}`} />}
-      <MenuItem icon="leave" onClick={() => void askOut(user).catch((error) => toast(words(error), { kind: "error" }))}>Remove from channel</MenuItem>
+      <MenuItem icon="leave" onClick={() => void askOut(user).catch(sorry)}>Remove from channel</MenuItem>
     </Menu>
   );
   return (
@@ -122,7 +122,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
             inline
             icon="warning"
             title="Can’t load these people"
-            text="Check your connection and try again."
+            text={whyNone(error)}
             action={<Button onClick={(event) => { event.currentTarget.closest("aside")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : !data ? <ListSkeleton rows={channel.member_count} start="face" /> : found.length > 0 ? (

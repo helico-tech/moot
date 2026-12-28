@@ -46,6 +46,9 @@ can change with any version.
 An error has another status than 200, and the body `{"error": {"code": …, "message": …}}`. Go by the `code`. The `message` is one sentence for a
 person, `field` is the input at fault, and `retry_after` says how many seconds to wait.
 
+Every answer has the number of its request in the header `x-request-id`, and an error in `request` too: 8 letters and digits, `7k2m9xqd`. After
+`internal` or `unavailable` give it to whoever runs the server: with it they find in the log what happened.
+
 {errors}
 
 Beside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not

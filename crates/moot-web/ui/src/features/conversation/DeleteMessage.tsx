@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, useState } from "react";
-import { ApiError, call, words } from "@/api/client";
+import { ApiError, call } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { changed, type Message } from "@/api/messages";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
-import { toast } from "@/components/ui/toast";
 import { inWords } from "@/lib/files";
 
 type Props = Pick<ComponentProps<typeof Dialog>, "trigger" | "open" | "back"> & {
@@ -45,7 +45,7 @@ export function DeleteMessage({ message, open, back, onClose }: RealProps) {
       await call("message.delete", { message_id: message.id, sure: true });
     } catch (error) {
       // Somebody else was faster.
-      if (!(error instanceof ApiError && error.code === "not_found")) return toast(words(error), { kind: "error" });
+      if (!(error instanceof ApiError && error.code === "not_found")) return sorry(error);
     }
     onClose(true);
     changed(qc, { ...message, text: "", deleted_at: Date.now() });

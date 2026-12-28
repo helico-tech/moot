@@ -931,6 +931,10 @@ mod tests {
     /// Every field, parameter and header that is somewhere in an answer, an event or a route. Those of an input have a form of their own.
     fn check_answers(at: &str, schema: &Value) {
         let check = |name: &str, one: &Value| {
+            // It has its text in the one place where it stands.
+            if one["$ref"].as_str().is_some_and(|to| to.starts_with("#/components/headers/")) {
+                return;
+            }
             let text = one["description"].as_str().unwrap_or_else(|| panic!("{at}: {name} has no text"));
             assert!(text.ends_with('.') || text == "`ok`", "{at}: {name}: whole sentences: {text}");
             let own = text.split(" Today: ").next().unwrap_or_default();

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useState } from "react";
-import { call, type Output, type Schema, words } from "@/api/client";
+import { call, type Output, type Schema } from "@/api/client";
+import { sorry, whyNone } from "@/api/failed";
 import { useBoot } from "@/app/boot";
 import { useInvite } from "@/app/later";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem } from "@/components/ui/menu";
-import { toast } from "@/components/ui/toast";
 import { INVITES } from "@/features/invites/InvitePeople";
 import { until } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
@@ -28,7 +28,7 @@ export function Invites() {
     <EmptyState
       icon="warning"
       title="Can’t load the invites"
-      text="Check your connection and try again."
+      text={whyNone(error)}
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
     />
   ) : <InvitesSkeleton />;
@@ -86,7 +86,7 @@ function Revoke({ asked, open, onClose, back }: Props) {
       qc.setQueryData<Output<"invite.list">>(INVITES, (list) => list && { ...list, items: list.items.filter(({ id }) => id !== asked.id) });
       onClose();
     } catch (error) {
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
     setSending(false);
   };
