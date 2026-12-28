@@ -108,7 +108,11 @@ impl Found {
             };
             Some((setting.key(), from))
         };
-        ALL.iter().filter_map(source).collect()
+        let environment = settings::ENV_ONLY.iter().filter_map(|setting| {
+            let (_, Source::Variable(name)) = self.shown.get(setting.name)? else { return None };
+            Some((setting.name.into(), name.clone()))
+        });
+        ALL.iter().filter_map(source).chain(environment).collect()
     }
 }
 
@@ -121,7 +125,7 @@ fn all_wrong(mut all: Vec<String>) -> Failure {
     wrong(last).after(all)
 }
 
-fn env(name: &str) -> Option<std::ffi::OsString> {
+pub(crate) fn env(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name)
 }
 
@@ -166,7 +170,10 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
         whole: &whole,
         open: &|file, in_file| secret(file, in_file, what, &mut seen.borrow_mut()),
     };
-    let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    let (config, mut shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    if !is_demo && what != For::Link {
+        settings::show_environment(&mut shown, &env);
+    }
     let notes = seen.into_inner();
     if let Some(file) = file.as_ref().filter(|_| what == For::Serve) {
         for (variable, key, line) in settings::beaten(&lines, &shown, whole) {
@@ -252,10 +259,9 @@ fn who_can_write(file: &str, notes: &mut Notes) {
 
 /// The variables `MOOT_…` that are no setting.
 fn strangers() -> Vec<String> {
-    let is_known =
-        |name: &str| name == "MOOT_CONFIG" || ALL.iter().any(|setting| setting.variables().any(|one| one == name));
+    let known: Vec<_> = settings::variables().collect();
     let mut all: Vec<_> = std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect();
-    all.retain(|name| name.starts_with("MOOT_") && !is_known(name));
+    all.retain(|name| name.starts_with("MOOT_") && name != "MOOT_CONFIG" && !known.contains(name));
     all.sort_unstable();
     all
 }
@@ -378,6 +384,9 @@ pub fn run(args: &ArgMatches) -> ExitCode {
         Ok(found) => found,
         Err(failure) => return failure.print(false),
     };
+    if let Err(why) = moot_server::uploads::Uploads::from_env(&env) {
+        return wrong(why).print(false);
+    }
     let mut page = match &found.file {
         Some(file) => format!("# {}\n", plain(file)),
         None => "# No file\n".into(),
@@ -401,6 +410,30 @@ pub fn run(args: &ArgMatches) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_only_sources_never_include_values_or_provider_credentials() {
+        let from =
+            Sources { typed: &|_| None, env: &|_| None, wants: &|_| true, whole: &whole, open: &|_, _| Ok(None) };
+        let (config, mut shown) = settings::choose(&Lines::new(), &from).unwrap();
+        let private = "not-a-real-secret";
+        settings::show_environment(&mut shown, &|name| {
+            assert!(name.starts_with("MOOT_"));
+            Some(private.into())
+        });
+        let found = Found { config, data: "/data".into(), file: None, config_file: None, shown };
+        let sources = found.sources();
+        let page = settings::print(&found.shown, &found.data);
+        assert_eq!(sources.len(), settings::ENV_ONLY.len());
+        for setting in settings::ENV_ONLY {
+            let variable = setting.variable();
+            assert!(sources.contains(&(setting.name.into(), variable.clone())));
+            assert!(page.contains(&format!("# {variable}, not shown\n")));
+            assert!(settings::parse(format!("{} = \"value\"", setting.name).as_bytes()).is_err());
+        }
+        assert!(!page.contains(private));
+        assert!(settings::parse(page.as_bytes()).unwrap().is_empty());
+    }
 
     /// Kubernetes and Docker give it 0644 there.
     #[test]

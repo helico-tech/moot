@@ -16,10 +16,10 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 - One binary, `moot`. `moot serve` runs the server with the web app inside it. Every other
   subcommand is the CLI.
 - One data folder: `server.db` (SQLite: accounts, sign-ins, the list of workspaces), and per workspace a folder with
-  `moot.db` and `files/` (uploads). `moot backup` makes a whole copy while the server runs; with the server stopped, a copy
-  of the folder is one too.
-- No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) plans optional Postgres and
-  AWS S3 or Azure Blob Storage for the binary. The storage layout below describes the local default.
+  `moot.db` and `files/` (uploads). With local files a copy of the folder while the server is stopped contains everything.
+  A local copy does not include remote objects.
+- No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) separates the database from
+  the upload store. The storage layout below describes the local default.
 - Native Cloudflare hosting with Durable Objects is a follow-up, not part of the binary storage release
   ([ADR 0005](adr/0005-hosts.md), [hosting](design/hosting.md#5-cloudflare)).
 
@@ -72,7 +72,7 @@ fails when another appears.
 | Crate | Job | May depend on |
 |---|---|---|
 | `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
-| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them), `log` (the table of its events). | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml, tracing |
+| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them), `log` (the table of its events). | moot-api, axum, rusqlite, object_store, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml, tracing |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
 | `moot` | The binary: `serve`, `config`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`, `logout`, `whoami`. | all of the above, clap, reqwest, tokio-tungstenite |
 
@@ -134,7 +134,9 @@ A workspace's database:
 | `webhooks` | incoming (a URL that posts into one channel) and outgoing (events sent to a URL, signed as Standard Webhooks has it) |
 | `messages_fts` | FTS5 index over message text |
 
-Uploaded bytes live on disk at `workspaces/<id>/files/<first two of sha256>/<sha256>`.
+By default uploaded bytes live at `workspaces/<id>/files/<first two of sha256>/<sha256>`. With [remote uploads](design/settings.md#6-remote-uploads),
+`upload_binding` identifies the server's prefix in a private bucket or container. Each workspace checks its own `upload_namespace` on open.
+`upload_objects` maps a digest to a fresh object name. The name is never reused after deletion ([ADR 0012](adr/0012-remote-uploads.md)).
 
 ## Operations (v1)
 

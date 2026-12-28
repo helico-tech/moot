@@ -841,6 +841,40 @@ fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, Str
     (out.status.code(), text(out.stdout), stderr)
 }
 
+#[test]
+fn upload_settings_keep_credentials_private_and_refuse_fallback() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let secret = "not-a-real-secret";
+    let mut command = moot(home.path());
+    command.arg("config");
+    let vars = [
+        ("MOOT_UPLOADS", "s3"),
+        ("MOOT_UPLOAD_PREFIX", "team-test"),
+        ("MOOT_S3_BUCKET", "example-private-uploads"),
+        ("AWS_REGION", "eu-west-1"),
+        ("AWS_ACCESS_KEY_ID", "not-a-real-key"),
+        ("AWS_SECRET_ACCESS_KEY", secret),
+    ];
+    let (code, shown, warning) = run_in(&mut command, &vars);
+    assert_eq!(code, Some(0), "{warning}");
+    assert!(shown.contains("# Uploads: s3 (MOOT_UPLOADS)"));
+    for (name, _) in vars {
+        assert!(!shown.contains(&format!("{name} is no setting")));
+    }
+    assert!(!shown.contains(secret) && !warning.contains(secret));
+    let out = must_end(
+        moot(home.path())
+            .args(["serve", "--addr", "127.0.0.1:0", "--data"])
+            .arg(&data)
+            .envs(vars)
+            .env_remove("AWS_ACCESS_KEY_ID"),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!text(out.stderr).contains(secret));
+    assert!(!data.join("server.db").exists());
+}
+
 #[tokio::test]
 async fn the_demo_is_in_memory() {
     let home = tempfile::tempdir().unwrap();

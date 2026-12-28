@@ -16,6 +16,7 @@ use moot_api::{ChannelKind, ErrorCode, May, OPS, Role, STEPS, Scope, Time, Who};
 use moot_server::events::Times;
 use moot_server::provider::Provider;
 use moot_server::store::{self, NewAccount, NewToken, NewUser, Store, Uid};
+use moot_server::uploads::Uploads;
 use moot_server::{App, Clock, Server, Settings, auth, demo, http};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -47,6 +48,8 @@ pub struct Options {
     pub demo: bool,
     /// `MOOT_MAX_UPLOAD`. 0: as without it.
     pub max_upload: u64,
+    /// Local unless a test explicitly selects an object store. A restart keeps the same store.
+    pub uploads: Uploads,
     /// Pushes go to the makers of browsers and nowhere else, as they do outside of a test.
     pub real_pushes: bool,
     /// Where the names of outgoing webhooks lead. Without it only `localhost` leads anywhere: no test asks the internet.
@@ -373,7 +376,7 @@ async fn run(
     }
     let server = match o.demo {
         true => demo::server(settings).await.unwrap(),
-        false => Server::open(dir.path(), settings).await.unwrap(),
+        false => Server::open_with_uploads(dir.path(), settings, o.uploads.clone()).await.unwrap(),
     };
     server.check_health().await;
     let (stop, stopped) = oneshot::channel();

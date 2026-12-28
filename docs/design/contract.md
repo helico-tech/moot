@@ -2776,9 +2776,11 @@ nobody but the sender.
 
 The limit is the setting `max_upload`, 50 MB by default; `serve` does not start with one that is no size over 0. The body is
 streamed to
-`files/tmp/<random>` and hashed on the way, never held in memory. Then it is synced to disk and moved to
+`files/tmp/<random>` and hashed on the way, never held in memory in full. With local uploads it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
 file. A name in a row that is not 64 characters of `0-9a-f` has no file: its download is "That file is gone.", and nothing is removed for it.
+
+With [remote uploads](settings.md#6-remote-uploads), moot stores the staged bytes under a fresh object name before committing the file and its mapping together. A second upload shares the object after checking its size. If it is gone, a new upload repairs the mapping for every reference. Cleanup drops the mapping only after the last reference goes. It can retry deletion of that name without touching later uploads. The one-hour sweep also checks remote objects left by an interrupted upload. Neither a provider URL nor credentials go to the reader.
 
 **The name** is what follows the last `/` or `\`, cleaned as a line, cut to 200 characters keeping the
 extension. Empty, `.` or `..` becomes `file`. It is never used as a path.

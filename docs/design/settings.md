@@ -38,8 +38,7 @@ settings! {
 }
 ```
 
-A row has the check, what to write, the default and an example. A secret has a mark of its own. The block below comes from the rows. It is a file that
-one can copy: take the `#` away before a line and change it. Never by hand: `just gen` writes it.
+A file setting has a check, what to write, a default and an example. A secret has a mark of its own. Copy the file below, take the `#` away before a line and change it. The rows under `@environment` have no file key or option. `just gen` writes both the file and the table of those variables.
 
 <!-- just gen: the settings -->
 ```toml
@@ -85,7 +84,17 @@ one can copy: take the `#` away before a line and change it. Never by hand: `jus
 # Where Prometheus can read /metrics, on a separate port. Off unless set.
 #metrics = "127.0.0.1:9464"
 ```
+
+| Environment only | What to set |
+|---|---|
+| `MOOT_UPLOADS` | Where moot keeps uploads: `local` (the default), `s3` or `azure`. |
+| `MOOT_UPLOAD_PREFIX` | A prefix for this server's remote uploads. Use 1 to 63 lower-case letters or digits, with hyphens only inside. |
+| `MOOT_S3_BUCKET` | The private AWS S3 bucket, for `s3` only. |
+| `MOOT_AZURE_CONTAINER` | The private Azure Blob Storage container, for `azure` only. |
+| `MOOT_UPLOAD_INIT` | Set to `1` on the first start only, to claim an empty prefix for remote uploads. |
 <!-- end -->
+
+Choose where to keep uploads in the environment that starts moot, not in `config.toml` or on the command line. For remote uploads supply the provider's credentials as secrets or use its workload identity. A wrong setting stops moot. It does not switch to local files. Changing the settings does not move uploads ([ADR 0011](../adr/0011-configurable-storage.md)).
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
 
@@ -95,7 +104,7 @@ The login provider needs all four or none. With some of them moot stops and name
 
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
 - `serve` has every option. `config`, `setup-link`, `sign-in-link` and later `backup` (M6) have `--config` and `--data`; the two links also `--addr` and `--url`.
-- **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA` and `MOOT_CONFIG`: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
+- **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA`, `MOOT_CONFIG` or the environment-only upload settings: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
 - **`addr`** may have an IPv6 address without brackets, as in 0.7.0: `:::8484` is `[::]:8484`. `fe80::1%en0:8484` works too. With `127.0.0.1:0` the system picks a free port. For a link, pass `--addr` with the actual port or set `url`.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB`.
 - **No setting is ever called `port`, `host` or `version`, or ends in `_port`.** Kubernetes puts `MOOT_PORT=tcp://10.0.0.11:8484` into each pod beside a Service called `moot` ([manual](https://kubernetes.io/docs/concepts/services-networking/service/#environment-variables)). A test holds the names against that list.
@@ -111,7 +120,7 @@ The login provider needs all four or none. With some of them moot stops and name
 | 3 | `MOOT_CONFIG` is set | that one |
 | 4 | else | the machine's: `~/.config/moot/config.toml`, else `/etc/moot/config.toml`, else none |
 
-**Then each setting, `data` too:** option, variable, file, default.
+**Then each file setting, `data` too:** option, variable, file, default. The environment-only settings count even when no file is read. The demo keeps uploads in memory.
 
 - **Row 2:** `moot serve --data /tmp/try` must not take the `url`, the login provider and the log file of the real one. Only what is typed does this. `MOOT_DATA` is a variable like the others: it beats `data` in the file, and the file still counts. The unit for systemd and the image both set it, so else a new `/etc/moot/config.toml` would do nothing there, and nobody would hear why.
 - **`--config` says which file, and no more.** The image sets `MOOT_DATA=/data`; `serve --config /config/moot.toml` with only `url` in it stays on `/data`. Without `data` anywhere it is the usual folder: another file is no other moot. The log at the start and `moot config` name the folder.
@@ -152,7 +161,7 @@ max_upload = "100MB"                             # MOOT_MAX_UPLOAD
 # oidc_name                                      # not set
 ```
 
-(Shortened. It has all of them.) `moot server check` shows which settings the running server uses.
+(Shortened.) For uploads, `moot config` adds comments naming the variables that are set. It shows only the choice of storage, never the prefix, bucket, container or credentials. `moot server check` shows which settings the running server uses, without their values.
 
 - **The second line is there because a terminal does not have the variables of a service:** not those of `moot.env`, of the unit or of the formula. When a server holds `moot.lock` in that data folder, stderr says so once more: "A moot runs there. It can have other settings."
 - **The data folder is always shown**, also when it is the default.
@@ -189,7 +198,7 @@ With `--config` the check fails if that file is missing. With Docker it is a con
 
 ## 5. Secrets
 
-There is one, that of the login provider.
+The login provider can take its secret from a file. Remote storage credentials come from the provider's environment variables or workload identity, never from `config.toml`.
 
 - **Never an option:** everybody on the machine can read those. **Never in `config.toml`:** so that file has no secret, and one can show it, paste it and put it in git. `oidc_client_secret = "…"` there is an error that says what to do.
 - `oidc_client_secret_file` names a file that has it: as key, as option, and as `MOOT_OIDC_CLIENT_SECRET_FILE`. That is how [Docker](https://docs.docker.com/compose/how-tos/use-secrets/) and Kubernetes hand them out. White space at its end does not count.
@@ -200,6 +209,27 @@ There is one, that of the login provider.
 - **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. moot also warns when everybody can write `config.toml`.
 - With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, where it stands with a `#` in front because systemd starts nothing when that file is missing, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
 - Only `serve` needs it. `moot config` looks whether it can be read. When it cannot, because you are not who runs moot, it says so and that is no error. The same below `/run/credentials`, which is there only while the service runs.
+
+## 6. Remote uploads
+
+The default is local files. The remote adapters are under test. The tests with an in-memory object store do not establish that either cloud service works. Do not switch an existing server to remote uploads or change its target. There is no migration tool.
+
+For a **new server**, create a private bucket or container. Reserve an empty prefix such as `team-chat` inside it. Set `MOOT_UPLOAD_PREFIX=team-chat` and choose one row. Give the service one form of credentials, not both. Inject secrets through the process manager, never as command arguments or in the repository.
+
+| Uploads | Destination | Injected credentials | Workload identity |
+|---|---|---|---|
+| `MOOT_UPLOADS=s3` | `MOOT_S3_BUCKET`, `AWS_REGION` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optionally `AWS_SESSION_TOKEN` | `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE` |
+| `MOOT_UPLOADS=azure` | `MOOT_AZURE_CONTAINER`, `AZURE_STORAGE_ACCOUNT_NAME` | `AZURE_STORAGE_ACCOUNT_KEY` | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE` |
+
+Use the provider's own HTTPS endpoints. A token file must be readable by the service user. Prefer an identity limited to listing, reading, writing and deleting objects under the chosen prefix. Allow multipart uploads and aborts. For S3, set a lifecycle rule to abort unfinished multipart uploads. Do not expire live objects or the `owner` marker. Provider snapshots, version history and soft deletes can keep old data after moot deletes a file.
+
+1. Run `moot config` in the same environment. It checks the settings, not the network or permissions.
+2. For the first `moot serve` only, also set `MOOT_UPLOAD_INIT=1`. Moot checks that the prefix is empty and writes an ownership marker. If interrupted, retry with the same database and destination.
+3. Remove `MOOT_UPLOAD_INIT` and restart. Keep the database: it identifies the owner. A missing or mismatched marker stops startup. Never repair that by copying another server's marker.
+
+The database and uploaded bytes are separate. With SQLite, keep the data volume even if the bytes are remote. Allow space for uploads in progress: moot stages each locally before sending it. The bucket is never a download URL.
+
+**Provider checks.** Use a disposable private target, a fresh prefix beginning with `moot-test-` and `MOOT_UPLOAD_INIT=1`. For each credential mode run `cargo test -p moot-server --test it -- --ignored --exact files::private_attachment_on_a_remote_service`. This writes real objects and leaves a marker. Remove only the test prefix afterwards. Also check multipart transfers and identity renewal before shipping.
 
 ## 7. File or database
 

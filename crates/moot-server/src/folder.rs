@@ -39,12 +39,17 @@ impl Server {
     /// Opens a data folder that this process holds, or fills a new one, and puts right what a crash or a backup left. When
     /// something is missing, or is from a newer moot, it changes nothing but that a moot from before 0.4.0 is put aside.
     pub async fn open(data: &Path, settings: Settings) -> Result<Self> {
+        Self::open_with_uploads(data, settings, crate::uploads::Uploads::default()).await
+    }
+
+    pub async fn open_with_uploads(data: &Path, settings: Settings, uploads: crate::uploads::Uploads) -> Result<Self> {
         if let Some(aside) = put_aside(data)? {
             event::server::old_data { folder: Own::folder(&aside) }.log();
         }
         look(data)?;
         let file = data.join(SERVER_DB);
         let accounts = named(&file, Store::open(&file, Kind::Server, settings.clock.clone()))?;
+        let remote = uploads.open(&accounts).await?;
         let nowhere = data.join(NOWHERE_DB);
         for ending in ["", "-wal", "-shm"] {
             match fs::remove_file(data.join(format!("{NOWHERE_DB}{ending}"))) {
@@ -53,7 +58,8 @@ impl Server {
             }
         }
         let nowhere = named(&nowhere, Store::open(&nowhere, Kind::Workspace, settings.clock.clone()))?;
-        let server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)), nowhere);
+        let mut server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)), nowhere);
+        server.remote = remote;
         within(Request::behind("start", None), server.repair()).await?;
         within(Request::behind("start", None), server.what_goes()).await?;
         Ok(server)
@@ -93,8 +99,15 @@ impl Server {
         }
         let now = self.clock.now();
         let handles = Arc::new(self.accounts.read(move |tx| store::handles(tx, now)).await?);
-        for place in places.into_iter().filter(|place| !place.is_deleted) {
+        for place in places {
             let id = place.id;
+            if place.is_deleted {
+                // A lost binding must not turn a remote purge into a local-only deletion.
+                let file = folder.join(id.to_string()).join(WORKSPACE_DB);
+                let prefix = self.remote.as_ref().map(|remote| remote.namespace(id));
+                store::uploads::check_deleted(&file, prefix.as_deref())?;
+                continue;
+            }
             let one = self.open_one(folder, id, &place.address, &handles);
             let (app, says) = within(Request::behind("start", Some(id)), one).await?;
             // Say what each database put right only once its own transaction has committed.
@@ -123,9 +136,11 @@ impl Server {
         let file = folder.join(id.to_string()).join(WORKSPACE_DB);
         let app = self.app(id, address, named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?);
         let (accounts, at) = (handles.clone(), address.to_string());
+        let prefix = self.remote.as_ref().map(|remote| remote.namespace(id));
         let (people, name, place_changed, handles_changed) = app
             .store
             .write(move |tx, out| {
+                store::uploads::check_namespace(tx, prefix.as_deref())?;
                 // From before 0.7.0: what stands in its events has other names, so nobody goes on with those.
                 let place_changed = store::set_place(tx, id, &at)?;
                 if place_changed {
@@ -177,7 +192,6 @@ impl Server {
     /// Takes away for good the deleted workspaces whose time is over: contract.md, section 2, "A deleted workspace". What does not go now goes
     /// the next time.
     pub(crate) async fn end_deleted(&self) {
-        let _turn = self.turn.lock().await;
         let (now, soonest) = (self.clock.now(), self.soonest());
         let deleted = match self.accounts.read(move |tx| store::deleted_workspaces(tx, soonest)).await {
             Ok(deleted) => deleted,
@@ -186,19 +200,32 @@ impl Server {
                 return event::server::not_cleaned { what, workspace: None, cause }.log();
             }
         };
-        let is_over = |one: &ServerWorkspace| one.gone_at.is_some_and(|at| at <= now) && self.is_let_go(one.id);
-        for one in deleted.into_iter().filter(is_over) {
-            match self.end_one(one.id).await {
-                Ok(()) => event::server::workspace_gone { workspace: one.id }.log(),
+        for one in deleted.into_iter().filter(|one| one.gone_at.is_some_and(|at| at <= now)) {
+            let id = one.id;
+            let purge = self.remote.as_ref().map(|remote| remote.purge(id));
+            match self.end_one(one, purge).await {
+                Ok(true) => event::server::workspace_gone { workspace: id }.log(),
+                Ok(false) => continue,
                 Err(e) => {
-                    let (what, workspace) = ("deleted_workspace", Some(one.id));
+                    let (what, workspace) = ("deleted_workspace", Some(id));
                     event::server::not_cleaned { what, workspace, cause: (&e).into() }.log();
                 }
             }
         }
     }
 
-    async fn end_one(&self, id: i64) -> Result<()> {
+    async fn end_one(&self, one: ServerWorkspace, purge: Option<impl Future<Output = Result<()>>>) -> Result<bool> {
+        let turn = self.turn.lock().await;
+        let (id, now, soonest) = (one.id, self.clock.now(), self.soonest());
+        // Someone could have restored this one while we were purging an earlier one.
+        let still_over = move |tx: &Transaction| -> Result<bool> {
+            Ok(store::workspace_at(tx, &one.address, soonest)?.is_some_and(|current| {
+                current.id == id && current.deleted_at == one.deleted_at && current.gone_at.is_some_and(|at| at <= now)
+            }))
+        };
+        if !self.is_let_go(id) || !self.accounts.read(still_over.clone()).await? {
+            return Ok(false);
+        }
         if let Some(folder) = &self.folder {
             let own = folder.join(id.to_string());
             // First what makes it a workspace: nobody restores half of one.
@@ -207,9 +234,28 @@ impl Server {
                 _ => {}
             }
             log::on_a_thread(move || remove(&own)).await??;
+            if purge.is_some() && folder.try_exists()? {
+                sync(folder)?;
+            }
             self.step().await;
         }
-        self.accounts.write(move |tx, _| store::remove_deleted(tx, id)).await
+        // Without moot.db restoration is impossible. Keep the address reserved until the purge succeeds.
+        let _turn = if let Some(purge) = purge {
+            drop(turn);
+            purge.await?;
+            self.turn.lock().await
+        } else {
+            turn
+        };
+        self.accounts
+            .write(move |tx, _| {
+                if !still_over(tx)? {
+                    return Ok(false);
+                }
+                store::remove_deleted(tx, id)?;
+                Ok(true)
+            })
+            .await
     }
 
     /// Makes a workspace. Whoever calls it holds the `turn`, and goes on when the client has gone: contract.md, section 2, "When a
@@ -248,7 +294,11 @@ impl Server {
         let account_id = owner.account_id;
         let now = self.clock.now();
         let at = address.to_string();
+        let prefix = self.remote.as_ref().map(|remote| remote.namespace(id));
         let first = move |tx: &Transaction, out: &mut Out| {
+            if let Some(prefix) = prefix {
+                store::uploads::set_namespace(tx, &prefix)?;
+            }
             store::set_place(tx, id, &at)?;
             first_things(tx, out, &owner, &name, now)
         };
@@ -449,4 +499,61 @@ pub fn beside(data: &Path, settings: &Settings) -> Result<Option<Arc<Store>>> {
         return Ok(None);
     }
     Store::beside(&file, Kind::Server, settings.clock.clone()).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Clock, uploads::Uploads};
+    use moot_api::Time;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn a_remote_purge_allows_another_restore_and_keeps_its_tombstone_on_failure() {
+        let data = tempfile::tempdir().unwrap();
+        let settings = Settings { clock: Clock::stopped_at(Time(0)), ..Default::default() };
+        let server = Server::open_with_uploads(data.path(), settings, Uploads::in_memory()).await.unwrap();
+        let by = server
+            .accounts
+            .write(|tx, _| {
+                let admin = store::NewAccount { uid: [1; 16], handle: "test", name: "Test", server_admin: true };
+                store::add_account(tx, &admin, Time(0))
+            })
+            .await
+            .unwrap();
+        for address in ["dock", "harbour"] {
+            let _turn = server.turn.lock().await;
+            let owner = Owner { account_id: by, uid: [1; 16], handle: "test".into(), name: "Test".into() };
+            let id = server.make(owner, address.into(), address.into(), |_| Ok(None)).await.unwrap().id;
+            server.accounts.write(move |tx, _| store::delete_workspace(tx, id, by, Time(0))).await.unwrap();
+            server.remove(address);
+        }
+        server.clock.advance(Duration::from_secs(14 * 86_400));
+        let soonest = server.soonest();
+        let deleted = || server.accounts.read(move |tx| store::deleted_workspaces(tx, soonest));
+        let mut both = deleted().await.unwrap();
+        let one = both.pop().unwrap();
+        let other = both.pop().unwrap();
+        let remote = server.remote.as_ref().unwrap();
+        let (id, key, staged) = (one.id, "a".repeat(64), data.path().join("staged"));
+        fs::write(&staged, b"upload").unwrap();
+        remote.put(id, &key, &staged).await.unwrap();
+        // The purge cannot finish until the other workspace has been restored.
+        let purge = async {
+            let _turn = server.turn.try_lock().expect("the purge still holds the server's turn");
+            assert!(server.reopen(&one, |_, _| Ok(())).await.is_err());
+            server.reopen(&other, |_, _| Ok(())).await.unwrap();
+            Err(io::Error::other("interrupted purge").into())
+        };
+        assert!(server.end_one(one.clone(), Some(purge)).await.is_err());
+        assert_eq!(deleted().await.unwrap(), [one]);
+        assert!(remote.read(id, &key, 0, 6).await.is_ok());
+        // The rest of the original list is stale. Never remove the restored workspace's database.
+        let purge = remote.purge(other.id);
+        assert!(!server.end_one(other.clone(), Some(purge)).await.unwrap());
+        server.end_deleted().await;
+        assert!(deleted().await.unwrap().is_empty());
+        assert!(remote.read(id, &key, 0, 6).await.is_err());
+        assert!(data.path().join(WORKSPACES).join(other.id.to_string()).join(WORKSPACE_DB).exists());
+    }
 }

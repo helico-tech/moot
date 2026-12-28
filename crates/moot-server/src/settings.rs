@@ -30,6 +30,10 @@ pub struct Setting {
     same: fn(&str, &str) -> bool,
 }
 
+fn variable_name(key: &str) -> String {
+    format!("MOOT_{}", key.to_uppercase())
+}
+
 impl Setting {
     /// In `config.toml`. For a secret that is the name of its file.
     pub fn key(&self) -> String {
@@ -42,12 +46,12 @@ impl Setting {
     }
 
     pub fn variable(&self) -> String {
-        format!("MOOT_{}", self.key().to_uppercase())
+        variable_name(&self.key())
     }
 
     /// The variable that has the secret itself.
     fn direct(&self) -> Option<String> {
-        self.secret.then(|| format!("MOOT_{}", self.name.to_uppercase()))
+        self.secret.then(|| variable_name(self.name))
     }
 
     pub fn variables(&self) -> impl Iterator<Item = String> {
@@ -59,6 +63,22 @@ impl Setting {
     }
 }
 
+/// No option or file key. The storage adapter checks these together, including its provider's credentials.
+pub struct EnvironmentSetting {
+    pub name: &'static str,
+    pub help: &'static str,
+}
+
+impl EnvironmentSetting {
+    pub fn variable(&self) -> String {
+        variable_name(self.name)
+    }
+}
+
+pub fn variables() -> impl Iterator<Item = String> {
+    ALL.iter().flat_map(Setting::variables).chain(ENV_ONLY.iter().map(EnvironmentSetting::variable))
+}
+
 /// How a text becomes the value. The error says what to write, and never what stood there.
 pub(crate) trait Value: Sized + PartialEq {
     fn read(text: &str) -> Result<Self, String>;
@@ -68,6 +88,10 @@ macro_rules! settings {
     ($(
         $(#[doc = $help:literal])+
         $name:ident: $type:ty, $form:literal, $default:literal, $example:literal $(, $secret:ident)?;
+    )+
+    @environment $(
+        $(#[doc = $description:literal])+
+        $env:ident;
     )+) => {
         pub const ALL: &[Setting] = &[$(Setting {
             name: stringify!($name),
@@ -78,6 +102,11 @@ macro_rules! settings {
             secret: false $(|| !stringify!($secret).is_empty())?,
             check: |text| <$type as Value>::read(text).map(drop),
             same: |one, other| <$type>::read(one).is_ok_and(|one| <$type>::read(other).is_ok_and(|other| one == other)),
+        }),+];
+
+        pub const ENV_ONLY: &[EnvironmentSetting] = &[$(EnvironmentSetting {
+            name: stringify!($env),
+            help: concat!($($description),+).trim_ascii_start(),
         }),+];
 
         /// What counts. Not `Debug`: it has a secret.
@@ -121,6 +150,18 @@ settings! {
     log_slow: Slow, "time", "1s", "200ms";
     /// Where Prometheus can read /metrics, on a separate port. Off unless set
     metrics: Option<Addr>, "host:port", "", "127.0.0.1:9464";
+
+    @environment
+    /// Where moot keeps uploads: `local` (the default), `s3` or `azure`
+    uploads;
+    /// A prefix for this server's remote uploads. Use 1 to 63 lower-case letters or digits, with hyphens only inside
+    upload_prefix;
+    /// The private AWS S3 bucket, for `s3` only
+    s3_bucket;
+    /// The private Azure Blob Storage container, for `azure` only
+    azure_container;
+    /// Set to `1` on the first start only, to claim an empty prefix for remote uploads
+    upload_init;
 }
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
@@ -393,8 +434,9 @@ fn like(name: &str) -> String {
 
 /// The variable that this one may be a typing mistake of.
 pub fn like_variable(name: &str) -> Option<String> {
-    let all: Vec<_> = ALL.iter().map(Setting::key).chain(["config".into()]).collect();
-    near(name, &all).map(|key| format!("MOOT_{}", key.to_uppercase()))
+    let environment = ENV_ONLY.iter().map(|setting| setting.name.to_string());
+    let all: Vec<_> = ALL.iter().map(Setting::key).chain(environment).chain(["config".into()]).collect();
+    near(name, &all).map(|key| variable_name(key))
 }
 
 fn bare(name: &str) -> String {
@@ -457,6 +499,19 @@ pub enum Source {
 /// By the name of the setting, what somebody can see of it: the text, and where it came from. That of a secret is its path, and
 /// empty when it came without one.
 pub type Shown = BTreeMap<&'static str, (String, Source)>;
+
+/// Record only the source, except for the public names of the upload backends.
+pub fn show_environment(shown: &mut Shown, env: &dyn Fn(&str) -> Option<OsString>) {
+    for setting in ENV_ONLY {
+        let name = setting.variable();
+        let Some(value) = env(&name) else { continue };
+        let text = match (setting.name, value.to_str()) {
+            ("uploads", Some(backend @ ("local" | "s3" | "azure"))) => backend,
+            _ => "",
+        };
+        shown.insert(setting.name, (text.into(), Source::Variable(name)));
+    }
+}
 
 /// `None`: it cannot be read, and that is no error.
 pub type Opened = Result<Option<String>, String>;
@@ -586,6 +641,14 @@ fn quoted(text: &str) -> String {
 /// comment.
 pub fn print(shown: &Shown, data: &Path) -> String {
     let mut out = String::new();
+    for setting in ENV_ONLY {
+        let Some((text, Source::Variable(name))) = shown.get(setting.name) else { continue };
+        if setting.name == "uploads" && !text.is_empty() {
+            out.push_str(&format!("# Uploads: {text} ({name})\n"));
+        } else {
+            out.push_str(&format!("# {name}, not shown\n"));
+        }
+    }
     for setting in ALL {
         let Some((text, source)) = shown.get(setting.name) else { continue };
         let key = setting.key();
@@ -989,7 +1052,7 @@ mod tests {
     #[test]
     fn names() {
         let taken = ["MOOT_PORT", "MOOT_SERVICE_HOST", "MOOT_HOST", "MOOT_VERSION", "MOOT_BIN", "MOOT_LAST_BIN"];
-        for name in ALL.iter().flat_map(Setting::variables) {
+        for name in variables() {
             assert!(!taken.contains(&name.as_str()) && name != "MOOT_CONFIG" && !name.starts_with("MOOT_TEST_"));
             assert!(!name.ends_with("_PORT") && !name.contains("_SERVICE_"), "{name}");
         }
@@ -1001,6 +1064,7 @@ mod tests {
         }
         assert_eq!(like_variable("MOOT_ADRR").unwrap(), "MOOT_ADDR");
         assert_eq!(like_variable("MOOT_CONFG").unwrap(), "MOOT_CONFIG");
+        assert_eq!(like_variable("MOOT_UPLAODS").unwrap(), "MOOT_UPLOADS");
     }
 
     #[test]
@@ -1097,7 +1161,15 @@ mod tests {
         let text = fs::read_to_string(&page).unwrap();
         let (before, rest) = text.split_once("<!-- just gen: the settings -->\n").unwrap();
         let (_, after) = rest.split_once("<!-- end -->\n").unwrap();
-        let new = format!("{before}<!-- just gen: the settings -->\n```toml\n{}```\n<!-- end -->\n{after}", block());
+        let mut rows = String::new();
+        for setting in ENV_ONLY {
+            rows.push_str(&format!("| `{}` | {}. |\n", setting.variable(), setting.help));
+        }
+        let new = format!(
+            "{before}<!-- just gen: the settings -->\n```toml\n{}```\n\n\
+             | Environment only | What to set |\n|---|---|\n{rows}<!-- end -->\n{after}",
+            block()
+        );
         if std::env::var_os("UPDATE_SETTINGS").is_some() {
             fs::write(&page, &new).unwrap();
         }

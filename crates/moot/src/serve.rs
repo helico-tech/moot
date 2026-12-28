@@ -196,7 +196,11 @@ async fn serve(data: Option<&Path>, settings: Settings, config: &Config, began: 
     let addr = &config.addr.0;
     let metrics = config.metrics.as_ref().map(|addr| (metrics::start(began), &addr.0));
     let server = match data {
-        Some(data) => Server::open(data, settings).await?,
+        Some(data) => {
+            let uploads = moot_server::uploads::Uploads::from_env(&config::env)
+                .map_err(|why| NotStarted { reason: "settings", failure: Failure::here(ErrorCode::Invalid, why) })?;
+            Server::open_with_uploads(data, settings, uploads).await?
+        }
         None => demo::server(settings).await?,
     };
 

@@ -1,21 +1,24 @@
-//! What people upload: the bytes on disk, and the two routes that take them in and hand them out. contract.md, section 7.
+//! What people upload: the bytes, and the two routes that take them in and hand them out. contract.md, section 7.
 
-use std::collections::HashMap;
+mod remote;
+
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, ready};
 use std::time::UNIX_EPOCH;
 
 use axum::Json;
-use axum::body::{Body, Bytes, HttpBody};
+use axum::body::{Body, BodyDataStream, Bytes, HttpBody};
 use axum::extract::{ConnectInfo, Query};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::StreamExt;
 use hyper::body::{Frame, SizeHint};
 use moot_api::{ApiError, AskedHow, DID_NOT_WORK, ErrorCode, File, Limit, May, Time};
 use sha2::{Digest, Sha256};
@@ -31,6 +34,7 @@ use crate::log::{self, Request, event, via, within};
 use crate::ops::file::{find, gone};
 use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
+use crate::uploads::Remote;
 use crate::{App, limits, text};
 
 /// How much goes to or from the disk at once.
@@ -40,8 +44,8 @@ const MAX_WASTE: usize = 10_000_000;
 /// How long bytes without a row stay: they may be of an upload that is not done yet.
 const KEPT: i64 = 3_600_000;
 
-/// The files of one workspace, each under the sha256 of its bytes: `<first two digits>/<all 64>`, and `tmp/` for what is still
-/// coming in.
+/// The files of one workspace. On disk: `tmp/` for what is coming in, and `<first two digits>/<all 64>` of the
+/// sha256 for what stays locally.
 #[derive(Debug, Default)]
 pub struct Files {
     /// Whose they are, for the log.
@@ -49,9 +53,11 @@ pub struct Files {
     /// `None`: they are in `memory`, as for the made-up team.
     folder: Option<PathBuf>,
     memory: Mutex<HashMap<String, Bytes>>,
-    /// Held while bytes get their place and their row, and while it is looked up whether bytes have a row and they go. So nobody
-    /// takes away the bytes of an upload that has the same ones.
-    turn: tokio::sync::Mutex<()>,
+    /// Only for remote downloads do we need to look up an object name by digest.
+    remote: Option<(Remote, Weak<Store>)>,
+    /// Serializes publishing and retiring bytes. Remote objects still on their way are in the set until publication,
+    /// so the sweep can leave them alone without waiting for the network.
+    turn: tokio::sync::Mutex<HashSet<String>>,
     /// Who uploads how many of them right now.
     coming: limits::AtOnce,
     /// And who downloads how many.
@@ -145,8 +151,12 @@ impl Files {
         Ok(Part { file, waiting: Vec::new(), hash: Sha256::new(), head: Vec::new(), size: 0 })
     }
 
-    /// Puts the bytes in their place, and then writes the row. When that fails the bytes go again.
+    /// Puts the bytes in their place, and then writes the row.
     async fn keep(&self, app: &App, part: Part, user_id: i64, file: NewFile, now: Time) -> Result<File, ApiError> {
+        if let Some((remote, _)) = &self.remote {
+            let staged = part.file.ok_or_else(|| store::Error::Other("no staging folder".into()))?;
+            return self.keep_remote(app, remote, staged, user_id, file, now).await;
+        }
         let (_turn, store) = (self.turn.lock().await, &app.store);
         app.still_open()?;
         let sha256 = file.sha256.clone();
@@ -168,6 +178,9 @@ impl Files {
     pub async fn remove(&self, store: &Arc<Store>, all: Vec<String>) -> (i64, i64) {
         if all.is_empty() {
             return (0, 0);
+        }
+        if let Some((remote, _)) = &self.remote {
+            return self.remove_remote(store, remote, all).await;
         }
         let _turn = self.turn.lock().await;
         self.take_away(store, all).await
@@ -222,10 +235,15 @@ impl Files {
     pub async fn clean_up(&self, store: &Arc<Store>, now: Time, loose: Vec<String>) -> store::Result<(i64, i64)> {
         let removed = self.remove(store, loose).await;
         let Some(folder) = self.folder.clone() else { return Ok(removed) };
-        let (old, temp) = on_disk(move || old_bytes(&folder, now.0 - KEPT)).await?;
-        let named = store.read(store::all_named).await?;
-        // Looks again whether they have a row, when nobody can write one.
-        let left = self.remove(store, old.into_iter().filter(|sha256| !named.contains(sha256)).collect()).await;
+        let (before, tmp_only) = (now.0 - KEPT, self.remote.is_some());
+        let (old, temp) = on_disk(move || old_bytes(&folder, before, tmp_only)).await?;
+        let left = if let Some((remote, _)) = &self.remote {
+            self.sweep(store, remote, before).await?
+        } else {
+            let named = store.read(store::all_named).await?;
+            // Looks again whether they have a row, when nobody can write one.
+            self.remove(store, old.into_iter().filter(|sha256| !named.contains(sha256)).collect()).await
+        };
         Ok((removed.0 + temp.0 + left.0, removed.1 + temp.1 + left.1))
     }
 
@@ -254,23 +272,29 @@ impl Files {
         count: u64,
         place: Option<OwnedSemaphorePermit>,
     ) -> io::Result<Body> {
-        let Some(folder) = &self.folder else {
+        let next = if let Some((remote, store)) = &self.remote {
+            let key = remote::key(store, sha256).await?;
+            let body = remote.read(self.workspace, &key, start, count).await?;
+            Reading::Remote(body.into_data_stream())
+        } else if let Some(folder) = &self.folder {
+            let path = path(folder, sha256).ok_or(io::ErrorKind::NotFound)?;
+            let open = move || {
+                let mut file = fs::File::open(path)?;
+                file.seek(SeekFrom::Start(start))?;
+                Ok::<_, io::Error>(file)
+            };
+            let file = log::on_a_thread(open).await??;
+            Reading::Disk(next_piece(file, count))
+        } else {
             let all = self.memory().get(sha256).cloned().ok_or(io::ErrorKind::NotFound)?;
             return Ok(all.slice(start as usize..(start + count) as usize).into());
         };
-        let path = path(folder, sha256).ok_or(io::ErrorKind::NotFound)?;
-        let open = move || {
-            let mut file = fs::File::open(path)?;
-            file.seek(SeekFrom::Start(start))?;
-            Ok::<_, io::Error>(file)
-        };
-        let file = log::on_a_thread(open).await??;
         Ok(Body::new(Pieces {
             workspace: self.workspace,
             id,
             request: log::now().as_deref().cloned(),
             left: count,
-            next: Some(next_piece(file, count)),
+            next,
             _place: place,
         }))
     }
@@ -279,8 +303,11 @@ impl Files {
 /// `None`: moot has never given a file this name. The database can have come with somebody else's files, and with `../` or a `/`
 /// in front its names would lead to any file of whoever runs moot.
 fn path(folder: &Path, sha256: &str) -> Option<PathBuf> {
-    let ours = sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    ours.then(|| folder.join(&sha256[..2]).join(sha256))
+    valid_digest(sha256).then(|| folder.join(&sha256[..2]).join(sha256))
+}
+
+fn valid_digest(sha256: &str) -> bool {
+    sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Moves an upload to where its bytes stay. After a power cut they are still there: the row comes next.
@@ -300,7 +327,7 @@ fn place(files: &Path, temp: &Temp, sha256: &str) -> io::Result<()> {
 }
 
 /// The names of all bytes from before a moment. Parts of uploads from before it go at once.
-fn old_bytes(files: &Path, before: i64) -> io::Result<(Vec<String>, (i64, i64))> {
+fn old_bytes(files: &Path, before: i64, tmp_only: bool) -> io::Result<(Vec<String>, (i64, i64))> {
     let mut temp = (0, 0);
     let inside = |folder: &Path| match fs::read_dir(folder) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -314,7 +341,7 @@ fn old_bytes(files: &Path, before: i64) -> io::Result<(Vec<String>, (i64, i64))>
     let mut old = Vec::new();
     for folder in inside(files)? {
         let (name, is_folder) = (folder.file_name(), folder.file_type()?.is_dir());
-        if !is_folder {
+        if !is_folder || (tmp_only && name != "tmp") {
             continue;
         }
         for entry in inside(&folder.path())?.into_iter().filter(is_old) {
@@ -359,14 +386,17 @@ struct Pieces {
     /// A download goes on after the request has its answer.
     request: Option<Request>,
     left: u64,
-    next: Option<Reading>,
+    next: Reading,
     /// One of those that this person can have at once.
     _place: Option<OwnedSemaphorePermit>,
 }
 
-type Reading = JoinHandle<io::Result<(fs::File, Bytes)>>;
+enum Reading {
+    Disk(JoinHandle<io::Result<(fs::File, Bytes)>>),
+    Remote(BodyDataStream),
+}
 
-fn next_piece(mut file: fs::File, left: u64) -> Reading {
+fn next_piece(mut file: fs::File, left: u64) -> JoinHandle<io::Result<(fs::File, Bytes)>> {
     log::on_a_thread(move || {
         let mut piece = vec![0; left.min(PIECE as u64) as usize];
         file.read_exact(&mut piece)?;
@@ -379,19 +409,38 @@ impl HttpBody for Pieces {
     type Error = io::Error;
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<io::Result<Frame<Bytes>>>> {
-        let Some(next) = &mut self.next else { return Poll::Ready(None) };
-        let read = ready!(Pin::new(next).poll(cx)).unwrap_or_else(|e| Err(e.into()));
-        self.next = None;
+        let left = self.left;
+        if left == 0 {
+            return Poll::Ready(None);
+        }
+        let read = match &mut self.next {
+            Reading::Disk(next) => {
+                let read = ready!(Pin::new(&mut *next).poll(cx)).unwrap_or_else(|e| Err(e.into()));
+                read.map(|(file, piece)| {
+                    let remaining = left - piece.len() as u64;
+                    if remaining > 0 {
+                        *next = next_piece(file, remaining);
+                    }
+                    piece
+                })
+            }
+            Reading::Remote(stream) => match ready!(stream.poll_next_unpin(cx)) {
+                Some(Ok(piece)) if piece.len() as u64 <= left => Ok(piece),
+                Some(Ok(_)) => Err(io::ErrorKind::InvalidData.into()),
+                Some(Err(e)) => Err(remote::stream_error(e)),
+                None => Err(io::ErrorKind::UnexpectedEof.into()),
+            },
+        };
         if let Err(e) = &read {
+            self.left = 0;
             let line = event::files::not_read { workspace: self.workspace, file: Some(self.id), cause: e.into() };
             match self.request.take() {
                 Some(request) => log::inside(request, || line.log()),
                 None => line.log(),
             }
         }
-        Poll::Ready(Some(read.map(|(file, piece)| {
+        Poll::Ready(Some(read.map(|piece| {
             self.left -= piece.len() as u64;
-            self.next = (self.left > 0).then(|| next_piece(file, self.left));
             Frame::data(piece)
         })))
     }
@@ -562,7 +611,7 @@ async fn take(
         return Err(caller.token_may_not());
     }
     let me = caller.id;
-    let _place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
+    let place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
     let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
     let kind = header(header::CONTENT_TYPE).unwrap_or_default();
     // Not every `multipart/`: a browser says `multipart/related` of a web page that was saved as one file.
@@ -604,6 +653,7 @@ async fn take(
     let app = app.clone();
     // From here on it does not matter whether the client is still there.
     let to_the_end = auth::to_the_end(async move {
+        let _place = place;
         let mut claim = claim;
         let file = keep(&app, me, part, name, said.as_deref(), shown).await?;
         if let Some(claim) = &mut claim {
@@ -654,6 +704,12 @@ pub async fn add(
     if bytes.len() as u64 > app.max_upload {
         return Err(too_big(&name, app.max_upload));
     }
+    // Inline uploads are already in the detached task. They share the remote transfer limit with streamed uploads.
+    let _place = if app.limits && app.files.remote.is_some() {
+        Some(app.files.coming.enter(me, limits::UPLOADS)?)
+    } else {
+        None
+    };
     let part = app.files.begin().await?.push(bytes).await?;
     keep(app, me, part, name, said, shown).await
 }
@@ -807,10 +863,96 @@ mod tests {
         let unfinished = tmp.join(auth::secret().unwrap());
         fs::write(&unfinished, b"unfinished").unwrap();
         fs::write(tmp.join("mine"), b"leave this").unwrap();
-        let (_, mut totals) = old_bytes(folder.path(), i64::MAX).unwrap();
+        let (_, mut totals) = old_bytes(folder.path(), i64::MAX, false).unwrap();
         remove_file(&unfinished, &mut totals).unwrap();
         assert_eq!(totals, (1, 10));
         assert!(tmp.join("mine").is_file());
+    }
+
+    #[test]
+    fn remote_clean_up_only_looks_in_tmp() {
+        let folder = tempfile::tempdir().unwrap();
+        let digest = "a".repeat(64);
+        fs::create_dir(folder.path().join("aa")).unwrap();
+        fs::create_dir(folder.path().join("tmp")).unwrap();
+        fs::write(folder.path().join("aa").join(&digest), b"local").unwrap();
+        fs::write(folder.path().join("tmp").join(auth::secret().unwrap()), b"unfinished").unwrap();
+        assert_eq!(old_bytes(folder.path(), i64::MAX, true).unwrap(), (vec![], (1, 10)));
+        assert_eq!(old_bytes(folder.path(), i64::MAX, false).unwrap(), (vec![digest], (0, 0)));
+    }
+
+    #[tokio::test]
+    async fn a_disconnected_remote_upload_holds_its_place_against_inline_uploads() {
+        use std::time::Duration;
+
+        use crate::uploads::Uploads;
+        use crate::{Clock, Server, Settings};
+        use moot_api::{Role, UploadFile};
+
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::open_with_uploads(data.path(), Settings::default(), Uploads::in_memory()).await.unwrap();
+        let store = Store::in_memory(store::Kind::Workspace, Clock::default()).unwrap();
+        let app = server.app(1, "team", store);
+        let me = app
+            .store
+            .write(|tx, _| {
+                store::set_place(tx, 1, "team")?;
+                let user = store::NewUser { account: None, handle: "ada", name: "Ada", role: Role::Member };
+                store::add_user(tx, &user, Time(0))
+            })
+            .await
+            .unwrap();
+        let caller = auth::Caller::new(me, app.id, Role::Member, auth::Key::Token(1), May::Write, None);
+        let asks = auth::Asks { account: None, caller: Some(caller) };
+        let cx = Cx { asks, address: Address::here(), browser: Browser::default() };
+        let _busy: Vec<_> =
+            (1..limits::UPLOADS).map(|_| app.files.coming.enter(me, limits::UPLOADS).unwrap()).collect();
+
+        // Block publication. Drop the request once its entire body has been consumed in one poll.
+        let turn = app.files.turn.lock().await;
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let mut body = Body::from_stream(futures_util::stream::once(async move {
+            sent.send(()).unwrap();
+            Ok::<_, io::Error>(Bytes::from_static(b"x"))
+        }));
+        let asked = HashMap::from([("name".to_string(), "x".to_string())]);
+        let headers = HeaderMap::new();
+        tokio::select! {
+            result = take(&app, &cx, None, &asked, &headers, &mut body) => panic!("not blocked: {result:?}"),
+            done = received => done.unwrap(),
+        }
+        let input =
+            UploadFile { name: "y".into(), content: Some("eQ==".into()), r#type: None, width: None, height: None };
+        let wait = Duration::from_secs(5);
+        let inline = timeout(wait, crate::ops::file::upload(&app, &cx, input)).await.unwrap();
+        assert_eq!(inline.unwrap_err().code, ErrorCode::RateLimited);
+        drop(turn);
+        let _free = app.files.coming.wait(me, limits::UPLOADS, wait).await.unwrap();
+        assert_eq!(app.store.read(store::all_named).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_broken_remote_download_keeps_its_place_and_reports_the_error() {
+        let places = Arc::new(tokio::sync::Semaphore::new(1));
+        let error = io::Error::new(io::ErrorKind::ConnectionReset, "private address");
+        let stream = futures_util::stream::iter([Ok(Bytes::from_static(b"one")), Err(error)]);
+        let mut pieces = Pieces {
+            workspace: 1,
+            id: 2,
+            request: None,
+            left: 6,
+            next: Reading::Remote(Body::from_stream(stream).into_data_stream()),
+            _place: Some(places.clone().try_acquire_owned().unwrap()),
+        };
+        let first = std::future::poll_fn(|cx| Pin::new(&mut pieces).poll_frame(cx)).await.unwrap().unwrap();
+        assert_eq!(first.into_data().unwrap(), "one");
+        assert_eq!(places.available_permits(), 0);
+        let error = std::future::poll_fn(|cx| Pin::new(&mut pieces).poll_frame(cx)).await.unwrap().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+        assert!(error.get_ref().is_none());
+        assert!(pieces.is_end_stream());
+        drop(pieces);
+        assert_eq!(places.available_permits(), 1);
     }
 
     #[test]

@@ -7,6 +7,8 @@ What changed for people who use or host moot. Newest first.
 - **When you upgrade:** `moot serve` is the only way to run the server. The `init`, `start`, `stop`, `status` and `logs` commands are gone. Use Homebrew, systemd or Docker to keep moot running, check the process and [read the log](docs/design/release.md#find-a-line-in-the-log). Server admins can use `moot server check` with a server token that may manage.
 - moot no longer looks for `.moot` in this folder or its parents. Existing data stays where it is. `moot login` needs a workspace or server address. Commands use `--server` or your last login, wherever you run them. With no `--server` and no saved logins, only `moot server info` asks `http://localhost:8484` without signing in.
 
+- Local files remain the default. New installations can test [remote uploads](docs/design/settings.md#6-remote-uploads) with a private AWS S3 bucket or Azure Blob container. Changing settings does not move existing data.
+
 ## 0.8.0 (2026-12-28)
 
 ### When you upgrade
