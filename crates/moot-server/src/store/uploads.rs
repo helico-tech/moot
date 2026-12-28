@@ -4,6 +4,17 @@ use rusqlite::OptionalExtension;
 
 use super::{Result, Transaction};
 
+/// With Postgres, the original disk must be identified even before the first workspace exists.
+pub(crate) fn local_identity(tx: &Transaction) -> Result<Option<String>> {
+    let sql = "SELECT identity FROM moot_local_uploads WHERE singleton";
+    Ok(tx.query_row(sql, [], |r| r.get(0)).optional()?)
+}
+
+pub(crate) fn bind_local(tx: &Transaction, identity: &str) -> Result<()> {
+    tx.execute("INSERT INTO moot_local_uploads (singleton, identity) VALUES (TRUE, ?1)", [identity])?;
+    Ok(())
+}
+
 pub(crate) fn binding(tx: &Transaction) -> Result<Option<(String, String, bool)>> {
     let sql = "SELECT location, identity, ready FROM upload_binding";
     Ok(tx.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
@@ -17,7 +28,7 @@ pub(crate) fn bind(tx: &Transaction, location: &str, identity: &str) -> Result<(
 
 /// Once ready, a missing ownership marker is an error, not an interrupted claim.
 pub(crate) fn finish(tx: &Transaction) -> Result<()> {
-    tx.query_row("UPDATE upload_binding SET ready = 1 RETURNING id", [], |_| Ok(()))?;
+    tx.query_row("UPDATE upload_binding SET ready = TRUE RETURNING id", [], |_| Ok(()))?;
     Ok(())
 }
 
@@ -40,10 +51,10 @@ pub(crate) fn check_deleted(path: &std::path::Path, expected: Option<&str>) -> R
     if super::version(&conn)? < 12 && expected.is_none() {
         return Ok(()); // Before 0012_uploads.sql all uploads were local.
     }
-    check_namespace(&conn, expected)
+    check_namespace(&Transaction::Sqlite(&conn), expected)
 }
 
-pub(crate) fn check_namespace(tx: &rusqlite::Connection, expected: Option<&str>) -> Result<()> {
+pub(crate) fn check_namespace(tx: &Transaction, expected: Option<&str>) -> Result<()> {
     let prefix: Option<String> = tx.query_row("SELECT prefix FROM upload_namespace", [], |r| r.get(0)).optional()?;
     if prefix.as_deref() != expected || (expected.is_none() && tx.prepare("SELECT 1 FROM upload_objects")?.exists([])?)
     {
@@ -95,6 +106,52 @@ mod tests {
     use super::*;
     use crate::Clock;
     use crate::store::{self, Kind, NewFile, NewUser, Store};
+
+    #[tokio::test]
+    #[ignore = "scripts/test-postgres.sh cargo test -p moot-server --lib -- --ignored store::uploads"]
+    async fn postgres_binds_local_uploads_before_the_first_workspace() -> Result<()> {
+        use crate::{Server, Settings, uploads::Uploads};
+        use std::fs;
+
+        let admin = store::postgres::test_database().connect().await.unwrap();
+        admin.batch_execute("CREATE DATABASE moot_uploads_test TEMPLATE template0").await.unwrap();
+        let host = std::env::var("PGHOST").unwrap();
+        let url = format!("postgresql:///moot_uploads_test?user=postgres&host={host}&sslmode=disable");
+        let db = store::Database::parse(&url).unwrap();
+        let _lock = db.lock().await.unwrap();
+        let original = tempfile::tempdir()?;
+        let other = tempfile::tempdir()?;
+        let start = |path, uploads| Server::open_postgres(path, Settings::default(), uploads, db.clone(), true);
+        let local = Uploads::default;
+        let marker = original.path().join("postgres.instance");
+        let pending = original.path().join("postgres.instance.new");
+        let first = start(original.path(), local()).await?;
+        let identity = first.accounts.read(local_identity).await?.unwrap();
+        let contents = fs::read_to_string(&marker)?;
+        let (database, disk) = contents.split_once('\n').unwrap();
+        assert_ne!(database, disk);
+        assert_eq!(disk, identity);
+        drop(first);
+        assert!(start(other.path(), local()).await.is_err());
+        assert!(start(other.path(), Uploads::in_memory()).await.is_err());
+        assert!(!other.path().join("postgres.instance").exists());
+        fs::write(&marker, database)?;
+        assert!(start(original.path(), local()).await.is_err());
+        fs::write(&marker, format!("{database}\n{}", crate::auth::secret()?))?;
+        assert!(start(original.path(), local()).await.is_err());
+        fs::remove_file(&marker)?;
+        assert!(start(original.path(), local()).await.is_err());
+        // A crash after the database commit but before the rename leaves the matching pending marker.
+        fs::write(&pending, &contents)?;
+        drop(start(original.path(), local()).await?);
+        assert!(!pending.exists());
+        assert_eq!(fs::read_to_string(&marker)?, contents);
+        drop(start(original.path(), local()).await?);
+        let client = db.connect().await.unwrap();
+        client.batch_execute("DELETE FROM moot_server.moot_local_uploads").await.unwrap();
+        assert!(start(original.path(), local()).await.is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn binding_survives_an_interrupted_claim_and_cannot_be_replaced() -> Result<()> {

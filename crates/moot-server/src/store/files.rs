@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use moot_api::{File, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
+use rusqlite::{OptionalExtension, types::Type};
 
-use super::{Result, channels::can_read};
+use super::{Result, Transaction, bind::params, channels::can_read, row::Row};
 use crate::text;
 
 /// What was uploaded: the server has looked at all of it.
@@ -20,14 +20,24 @@ pub struct NewFile {
 /// A `File` in JSON. In the place of its `url` stands the address of the workspace: see [`with_url`]. A macro, so that it can stand in a constant.
 macro_rules! file_json {
     () => {
-        "json_object('id', f.id, 'user_id', f.user_id, 'message_id', f.message_id, 'name', f.name,
+        concat!("json_object", file_json!(arguments))
+    };
+    (postgres) => {
+        concat!("json_build_object", file_json!(arguments))
+    };
+    (arguments) => {
+        "('id', f.id, 'user_id', f.user_id, 'message_id', f.message_id, 'name', f.name,
     'type', f.type, 'size', f.size, 'width', f.width, 'height', f.height,
     'url', (SELECT address FROM workspace), 'created_at', f.created_at)"
     };
 }
 pub(super) use file_json;
 
-const FILE: &str = file_json!();
+// A standalone file is read as text. Inside a message it must stay JSON until the whole array is built.
+fn file_column(tx: &Transaction) -> &'static str {
+    if tx.is_postgres() { concat!(file_json!(postgres), "::text") } else { file_json!() }
+}
+
 /// Somebody's picture. It is on no message, and still not loose.
 const AVATAR: &str = "EXISTS (SELECT 1 FROM users WHERE avatar_file_id = f.id)";
 
@@ -48,21 +58,23 @@ fn file_of(r: &Row) -> rusqlite::Result<File> {
 /// Its bytes are in their place already.
 pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Result<File> {
     let (width, height) = file.shown.unzip();
-    tx.execute(
+    let id: i64 = tx.query_row(
         "INSERT INTO files (user_id, name, type, size, sha256, width, height, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
         params![user_id, file.name, file.kind, file.size as i64, file.sha256, width, height, now.0],
+        |r| r.get(0),
     )?;
-    let sql = format!("SELECT {FILE} FROM files f WHERE id = ?1");
-    Ok(tx.query_row(&sql, [tx.last_insert_rowid()], file_of)?)
+    let sql = format!("SELECT {} FROM files f WHERE id = ?1", file_column(tx));
+    Ok(tx.query_row(&sql, [id], file_of)?)
 }
 
 /// A file and the sha256 of its bytes, when this person may read it: whoever can read the channel of its message, before it is
 /// sent whoever uploaded it, and everybody when it is somebody's picture.
 pub fn file_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<(File, String)>> {
     let sql = format!(
-        "SELECT {FILE}, f.sha256, {AVATAR}, m.channel_id FROM files f LEFT JOIN messages m ON m.id = f.message_id
-         WHERE f.id = ?1"
+        "SELECT {}, f.sha256, {AVATAR}, m.channel_id FROM files f LEFT JOIN messages m ON m.id = f.message_id
+         WHERE f.id = ?1",
+        file_column(tx)
     );
     let found = tx.prepare_cached(&sql)?.query_row([id], |r| Ok((file_of(r)?, r.get(1)?, r.get(2)?, r.get(3)?)));
     let Some((file, sha256, avatar, channel)) = found.optional()? else { return Ok(None) };
@@ -101,8 +113,10 @@ pub fn remove_file(tx: &Transaction, id: i64) -> Result<()> {
 
 /// An upload of this person that is on no message and is nobody's picture.
 pub fn loose_file(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<File>> {
-    let sql =
-        format!("SELECT {FILE} FROM files f WHERE id = ?1 AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}");
+    let sql = format!(
+        "SELECT {} FROM files f WHERE id = ?1 AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}",
+        file_column(tx)
+    );
     Ok(tx.prepare_cached(&sql)?.query_row([id, user_id], file_of).optional()?)
 }
 

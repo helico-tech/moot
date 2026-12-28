@@ -1,17 +1,18 @@
 //! The data folder: `server.db`, and a folder for each workspace. contract.md, section 2.
 
 use std::fs::{self, DirBuilder, File};
-use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use moot_api::{Account, ApiError, ErrorCode, EventBody, ServerWorkspace, UserRef};
+use rustix::fs::OFlags;
 
 use crate::log::{self, Own, Request, event, within};
 use crate::ops::first_things;
 use crate::store::{self, Error, Handles, Kind, Out, Result, Sent, Store, Transaction, Uid};
-use crate::{App, Server, Settings, Shared, push};
+use crate::{App, Server, Settings, Shared, auth, push};
 
 /// The server's database.
 pub const SERVER_DB: &str = "server.db";
@@ -20,6 +21,9 @@ pub const WORKSPACE_DB: &str = "moot.db";
 /// What is asked at an address that nobody has: see `Server::nowhere`. It has nothing in it, and each start makes a new one.
 const NOWHERE_DB: &str = "nowhere.db";
 const WORKSPACES: &str = "workspaces";
+const POSTGRES: &str = "postgres.instance";
+const PENDING: &str = "postgres.instance.new";
+const WRONG_DATABASE: &str = "The data folder and database do not belong together. Check the storage settings.";
 
 /// Who makes a workspace: its first owner.
 pub struct Owner {
@@ -43,6 +47,9 @@ impl Server {
     }
 
     pub async fn open_with_uploads(data: &Path, settings: Settings, uploads: crate::uploads::Uploads) -> Result<Self> {
+        if read_marker(&data.join(POSTGRES))?.is_some() || read_marker(&data.join(PENDING))?.is_some() {
+            return Err(Error::Start(WRONG_DATABASE.into()));
+        }
         if let Some(aside) = put_aside(data)? {
             event::server::old_data { folder: Own::folder(&aside) }.log();
         }
@@ -65,6 +72,47 @@ impl Server {
         Ok(server)
     }
 
+    /// The caller holds the instance lock for the entire life of this server.
+    pub async fn open_postgres(
+        data: &Path,
+        settings: Settings,
+        uploads: crate::uploads::Uploads,
+        db: store::Database,
+        initialize: bool,
+    ) -> Result<Self> {
+        let marker = read_marker(&data.join(POSTGRES))?;
+        let pending = read_marker(&data.join(PENDING))?;
+        let folder = data.join(WORKSPACES);
+        if data.join(SERVER_DB).try_exists()?
+            || data.join(WORKSPACE_DB).try_exists()?
+            || (marker.is_some() && pending.is_some())
+            || (marker.is_none() && !names(&folder)?.is_empty())
+        {
+            return Err(Error::Start(WRONG_DATABASE.into()));
+        }
+        let new = initialize && marker.is_none() && pending.is_none();
+        let (instance, accounts) = db.start(settings.clock.clone(), new).await?;
+        let local = accounts.read(store::uploads::local_identity).await?;
+        if !uploads.is_local()
+            && (local.is_some() || pending.is_some() || marker.as_ref().is_some_and(|id| id != &instance.identity))
+        {
+            return Err(Error::Start(WRONG_DATABASE.into()));
+        }
+        let remote = uploads.open(&accounts).await?;
+        if remote.is_none() {
+            claim_local(data, &accounts, &instance.identity, local, marker, pending).await?;
+        } else if marker.is_none() {
+            write_marker(data, POSTGRES, &instance.identity)?;
+        }
+        let nowhere = instance.nowhere();
+        let mut server = Self::new(Shared::new(accounts, settings), Some(folder), nowhere);
+        server.postgres = Some(Arc::new(instance));
+        server.remote = remote;
+        within(Request::behind("start", None), server.repair()).await?;
+        within(Request::behind("start", None), server.what_goes()).await?;
+        Ok(server)
+    }
+
     /// A line for each deleted workspace: when it goes for good.
     async fn what_goes(&self) -> Result<()> {
         let soonest = self.soonest();
@@ -80,7 +128,10 @@ impl Server {
     async fn repair(&self) -> Result<()> {
         let Some(folder) = &self.folder else { return Ok(()) };
         for place in self.accounts.read(store::workspaces).await?.into_iter().filter(|place| !place.ready) {
-            let whole = folder.join(place.id.to_string()).join(WORKSPACE_DB).exists();
+            let whole = match &self.postgres {
+                Some(db) => db.exists(place.id).await?,
+                None => folder.join(place.id.to_string()).join(WORKSPACE_DB).exists(),
+            };
             if !whole {
                 remove(&folder.join(format!("{}.new", place.id)))?;
             }
@@ -105,7 +156,13 @@ impl Server {
                 // A lost binding must not turn a remote purge into a local-only deletion.
                 let file = folder.join(id.to_string()).join(WORKSPACE_DB);
                 let prefix = self.remote.as_ref().map(|remote| remote.namespace(id));
-                store::uploads::check_deleted(&file, prefix.as_deref())?;
+                if let Some(db) = &self.postgres {
+                    if db.exists(id).await? {
+                        db.workspace(id).read(move |tx| store::uploads::check_namespace(tx, prefix.as_deref())).await?;
+                    }
+                } else {
+                    store::uploads::check_deleted(&file, prefix.as_deref())?;
+                }
                 continue;
             }
             let one = self.open_one(folder, id, &place.address, &handles);
@@ -134,7 +191,11 @@ impl Server {
     /// the server's database has to know of it.
     async fn open_one(&self, folder: &Path, id: i64, address: &str, handles: &Arc<Handles>) -> Result<(App, Says)> {
         let file = folder.join(id.to_string()).join(WORKSPACE_DB);
-        let app = self.app(id, address, named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?);
+        let workspace = match &self.postgres {
+            Some(db) => db.workspace(id),
+            None => named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?,
+        };
+        let app = self.app(id, address, workspace);
         let (accounts, at) = (handles.clone(), address.to_string());
         let prefix = self.remote.as_ref().map(|remote| remote.namespace(id));
         let (people, name, place_changed, handles_changed) = app
@@ -151,6 +212,7 @@ impl Server {
                 Ok((store::people(tx)?, store::workspace(tx)?.name, place_changed, handles_changed))
             })
             .await?;
+        self.prepare_local_uploads(id)?;
         let unknown = people.iter().filter(|(uid, ..)| !handles.of.contains_key(uid));
         let unknown: Vec<_> = unknown.map(|(_, id, _)| *id).collect();
         if !unknown.is_empty() {
@@ -168,7 +230,14 @@ impl Server {
         one: &ServerWorkspace,
         end: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let folder = self.folder.as_ref().filter(|all| all.join(one.id.to_string()).join(WORKSPACE_DB).exists());
+        let folder = match &self.postgres {
+            Some(db) if db.exists(one.id).await? => {
+                db.restore(one.id).await?;
+                self.folder.as_ref()
+            }
+            Some(_) => None,
+            None => self.folder.as_ref().filter(|all| all.join(one.id.to_string()).join(WORKSPACE_DB).exists()),
+        };
         let Some(folder) = folder else {
             let text = format!("The data of /{} is not there any more.", one.address);
             return Err(ApiError::new(ErrorCode::Conflict, text).into());
@@ -225,6 +294,9 @@ impl Server {
         };
         if !self.is_let_go(id) || !self.accounts.read(still_over.clone()).await? {
             return Ok(false);
+        }
+        if let Some(db) = &self.postgres {
+            db.remove(id).await?;
         }
         if let Some(folder) = &self.folder {
             let own = folder.join(id.to_string());
@@ -284,6 +356,13 @@ impl Server {
                 Ok(app)
             }
             Err(e) => {
+                // A lost commit reply is not proof of failure. Startup repairs the reservation
+                // if the complete workspace schema was published, or releases it otherwise.
+                if let Some(db) = &self.postgres
+                    && !matches!(db.exists(id).await, Ok(false))
+                {
+                    return Err(e);
+                }
                 self.unmake(id).await;
                 Err(e)
             }
@@ -302,13 +381,22 @@ impl Server {
             store::set_place(tx, id, &at)?;
             first_things(tx, out, &owner, &name, now)
         };
-        let store = match &self.folder {
-            None => {
+        let store = match (&self.postgres, &self.folder) {
+            (Some(db), _) => {
+                let store = db.workspace(id);
+                store.initialize(first).await?;
+                if !db.exists(id).await? {
+                    return Err(Error::Other("The new workspace schema is missing.".into()));
+                }
+                self.prepare_local_uploads(id)?;
+                store
+            }
+            (None, None) => {
                 let store = Store::in_memory(Kind::Workspace, self.clock.clone())?;
                 store.write(first).await?;
                 store
             }
-            Some(folder) => {
+            (None, Some(folder)) => {
                 let (new, whole) = (folder.join(format!("{id}.new")), folder.join(id.to_string()));
                 make_folder(folder)?;
                 DirBuilder::new().mode(0o700).create(&new)?;
@@ -335,6 +423,24 @@ impl Server {
         Ok(self.app(id, address, store))
     }
 
+    /// Postgres does not create a workspace folder. Make its whole path durable before any upload,
+    /// including when opening a workspace whose creation was interrupted after the schema commit.
+    fn prepare_local_uploads(&self, id: i64) -> Result<()> {
+        if self.postgres.is_some() && self.remote.is_none() {
+            let Some(folder) = &self.folder else { return Err(Error::Start(WRONG_DATABASE.into())) };
+            let own = folder.join(id.to_string());
+            let files = own.join("files");
+            make_folder(&files)?;
+            sync(&files)?;
+            sync(&own)?;
+            sync(folder)?;
+            if let Some(data) = folder.parent() {
+                sync(data)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Removes what was made of a workspace that did not get ready. What cannot be removed now goes at the next start.
     async fn unmake(&self, id: i64) {
         let removed = self.accounts.write(move |tx, _| store::remove_unready(tx, id)).await;
@@ -349,6 +455,77 @@ impl Server {
             }
         }
     }
+}
+
+/// One database identity, and for local uploads a second, independent identity on the next line.
+fn read_marker(path: &Path) -> Result<Option<String>> {
+    const MAX: u64 = 43 + 1 + 43;
+    let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32;
+    let file = match File::options().read(true).custom_flags(flags).open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        file => file?,
+    };
+    let info = file.metadata()?;
+    if !info.is_file() || info.nlink() != 1 || info.len() > MAX {
+        return Err(Error::Start(WRONG_DATABASE.into()));
+    }
+    let mut text = String::new();
+    file.take(MAX + 1).read_to_string(&mut text)?;
+    if text.len() as u64 != info.len() || !text.splitn(2, '\n').all(auth::is_secret) {
+        return Err(Error::Start(WRONG_DATABASE.into()));
+    }
+    Ok(Some(text))
+}
+
+/// The data folder is locked. Never expose a partial marker, even if the write runs out of space.
+fn write_marker(data: &Path, name: &str, text: &str) -> Result<()> {
+    let temp = data.join(format!("{POSTGRES}.tmp-{}", auth::secret()?));
+    let mut file = File::options().create_new(true).write(true).mode(0o600).open(&temp)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    fs::rename(temp, data.join(name))?;
+    Ok(sync(data)?)
+}
+
+/// The pending marker is durable before the database commit. After a lost reply only that folder
+/// can finish the claim. A published marker without its database row is never a new claim.
+async fn claim_local(
+    data: &Path,
+    accounts: &Arc<Store>,
+    database: &str,
+    saved: Option<String>,
+    marker: Option<String>,
+    pending: Option<String>,
+) -> Result<()> {
+    let wrong = || Error::Start("Local uploads need the original data folder.".into());
+    let found = match marker.as_ref().or(pending.as_ref()) {
+        Some(text) => {
+            let (db, identity) = text.split_once('\n').ok_or_else(wrong)?;
+            if db != database || identity == database {
+                return Err(wrong());
+            }
+            Some(identity)
+        }
+        None => None,
+    };
+    if let Some(saved) = saved {
+        if found != Some(saved.as_str()) {
+            return Err(wrong());
+        }
+    } else {
+        if marker.is_some() || accounts.read(store::uploads::has_workspaces).await? {
+            return Err(wrong());
+        }
+        // A previous attempt that did not commit has no claim. Never take a new identity from disk.
+        let identity = auth::secret()?;
+        write_marker(data, PENDING, &format!("{database}\n{identity}"))?;
+        accounts.write(move |tx, _| store::uploads::bind_local(tx, &identity)).await?;
+    }
+    if marker.is_none() {
+        fs::rename(data.join(PENDING), data.join(POSTGRES))?;
+        sync(data)?;
+    }
+    Ok(())
 }
 
 fn repaired(id: i64, what: &'static str, account: Option<i64>) {
@@ -507,6 +684,25 @@ mod tests {
     use crate::{Clock, uploads::Uploads};
     use moot_api::Time;
     use std::time::Duration;
+
+    #[test]
+    fn postgres_markers_are_bounded_regular_files_not_links() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let path = data.path().join(POSTGRES);
+        let other = data.path().join("other");
+        let marker = format!("{}\n{}", auth::secret()?, auth::secret()?);
+        write_marker(data.path(), POSTGRES, &marker)?;
+        assert_eq!(read_marker(&path)?, Some(marker));
+        fs::rename(&path, &other)?;
+        std::os::unix::fs::symlink(&other, &path)?;
+        assert!(read_marker(&path).is_err());
+        fs::remove_file(&other)?;
+        assert!(read_marker(&path).is_err());
+        fs::remove_file(&path)?;
+        File::create(&path)?.set_len(4096)?;
+        assert!(read_marker(&path).is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_remote_purge_allows_another_restore_and_keeps_its_tombstone_on_failure() {

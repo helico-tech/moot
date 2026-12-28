@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use moot_api::{ApiError, DemoPerson, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 
-use super::{Handles, Result, Uid, files::file_url, id_in};
+use super::{Handles, Result, Transaction, Uid, bind::params, files::file_url, id_in, row::Row};
 use crate::text;
 
 pub struct NewUser<'a> {
@@ -16,11 +16,12 @@ pub struct NewUser<'a> {
 
 pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
     let kind = if user.account.is_some() { "human" } else { "bot" };
-    tx.execute(
-        "INSERT INTO users (account, kind, handle, name, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    Ok(tx.query_row(
+        "INSERT INTO users (account, kind, handle, name, role, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
         params![user.account, kind, user.handle, user.name, role_text(user.role), now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 /// What a `User` is made from, in the order `user_of` reads it.
@@ -127,8 +128,8 @@ pub fn handle_changes(tx: &Transaction, accounts: &Handles, coming: Option<&str>
 
 /// Gives these users these handles, also when they have each other's.
 pub fn set_handles(tx: &Transaction, changes: &[(i64, String)]) -> Result<()> {
-    // No handle has a question mark in it.
-    let mut out_of_the_way = tx.prepare_cached("UPDATE users SET handle = '?' || id WHERE id = ?1")?;
+    // No handle starts with '#'.
+    let mut out_of_the_way = tx.prepare_cached("UPDATE users SET handle = '#' || CAST(id AS TEXT) WHERE id = ?1")?;
     for (id, _) in changes {
         out_of_the_way.execute([id])?;
     }
@@ -149,7 +150,8 @@ pub fn set_profile(tx: &Transaction, me: &Me) -> Result<()> {
 
 /// Whether somebody here has this handle, a bot and the deactivated too. `but`: who may have it.
 pub fn is_handle_taken(tx: &Transaction, handle: &str, but: Option<i64>) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1 AND id IS NOT ?2")?.exists(params![handle, but])?)
+    let sql = "SELECT 1 FROM users WHERE handle = ?1 AND id IS DISTINCT FROM CAST(?2 AS BIGINT)";
+    Ok(tx.prepare_cached(sql)?.exists(params![handle, but])?)
 }
 
 /// Whose user this is. A bot has no account.

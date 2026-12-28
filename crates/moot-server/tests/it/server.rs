@@ -1,10 +1,14 @@
 //! A real server on a port of its own with a temporary data folder, and what tests drive it with.
 
+use std::env;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::Deref;
-use std::path::PathBuf;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -50,6 +54,10 @@ pub struct Options {
     pub max_upload: u64,
     /// Local unless a test explicitly selects an object store. A restart keeps the same store.
     pub uploads: Uploads,
+    /// A disposable database from scripts/test-postgres.sh only.
+    pub postgres: bool,
+    /// Set on first start. Keep it to reopen the same database with a different data folder.
+    pub postgres_id: Option<u64>,
     /// Pushes go to the makers of browsers and nowhere else, as they do outside of a test.
     pub real_pushes: bool,
     /// Where the names of outgoing webhooks lead. Without it only `localhost` leads anywhere: no test asks the internet.
@@ -66,7 +74,7 @@ pub struct TestServer {
     pub server: Server,
     pub addr: SocketAddr,
     test: Workspace,
-    options: Options,
+    pub options: Options,
     dir: tempfile::TempDir,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
@@ -96,11 +104,11 @@ impl TestServer {
     }
 
     /// On what is in this folder.
-    pub async fn on(dir: tempfile::TempDir, options: Options) -> Self {
+    pub async fn on(dir: tempfile::TempDir, mut options: Options) -> Self {
         let clock = Clock::stopped_at(options.now.map_or_else(|| Clock::default().now(), Time));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let (server, stop, task) = run(listener, &dir, clock, &options).await;
+        let (server, stop, task) = run(listener, &dir, clock, &mut options).await;
         let test = match server.workspaces().is_empty() && !options.empty {
             true => Workspace::make(&server, addr, "test", "Test").await,
             false => Workspace::there(&server, addr, "test").await,
@@ -206,7 +214,7 @@ impl TestServer {
         let (address, name) = (test.address.clone(), test.owner.clone());
         drop((server, test));
         let listener = TcpListener::bind(addr).await.unwrap();
-        let (server, stop, task) = run(listener, &dir, clock, &options).await;
+        let (server, stop, task) = run(listener, &dir, clock, &mut options).await;
         let test = Workspace { owner: name, ..Workspace::there(&server, addr, &address).await };
         Self { server, addr, test, options, dir, stop, task }
     }
@@ -243,7 +251,7 @@ impl Workspace {
         let app = server.at(address);
         let general = app
             .store
-            .read(|tx| Ok(tx.query_row("SELECT ifnull(max(general_id), 0) FROM workspace", [], |r| r.get(0))?));
+            .read(|tx| Ok(tx.query_row("SELECT coalesce(max(general_id), 0) FROM workspace", [], |r| r.get(0))?));
         let general = general.await.unwrap();
         let owner = Client::new(server, addr, address, 0, 0);
         Self { app, address: address.into(), general, server: server.clone(), addr, owner }
@@ -333,8 +341,61 @@ impl Workspace {
 }
 
 async fn ask(store: &std::sync::Arc<Store>, sql: &'static str) -> Value {
-    let text = store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await.unwrap();
+    let text = store
+        .read(move |tx| {
+            let pg = matches!(tx, store::Transaction::Postgres(_)).then(|| postgres_ask(sql));
+            Ok(tx.query_row(pg.as_deref().unwrap_or(sql), [], |r| r.get::<_, String>(0))?)
+        })
+        .await
+        .unwrap();
     serde_json::from_str(&text).unwrap()
+}
+
+/// Only the literal questions in these tests. Return JSON as text, as SQLite does.
+fn postgres_ask(sql: &str) -> String {
+    let sql = if let Some(array) = sql.strip_prefix("SELECT json_group_array(") {
+        let (item, from) = array.split_once(") FROM ").unwrap();
+        // Postgres need not scan in key order, particularly after an update.
+        let item = match item {
+            "reason" => "reason ORDER BY message_id",
+            "json_array(message_id, reason)" => "json_array(message_id, reason) ORDER BY message_id",
+            "message_id" => "message_id ORDER BY seq",
+            "json_array(account_id, workspace_id)" => {
+                "json_array(account_id, workspace_id) ORDER BY account_id, workspace_id"
+            }
+            "workspace_id" => "workspace_id ORDER BY workspace_id",
+            "revoked_at" => "revoked_at ORDER BY id",
+            "uses" => "uses ORDER BY id",
+            "deleted_at IS NOT NULL" => "(deleted_at IS NOT NULL)::int ORDER BY id",
+            "DISTINCT may || ifnull(manage_until, '')" => "DISTINCT may || coalesce(manage_until::text, '')",
+            _ => item,
+        };
+        format!("SELECT coalesce(json_agg({item}), '[]')::text FROM {from}")
+    } else if let Some(object) = sql.strip_prefix("SELECT json_group_object(") {
+        let (pair, from) = object.split_once(") FROM ").unwrap();
+        format!("SELECT coalesce(json_object_agg({pair}), '{{}}')::text FROM {from}")
+    } else {
+        format!("SELECT answer::text FROM ({sql}) AS question(answer)")
+    };
+    sql.replace("SELECT json(", "SELECT to_json(")
+        .replace("json_array(", "json_build_array(")
+        .replace("json_object(", "json_build_object(")
+        .replace("hex(hash)", "upper(encode(hash, 'hex'))")
+        .replace("hex(credential_id)", "upper(encode(credential_id, 'hex'))")
+        .replace("ifnull(json(last_used_at), 'null')", "coalesce(last_used_at::text, 'null')")
+        .replace("off = 0", "NOT off")
+        .replace("issuer, subject, server_admin", "issuer, subject, server_admin::int")
+        .replace(
+            "max(cursor_seq) = (SELECT max(seq) FROM events)",
+            "(max(cursor_seq) = (SELECT max(seq) FROM events))::int",
+        )
+        .replace("payload ->> '$.message.text'", "payload::json #>> '{message,text}'")
+        .replace("json(payload)", "payload::json")
+        .replace("json((SELECT json_group_array(seq) FROM events))", "ARRAY(SELECT seq FROM events ORDER BY seq)")
+        .replace(
+            "json((SELECT json_group_array(id) FROM (SELECT id FROM invites ORDER BY id)))",
+            "ARRAY(SELECT id FROM invites ORDER BY id)",
+        )
 }
 
 /// The account with this handle, a new one when there is none. The first one is the server admin.
@@ -351,11 +412,63 @@ async fn account(server: &Server, handle: &str) -> (i64, Uid) {
     account.await.unwrap()
 }
 
+/// scripts/test-postgres.sh env MOOT_TEST_POSTGRES=1 selects Postgres for ordinary tests too.
+fn postgres(dir: &Path, o: &mut Options) -> Option<(store::Database, bool)> {
+    if !o.postgres && o.postgres_id.is_none() {
+        if env::var("MOOT_TEST_POSTGRES").as_deref() != Ok("1") || o.data.is_some() {
+            return None;
+        }
+        if dir.join("server.db").exists() || dir.join("moot.db").exists() {
+            return None;
+        }
+    }
+    assert!(env::var_os("MOOT_UPLOADS").is_none_or(|v| v == "local"), "No cloud uploads in Postgres tests");
+    let host = env::var("PGHOST").expect("run with scripts/test-postgres.sh");
+    let suffix = host.strip_prefix("/tmp/moot-pg.").expect("not the helper's socket folder");
+    assert!(suffix.len() == 10 && suffix.bytes().all(|b| b.is_ascii_alphanumeric()));
+    let folder = fs::symlink_metadata(&host).unwrap();
+    assert!(folder.is_dir() && folder.mode() & 0o077 == 0);
+
+    // TestServer::on can also reopen the original folder with fresh options.
+    let initialize = o.postgres_id.is_none() && !dir.join("postgres.instance").try_exists().unwrap();
+    let id = o.postgres_id.get_or_insert_with(|| {
+        let mut hash = DefaultHasher::new();
+        dir.hash(&mut hash);
+        hash.finish()
+    });
+    let name = format!("moot_{id:016x}");
+    if initialize {
+        let status = Command::new("createdb")
+            .env_clear()
+            .env("PATH", env::var_os("PATH").unwrap())
+            .args(["-w", "-h", &host, "-p", "5432", "-U", "postgres", "-T", "template0", &name])
+            .status()
+            .unwrap();
+        assert!(status.success(), "createdb failed: {status}");
+    }
+    let url = format!("postgresql:///{name}?user=postgres&host={host}&port=5432&sslmode=disable");
+    Some((store::Database::parse(&url).unwrap(), initialize))
+}
+
+#[tokio::test]
+#[ignore = "needs scripts/test-postgres.sh"]
+async fn postgres_servers_are_separate_and_can_reopen_with_a_new_folder() {
+    let first = TestServer::with(Options { postgres: true, uploads: Uploads::in_memory(), ..Default::default() }).await;
+    first.workspace("extra").await;
+    let second = TestServer::with(Options { postgres: true, ..Default::default() }).await;
+    assert_eq!(second.server.workspaces().len(), 1);
+
+    let saved = first.options.clone();
+    drop(first.stop().await);
+    let reopened = TestServer::with(saved).await;
+    assert_eq!(reopened.server.workspaces().len(), 2);
+}
+
 async fn run(
     listener: TcpListener,
     dir: &tempfile::TempDir,
     clock: Clock,
-    o: &Options,
+    o: &mut Options,
 ) -> (Server, oneshot::Sender<()>, JoinHandle<()>) {
     let mut settings = Settings {
         clock,
@@ -374,9 +487,12 @@ async fn run(
     if o.max_upload > 0 {
         settings.max_upload = o.max_upload;
     }
-    let server = match o.demo {
-        true => demo::server(settings).await.unwrap(),
-        false => Server::open_with_uploads(dir.path(), settings, o.uploads.clone()).await.unwrap(),
+    let server = if o.demo {
+        demo::server(settings).await.unwrap()
+    } else if let Some((db, initialize)) = postgres(dir.path(), o) {
+        Server::open_postgres(dir.path(), settings, o.uploads.clone(), db, initialize).await.unwrap()
+    } else {
+        Server::open_with_uploads(dir.path(), settings, o.uploads.clone()).await.unwrap()
     };
     server.check_health().await;
     let (stop, stopped) = oneshot::channel();

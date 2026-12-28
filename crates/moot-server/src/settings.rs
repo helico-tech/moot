@@ -152,6 +152,12 @@ settings! {
     metrics: Option<Addr>, "host:port", "", "127.0.0.1:9464";
 
     @environment
+    /// Where moot keeps records: `sqlite` (the default) or `postgres`
+    database;
+    /// The secret connection URL, required for `postgres` only
+    postgres_url;
+    /// Set to `1` on the first start only, to create moot's schemas in Postgres
+    postgres_init;
     /// Where moot keeps uploads: `local` (the default), `s3` or `azure`
     uploads;
     /// A prefix for this server's remote uploads. Use 1 to 63 lower-case letters or digits, with hyphens only inside
@@ -425,6 +431,11 @@ fn one(key: &str, value: &DeValue<'_>) -> Result<(&'static str, String), String>
 
 /// The name that somebody may have meant, or all that there are.
 fn like(name: &str) -> String {
+    // Never suggest `url` for a connection string.
+    let key = bare(name);
+    if let Some(setting) = ENV_ONLY.iter().find(|setting| setting.name == key) {
+        return format!("Set {} in the environment instead.", setting.variable());
+    }
     let all: Vec<_> = ALL.iter().map(Setting::key).collect();
     match near(name, &all).or_else(|| akin(name, &all)) {
         Some(key) => format!("Did you mean {key}?"),

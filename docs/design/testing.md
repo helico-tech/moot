@@ -36,6 +36,16 @@ already uses), and rmcp's features `client` and `transport-streamable-http-clien
 
 ## 2. Rust tests
 
+**Postgres.** Put the PostgreSQL 17 `bin` directory on `PATH` and run `just postgres`. The helper starts fresh clusters
+on private Unix sockets, with no TCP listener. It removes them on exit. The tests cover schema ownership, rollback,
+concurrent writers and replay, lock loss in the running binary, local upload ownership and reopening a server with a
+fresh folder. The same operation and access tests run with Postgres instead of SQLite. The attachment tests use an
+in-memory object store, not a cloud account. To run just the shared search cases:
+
+```sh
+scripts/test-postgres.sh env MOOT_TEST_POSTGRES=1 cargo test -p moot-server --test it ops::message::search::
+```
+
 ### 2.1 Layout
 
 All server tests are one test binary, so they link once.

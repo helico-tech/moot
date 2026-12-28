@@ -7,13 +7,17 @@ use super::{Result, Store, Transaction};
 
 /// These still take up room, but their databases must stay closed.
 pub(crate) fn deleted(tx: &Transaction) -> Result<Vec<i64>> {
-    let mut ids = tx.prepare_cached("SELECT id FROM workspaces WHERE ready = 1 AND deleted_at IS NOT NULL")?;
+    let mut ids = tx.prepare_cached("SELECT id FROM workspaces WHERE ready AND deleted_at IS NOT NULL")?;
     Ok(ids.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) async fn write(store: &Arc<Store>) -> Result<()> {
     store
         .note(|tx, _| {
+            let Transaction::Sqlite(conn) = tx else {
+                tx.execute("UPDATE moot_schema SET version = version WHERE singleton", [])?;
+                return Ok(());
+            };
             let number = |sql| tx.query_row(sql, [], |row| row.get::<_, i64>(0));
             // Writing page one alone can still work when SQLite cannot grow the database.
             if number("PRAGMA page_count")? >= number("PRAGMA max_page_count")? {
@@ -21,7 +25,7 @@ pub(crate) async fn write(store: &Arc<Store>) -> Result<()> {
             }
             // A real WAL frame, but no row, sequence or event. Reading and writing the same value inside
             // BEGIN IMMEDIATE means we cannot overwrite a change made by somebody else.
-            tx.pragma_update(None, "user_version", number("PRAGMA user_version")?)?;
+            conn.pragma_update(None, "user_version", number("PRAGMA user_version")?)?;
             Ok(())
         })
         .await
@@ -60,7 +64,7 @@ mod tests {
         // Start with a successful probe, clearing any previous process-wide full-disk signal.
         server.check_health().await;
         for (sql, broken) in [("PRAGMA query_only=ON", true), ("PRAGMA query_only=OFF", false)] {
-            lock(&server.accounts.writer).conn.execute_batch(sql).unwrap();
+            lock(&server.accounts.writer).conn.sqlite().execute_batch(sql).unwrap();
             server.check_health().await;
             assert_eq!(server.health.writable(), !broken);
             let check = crate::health::check(&server).await.unwrap();
@@ -73,7 +77,7 @@ mod tests {
     #[tokio::test]
     async fn checks_the_live_writer_and_recovers() {
         let store = Store::in_memory(Kind::Server, Clock::default()).unwrap();
-        let set = |sql| lock(&store.writer).conn.execute_batch(sql).unwrap();
+        let set = |sql| lock(&store.writer).conn.sqlite().execute_batch(sql).unwrap();
         set("PRAGMA query_only = ON");
         assert!(!write(&store).await.unwrap_err().is_full());
         set("PRAGMA query_only = OFF; PRAGMA max_page_count = 1");

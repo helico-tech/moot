@@ -37,6 +37,8 @@ sha2 = "0.11.3"
 strsim = "0.11.1"                      # "Did you mean", for a setting (ADR 0010)
 tempfile = "3.27.0"                    # tests
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-postgres = "0.7.19"
+tokio-postgres-rustls = { version = "0.14.0", features = ["aws-lc-rs", "native-certs"] }
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
 toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }   # config.toml (ADR 0010)
 tracing = { version = "0.1.45", default-features = false, features = ["release_max_level_warn", "std"] }   # what libraries warn of (ADR 0009)

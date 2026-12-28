@@ -957,10 +957,10 @@ mod signing_out {
                 _ => {
                     let add =
                         "INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
-                               SELECT id, CAST(?1 AS BLOB), '{}', 'localhost', 'x', 0, 0 FROM accounts WHERE handle = 'ada'";
+                               SELECT id, ?1, '{}', 'localhost', 'x', 0, 0 FROM accounts WHERE handle = 'ada'";
                     let add = s.server.accounts.write(move |tx, _| {
-                        tx.execute(add, ["1"])?;
-                        Ok(tx.execute(add, ["2"])?)
+                        tx.execute(add, [b"1".as_slice()])?;
+                        Ok(tx.execute(add, [b"2".as_slice()])?)
                     });
                     add.await.unwrap();
                     let id = s.ask_server("SELECT json(min(id)) FROM passkeys").await;

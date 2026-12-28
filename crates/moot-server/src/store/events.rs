@@ -1,7 +1,6 @@
 use moot_api::{Event, EventBody, Time};
-use rusqlite::{Transaction, params};
 
-use super::Result;
+use super::{Result, Transaction, bind::params};
 
 /// An event to store, and who gets it: nobody named is everyone, a channel is its members, a user is that user too.
 #[derive(Debug)]
@@ -70,24 +69,30 @@ pub(super) fn add_event(tx: &Transaction, sent: &Sent, at: Time) -> Result<Frame
         EventBody::MessageCreated { message, .. } => Some(message.id),
         EventBody::MessageUpdated { message, .. } | EventBody::MessageDeleted { message, .. } => {
             // Whoever reads the older events of this message later finds what it says now, and never its old text.
-            tx.execute(
-                "UPDATE events SET payload = json_set(payload, '$.message', json(?1)) WHERE message_id = ?2",
-                params![serde_json::to_string(message)?, message.id],
-            )?;
+            let sql = if tx.is_postgres() {
+                "UPDATE events SET payload = jsonb_set(payload::jsonb, '{message}', ?1::text::jsonb)::text
+                 WHERE message_id = ?2"
+            } else {
+                "UPDATE events SET payload = json_set(payload, '$.message', json(?1)) WHERE message_id = ?2"
+            };
+            tx.execute(sql, params![serde_json::to_string(message)?, message.id])?;
             Some(message.id)
         }
         _ => None,
     };
-    tx.execute(
-        "INSERT INTO events (at, type, channel_id, user_id, message_id, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    // Writers take turns and the newest row always stays, so a rollback leaves no gap in the stream.
+    let seq: i64 = tx.query_row(
+        "INSERT INTO events (seq, at, type, channel_id, user_id, message_id, payload)
+         VALUES ((SELECT coalesce(max(seq), 0) + 1 FROM events), ?1, ?2, ?3, ?4, ?5, ?6) RETURNING seq",
         params![at.0, kind, sent.channel_id, sent.user_id, message_id, payload],
+        |r| r.get(0),
     )?;
-    let seq = tx.last_insert_rowid();
     let to = match (sent.channel_id, sent.user_id) {
         (None, None) => None,
         (channel_id, user_id) => Some(
             tx.prepare_cached(
-                "SELECT user_id FROM members WHERE channel_id = ?1 UNION SELECT ?2 WHERE ?2 IS NOT NULL",
+                "SELECT user_id FROM members WHERE channel_id = ?1
+                 UNION SELECT CAST(?2 AS BIGINT) WHERE ?2 IS NOT NULL",
             )?
             .query_map(params![channel_id, user_id], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?,
@@ -113,7 +118,8 @@ const KEPT: i64 = 30 * 86_400_000;
 /// Up to the first one that is young enough, so that no event is missing between two others. The newest one always stays: its
 /// `seq` is where the next one goes on.
 pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> Result<i64> {
-    let sql = "SELECT ifnull((SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1), (SELECT ifnull(max(seq), 0) FROM events))";
+    let sql = "SELECT coalesce((SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1),
+                               (SELECT max(seq) FROM events), 0)";
     let first: i64 = tx.query_row(sql, [now.0 - KEPT], |r| r.get(0))?;
     super::webhooks::leave_behind(tx, out, first)?;
     Ok(tx.execute("DELETE FROM events WHERE seq < ?1", [first])? as i64)
@@ -122,11 +128,20 @@ pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> R
 /// One event far above the newest, and no other: whoever comes with a place from before gets a `reset`.
 pub fn start_over(tx: &Transaction) -> Result<()> {
     // The copy that an upgrade makes is of an older version, and is for a moot of that one.
-    let workspace = if super::version(tx)? < 5 {
+    let workspace = if matches!(tx, Transaction::Sqlite(conn) if super::version(conn)? < 5) {
         "'name', w.name, 'general_id', w.general_id, 'created_at', w.created_at"
     } else {
         "'id', w.server_id, 'address', w.address, 'name', w.name, 'general_channel_id', w.general_id, 'created_at', w.created_at"
     };
+    if tx.is_postgres() {
+        return Ok(tx.execute_batch(&format!(
+            "INSERT INTO events (seq, at, type, payload)
+               SELECT (SELECT coalesce(max(seq), 0) FROM events) + 1000000,
+                 floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, 'workspace.updated',
+                 json_build_object('workspace', json_build_object({workspace}))::text FROM workspace w;
+             DELETE FROM events WHERE seq < (SELECT max(seq) FROM events);"
+        ))?);
+    }
     Ok(tx.execute_batch(&format!(
         "INSERT INTO events (seq, at, type, payload)
            SELECT ifnull(max(e.seq), 0) + 1000000, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'workspace.updated',
@@ -138,25 +153,25 @@ pub fn start_over(tx: &Transaction) -> Result<()> {
 
 /// The place of the newest event; 0 when there is none.
 pub fn newest_seq(tx: &Transaction) -> Result<i64> {
-    Ok(tx.query_row("SELECT ifnull(max(seq), 0) FROM events", [], |r| r.get(0))?)
+    Ok(tx.query_row("SELECT coalesce(max(seq), 0) FROM events", [], |r| r.get(0))?)
 }
 
 /// `None` when `since` is out of range: some events after it are gone, or it is from a later copy of the database.
 pub fn events_after(tx: &Transaction, user_id: i64, since: i64, limit: u32) -> Result<Option<Page>> {
     let newest = newest_seq(tx)?;
-    let oldest: i64 = tx.query_row("SELECT ifnull(min(seq), 1) FROM events", [], |r| r.get(0))?;
+    let oldest: i64 = tx.query_row("SELECT coalesce(min(seq), 1) FROM events", [], |r| r.get(0))?;
     if since < oldest - 1 || since > newest {
         return Ok(None);
     }
     let mut frames: Vec<(i64, String)> = tx
         .prepare_cached(
             "SELECT seq, at, type, payload FROM events e
-             WHERE e.seq > :since AND (
-               (e.channel_id IS NULL AND e.user_id IS NULL) OR e.user_id = :me
-               OR e.channel_id IN (SELECT channel_id FROM members WHERE user_id = :me))
-             ORDER BY e.seq LIMIT :limit",
+             WHERE e.seq > ?1 AND (
+               (e.channel_id IS NULL AND e.user_id IS NULL) OR e.user_id = ?2
+               OR e.channel_id IN (SELECT channel_id FROM members WHERE user_id = ?2))
+             ORDER BY e.seq LIMIT ?3",
         )?
-        .query_map(rusqlite::named_params! { ":since": since, ":me": user_id, ":limit": limit + 1 }, |r| {
+        .query_map(params![since, user_id, limit + 1], |r| {
             let (seq, at, kind, payload): (i64, i64, String, String) = r.try_into()?;
             Ok((seq, frame_text(seq, &kind, at, &payload)))
         })?

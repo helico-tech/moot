@@ -15,9 +15,9 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 
 - One binary, `moot`. `moot serve` runs the server with the web app inside it. Every other
   subcommand is the CLI.
-- One data folder: `server.db` (SQLite: accounts, sign-ins, the list of workspaces), and per workspace a folder with
+- By default one data folder: `server.db` (SQLite: accounts, sign-ins, the list of workspaces), and per workspace a folder with
   `moot.db` and `files/` (uploads). With local files a copy of the folder while the server is stopped contains everything.
-  A local copy does not include remote objects.
+  A local copy does not include remote objects or records held in Postgres.
 - No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) separates the database from
   the upload store. The storage layout below describes the local default.
 - Native Cloudflare hosting with Durable Objects is a follow-up, not part of the binary storage release
@@ -57,7 +57,7 @@ Slack's own Web API has this shape (`chat.postMessage`). Queries are POST too: o
 exceptions.
 
 **An event** is one fact that happened (`message.created`). Every operation that changes data other
-people see, or one's other tabs show, writes its events to the `events` table in the same SQLite
+people see, or one's other tabs show, writes its events to the `events` table in the same database
 transaction, each with the next `seq`. The contract lists the few that write none.
 Every reader gets the same stream: the web app, `moot watch`, bots, outgoing webhooks. Each workspace has its own; the server has
 none.
@@ -86,7 +86,7 @@ ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 wha
 | Layer | Choice |
 |---|---|
 | Server | Rust (edition 2024), tokio, axum 0.8 |
-| Database | SQLite through rusqlite (bundled), WAL, STRICT tables, FTS5; one for the server and one per workspace, each with one writer connection and a few readers, called with `spawn_blocking` |
+| Database | SQLite through rusqlite (bundled), WAL, STRICT tables, FTS5; one for the server and one per workspace. Or Postgres 17 through tokio-postgres, one schema per store and a shared pool of up to 16 sessions. |
 | Sign-in | passkeys, through webauthn-rs 0.6 ([ADR 0004](adr/0004-passkeys.md)); beside them one login provider, if the host wants it, through openidconnect 4.1 ([ADR 0006](adr/0006-login-provider.md)) |
 | Migrations | two sets of numbered SQL files, for the server's database and for a workspace's, applied at start, all new ones in one transaction, after a copy of the database is made; the version is `PRAGMA user_version`; a database from a newer moot is refused |
 | Schemas | `schemars` 1.x derive on every input, output and event type; nothing else describes a type |
@@ -98,7 +98,14 @@ ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 wha
 
 ## Data
 
-All ids are integers from SQLite. All times are UTC, Unix milliseconds. DDL in the contract page.
+All ids are integers. All times are UTC, Unix milliseconds. DDL in the contract page.
+
+With [Postgres](adr/0013-postgres-driver.md), one dedicated connection holds the instance lock. Losing it or losing
+confirmation of a write commit stops the process. A link command uses the same server schema without acquiring that lock.
+Reads use one repeatable snapshot. Writers lock the schema's metadata row before reading. This orders writers from different
+connections, including link commands. The in-process writer stays locked through publication. A workspace schema and its
+first records commit together, after the server reserves its id and before it publishes the workspace. A restart can
+therefore finish an interrupted creation without mistaking a partial schema for a complete one.
 
 An **account** is a person on the server. A **user** is that person in one workspace, or a bot. The server's database:
 

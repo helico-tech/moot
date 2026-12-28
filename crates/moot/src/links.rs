@@ -68,13 +68,17 @@ fn make(
 ) -> Result<String, Failure> {
     let found = config::look(args, For::Link)?;
     let settings = Settings::default();
-    let accounts = folder::beside(&found.data, &settings).map_err(failed)?.ok_or_else(|| {
-        let text =
-            format!("There is no moot in {}. Is the server using another one? Pass --data.", found.data.display());
-        Failure::here(ErrorCode::NotFound, text)
-    })?;
+    let database = config::database().map_err(|why| Failure::here(ErrorCode::Invalid, why))?;
+    let runtime = runtime::Builder::new_current_thread().enable_all().build().map_err(|e| failed(e.into()))?;
+    let accounts = match database {
+        Some((db, _)) => runtime.block_on(db.beside(settings.clock.clone())).map_err(failed)?,
+        None => folder::beside(&found.data, &settings).map_err(failed)?.ok_or_else(|| {
+            let text =
+                format!("There is no moot in {}. Is the server using another one? Pass --data.", found.data.display());
+            Failure::here(ErrorCode::NotFound, text)
+        })?,
+    };
     let home = serve::home(found.config.url.as_ref().map(|url| url.0.as_str()), &found.config.addr.0);
-    let runtime = runtime::Builder::new_current_thread().build().map_err(|e| failed(e.into()))?;
     runtime.block_on(link(&accounts, &home, settings.clock.now()))
 }
 

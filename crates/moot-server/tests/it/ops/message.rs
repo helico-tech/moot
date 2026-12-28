@@ -1435,7 +1435,16 @@ mod search {
     /// contract.md, section 6, "Search queries".
     #[tokio::test]
     async fn words_and_phrases() {
-        let s = TestServer::start().await;
+        search_cases(TestServer::start().await).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs scripts/test-postgres.sh"]
+    async fn words_and_phrases_on_postgres() {
+        search_cases(TestServer::with(crate::server::Options { postgres: true, ..Default::default() }).await).await;
+    }
+
+    async fn search_cases(s: TestServer) {
         let ada = s.member("ada").await;
         let texts = [
             "The deployment is on Friday",
@@ -1599,8 +1608,22 @@ mod search {
         assert_eq!(words(&ada, "wheel").await, ["Which wheel?"]);
         assert!(words(&ada, "here").await.is_empty());
         // The index says the same as the table.
-        let check = "INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)";
-        s.app.store.write(move |tx, _| Ok(tx.execute(check, [])?)).await.unwrap();
+        s.app
+            .store
+            .write(|tx, _| {
+                match tx {
+                    moot_server::store::Transaction::Sqlite(_) => {
+                        tx.execute("INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)", [])?;
+                    }
+                    moot_server::store::Transaction::Postgres(_) => {
+                        let wrong = "SELECT 1 FROM messages WHERE search_text <> ' ' || moot_words(text) || ' '";
+                        assert!(!tx.prepare(wrong)?.exists([])?);
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

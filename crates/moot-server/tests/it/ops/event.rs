@@ -69,7 +69,8 @@ mod list {
     async fn as_stored() {
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
-        let old = "INSERT INTO events (at, type, payload) VALUES (5, 'huddle.started', '{\"huddle\": {\"id\": 3, \"old\": null}}')";
+        let old = "INSERT INTO events (seq, at, type, payload)
+                   VALUES (1, 5, 'huddle.started', '{\"huddle\": {\"id\": 3, \"old\": null}}')";
         s.app.store.write(move |tx, _| Ok(tx.execute_batch(old)?)).await.unwrap();
         let page = ada.call("event.list", json!({"since": 0})).await;
         let event = json!({"seq": 1, "type": "huddle.started", "at": 5, "data": {"huddle": {"id": 3, "old": null}}});

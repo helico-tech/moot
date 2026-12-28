@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 pub use moot_api::Account;
 use moot_api::{ApiError, ErrorCode, ServerAccount, Session, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 
-use super::Result;
+use super::{Result, Transaction, bind::params, row::Row};
 use crate::auth::{OpenSession, SignedIn, With};
 use crate::provider::Identity;
 
@@ -42,12 +42,12 @@ pub struct NewAccount<'a> {
 
 pub fn add_account(tx: &Transaction, account: &NewAccount, now: Time) -> Result<i64> {
     let NewAccount { uid, handle, name, server_admin } = account;
-    tx.execute(
+    Ok(tx.query_row(
         "INSERT INTO accounts (uid, handle, name, server_admin, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+         VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
         params![uid, handle, name, server_admin, now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 pub fn account(tx: &Transaction, id: i64) -> Result<Account> {
@@ -90,7 +90,8 @@ pub fn all_accounts(tx: &Transaction, after: i64, most: u32) -> Result<Vec<Serve
 pub fn change_handle(tx: &Transaction, id: i64, handle: &str, now: Time) -> Result<()> {
     tx.execute("DELETE FROM old_handles WHERE handle = ?1", [handle])?;
     tx.execute(
-        "INSERT OR REPLACE INTO old_handles (handle, account_id, until) SELECT handle, id, ?2 FROM accounts WHERE id = ?1",
+        "INSERT INTO old_handles (handle, account_id, until) SELECT handle, id, ?2 FROM accounts WHERE id = ?1
+         ON CONFLICT (handle) DO UPDATE SET account_id = excluded.account_id, until = excluded.until",
         [id, now.0 + KEPT],
     )?;
     tx.execute("UPDATE accounts SET handle = ?2 WHERE id = ?1", params![id, handle])?;
@@ -99,8 +100,8 @@ pub fn change_handle(tx: &Transaction, id: i64, handle: &str, now: Time) -> Resu
 
 /// Whether nobody has this handle, and it is not kept for somebody. `but`: the account that wants it.
 pub fn handle_is_free(tx: &Transaction, handle: &str, but: Option<i64>, now: Time) -> Result<bool> {
-    let sql = "SELECT 1 FROM accounts WHERE handle = ?1 AND id IS NOT ?2
-               UNION ALL SELECT 1 FROM old_handles WHERE handle = ?1 AND account_id IS NOT ?2 AND until > ?3";
+    let sql = "SELECT 1 FROM accounts WHERE handle = ?1 AND id IS DISTINCT FROM CAST(?2 AS BIGINT)
+               UNION ALL SELECT 1 FROM old_handles WHERE handle = ?1 AND account_id IS DISTINCT FROM ?2 AND until > ?3";
     Ok(!tx.prepare_cached(sql)?.exists(params![handle, but, now.0])?)
 }
 
@@ -200,12 +201,12 @@ pub fn add_session(
     user_agent: &str,
     now: Time,
 ) -> Result<i64> {
-    tx.execute(
+    Ok(tx.query_row(
         "INSERT INTO sessions (account_id, hash, passkey_id, verified_at, user_agent, created_at, last_used_at)
-         VALUES (?1, ?2, ?3, ?5, ?4, ?5, ?5)",
+         VALUES (?1, ?2, ?3, ?5, ?4, ?5, ?5) RETURNING id",
         params![account_id, hash, passkey, user_agent, now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 /// Gives a session another secret, because a passkey or a link was shown in it. Its id stays. `false`: it has ended.

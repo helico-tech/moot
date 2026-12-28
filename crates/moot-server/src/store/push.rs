@@ -1,9 +1,9 @@
 //! Where the browsers of the people in a workspace get their pushes, and the key that signs those.
 
 use moot_api::{ApiError, ErrorCode, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 
-use super::Result;
+use super::{Result, Transaction, bind::params, row::Row};
 
 /// How many one person has.
 const MOST: u32 = 20;
@@ -23,7 +23,7 @@ pub struct Subscription {
 impl Subscription {
     /// Visit each browser with pushes on, until the caller has seen enough.
     pub(crate) fn active(tx: &Transaction, mut visit: impl FnMut(&str) -> bool) -> Result<()> {
-        let mut all = tx.prepare_cached("SELECT endpoint FROM push_subscriptions WHERE off = 0")?;
+        let mut all = tx.prepare_cached("SELECT endpoint FROM push_subscriptions WHERE NOT off")?;
         let rows = all.query_map([], |row| Ok(visit(row.get_ref(0)?.as_str()?)))?;
         for more in rows {
             if !more? {
@@ -61,7 +61,8 @@ pub fn set_push_key(tx: &Transaction, key: &[u8]) -> Result<()> {
 pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Result<usize> {
     let Subscription { user_id, session_id, endpoint, p256dh, auth } = new;
     // A page says it again at each load, and does not know what was pressed elsewhere. What a browser subscribes to anew has another `auth`.
-    let off = "SELECT EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off = 1)";
+    let off = "SELECT EXISTS (SELECT 1 FROM push_subscriptions
+                              WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off)";
     if tx.query_row(off, params![user_id, endpoint, auth], |r| r.get(0))? {
         let text = "Notifications were turned off on all your devices.";
         return Err(ApiError::new(ErrorCode::Gone, text).into());
@@ -107,13 +108,13 @@ pub fn remove_subscriptions_of(tx: &Transaction, user_id: i64) -> Result<()> {
 
 /// Every one of this person, by their own wish. They stay, so that `add_subscription` knows them.
 pub fn turn_pushes_off(tx: &Transaction, user_id: i64) -> Result<()> {
-    tx.execute("UPDATE push_subscriptions SET off = 1 WHERE user_id = ?1", [user_id])?;
+    tx.execute("UPDATE push_subscriptions SET off = TRUE WHERE user_id = ?1", [user_id])?;
     Ok(())
 }
 
 pub fn subscriptions_of(tx: &Transaction, user_id: i64) -> Result<Vec<Subscription>> {
     let sql = "SELECT user_id, session_id, endpoint, p256dh, auth FROM push_subscriptions
-         WHERE user_id = ?1 AND off = 0 ORDER BY id";
+         WHERE user_id = ?1 AND NOT off ORDER BY id";
     let one = |r: &Row| {
         Ok(Subscription {
             user_id: r.get(0)?,

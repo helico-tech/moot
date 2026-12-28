@@ -1,9 +1,9 @@
 //! The passkeys, in the server's database. What the library needs of one is JSON that only it reads.
 
 use moot_api::{ApiError, ErrorCode, Passkey, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::OptionalExtension;
 
-use super::Result;
+use super::{Result, Transaction, bind::params, row::Row};
 use crate::auth::SignedIn;
 use crate::passkeys::New;
 use crate::store::Uid;
@@ -14,12 +14,12 @@ pub fn add_passkey(tx: &Transaction, account_id: i64, new: &New, now: Time) -> R
     if tx.prepare_cached("SELECT 1 FROM passkeys WHERE credential_id = ?1")?.exists([id])? {
         return Err(ApiError::new(ErrorCode::Conflict, "That passkey is in use already.").into());
     }
-    tx.execute(
+    Ok(tx.query_row(
         "INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) RETURNING id",
         params![account_id, id, serde_json::to_string(&new.passkey)?, new.host, new.name, now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 /// A passkey, for whoever shows that they have the other half.

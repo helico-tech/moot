@@ -67,6 +67,10 @@ impl Uploads {
         Ok(Self { target, initialize })
     }
 
+    pub(crate) fn is_local(&self) -> bool {
+        self.target.is_none()
+    }
+
     pub(crate) async fn open(self, accounts: &Arc<Store>) -> Result<Option<Remote>> {
         let binding = accounts.read(uploads::binding).await?;
         let Some(target) = self.target else {

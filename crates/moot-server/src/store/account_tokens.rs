@@ -2,17 +2,18 @@
 //! database of that, and in `tokens.rs`.
 
 use moot_api::{AccountToken, May, Time};
-use rusqlite::{OptionalExtension, Row, Transaction, named_params, params};
+use rusqlite::OptionalExtension;
 
-use super::Result;
 use super::tokens::{MAY, UNUSED, View, may_of, may_text, no_token};
+use super::{Result, Transaction, bind::params, row::Row};
 use crate::auth::{AccountKey, SignedIn, With};
 
-/// Whether token `t` works. `:since`: 90 days ago.
-const WORKS: &str = "ifnull(t.last_used_at, t.created_at) > :since";
+/// Whether token `t` works. `?2`: 90 days ago.
+const WORKS: &str = "coalesce(t.last_used_at, t.created_at) > ?2";
 
-/// What an `AccountToken` is made from, in the order `token_of` reads it. `:mine`: the one that they ask with.
-const TOKEN: &str = "t.id, t.name, t.created_at, t.last_used_at, t.manage_until, t.id IS :mine";
+/// What an `AccountToken` is made from, in the order `token_of` reads it. `?3`: the one that they ask with.
+const TOKEN: &str =
+    "t.id, t.name, t.created_at, t.last_used_at, t.manage_until, t.id IS NOT DISTINCT FROM CAST(?3 AS BIGINT)";
 
 fn token_of(r: &Row) -> rusqlite::Result<AccountToken> {
     let may = may_of(r.get_ref(6)?.as_str()?);
@@ -39,19 +40,19 @@ pub struct NewAccountToken<'a> {
 
 pub fn add_account_token(tx: &Transaction, new: &NewAccountToken, now: Time) -> Result<i64> {
     let NewAccountToken { account_id, name, hash, may, manage_until } = new;
-    tx.execute(
-        "INSERT INTO tokens (account_id, name, hash, may, manage_until, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    Ok(tx.query_row(
+        "INSERT INTO tokens (account_id, name, hash, may, manage_until, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
         params![account_id, name, hash, may_text(*may), manage_until.map(|at| at.0), now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
+        |r| r.get(0),
+    )?)
 }
 
 /// Those of an account that work, the oldest first.
 pub fn account_tokens(tx: &Transaction, account_id: i64, at: View) -> Result<Vec<AccountToken>> {
-    let sql = format!("SELECT {TOKEN}, {MAY} FROM tokens t WHERE t.account_id = :account AND {WORKS} ORDER BY t.id");
-    let named =
-        named_params! { ":account": account_id, ":now": at.now.0, ":since": at.now.0 - UNUSED, ":mine": at.mine };
-    Ok(tx.prepare_cached(&sql)?.query_map(named, token_of)?.collect::<rusqlite::Result<_>>()?)
+    let sql = format!("SELECT {TOKEN}, {MAY} FROM tokens t WHERE t.account_id = ?4 AND {WORKS} ORDER BY t.id");
+    let values = params![at.now.0, at.now.0 - UNUSED, at.mine, account_id];
+    Ok(tx.prepare_cached(&sql)?.query_map(values, token_of)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The one with this id, if it is of this account.
@@ -73,7 +74,7 @@ pub fn remove_account_tokens(tx: &Transaction, account_id: i64) -> Result<()> {
 
 /// Notes that the token with this hash is used now, unless it was after `before`.
 pub fn use_account_token(tx: &Transaction, hash: &[u8; 32], now: Time, before: Time) -> Result<()> {
-    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE hash = ?1 AND ifnull(last_used_at, 0) <= ?3";
+    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE hash = ?1 AND coalesce(last_used_at, 0) <= ?3";
     tx.execute(sql, params![hash, now.0, before.0])?;
     Ok(())
 }
@@ -87,7 +88,7 @@ pub fn forget_account_manage(tx: &Transaction, account_id: i64) -> Result<()> {
 
 /// Those that nobody used for so long that they stopped working.
 pub(super) fn remove_old_account_tokens(tx: &Transaction, now: Time) -> Result<()> {
-    tx.execute("DELETE FROM tokens WHERE ifnull(last_used_at, created_at) <= ?1", [now.0 - UNUSED])?;
+    tx.execute("DELETE FROM tokens WHERE coalesce(last_used_at, created_at) <= ?1", [now.0 - UNUSED])?;
     Ok(())
 }
 
@@ -100,7 +101,7 @@ pub fn account_of_token(
 ) -> Result<Option<SignedIn>> {
     let sql = format!(
         "SELECT a.id, a.uid, a.server_admin, t.id, t.last_used_at, {MAY} FROM tokens t JOIN accounts a ON a.id = t.account_id
-         WHERE t.hash = :hash AND {WORKS}"
+         WHERE t.hash = ?3 AND {WORKS}"
     );
     let signed_in = |r: &Row| {
         Ok(SignedIn {
@@ -112,6 +113,6 @@ pub fn account_of_token(
             hash: *hash,
         })
     };
-    let named = named_params! { ":hash": hash, ":now": now.0, ":since": now.0 - UNUSED };
-    Ok(tx.prepare_cached(&sql)?.query_row(named, signed_in).optional()?)
+    let values = params![now.0, now.0 - UNUSED, hash];
+    Ok(tx.prepare_cached(&sql)?.query_row(values, signed_in).optional()?)
 }

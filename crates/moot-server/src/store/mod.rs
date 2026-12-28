@@ -4,18 +4,27 @@
 mod account_tokens;
 mod accounts;
 mod actions;
+mod backend;
+mod bind;
 mod cause;
 mod channels;
 mod events;
 mod files;
+mod instance;
 mod invites;
 mod messages;
 mod passkeys;
 mod people;
+mod postgres;
+pub(crate) use instance::Instance;
+pub use postgres::{Database, Lock};
 pub(crate) mod probe;
 mod push;
 mod reactions;
+mod row;
+mod schema;
 mod tokens;
+mod transaction;
 pub(crate) mod uploads;
 mod webhooks;
 mod workspaces;
@@ -31,11 +40,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use backend::Backend;
 use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
-pub use rusqlite::Transaction;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
 use tokio::task::JoinError;
+pub use transaction::Transaction;
 
 use crate::Clock;
 use crate::log::{self, Cause, HeldBy, Own, Turn, event};
@@ -166,6 +176,16 @@ impl From<ApiError> for Error {
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
+        if let rusqlite::Error::ToSqlConversionFailure(reason) = &e
+            && let Some(pg) = reason.downcast_ref::<transaction::PostgresFailure>()
+        {
+            let cause = Cause::from(&e);
+            if pg.0 == "Postgres disk full" {
+                log::disk::full();
+                return Self::Full(cause);
+            }
+            return Self::Other(cause);
+        }
         if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
             log::disk::full();
         }
@@ -250,7 +270,7 @@ impl From<Error> for ApiError {
 
 /// A connection, and which operation had it last: whoever waits for it can then say for whom.
 struct Held {
-    conn: Connection,
+    conn: Backend,
     by: HeldBy,
 }
 
@@ -309,12 +329,19 @@ impl Store {
     fn connect(path: &Path, files: &[&str], uri: OpenFlags, clock: Clock) -> Result<Arc<Self>> {
         let mut writer = connect(path, uri | OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
         migrate(&mut writer, files)?;
-        let held = |conn| Mutex::new(Held { conn, by: None });
+        let held = |conn| Mutex::new(Held { conn: Backend::Sqlite(conn), by: None });
         let readers = (0..READERS)
             .map(|_| connect(path, uri | OpenFlags::SQLITE_OPEN_READ_ONLY).map(held))
             .collect::<Result<_>>()?;
         let live = broadcast::Sender::new(BEHIND);
         Ok(Arc::new(Self { readers, writer: held(writer), next: AtomicUsize::new(0), live, clock }))
+    }
+
+    fn postgres(pool: Arc<backend::Pool>, schema: schema::Schema, clock: Clock) -> Arc<Self> {
+        let held = || Mutex::new(Held { conn: Backend::Postgres(pool.clone(), schema), by: None });
+        let readers = (0..READERS).map(|_| held()).collect();
+        let live = broadcast::Sender::new(BEHIND);
+        Arc::new(Self { readers, writer: held(), next: AtomicUsize::new(0), live, clock })
     }
 
     /// Everything that is sent from now on.
@@ -327,7 +354,15 @@ impl Store {
         self: &Arc<Self>,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        self.commit("FULL", f).await
+        self.commit("FULL", false, f).await
+    }
+
+    /// The workspace schema and its first complete state appear at the same commit.
+    pub(crate) async fn initialize<T: Send + 'static>(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        self.commit("FULL", true, f).await
     }
 
     /// The same, for what may be gone after a power cut: it does not wait for the disk, which is nearly all that a write
@@ -336,19 +371,20 @@ impl Store {
         self: &Arc<Self>,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        self.commit("NORMAL", f).await
+        self.commit("NORMAL", false, f).await
     }
 
     async fn commit<T: Send + 'static>(
         self: &Arc<Self>,
         synchronous: &'static str,
+        create: bool,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let (store, mut turn) = (self.clone(), Turn::asks());
         blocking(move || {
             let mut held = lock(&store.writer);
             turn.gets(held.by);
-            let done = store.transaction(&mut held.conn, &mut turn, synchronous, f);
+            let done = store.transaction(&mut held.conn, &mut turn, synchronous, create, f);
             held.by = turn.ends(log::Access::Write);
             done
         })
@@ -357,23 +393,23 @@ impl Store {
 
     fn transaction<T>(
         &self,
-        conn: &mut Connection,
+        conn: &mut Backend,
         turn: &mut Turn,
         synchronous: &'static str,
+        create: bool,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T>,
     ) -> Result<T> {
-        // Each one says it for itself, so that none takes it from the one before.
-        conn.pragma_update(None, "synchronous", synchronous)?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        turn.begins();
         let mut out = Out::default();
-        let value = f(&tx, &mut out)?;
-        let at = self.clock.now();
-        let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
-        if let Some(action) = &out.action {
-            action.write(&tx, at)?;
-        }
-        tx.commit()?;
+        let (value, frames) = conn.run(Some(synchronous), create, |tx| {
+            turn.begins();
+            let value = f(tx, &mut out)?;
+            let at = self.clock.now();
+            let frames = out.events.iter().map(|sent| events::add_event(tx, sent, at)).collect::<Result<Vec<_>>>()?;
+            if let Some(action) = &out.action {
+                action.write(tx, at)?;
+            }
+            Ok((value, frames))
+        })?;
         if let Some(action) = out.action {
             action.committed();
         }
@@ -407,7 +443,7 @@ impl Store {
             let mut held = lock(&store.readers[i]);
             turn.gets(held.by);
             turn.begins();
-            let done = held.conn.transaction().map_err(Error::from).and_then(|tx| f(&tx));
+            let done = held.conn.run(None, false, f);
             held.by = turn.ends(log::Access::Read);
             done
         })
@@ -561,7 +597,7 @@ fn write_copy(from: &Connection, to: &Path, kind: Kind) -> Result<()> {
     if kind == Kind::Workspace {
         let mut copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let tx = copy.transaction()?;
-        events::start_over(&tx)?;
+        events::start_over(&Transaction::Sqlite(&tx))?;
         tx.commit()?;
         copy.close().map_err(|(_, e)| e)?;
     }
@@ -596,7 +632,8 @@ mod tests {
         let store = Store::open(&dir.path().join("moot.db"), Kind::Workspace, Clock::default()).unwrap();
         assert_eq!(store.readers.len(), 4);
         for (i, conn) in std::iter::once(&store.writer).chain(&store.readers).enumerate() {
-            let conn = &lock(conn).conn;
+            let held = lock(conn);
+            let conn = held.conn.sqlite();
             // Only the first one, the writer, can write: a write in `Store::read` would send no events.
             assert_eq!(conn.is_readonly("main").unwrap(), i > 0);
             let get = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap();
