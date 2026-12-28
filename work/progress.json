@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T10:35:38.827Z",
+  "updated": "2026-12-28T10:36:22.490Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -620,8 +620,8 @@
         {
           "id": "M5-09",
           "title": "Release 0.7.0",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "Not tried: a real login provider, Android, Claude Code by hand",
           "ui": false,
           "release": true
         }
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T10:36:22.490Z",
+      "text": "M5-09 done: Not tried: a real login provider, Android, Claude Code by hand"
+    },
+    {
       "at": "2026-12-28T10:35:38.805Z",
       "text": "M5 released as v0.7.0, in Homebrew"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T08:34:18.230Z",
       "text": "M4-06 done: Not tried on Android yet"
-    },
-    {
-      "at": "2026-12-28T08:33:49.713Z",
-      "text": "M4 released as v0.6.0, in Homebrew"
     }
   ]
 }

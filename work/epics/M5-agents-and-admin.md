@@ -609,13 +609,14 @@ up.
 
 **Done when**
 
-- [ ] The gates `ci`, `e2e`, `design` and `security` of M5 are `pass`, and `work/design-review/M5.md` is written.
+- [x] The gates `ci`, `e2e`, `design` and `security` of M5 are `pass`, and `work/design-review/M5.md` is written.
 - [x] README and CHANGELOG say what works now, and that no real login provider was tried.
-- [ ] `just release 0.7.0` ends without an error (release 6): tag, GitHub release, image, formula.
+- [x] `just release 0.7.0` ends without an error (release 6): tag, GitHub release, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.7.0`, the service runs, `moot login` and
       `moot send` work
-      against it.
-- [ ] `work/progress.json` has M5 as `released`, `v0.7.0`, in Homebrew.
+      against it. All but the last: that server is the owner's and has no workspace yet, so `moot login` and `moot send` of the program from
+      Homebrew were tried against a server with a folder of its own.
+- [x] `work/progress.json` has M5 as `released`, `v0.7.0`, in Homebrew.
 
 **Test**
 
