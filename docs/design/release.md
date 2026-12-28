@@ -145,9 +145,10 @@ speed: _npm _browser
     cargo build --release --locked -p moot
     MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} node scripts/speed.mjs
 
-# Rewrite docs/openapi.json, docs/api-examples.json and schema.gen.ts
+# Rewrite docs/openapi.json, docs/api-examples.json, the block in docs/design/settings.md and schema.gen.ts
 gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
+    UPDATE_SETTINGS=1 cargo test --quiet -p moot-server --lib the_page_is_current
     UPDATE_EXAMPLES=1 cargo test --quiet -p moot --bin moot every_example_works
     cd {{ui}} && npm run gen
 

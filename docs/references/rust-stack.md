@@ -28,7 +28,7 @@ moot-server = { path = "crates/moot-server" }
 moot-web = { path = "crates/moot-web" }
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
-clap = { version = "4.6.10", features = ["env", "string"] }
+clap = { version = "4.6.10", features = ["string"] }
 futures-util = "0.3.34"                # tests, and `moot watch`
 getrandom = "0.4.4"
 http = "1.6.0"                         # names the type rmcp puts the request in
@@ -41,8 +41,10 @@ schemars = { version = "1.2.3", features = ["preserve_order"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+strsim = "0.11.1"                      # "Did you mean", for a setting (ADR 0010)
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }   # config.toml (ADR 0010)
 tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
 web-push-native = "0.6.0"
 openidconnect = { version = "4.1.0", default-features = false }   # a login provider (ADR 0006)
@@ -66,7 +68,7 @@ strip = "symbols"
 | Crate | Uses |
 |---|---|
 | `moot-api` | schemars, serde, serde_json |
-| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, tokio, web-push-native, webauthn-rs, webauthn-rs-proto |
+| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, strsim, tokio, toml, web-push-native, webauthn-rs, webauthn-rs-proto |
 | `moot-server`, tests | futures-util, tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
 | `moot-web` | axum |
 | `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, serde_json, tokio, tokio-tungstenite |
@@ -1272,6 +1274,30 @@ The binary adds it: `moot_server::http::router(app).fallback(moot_web::asset)`.
 - `npm run build` writes `app.js.gz` beside `app.js`; only the packed one is embedded. Tested: the bytes a client unpacks are
   the file, and Chromium and WebKit open the app and a dialog with no report from the policy.
 - `create_dir_all` matters: Cargo rebuilds on every run while a watched path is missing.
+
+## `config.toml`
+
+As `moot-server/src/settings.rs` uses it. `toml` 1.2.3 without serde: `parse` reads, `std` gives its error `std::error::Error`. Leave `serde`, `display` and `unbounded` out. The last one is
+what lets 100,000 open brackets use up the stack. In the program it is 5 crates: `toml`, `toml_datetime`, `toml_parser`, `serde_spanned`, `winnow`.
+
+```rust
+let (table, broken) = DeTable::parse_recoverable(text);   // both: what it could read, and every mistake
+for (key, value) in table.into_inner() {
+    let at = key.span().start;                            // a byte in `text`: count the line ends before it
+    match value.get_ref() {
+        DeValue::String(text) => …,
+        DeValue::Integer(number) if number.radix() == 10 => number.as_str(),   // else 0x10 becomes 10
+        _ => …,
+    }
+}
+```
+
+- After a mistake the reader goes on and makes something of the broken line. Pass over each key on a line that has an error.
+- `e.message()` is a sentence of the library, with no text out of the file: "invalid float, expected nothing" for a value without quotes. So
+  show a good line beside it.
+- Everything behind `[section]` is inside that table.
+- `strsim` 0.11.1: `damerau_levenshtein` finds typing mistakes, `jaro_winkler` words that begin alike. Neither is enough alone for `log_level` or
+  `upload`: look also whether one is a part of the other. It was in the program already, through clap.
 
 ## Build numbers
 

@@ -33,4 +33,5 @@ Not chosen:
 
 - `.moot/settings` is read where there is no `config.toml`. moot never changes it. New projects get `config.toml`.
 - In a project `MOOT_DATA` is an error where it counted before, and `MOOT_MAX_UPLOAD` and `MOOT_OIDC_…` no longer count.
+- The program grows from 17,431,584 to 17,613,856 bytes, 0.18 MB. The budget is 20 MB. `clap` no longer reads variables, so its feature `env` is gone.
 - The names of the settings are part of what moot promises. A change stands in the CHANGELOG.
