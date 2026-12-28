@@ -1,14 +1,12 @@
 //! The `moot` binary: `serve`, and the CLI made from the operation table.
 
 mod args;
-mod background;
 mod cli;
 mod config;
 mod files;
 mod help;
 mod links;
 mod login;
-mod project;
 mod serve;
 mod show;
 mod watch;
@@ -28,7 +26,6 @@ fn command() -> Command {
     let root = cli::add_operations(root)
         .subcommand(serve::command())
         .subcommand(config::command())
-        .subcommands(background::commands())
         .subcommand(links::setup_command())
         .subcommand(links::sign_in_command())
         .subcommand(login::command())
@@ -39,9 +36,8 @@ fn command() -> Command {
     root.override_help(page)
 }
 
-/// The commands about a process or a folder on this machine. They ask no server, so nobody can say which one.
-const ASK_NO_SERVER: [&str; 9] =
-    ["serve", "config", "setup-link", "sign-in-link", "init", "start", "stop", "status", "logs"];
+/// Local administration never targets a server over HTTP.
+const ASK_NO_SERVER: [&str; 4] = ["serve", "config", "setup-link", "sign-in-link"];
 
 fn main() -> ExitCode {
     let args = match command().try_get_matches() {
@@ -49,7 +45,6 @@ fn main() -> ExitCode {
         Err(e) => return cli::usage(&e),
     };
     let Some((name, args)) = args.subcommand() else { return ExitCode::SUCCESS };
-    // Else `moot stop --server` would stop another one than was said.
     if ASK_NO_SERVER.contains(&name) && args.value_source("server").is_some() {
         let text = format!("moot {name} asks no server. Leave out --server.");
         return Failure::here(ErrorCode::Invalid, text).print(false);
@@ -66,6 +61,6 @@ fn main() -> ExitCode {
         "logout" => login::run(args, login::logout),
         "whoami" => whoami::run(args),
         "watch" => watch::run(args),
-        _ => background::run(name, args).unwrap_or_else(|| cli::run(name, args)),
+        _ => cli::run(name, args),
     }
 }

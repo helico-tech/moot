@@ -23,10 +23,6 @@ use crate::cli::Failure;
 use crate::config::{self, For, Found, Notes, user};
 use crate::help;
 use crate::links;
-use crate::project::{LOCK, Project, Where, first_line, is_taken};
-
-/// The start of the first line on stdout. `moot start` waits for it.
-pub const LISTENING: &str = "Listening on ";
 
 pub fn command() -> Command {
     let demo = Arg::new("demo")
@@ -98,14 +94,14 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
     // Even when the environment names real data and a real log, the demo touches neither.
     let real = found.as_ref().ok().filter(|_| !args.get_flag("demo"));
     // A second start must not trim or turn the running server's log, even with a smaller --log-size.
-    let lock = real.map(|found| Lock::take(&found.place.data).map(Arc::new));
+    let lock = real.map(|found| Lock::take(&found.data).map(Arc::new));
     let file = real.filter(|_| matches!(lock, Some(Ok(_)))).and_then(|found| {
         let path = found.config.log_file.clone()?;
         Some(log::LogFile { path, size: found.config.log_size.0 })
     });
     // Without a log it does not run: nobody would know why anything is wrong.
     log::start(form, file).map_err(|e| failed(format!("Cannot start the log: {e}")))?;
-    let data = real.map(|found| Own::folder(&found.place.data));
+    let data = real.map(|found| Own::folder(&found.data));
     let held = lock.as_ref().and_then(|result| result.as_ref().ok()).cloned();
     if let Some(started) = held.as_ref().and_then(|lock| lock.unclean) {
         event::server::unclean_stop { started: Own::moment(started) }.log();
@@ -150,11 +146,10 @@ fn with(
     began: Instant,
 ) -> Result<(), NotStarted> {
     let sources = if lock.is_some() { found.sources() } else { Vec::new() };
-    let Found { config, place, file, config_file, .. } = found;
-    let (addr, url, max_upload) = (place.addr.clone(), place.url.clone(), config.max_upload.0);
-    let place = lock.as_ref().map(|_| place);
+    let Found { config, data, file, config_file, .. } = found;
+    let data = lock.as_ref().map(|_| data.as_path());
     // Whoever looks for a setting that does nothing sees whether moot read their file. The number is for whose server hangs.
-    let parts = [file.as_deref().map(Path::new), place.as_ref().map(|place| place.data.as_path())];
+    let parts = [file.as_deref().map(Path::new), data];
     let sentence = match parts {
         [Some(_), Some(_)] => "settings in {}, data in {}",
         [None, Some(_)] => "data in {}",
@@ -170,43 +165,35 @@ fn with(
         lock.begin().map_err(|e| because("folder")(format!("Cannot write in {LOCK}: {e}")))?;
     }
     listener::raise_limit();
-    if let Some(place) = &place {
-        log::disk::check(&place.data);
+    if let Some(data) = data {
+        log::disk::check(data);
     }
     let runtime = tokio::runtime::Runtime::new().map_err(because("other"))?;
-    let held = place.as_ref().zip(lock.as_ref());
     let (clock, limits) = clock_and_limits().map_err(because("settings"))?;
     let asset = |path: &str| moot_web::ASSETS.iter().find(|file| file.path == path).map(|file| file.path);
     let settings = Settings {
         clock,
-        url,
+        url: config.url.as_ref().map(|url| url.0.clone()),
         limits,
-        max_upload,
+        max_upload: config.max_upload.0,
         asset,
         // Nobody of the demo has an account anywhere else, or a log on disk.
-        provider: provider.filter(|_| held.is_some()),
-        log_path: config.log_file.clone().filter(|_| held.is_some()),
+        provider: provider.filter(|_| data.is_some()),
+        log_path: config.log_file.clone().filter(|_| data.is_some()),
         config_file,
         sources,
         last_stop_unclean: lock.as_ref().is_some_and(|lock| lock.unclean.is_some()),
         ..Default::default()
     };
-    let done = runtime.block_on(serve(held, &addr, settings, &config, began));
+    let done = runtime.block_on(serve(data, settings, &config, began));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done
 }
 
 /// Without a data folder: the demo.
-async fn serve(
-    held: Option<(&Where, &Arc<Lock>)>,
-    addr: &str,
-    settings: Settings,
-    config: &Config,
-    began: Instant,
-) -> Result<(), NotStarted> {
-    let data = held.map(|(place, _)| place.data.as_path());
-    let project = held.and_then(|(place, _)| place.project.clone());
+async fn serve(data: Option<&Path>, settings: Settings, config: &Config, began: Instant) -> Result<(), NotStarted> {
+    let addr = &config.addr.0;
     let metrics = config.metrics.as_ref().map(|addr| (metrics::start(began), &addr.0));
     let server = match data {
         Some(data) => Server::open(data, settings).await?,
@@ -216,16 +203,10 @@ async fn serve(
     // Before the first line on stdout: whoever reads that may send the signal at once.
     let mut term = signal(SignalKind::terminate()).map_err(because("other"))?;
     let mut int = signal(SignalKind::interrupt()).map_err(because("other"))?;
-    let lock = held.map(|(_, lock)| lock.clone());
-    let told = project.clone().zip(lock.clone());
     let stop = async move {
-        let reason =
-            tokio::select! { _ = term.recv() => "signal", _ = int.recv() => "signal", why = told_to_stop(told) => why };
+        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
         let since = *STOPPING.get_or_init(Instant::now);
-        event::server::stopping { reason }.log();
-        if let Some(lock) = lock {
-            lock.stops();
-        }
+        event::server::stopping { reason: "signal" }.log();
         // Such as when the disk is slow: closing the databases can take longer than anybody waits. Docker kills after 10 seconds.
         // What was written is safe without that. It is in the `-wal` files, and the next start puts it into the databases.
         let late = move || {
@@ -241,17 +222,6 @@ async fn serve(
         let _ = std::thread::Builder::new().spawn(late);
     };
 
-    if let Some(project) = &project {
-        for at in std::iter::once(addr).chain(metrics.map(|(_, at)| at.as_str())) {
-            let port = at.parse::<SocketAddr>().map_or(0, |addr| addr.port());
-            if port != 0 && is_taken(port) {
-                return Err(because("port")(format!(
-                    "Another program has port {port}. End that one, or change the port in {}.",
-                    project.file().display()
-                )));
-            }
-        }
-    }
     let listener =
         TcpListener::bind(addr).await.map_err(|e| because("port")(format!("Cannot listen on {addr}: {e}")))?;
     let local = listener.local_addr().map_err(because("other"))?;
@@ -275,17 +245,13 @@ async fn serve(
     }
     tell_of(server.warnings(local).await?);
     server.check_health().await;
-    if let Some((_, lock)) = held {
-        lock.listens(local).map_err(|e| because("folder")(format!("Cannot write in {LOCK}: {e}")))?;
-    }
     let (address, workspaces) = (Own::address(local), server.workspaces().len() as i64);
     event::server::ready { version: VERSION, address, workspaces, ms: log::ms(began) }.log();
     let mut out = io::stdout();
     // stdout may be a file, or closed; neither stops the server.
     let mut say = |line: String| drop(writeln!(out, "{line}").and_then(|()| out.flush()));
-    // `moot start` waits for it, whatever the form of the log is: that goes to a file.
-    if config.log_format != Format::Json || project.is_some() || is_terminal {
-        say(format!("{LISTENING}{}", home(None, &local.to_string())));
+    if config.log_format != Format::Json || is_terminal {
+        say(format!("Listening on {}", home(None, &local.to_string())));
         if let Some(token) = setup {
             say(format!("Set up moot: {}", links::setup_url(&home(server.url.as_deref(), &local.to_string()), &token)));
         }
@@ -316,27 +282,14 @@ const LAST_LINES: Duration = Duration::from_secs(1);
 static STOPPING: OnceLock<Instant> = OnceLock::new();
 static CLOSED: AtomicBool = AtomicBool::new(false);
 
-/// Ends when `moot stop` means this server, and when its folder was removed or moved: there may be a new one by then.
-async fn told_to_stop(who: Option<(Project, Arc<Lock>)>) -> &'static str {
-    let Some((project, lock)) = who else { return std::future::pending().await };
-    let (stop, ours) = (project.stop(), project.data().join(LOCK));
-    loop {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        if first_line(&stop).is_ok_and(|run| run.as_ref() == Some(&lock.run)) {
-            return "told";
-        }
-        let gone = match first_line(&ours) {
-            Ok(run) => run.as_ref() != Some(&lock.run),
-            Err(e) => matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
-        };
-        if gone {
-            return "folder_gone";
-        }
-    }
+const LOCK: &str = "moot.lock";
+
+/// `moot config` only checks whether a server holds the lock. Never create it or wait for it.
+pub fn running(data: &Path) -> bool {
+    File::open(data.join(LOCK)).is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
 }
 
-/// One server per folder: held for as long as this lives. In the file is who holds it, for the commands of a project folder:
-/// contract.md, section 2, "One server per folder".
+/// One server per data folder, from before opening the log until the last line is flushed.
 struct Lock {
     file: File,
     /// The first line: new at each start.
@@ -367,11 +320,10 @@ impl Lock {
             }
         }
         can_write(data).map_err(failed)?;
-        // A command must not go to an old address. Keep the first line until the log has heard of it.
+        // Keep the previous mark until the log has heard of it.
         let mut bytes = [0; 128];
         let len = file.read_at(&mut bytes, 0).map_err(failed)?;
         let first = bytes[..len].iter().position(|&b| b == b'\n').map_or(0, |end| end + 1);
-        file.set_len(first as u64).map_err(failed)?;
         let unclean = Self::started(&bytes[..first]);
         let id = auth::secret().map_err(|e| because("other")(e.message))?;
         let run = format!("{id} {}", Clock::default().now().0);
@@ -392,16 +344,6 @@ impl Lock {
         self.file.set_len(0)?;
         (&self.file).write_all(format!("{}\n", self.run).as_bytes())?;
         self.file.sync_data()
-    }
-
-    /// Adds the second line: where it listens.
-    fn listens(&self, addr: SocketAddr) -> std::io::Result<()> {
-        (&self.file).write_all(format!("{addr}\n").as_bytes())
-    }
-
-    /// Takes it out again. A command then sends nothing any more.
-    fn stops(&self) {
-        let _ = self.file.set_len(self.run.len() as u64 + 1);
     }
 }
 

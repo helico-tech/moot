@@ -3,7 +3,7 @@
 
 use std::error::Error;
 use std::io::{BufRead, IsTerminal, Read, Write};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -20,8 +20,7 @@ use crate::args::{self, kebab};
 use crate::files;
 use crate::help;
 use crate::login::{Logins, is_server};
-use crate::project::Project;
-use crate::serve::{home, workspace_url};
+use crate::serve::workspace_url;
 use crate::show::{self, Names, plain};
 
 /// Where a server listens when nobody says something else.
@@ -174,8 +173,8 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
 
 /// Whoever asks this operation, with what they are signed in with there.
 fn client(op: &Op, input: &Value, args: &ArgMatches) -> Result<Client, Failure> {
-    let address = match (op.scope, op.parts().0, input["url"].as_str()) {
-        (Scope::Server, "invite", Some(link)) => behind(link, args)?,
+    let address = match (op.scope, op.parts().0) {
+        (Scope::Server, "invite") => behind(input["url"].as_str().unwrap_or_default(), args)?,
         _ => address(op.scope, op.who, args)?,
     };
     let client = Client::new(address, None)?.signed_in()?;
@@ -205,43 +204,15 @@ fn behind(link: &str, args: &ArgMatches) -> Result<Address, Failure> {
 pub struct Address {
     /// What people call it, and what its token is kept under.
     pub url: String,
-    /// The server of a project: where it really listens.
-    here: Option<String>,
 }
 
 impl Address {
-    /// The server of a project on this machine.
-    pub fn here(addr: SocketAddr) -> Self {
-        Self { url: home(None, &addr.to_string()), here: Some(format!("http://{addr}")) }
-    }
-
-    /// The only workspace of a project. `how`: what somebody types before the address of a workspace, when there are more.
-    pub fn in_project(project: &Project, how: &str) -> Result<Self, Failure> {
-        let Self { url, here } = Self::here(project.running()?);
-        let all = project.workspaces()?;
-        match &all[..] {
-            [] if project.has_people()? => Err(Failure::here(
-                ErrorCode::NotFound,
-                format!("There is no workspace here. Sign in with moot login {url}, then run moot workspace create."),
-            )),
-            [] => {
-                let text = "Nobody has set up this moot yet. moot setup-link makes the link.";
-                Err(Failure::here(ErrorCode::NotFound, text))
-            }
-            [one] => Ok(Self { url: format!("{url}/{one}"), here: here.map(|here| format!("{here}/{one}")) }),
-            more => {
-                let more: Vec<_> = more.iter().map(|one| format!("{how} {url}/{one}")).collect();
-                Err(Failure::here(ErrorCode::Invalid, format!("Say which workspace: {}", more.join(", or "))))
-            }
-        }
-    }
-
     /// Where a program connects to.
     pub fn real(&self) -> &str {
-        self.here.as_deref().unwrap_or(&self.url)
+        &self.url
     }
 
-    /// Whether that is this machine, however somebody named it: a project, a login, `--server` or a link.
+    /// Whether that is this machine, however somebody named it: a login, `--server` or a link.
     fn is_local(&self) -> bool {
         let url = reqwest::Url::parse(self.real()).ok();
         url.as_ref().and_then(|url| url.host_str()).is_some_and(|host| {
@@ -253,7 +224,7 @@ impl Address {
 
 impl From<String> for Address {
     fn from(url: String) -> Self {
-        Self { url, here: None }
+        Self { url }
     }
 }
 
@@ -279,24 +250,16 @@ pub fn nobody(scope: Scope) -> Failure {
     Failure::here(ErrorCode::Unauthorized, text)
 }
 
-/// Where an operation goes: contract.md, section 1, "Which server a command means".
+/// Where an operation goes: `--server`, then the last login.
 pub fn address(scope: Scope, who: Who, args: &ArgMatches) -> Result<Address, Failure> {
-    let typed = args.get_one::<(String, Option<String>)>("server");
-    if typed.is_none()
-        && let Some(project) = Project::find()?
-    {
-        return match scope {
-            Scope::Server => Ok(Address::here(project.running()?)),
-            Scope::Workspace => Address::in_project(&project, "--server"),
-        };
-    }
-    let (server, workspace) = match typed {
+    let (server, workspace) = match args.get_one::<(String, Option<String>)>("server") {
         Some(typed) => typed.clone(),
         None => {
             let logins = Logins::load()?;
-            match logins.last().and_then(|url| workspace_url(url).ok()) {
-                Some(last) => last,
-                None if who == Who::Anyone => (HERE.into(), None),
+            match logins.last() {
+                Some(url) => workspace_url(url).map_err(|_| no_last(scope, &logins))?,
+                // `server.info` is the only public server operation without an invite link.
+                None if scope == Scope::Server && who == Who::Anyone && logins.is_empty() => (HERE.into(), None),
                 None => return Err(no_last(scope, &logins)),
             }
         }
@@ -889,7 +852,7 @@ mod tests {
     fn the_first_page() {
         let (root, page) = (tree(), page(&tree()));
         let titles = Title::ALL.iter().map(|title| page.find(&format!("\n{}:\n", title.text())).unwrap());
-        assert!(titles.len() == 7 && titles.is_sorted());
+        assert!(titles.len() == 6 && titles.is_sorted());
         for command in root.get_subcommands().filter(|one| one.get_name() != "help") {
             let line = format!("\n  {:12}  {}\n", command.get_name(), command.get_about().unwrap());
             assert_eq!(page.matches(&line).count(), 1, "{line}");

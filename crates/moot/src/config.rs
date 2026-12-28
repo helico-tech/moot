@@ -1,4 +1,4 @@
-//! Which file has the settings, what counts of it, and `moot config`, which shows that. docs/design/settings.md, sections 3 to 6.
+//! Which file has the settings, what counts of it, and `moot config`, which shows that. docs/design/settings.md, sections 3 to 5.
 
 use std::cell::RefCell;
 use std::fs::{self, File};
@@ -10,11 +10,11 @@ use std::process::ExitCode;
 use clap::{Arg, ArgMatches, Command};
 use moot_api::ErrorCode;
 use moot_server::log::{Own, tell};
-use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Source, Sources, quoted, variable};
+use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Source, Sources, variable};
 
 use crate::cli::Failure;
 use crate::help;
-use crate::project::{Project, Where, server_in};
+use crate::serve;
 use crate::show::plain;
 
 /// The data folder of the OS, from the home folder.
@@ -41,10 +41,6 @@ pub enum For {
     Show,
     /// Where the server is.
     Link,
-    /// Where the log is, without opening any secret.
-    Logs,
-    /// Which data folder to read, without opening any secret.
-    Status,
 }
 
 /// The settings that `setup-link` and `sign-in-link` need.
@@ -86,14 +82,14 @@ pub fn options_of_a_link() -> Vec<Arg> {
 enum Which {
     /// Its name as somebody wrote it, and how moot found it.
     File(String, &'static str),
-    Project(Project),
     None,
 }
 
 /// What counts.
 pub struct Found {
     pub config: Config,
-    pub place: Where,
+    /// The data folder, including the default. Empty for the demo.
+    pub data: PathBuf,
     /// The file, for people.
     pub file: Option<String>,
     /// For server.check: how moot found it, never a path that somebody typed.
@@ -105,9 +101,6 @@ impl Found {
     pub fn sources(&self) -> Vec<(String, String)> {
         let source = |setting: &Setting| {
             let from = match &self.shown.get(setting.name)?.1 {
-                Source::Default if self.place.project.is_some() && matches!(setting.name, "data" | "log_file") => {
-                    "always in a project".into()
-                }
                 Source::Default => return None,
                 Source::Option => format!("--{}", setting.option()),
                 Source::Variable(name) => name.clone(),
@@ -149,51 +142,31 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
     let is_demo = what == For::Serve && args.get_flag("demo");
     // It reads no file, and never touches the data of anybody.
     let which = if is_demo { Which::None } else { which(typed("config"), typed("data").is_some(), what, notes)? };
-    // In a project no variable counts, whatever its name is.
-    if what == For::Serve && !matches!(which, Which::Project(_)) {
+    if what == For::Serve {
         nearly_settings(notes);
     }
-    let (file, config_file, lines, project) = match which {
+    let (file, config_file, lines) = match which {
         Which::File(file, by) => {
-            let lines = read(Path::new(&file), &file, false)?;
+            let lines = read(&file)?;
             if matches!(what, For::Show | For::Serve) {
                 who_can_write(&file, notes);
             }
-            (Some(file), Some(by.into()), lines, None)
+            (Some(file), Some(by.into()), lines)
         }
-        // What runs here, not what starts next: a broken config.toml must not hide the last report.
-        Which::Project(project) if what == For::Status => (None, None, Lines::new(), Some(project)),
-        Which::Project(project) => {
-            let (file, lines) = project.settings()?;
-            let by = if file == project.config() { ".moot/config.toml" } else { ".moot/settings" };
-            (Some(file.display().to_string()), Some(by.into()), lines, Some(project))
-        }
-        Which::None => (None, None, Lines::new(), None),
+        Which::None => (None, None, Lines::new()),
     };
-    if let Some(project) = project.as_ref().filter(|_| matches!(what, For::Show | For::Serve)) {
-        passed_over(project, what, notes);
-    }
     let seen = RefCell::new(notes);
     let from = Sources {
         typed: &|setting| typed(&setting.key()),
-        env: &|name| env(name).filter(|_| project.is_none()),
+        env: &env,
         wants: &|setting| match what {
             For::Serve | For::Show => true,
             For::Link => OF_A_LINK.contains(&setting.name),
-            For::Logs => setting.name == "log_file",
-            For::Status => setting.name == "data",
         },
         whole: &whole,
         open: &|file, in_file| secret(file, in_file, what, &mut seen.borrow_mut()),
     };
-    let (mut config, mut shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
-    if let Some(project) = &project
-        && let Some((text, settings::Source::Default)) = shown.get_mut("log_file")
-    {
-        let file = project.log();
-        *text = file.display().to_string();
-        config.log_file = Some(file);
-    }
+    let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
     let notes = seen.into_inner();
     if let Some(file) = file.as_ref().filter(|_| what == For::Serve) {
         for (variable, key, line) in settings::beaten(&lines, &shown, whole) {
@@ -201,20 +174,12 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
             notes.push(Own::says("{} counts, and not {} in line {} of {}.", &parts));
         }
     }
-    let data = match (&project, &config.data) {
-        _ if is_demo || what == For::Logs => PathBuf::new(),
-        (Some(project), _) => project.data(),
-        (None, Some(data)) => data.clone(),
-        (None, None) => home()?.join(DATA),
+    let data = match &config.data {
+        _ if is_demo => PathBuf::new(),
+        Some(data) => data.clone(),
+        None => home()?.join(DATA),
     };
-    let place = Where {
-        data,
-        addr: config.addr.0.clone(),
-        addr_is_typed: typed("addr").is_some(),
-        url: config.url.as_ref().map(|url| url.0.clone()),
-        project,
-    };
-    Ok(Found { config, place, file, config_file, shown })
+    Ok(Found { config, data, file, config_file, shown })
 }
 
 fn home() -> Result<PathBuf, Failure> {
@@ -227,32 +192,13 @@ fn which(config: Option<String>, data: bool, what: For, notes: &mut Notes) -> Re
         if file.is_empty() {
             return Err(wrong("--config is empty."));
         }
-        return named(file, "--config");
+        return Ok(Which::File(file, "--config"));
     }
     if data {
         return Ok(Which::None);
     }
-    let set = |name| variable(&env, name).map_err(wrong);
-    if let Some(project) = Project::find()? {
-        if what == For::Status {
-            return Ok(Which::Project(project));
-        }
-        // moot does not guess which one somebody means.
-        let other = match (set("MOOT_CONFIG")?, set("MOOT_DATA")?) {
-            (Some(file), _) => Some(("MOOT_CONFIG", "--config", file)),
-            (None, Some(data)) if !is_same(Path::new(&data), &project.data()) => Some(("MOOT_DATA", "--data", data)),
-            _ => None,
-        };
-        return match other.map(|(name, option, value)| (name, option, quoted(&value))) {
-            Some((name, option, value)) => Err(wrong(format!(
-                "This folder has a moot of its own, and {name} names {value}. Say which one you mean: {option} {value}, or for \
-                 this folder: env -u {name} moot …"
-            ))),
-            None => Ok(Which::Project(project)),
-        };
-    }
-    if let Some(file) = set("MOOT_CONFIG")? {
-        return named(file, "MOOT_CONFIG");
+    if let Some(file) = variable(&env, "MOOT_CONFIG").map_err(wrong)? {
+        return Ok(Which::File(file, "MOOT_CONFIG"));
     }
     let own = std::env::home_dir().map(|home| home.join(OWN));
     let mut all = own.into_iter().chain([of_the_machine()]);
@@ -287,7 +233,8 @@ fn which(config: Option<String>, data: bool, what: For, notes: &mut Notes) -> Re
 /// variable, and would read another file than a terminal.
 fn in_the_other_place(found: Option<&Path>, notes: &mut Notes) {
     let other = env("XDG_CONFIG_HOME").map(|folder| Path::new(&folder).join("moot/config.toml"));
-    let is_read = |other: &Path| found.is_some_and(|found| is_same(found, other));
+    let real = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    let is_read = |other: &Path| found.is_some_and(|file| real(file) == real(other));
     if let Some(other) = other.filter(|file| file.is_absolute() && file.exists() && !is_read(file)) {
         let parts = [Own::folder(&other), OWN.into(), OF_THE_MACHINE.into()];
         notes.push(Own::says("moot does not read {}. It looks for ~/{}, and then for {}.", &parts));
@@ -301,29 +248,6 @@ fn who_can_write(file: &str, notes: &mut Notes) {
         let file = Path::new(file);
         notes.push(Own::says(what, &[Own::folder(file), Own::in_a_shell(file)]));
     }
-}
-
-/// That of a project would bring its port, and leave its data.
-fn named(file: String, by: &'static str) -> Result<Which, Failure> {
-    let whole = path::absolute(&file).unwrap_or_else(|_| file.clone().into());
-    // Also by a link, or by a way with `..` in it.
-    let real = whole.canonicalize().unwrap_or_else(|_| whole.clone());
-    if [whole, real].iter().any(|file| file.parent().is_some_and(Project::is_one)) {
-        return Err(wrong(format!("{file} is the file of a project. Go to that folder, and leave {by} out.")));
-    }
-    Ok(Which::File(file, by))
-}
-
-/// The data folder of a project is not there before the first start, and the folder around it is.
-fn is_same(one: &Path, other: &Path) -> bool {
-    let real = |path: &Path| {
-        let path = path::absolute(path).unwrap_or_else(|_| path.into());
-        path.canonicalize()
-            .ok()
-            .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
-            .unwrap_or(path)
-    };
-    real(one) == real(other)
 }
 
 /// The variables `MOOT_…` that are no setting.
@@ -346,40 +270,9 @@ fn nearly_settings(notes: &mut Notes) {
     }
 }
 
-/// In a project no variable counts. Whoever has some set may wonder.
-fn passed_over(project: &Project, what: For, notes: &mut Notes) {
-    let mut names = Vec::new();
-    let mut options = Vec::new();
-    for setting in ALL {
-        for name in setting.variables() {
-            let Some(text) = env(&name) else { continue };
-            let is_agreed = setting.name == "data" && is_same(Path::new(&text), &project.data());
-            if !is_agreed && !text.to_string_lossy().trim().is_empty() {
-                names.push(name);
-                options.push(format!("--{}", setting.option()));
-            }
-        }
-    }
-    if names.is_empty() {
-        return;
-    }
-    let count = options.len();
-    options.dedup();
-    let options: Vec<_> = options.iter().map(|one| Own::name(one)).collect();
-    let mut parts = vec![Own::list(&names.iter().map(|one| Own::name(one)).collect::<Vec<_>>())];
-    let sentence = match what {
-        For::Serve => {
-            parts.push(if count == 1 { "it".into() } else { "them".into() });
-            parts.push(Own::words(&options));
-            "In a project variables do not count, so moot passes over {}. Type {}: {}"
-        }
-        _ => "In a project variables do not count, so moot passes over {}.",
-    };
-    notes.push(Own::says(sentence, &parts));
-}
-
-/// What a file says. `shown`: its name, for people. All that is wrong with it is told.
-pub fn read(file: &Path, shown: &str, project: bool) -> Result<Lines, Failure> {
+/// What a file says. All that is wrong with it is told.
+fn read(shown: &str) -> Result<Lines, Failure> {
+    let file = Path::new(shown);
     let text = match fs::metadata(file) {
         Ok(about) if about.is_dir() => {
             return Err(wrong(format!(
@@ -403,8 +296,7 @@ pub fn read(file: &Path, shown: &str, project: bool) -> Result<Lines, Failure> {
         }
         _ => wrong(format!("Cannot read {shown}: {e}")),
     })?;
-    settings::parse(&text, project)
-        .map_err(|all| all_wrong(all.into_iter().map(|why| format!("{shown}{why}")).collect()))
+    settings::parse(&text).map_err(|all| all_wrong(all.into_iter().map(|why| format!("{shown}{why}")).collect()))
 }
 
 fn cannot_read(file: &str) -> String {
@@ -486,7 +378,6 @@ pub fn run(args: &ArgMatches) -> ExitCode {
         Ok(found) => found,
         Err(failure) => return failure.print(false),
     };
-    let place = &found.place;
     let mut page = match &found.file {
         Some(file) => format!("# {}\n", plain(file)),
         None => "# No file\n".into(),
@@ -494,14 +385,14 @@ pub fn run(args: &ArgMatches) -> ExitCode {
     page.push_str(
         "# For a moot that is started from this terminal. One that runs can have others: moot server check\n",
     );
-    page.push_str(&settings::print(&found.shown, &place.data, place.project.is_some()));
+    page.push_str(&settings::print(&found.shown, &found.data));
     for name in strangers() {
         let meant = settings::like_variable(&name).map_or_else(String::new, |one| format!(" Did you mean {one}?"));
         page.push_str(&format!("# {} is no setting.{meant}\n", plain(&name)));
     }
     let _ = io::stdout().write_all(page.as_bytes());
     // Not when it cannot be looked at: that is not what somebody asked.
-    if server_in(&place.data).is_ok_and(|held| held.is_some()) {
+    if serve::running(&found.data) {
         tell("A moot runs there. It can have other settings.");
     }
     ExitCode::SUCCESS

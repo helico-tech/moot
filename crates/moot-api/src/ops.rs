@@ -831,14 +831,11 @@ pub enum Title {
     Tools,
     SigningIn,
     Server,
-    /// Only commands made by hand are here.
-    Project,
     Programs,
 }
 
 impl Title {
-    pub const ALL: [Self; 7] =
-        [Self::Chat, Self::People, Self::Tools, Self::SigningIn, Self::Server, Self::Project, Self::Programs];
+    pub const ALL: [Self; 6] = [Self::Chat, Self::People, Self::Tools, Self::SigningIn, Self::Server, Self::Programs];
 
     pub fn text(self) -> &'static str {
         match self {
@@ -847,7 +844,6 @@ impl Title {
             Self::Tools => "Bots and tools",
             Self::SigningIn => "Signing in",
             Self::Server => "This server",
-            Self::Project => "This project",
             Self::Programs => "For programs",
         }
     }
@@ -934,7 +930,7 @@ mod tests {
         "update",
         "upload",
     ];
-    /// Of these it is no verb: `moot status` asks servers of any version for the first, and the second starts a client.
+    /// The public server description and the client's initial snapshot have established names.
     const NO_VERB: &[&str] = &["server.info", "client.boot"];
 
     #[test]

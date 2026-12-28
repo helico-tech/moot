@@ -14,16 +14,13 @@ use moot_server::auth;
 use moot_server::log::tell;
 use serde_json::{Value, json};
 
-use crate::cli::{self, Address, Client, Failure};
+use crate::cli::{self, Client, Failure};
 use crate::help;
-use crate::project::Project;
 use crate::serve::workspace_url;
 use crate::show::plain;
 
 pub fn command() -> Command {
-    let address = Arg::new("address").value_name("url").value_parser(workspace_url).help(
-        "A workspace, or a server. In a project folder with one workspace you can leave it out: then it is that one",
-    );
+    let address = Arg::new("address").value_name("url").value_parser(workspace_url).help("A workspace or a server");
     let details = "It asks for an access token, which you create in the browser. For a workspace that is in Settings, Access \
                    tokens. For a server it is /account/tokens at its address. From then on commands go to the workspace of \
                    your last login.";
@@ -33,7 +30,10 @@ pub fn command() -> Command {
         "moot login https://chat.example.com/harbour-bikes < file-with-the-token",
     ];
     help::page(
-        Command::new("login").about("Sign in to a workspace, or to a server").arg(address),
+        Command::new("login")
+            .about("Sign in to a workspace, or to a server")
+            .override_usage("moot login <url>")
+            .arg(address),
         details,
         &examples,
         false,
@@ -65,8 +65,15 @@ pub fn run(args: &ArgMatches, work: fn(&ArgMatches) -> Result<String, Failure>) 
 /// A workspace or a server, that somebody typed as the argument, or with `--server` as everywhere.
 type Typed = (String, Option<String>);
 
-fn typed(args: &ArgMatches) -> Option<&Typed> {
-    args.get_one::<Typed>("address").or_else(|| args.get_one("server"))
+fn typed(args: &ArgMatches) -> Result<Option<&Typed>, Failure> {
+    let server = args.get_one::<Typed>("server");
+    let address = args.get_one::<Typed>("address");
+    if let (Some(a), Some(b)) = (server, address)
+        && a != b
+    {
+        return Err(Failure::here(ErrorCode::Invalid, "The address and --server disagree. Give just one address."));
+    }
+    Ok(server.or(address))
 }
 
 /// How it is written, and what its login is kept under.
@@ -105,22 +112,12 @@ fn right_kind(token: &str, url: &str) -> Result<(), Failure> {
 }
 
 pub fn login(args: &ArgMatches) -> Result<String, Failure> {
-    let (address, in_project) = match (typed(args), Project::find) {
-        (Some(typed), project) => {
-            // The server of this project: its commands find it without being the last login.
-            let here = || Some(Address::here(project().ok()??.running().ok()?).url);
-            (Address::from(url_of(typed)), typed.1.is_none() && here().as_ref() == Some(&typed.0))
-        }
-        (None, project) => match project()? {
-            Some(project) => (Address::in_project(&project, "moot login")?, true),
-            None => {
-                let text = format!("Say which workspace: moot login {}/<workspace>", cli::HERE);
-                return Err(Failure::here(ErrorCode::Invalid, text));
-            }
-        },
+    let Some(typed) = typed(args)? else {
+        let text = format!("Say which workspace: moot login {}/<workspace>", cli::HERE);
+        return Err(Failure::here(ErrorCode::Invalid, text));
     };
-    let url = address.url.clone();
-    let of_server = is_server(&url);
+    let url = url_of(typed);
+    let of_server = typed.1.is_none();
     let mut logins = Logins::load()?;
     let for_bots = if of_server { String::new() } else { format!(", and for a bot at {url}/settings/bots") };
     tell(format_args!("Make an access token at {}{for_bots}. Paste it here.", page(&url)));
@@ -128,7 +125,7 @@ pub fn login(args: &ArgMatches) -> Result<String, Failure> {
     let token = token.trim();
     right_kind(token, &url)?;
     let who = cli::wait_for(async {
-        let client = Client::new(address, Some(token.to_string()))?;
+        let client = Client::new(url.clone().into(), Some(token.to_string()))?;
         client.call(if of_server { "account.show" } else { "client.boot" }, &json!({})).await
     });
     let who = who.map_err(|e| match e.code() {
@@ -139,11 +136,11 @@ pub fn login(args: &ArgMatches) -> Result<String, Failure> {
         _ => e,
     })?;
     // `moot send` goes on going where it went.
-    let is_last =
-        !in_project && (!of_server || logins.last.as_ref().is_none_or(|last| *last == url.to_ascii_lowercase()));
-    logins.all.insert(url.to_ascii_lowercase(), token.to_string());
+    let key = url.to_ascii_lowercase();
+    let is_last = !of_server || logins.last().is_none_or(|last| last == key);
+    logins.all.insert(key.clone(), token.to_string());
     if is_last {
-        logins.last = Some(url.to_ascii_lowercase());
+        logins.last = Some(key);
     }
     logins.keep()?;
     let name = |value: &Value| plain(value.as_str().unwrap_or_default());
@@ -152,49 +149,29 @@ pub fn login(args: &ArgMatches) -> Result<String, Failure> {
         false => (name(&who["workspace"]["name"]), name(&who["me"]["user"]["handle"])),
     };
     let same_server = logins.last().and_then(|last| workspace_url(last).ok()).is_some_and(|(last, _)| last == url);
-    let which = match (in_project, of_server) {
-        (true, false) => "Commands in this project go there.".to_string(),
-        (true, true) => "Commands of the server in this project go there.".into(),
-        (false, true) if !is_last && same_server => {
-            "Commands of the server go there when you do not say --server.".into()
-        }
-        (false, true) if !is_last => format!("To ask it, add --server {url} to a command."),
-        (false, _) => "Commands go there when you do not say --server.".into(),
+    let which = if is_last {
+        "Commands go there when you do not say --server.".into()
+    } else if same_server {
+        "Commands of the server go there when you do not say --server.".into()
+    } else {
+        format!("To ask it, add --server {url} to a command.")
     };
     Ok(format!("Signed in to {place} as @{handle}. {which}"))
 }
 
 pub fn logout(args: &ArgMatches) -> Result<String, Failure> {
     let mut logins = Logins::load()?;
-    let address = match (typed(args), Project::find) {
-        (Some(typed), _) => url_of(typed).into(),
-        (None, project) => match (project()?, logins.last()) {
-            (Some(project), _) => match Address::in_project(&project, "moot logout") {
-                // It has no workspace, and only its server is left.
-                Err(e) if e.code() == Some(ErrorCode::NotFound) => {
-                    let server = Address::here(project.running()?);
-                    if logins.token(&server.url).is_none() {
-                        return Err(e);
-                    }
-                    server
-                }
-                workspace => workspace?,
-            },
-            (None, Some(last)) => last.to_string().into(),
-            (None, None) => {
-                let all: Vec<_> = logins.all.keys().map(|url| format!("moot logout {url}")).collect();
-                let none = || Failure::here(ErrorCode::Unauthorized, "You are not signed in anywhere.");
-                let which = |all: String| Failure::here(ErrorCode::Invalid, format!("Say where: {all}"));
-                return Err(if all.is_empty() { none() } else { which(all.join(", or ")) });
-            }
-        },
+    let Some(url) = typed(args)?.map(url_of).or_else(|| logins.last().map(str::to_string)) else {
+        let all: Vec<_> = logins.urls().map(|url| format!("moot logout {url}")).collect();
+        let none = || Failure::here(ErrorCode::Unauthorized, "You are not signed in anywhere.");
+        let which = |all: String| Failure::here(ErrorCode::Invalid, format!("Say where: {all}"));
+        return Err(if all.is_empty() { none() } else { which(all.join(", or ")) });
     };
-    let url = address.url.clone();
     let Some(token) = logins.token(&url).map(str::to_string) else {
         return Err(Failure::here(ErrorCode::Unauthorized, format!("You are not signed in to {url}.")));
     };
     let ended = cli::wait_for(async {
-        let client = Client::new(address, Some(token))?;
+        let client = Client::new(url.clone().into(), Some(token))?;
         match is_server(&url) {
             true => client.call("auth.logout", &json!({})).await,
             false => client.call("token.revoke", &json!({"sure": true})).await,
@@ -259,6 +236,10 @@ impl Logins {
 
     pub fn last(&self) -> Option<&str> {
         self.last.as_deref()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
     }
 
     /// The address of each.

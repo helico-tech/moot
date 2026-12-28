@@ -35,8 +35,6 @@ mod samples;
 #[allow(dead_code)]
 mod small;
 
-#[path = "cli/logs.rs"]
-mod logs;
 #[path = "cli/metrics.rs"]
 mod metrics;
 #[path = "cli/private.rs"]
@@ -47,7 +45,11 @@ mod system;
 /// `moot` with a home folder of its own, where it also works, and none of the settings of whoever runs the tests.
 fn moot(home: &Path) -> Command {
     let mut moot = Command::new(env!("CARGO_BIN_EXE_moot"));
-    moot.env_clear().env("HOME", home).env("XDG_CONFIG_HOME", home.join(".config")).current_dir(home);
+    moot.env_clear()
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("MOOT_TEST_ETC", home.join("etc/moot/config.toml"))
+        .current_dir(home);
     moot
 }
 
@@ -151,21 +153,14 @@ impl Server {
         assert_eq!(res.status(), 200);
         res.text().await.unwrap()
     }
-}
 
-/// Something that listens at `127.0.0.1` and a port.
-trait Listens {
-    fn addr(&self) -> &str;
+    fn addr(&self) -> &str {
+        &self.addr
+    }
 
     /// Where people open it.
     fn url(&self) -> String {
-        format!("http://{}", self.addr().replace("127.0.0.1", "localhost"))
-    }
-}
-
-impl Listens for Server {
-    fn addr(&self) -> &str {
-        &self.addr
+        format!("http://{}", self.addr.replace("127.0.0.1", "localhost"))
     }
 }
 
@@ -257,6 +252,19 @@ fn version() {
     let out = moot(Path::new("/")).arg("--version").output().unwrap();
     assert!(out.status.success());
     assert_eq!(text(out.stdout), concat!("moot ", env!("CARGO_PKG_VERSION"), "\n"));
+}
+
+#[test]
+fn removed_commands() {
+    let home = tempfile::tempdir().unwrap();
+    let (code, help, _) = run(home.path(), &["--help"]);
+    assert_eq!(code, Some(0));
+    assert!(!help.contains("This project"));
+    for name in ["init", "start", "stop", "status", "logs"] {
+        let why = format!("Unrecognized subcommand '{name}'. moot --help shows how.\n");
+        assert_eq!(run(home.path(), &[name]), (Some(2), String::new(), why));
+    }
+    assert!(!home.path().join(".moot").exists());
 }
 
 #[tokio::test]
@@ -581,27 +589,6 @@ async fn settings_of_the_log() {
     let log = fs::read_to_string(home.join("service.log")).unwrap();
     assert!(log.contains("MOOT_LOG_FILE counts, and not log_file in line 2 of ~/config.toml."), "{log}");
     assert!(!home.join("mine.log").exists());
-    // Reading it needs neither the login provider's secret nor the other settings of the server.
-    let env = [
-        ("MOOT_CONFIG", file.to_str().unwrap()),
-        ("MOOT_LOG_FILE", "service.log"),
-        ("MOOT_OIDC_CLIENT_SECRET_FILE", "missing"),
-        ("MOOT_LOG_SIZE", "nothing"),
-    ];
-    assert_eq!(run_in(moot(home).arg("logs"), &env), (Some(0), log, String::new()));
-
-    // In the file of a project too, and `moot start` still finds where it runs.
-    let shop = Project::with_moot(home, "shop");
-    let settings = format!("{}log = \"warn\"\nlog_format = \"json\"\n", shop.read("config.toml"));
-    shop.write("config.toml", &settings);
-    let (_, link) = shop.start();
-    assert!(link.is_some());
-    assert_eq!(shop.read("moot.log"), "");
-    shop.says(&["stop"], "moot stopped.");
-    shop.write("config.toml", &settings.replace("warn", "info"));
-    shop.start();
-    assert!(shop.read("moot.log").lines().all(|line| of(line.into())["event"].is_string()));
-    shop.says(&["stop"], "moot stopped.");
 
     let levels = "Write error, warn, info or debug";
     for (args, why) in [
@@ -728,7 +715,6 @@ fn at_a_terminal_only() {
 #[tokio::test]
 async fn says_localhost() {
     let home = tempfile::tempdir().unwrap();
-    // `start` looks for it in the first line.
     let server = Server::start(home.path(), &[], &[]);
     let link = server.setup_link.clone().unwrap();
     assert!(link.starts_with(&format!("{}/setup#", server.url())), "{link}");
@@ -900,7 +886,7 @@ async fn the_demo_is_in_memory() {
 }
 
 /// Calls an operation as the web app does, with this cookie.
-async fn post(server: &impl Listens, op: &str, cookie: &str, body: String) -> reqwest::Response {
+async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest::Response {
     let of_the_server = |(id, scope)| id == op && scope == Scope::Server;
     let all = OPS.iter().map(|op| (op.id, op.scope));
     let ours = all.chain(STEPS.iter().map(|step| (step.id, step.scope))).any(of_the_server);
@@ -914,7 +900,7 @@ async fn post(server: &impl Listens, op: &str, cookie: &str, body: String) -> re
 
 /// Both halves of `setup` or `invite`, as the page does them with the browser: the answer to the first that is refused, or to
 /// the second.
-async fn come_in(server: &impl Listens, noun: &str, input: Value) -> reqwest::Response {
+async fn come_in(server: &Server, noun: &str, input: Value) -> reqwest::Response {
     let start = post(server, &format!("{noun}.start"), "", input.to_string()).await;
     if start.status() != 200 {
         return start;
@@ -926,7 +912,7 @@ async fn come_in(server: &impl Listens, noun: &str, input: Value) -> reqwest::Re
 }
 
 /// Opens a setup link as the page does.
-async fn open_setup_link(server: &impl Listens, link: &str) -> reqwest::Response {
+async fn open_setup_link(server: &Server, link: &str) -> reqwest::Response {
     let input = json!({
         "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes",
         "workspace_address": "harbour-bikes", "handle": "mia", "name": "Mia Larsen",
@@ -935,7 +921,7 @@ async fn open_setup_link(server: &impl Listens, link: &str) -> reqwest::Response
 }
 
 /// The status, and what is said.
-async fn set_up(server: &impl Listens, link: &str) -> (u16, Value) {
+async fn set_up(server: &Server, link: &str) -> (u16, Value) {
     let res = open_setup_link(server, link).await;
     (res.status().as_u16(), res.json().await.unwrap())
 }
@@ -1164,8 +1150,11 @@ async fn no_secret_is_written_down() {
 
 /// Runs a command with this on stdin.
 fn run_with(home: &Path, args: &[&str], stdin: &str) -> (Option<i32>, String, String) {
-    let mut moot = moot(home);
-    let moot = moot.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    with_input(moot(home).args(args), stdin)
+}
+
+fn with_input(moot: &mut Command, stdin: &str) -> (Option<i32>, String, String) {
+    let moot = moot.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = moot.spawn().unwrap();
     // One that ends before it reads has closed it.
     let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
@@ -1243,14 +1232,14 @@ fn login(home: &Path, address: &str, token: &str) -> (Option<i32>, String, Strin
 }
 
 /// A new token of whoever has this cookie, as the settings make it.
-async fn token(server: &impl Listens, cookie: &str) -> String {
+async fn token(server: &Server, cookie: &str) -> String {
     let made = post(server, "token.create", cookie, "{\"name\": \"laptop\"}".into()).await;
     let made: Value = made.json().await.unwrap();
     made["secret"].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
 }
 
 /// The same for the server, as `/account/tokens` makes it.
-async fn server_token(server: &impl Listens, cookie: &str, may: &str) -> String {
+async fn server_token(server: &Server, cookie: &str, may: &str) -> String {
     let made = post(server, "account.create_token", cookie, json!({"name": "laptop", "may": may}).to_string()).await;
     let made: Value = made.json().await.unwrap();
     made["secret"].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
@@ -1842,7 +1831,7 @@ async fn a_failure_says_where() {
 }
 
 /// Writes in `#general`.
-async fn say(server: &impl Listens, cookie: &str, text: &str) {
+async fn say(server: &Server, cookie: &str, text: &str) {
     let res = post(server, "message.send", cookie, json!({"channel": "general", "text": text}).to_string()).await;
     assert_eq!(res.status(), 200);
 }
@@ -2385,7 +2374,7 @@ async fn sign_in_link() {
 
 /// The new version is installed, and the old server still runs: bringing its database to the new version would break it.
 #[tokio::test]
-async fn setup_link_leaves_an_older_database_as_it_is() {
+async fn links_leave_an_older_database_as_it_is() {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("server.db");
     drop(Store::open(&file, Kind::Server, Clock::default()).unwrap());
@@ -2393,9 +2382,11 @@ async fn setup_link_leaves_an_older_database_as_it_is() {
     store.write(|tx, _| Ok(tx.execute_batch("PRAGMA user_version = 0")?)).await.unwrap();
     drop(store);
     let before = fs::read(&file).unwrap();
-    let out = moot(home.path()).args(["setup-link", "--data"]).arg(home.path()).output().unwrap();
-    refused(out, "This data is from an older moot. Start the server with this version first.\n");
-    assert!(fs::read(&file).unwrap() == before, "the file changed");
+    for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
+        let out = moot(home.path()).args(command).arg("--data").arg(home.path()).output().unwrap();
+        refused(out, "This data is from an older moot. Start the server with this version first.\n");
+        assert!(fs::read(&file).unwrap() == before, "the file changed");
+    }
 }
 
 /// Listens at an address of its own, and answers each request with what this makes of it. Nothing at all: the line breaks.
@@ -3030,127 +3021,142 @@ async fn an_invite_link() {
     quiet();
 }
 
-/// A project with a folder below it. Its server ends when this goes, because its `.moot` does.
-struct Project {
-    home: PathBuf,
-    dir: PathBuf,
+#[test]
+fn conflicting_addresses_never_receive_a_token() {
+    let home = tempfile::tempdir().unwrap();
+    let (a, first) = listener();
+    let (b, second) = listener();
+    for args in [["--server", &b, "login", &a], ["logout", &a, "--server", &b]] {
+        let (code, _, stderr) = with_input(moot(home.path()).args(args), "moot_server_not-a-real-token");
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains("address and --server disagree") && !stderr.contains("Paste it here"), "{stderr}");
+    }
+    assert!(first.try_recv().is_err() && second.try_recv().is_err());
 }
 
-/// The server that `moot start` left in the background.
-struct Background(String);
-
-impl Listens for Background {
-    fn addr(&self) -> &str {
-        &self.0
-    }
+/// Settings that came with somebody else's files, here or above the working directory.
+fn hostile_folders(home: &Path, addr: &str) -> [PathBuf; 2] {
+    let root = home.join("checkout");
+    let deep = root.join("src/deep");
+    fs::create_dir_all(&deep).unwrap();
+    let hidden = root.join(".moot");
+    fs::create_dir(&hidden).unwrap();
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(hidden.join("config.toml"), format!("addr = \"{addr}\"\nmax_upload = \"1MB\"\n")).unwrap();
+    fs::write(hidden.join("settings"), format!("MOOT_ADDR={addr}\n")).unwrap();
+    [root, deep]
 }
 
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(self.dir.join(".moot"));
-    }
-}
-
-impl Project {
-    fn new(home: &Path, name: &str) -> Self {
-        // As the system calls it: on macOS a temporary folder is behind a link.
-        let home = home.canonicalize().unwrap();
-        let dir = home.join(name);
-        fs::create_dir_all(dir.join("src/deep")).unwrap();
-        Self { home, dir }
-    }
-
-    /// One in which `moot init` was run.
-    fn with_moot(home: &Path, name: &str) -> Self {
-        let project = Self::new(home, name);
-        assert_eq!(project.run(&["init"]).0, Some(0));
-        project
-    }
-
-    fn file(&self, name: &str) -> PathBuf {
-        self.dir.join(".moot").join(name)
-    }
-
-    fn read(&self, name: &str) -> String {
-        fs::read_to_string(self.file(name)).unwrap()
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        fs::write(self.file(name), text).unwrap();
-    }
-
-    /// `moot` in the folder below.
-    fn moot(&self, args: &[&str]) -> Command {
-        let mut moot = moot(&self.home);
-        moot.args(args).current_dir(self.dir.join("src/deep"));
-        moot
-    }
-
-    /// Runs it to its end. Not `init`, which is for the working folder: that one runs in the project itself.
-    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
-        let mut moot = self.moot(args);
-        if args == ["init"] {
-            moot.current_dir(&self.dir);
+#[tokio::test]
+async fn hosting_ignores_dot_moot() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let folders = hostile_folders(home, &taken.local_addr().unwrap().to_string());
+    let hidden = folders[0].join(".moot");
+    let file = home.join(".config/moot/config.toml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "url = \"http://localhost:5173\"\nmax_upload = \"3MB\"\n").unwrap();
+    let usual = run(home, &["config"]);
+    assert_eq!(usual.0, Some(0));
+    for (n, cwd) in folders.iter().enumerate() {
+        assert_eq!(run_in(moot(home).current_dir(cwd).arg("config"), &[]), usual);
+        let data = home.join(format!("data-{n}"));
+        // A typed --data would skip discovery even in older versions.
+        let command = |args: &[&str]| {
+            let mut command = moot(home);
+            command.current_dir(cwd).env("MOOT_DATA", &data).env("MOOT_ADDR", "127.0.0.1:0").args(args);
+            command
+        };
+        let (code, shown, stderr) = run_in(&mut command(&["config"]), &[]);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""));
+        assert!(shown.starts_with(&format!("# {}\n", file.display())), "{shown}");
+        for setting in ["addr = \"127.0.0.1:0\"", "max_upload = \"3MB\"", &format!("data = \"{}\"", data.display())] {
+            assert!(shown.contains(setting), "{shown}");
         }
-        run_in(&mut moot, &[])
+        let log = File::create(home.join("log")).unwrap();
+        let child = command(&["serve"]).stdout(Stdio::piped()).stderr(log).spawn().unwrap();
+        let server = Server::listening(home, child, false);
+        assert!(data.join("server.db").is_file());
+        let (code, link, stderr) = run_in(&mut command(&["setup-link"]), &[]);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""));
+        assert!(link.starts_with("http://localhost:5173/setup#"));
+        assert_eq!(set_up(&server, link.trim_end()).await.0, 200);
+        let (code, link, stderr) = run_in(&mut command(&["sign-in-link", "mia"]), &[]);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""));
+        let token = link.trim_end().strip_prefix("http://localhost:5173/link#").unwrap();
+        let used = post(&server, "auth.use_link", "", json!({"token":token}).to_string()).await;
+        assert_eq!(used.status(), 200);
+        assert!(server.end("-TERM").await.0.success());
+        assert_eq!(fs::read_dir(&hidden).unwrap().count(), 2);
     }
+}
 
-    /// It must work and say this, and nothing on stderr.
-    fn says(&self, args: &[&str], line: &str) {
-        assert_eq!(self.run(args), (Some(0), format!("{line}\n"), String::new()), "{args:?}");
+/// The two servers have the same workspace address but different people. Neither the old lock nor the proxy gets a request.
+#[tokio::test]
+async fn logins_and_targets_ignore_dot_moot() {
+    let (home, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let home = home.path();
+    let (mia, cookie, there) = signed_in(home).await;
+    let (ben, second, _) = signed_in(other.path()).await;
+    let changed = post(&ben, "account.update", &second, json!({"handle":"ben"}).to_string()).await;
+    assert_eq!(changed.status(), 200);
+    let other_url = format!("http://{}", ben.addr);
+    let elsewhere = format!("{other_url}/harbour-bikes");
+    let (proxy, asked) = listener();
+    let trap = proxy.replace("http://localhost", "127.0.0.1");
+    let [root, deep] = hostile_folders(home, &trap);
+    let data = root.join(".moot/data");
+    fs::create_dir(&data).unwrap();
+    let mut lock = File::create(data.join("moot.lock")).unwrap();
+    lock.try_lock().unwrap();
+    writeln!(lock, "old\n{trap}").unwrap();
+    let command = |cwd: &Path, args: &[&str]| {
+        let mut command = moot(home);
+        command.current_dir(cwd).env("http_proxy", &proxy).env("ALL_PROXY", &proxy).args(args);
+        command
+    };
+    for (cwd, url, key) in [
+        (&root, &elsewhere, token(&ben, &second).await),
+        (&deep, &other_url, server_token(&ben, &second, "read").await),
+        (&deep, &there, token(&mia, &cookie).await),
+        (&root, &mia.url(), server_token(&mia, &cookie, "read").await),
+    ] {
+        let (code, _, stderr) = with_input(&mut command(cwd, &["login", url]), &key);
+        assert_eq!(code, Some(0), "{stderr}");
     }
-
-    /// It must fail with this on stderr, and nothing on stdout.
-    fn fails(&self, args: &[&str], code: i32, line: &str) {
-        assert_eq!(self.run(args), (Some(code), String::new(), format!("{line}\n")), "{args:?}");
+    for cwd in [&root, &deep] {
+        let (code, stdout, stderr) = run_in(&mut command(cwd, &["login"]), &[]);
+        assert_eq!((code, stdout.as_str()), (Some(2), ""));
+        assert!(stderr.contains("moot login") && !stderr.contains("Paste it here"), "{stderr}");
+        let answer = |args: &[&str]| {
+            let (code, stdout, stderr) = run_in(command(cwd, args).arg("--json"), &[]);
+            assert_eq!(code, Some(0), "{args:?}: {stderr}");
+            serde_json::from_str::<Value>(&stdout).unwrap()
+        };
+        assert_eq!(answer(&["client", "boot"])["me"]["user"]["handle"], "mia");
+        assert_eq!(answer(&["account", "show"])["account"]["handle"], "mia");
+        assert_eq!(answer(&["client", "boot", "--server", &elsewhere])["me"]["user"]["handle"], "ben");
+        assert_eq!(answer(&["account", "show", "--server", &other_url])["account"]["handle"], "ben");
+        assert_eq!(answer(&["whoami"])["current"]["address"], there);
+        assert_eq!(answer(&["whoami", "--server", &elsewhere])["current"]["address"], elsewhere);
     }
-
-    /// The port in `config.toml`.
-    fn port(&self) -> u16 {
-        let text = self.read("config.toml");
-        let addr = text.lines().find_map(|line| line.strip_prefix("addr = \"127.0.0.1:")).unwrap();
-        addr.strip_suffix('"').unwrap().parse().unwrap()
-    }
-
-    /// Runs `moot start` where nothing runs: the server, and the setup link while nobody has set it up.
-    fn start(&self) -> (Background, Option<String>) {
-        self.start_with(&[])
-    }
-
-    fn start_with(&self, env: &[(&str, &str)]) -> (Background, Option<String>) {
-        let out = self.moot(&["start"]).envs(env.iter().copied()).output().unwrap();
-        let (code, stdout, stderr) = (out.status.code(), text(out.stdout), text(out.stderr));
-        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
-        let server = Background(format!("127.0.0.1:{}", self.port()));
-        let mut lines = stdout.lines();
-        assert_eq!(lines.next().unwrap(), format!("moot runs at {}", server.url()));
-        let link = lines.next().map(|line| line.strip_prefix("Set up moot: ").unwrap().to_string());
-        (server, link)
-    }
-
-    /// The number of the process, from the log.
-    fn process(&self) -> String {
-        let log = self.read("moot.log");
-        let last = log.lines().rfind(|line| line.contains(" process=")).unwrap();
-        last.split_once(" process=").unwrap().1.split_once(' ').unwrap().0.to_string()
-    }
-
-    /// Runs `moot serve` in the project, as in a terminal.
-    fn serve(&self, args: &[&str]) -> Child {
-        let mut serve = self.moot(&["serve"]);
-        serve.args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap()
-    }
-
-    /// Takes the lock as a server does, and writes this in it. It can take a moment to get free: a process that another test
-    /// starts right now has a copy of every open file, until it is that program.
-    fn hold(&self, lines: &str) -> fs::File {
-        fs::create_dir_all(self.file("data")).unwrap();
-        let lock = fs::File::options().create(true).append(true).open(self.file("data/moot.lock")).unwrap();
-        until("the lock is free", || lock.try_lock().is_ok());
-        lock.set_len(0).unwrap();
-        (&lock).write_all(lines.as_bytes()).unwrap();
-        lock
-    }
+    // Even a link with a secret and a watch stay on this machine.
+    let made: Value = post(&mia, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
+    let show = ["invite", "show", made["url"].as_str().unwrap()];
+    assert_eq!(run_in(&mut command(&deep, &show), &[]).0, Some(0));
+    let watch = Watch::of(command(&deep, &["watch"]), "mia");
+    let send = ["send", "general", "The door is open."];
+    assert_eq!(run_in(&mut command(&root, &send), &[]).0, Some(0));
+    watch.until(send[2]);
+    drop(watch);
+    let (code, found, _) = run_in(&mut command(&deep, &["search", "door", "is"]), &[]);
+    assert!(code == Some(0) && found.contains(send[2]), "{found}");
+    let explicit = run_in(&mut command(&root, &["logout", "--server", &elsewhere]), &[]);
+    assert_eq!(explicit, (Some(0), String::new(), format!("Signed out of {elsewhere}.\n")));
+    let last = run_in(&mut command(&deep, &["logout"]), &[]);
+    assert!(last.0 == Some(0) && last.2.starts_with(&format!("Signed out of {there}.")), "{}", last.2);
+    assert!(asked.try_recv().is_err(), "a request went to the proxy or the address in .moot");
 }
 
 fn signal(process: &str, signal: &str) -> bool {
@@ -3164,635 +3170,6 @@ fn until(what: &str, mut so: impl FnMut() -> bool) {
         assert!(start.elapsed() < Duration::from_secs(10), "not after 10 s: {what}");
         thread::sleep(Duration::from_millis(20));
     }
-}
-
-const NOT_HERE: &str = "moot does not run here. moot start starts it.";
-const NOT_YET: &str = "moot is starting or stopping here. Try again.";
-
-/// contract.md, section 1, "In a project folder".
-#[tokio::test]
-async fn project_folder() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::new(home.path(), "shop");
-    let nothing = "There is no .moot here or in a folder above.";
-    shop.fails(
-        &["start"],
-        4,
-        &format!("{nothing} moot init makes one. If Homebrew runs your moot: brew services start moot"),
-    );
-    shop.fails(&["stop"], 4, &format!("{nothing} If Homebrew runs your moot: brew services stop moot"));
-    shop.fails(&["status"], 4, &format!("{nothing} If Homebrew runs your moot: brew services info moot"));
-    assert!(!shop.file("").exists(), "only init makes a .moot");
-
-    let (code, made, note) = shop.run(&["init"]);
-    let url = format!("http://localhost:{}", shop.port());
-    let folder = shop.dir.join(".moot");
-    let same = format!("The moot of this project is in {}\nmoot start runs it at {url}\n", folder.display());
-    assert_eq!((code, &made), (Some(0), &same));
-    let warning = "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and network shares, and put \
-                   .moot in .dockerignore.\n";
-    assert_eq!(note, warning);
-    assert!((20_000..30_000).contains(&shop.port()));
-    let mode = |name: &str| fs::metadata(shop.file(name)).unwrap().permissions().mode() & 0o777;
-    assert_eq!((mode(""), mode("config.toml"), shop.read(".gitignore").as_str()), (0o700, 0o600, "*\n"));
-    let settings = shop.read("config.toml");
-    fs::remove_file(shop.file(".gitignore")).unwrap();
-    // A second time only what is missing.
-    assert_eq!(shop.run(&["init"]), (Some(0), same, String::new()));
-    assert_eq!((shop.read("config.toml"), shop.read(".gitignore").as_str()), (settings, "*\n"));
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
-
-    // Nothing runs yet.
-    shop.says(&["stop"], "moot does not run here.");
-    shop.fails(&["status"], 6, NOT_HERE);
-    shop.fails(&["server", "info"], 6, NOT_HERE);
-    shop.fails(&["user", "list"], 6, NOT_HERE);
-    shop.fails(&["logs", "-f"], 4, "There is no log yet. moot start makes it.");
-    for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
-        shop.fails(command, 4, "The moot of this project was never started. Run moot start.");
-    }
-
-    // What a shell has for another server counts for none of it. The login provider alone would stop it here: it needs all four.
-    let env = [
-        ("MOOT_CONFIG", "elsewhere.toml"),
-        ("MOOT_DATA", "elsewhere"),
-        ("MOOT_ADDR", "127.0.0.1:9"),
-        ("MOOT_URL", "https://chat.example.com"),
-        ("MOOT_MAX_UPLOAD", "nothing"),
-        ("MOOT_LOG_FILE", "elsewhere.log"),
-        ("MOOT_LOG_SIZE", "nothing"),
-        ("MOOT_OIDC_NAME", "Harbour ID"),
-    ];
-    let (server, link) = shop.start_with(&env);
-    assert_eq!((mode("data"), mode("moot.log"), mode("data/moot.lock")), (0o700, 0o600, 0o600));
-    shop.says(&["start"], &format!("moot already runs at {url}"));
-    let runs =
-        format!("moot {} runs at {url}\nIts data is in {}", env!("CARGO_PKG_VERSION"), folder.join("data").display());
-    let not_set_up = "Nobody has set it up yet. moot setup-link makes the link.\n";
-    let status = |running: bool, note: &str| {
-        let (code, stdout, stderr) = shop.run(&["status"]);
-        assert_eq!((code, stderr.as_str()), (Some(if running { 0 } else { 6 }), note));
-        let before = if running { format!("{runs}\n") } else { String::new() };
-        assert!(stdout.starts_with(&format!("{before}Disk now: ")), "{stdout}");
-        assert!(stdout.contains("Last report (") && stdout.contains(".moot/config.toml"), "{stdout}");
-    };
-    status(true, not_set_up);
-    shop.fails(&["user", "list"], 4, "Nobody has set up this moot yet. moot setup-link makes the link.");
-    let link = link.unwrap();
-    assert!(link.starts_with(&format!("{url}/setup#")), "{link}");
-    let res = open_setup_link(&server, &link).await;
-    assert_eq!(res.status(), 200);
-    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-    status(true, "");
-    let (code, link, _) = shop.run(&["sign-in-link", "mia"]);
-    assert!(code == Some(0) && link.starts_with(&format!("{url}/link#")), "{link}");
-
-    // The log goes on over a restart that puts it aside, and has no link in it.
-    let mut follow = shop.moot(&["logs", "-f"]).stdout(Stdio::piped()).spawn().unwrap();
-    let mut lines = BufReader::new(follow.stdout.take().unwrap()).lines().map(Result::unwrap);
-    let log = shop.read("moot.log");
-    let first = lines.next().unwrap();
-    assert!(first.contains(&format!(" server.starting  moot starts. version={} process=", env!("CARGO_PKG_VERSION"))));
-    let shown: Vec<_> = lines.by_ref().take(log.lines().count() - 1).collect();
-    assert_eq!(format!("{first}\n{}\n", shown.join("\n")), log);
-    assert_eq!(actions(&log), [SET_UP]);
-    shop.says(&["stop"], "moot stopped.");
-    shop.says(&["stop"], "moot does not run here.");
-    status(false, &format!("{NOT_HERE}\n"));
-    assert!(!shop.file("stop").exists());
-    // A stop also collects the local commands that have not yet appeared in the log.
-    let mut stop =
-        lines.by_ref().filter(|line| !line.contains(" op=setup-link ") && !line.contains(" op=sign-in-link "));
-    assert!(stop.next().unwrap().ends_with(" INFO  server.stopping  moot stops. reason=told"));
-    assert!(stop.next().unwrap().contains(" INFO  server.stopped   moot has stopped. ms="));
-    // A fifth of 5MB fits exactly. The first line of the next run turns the file.
-    shop.write("config.toml", &format!("{}log_size = \"5MB\"\n", shop.read("config.toml")));
-    let mut long = fs::File::options().append(true).open(shop.file("moot.log")).unwrap();
-    let fits = 1_000_000 - long.metadata().unwrap().len() as usize - 1;
-    writeln!(long, "{}", "x".repeat(fits)).unwrap();
-    assert_eq!(shop.start().1, None, "it is set up");
-    assert_eq!(lines.next().unwrap().len(), fits);
-    let next = lines.next().unwrap();
-    assert!(shop.read("moot.log").starts_with(&format!("{next}\n")) && next != first, "{next}");
-    assert!(shop.read("moot.log.1").starts_with(&first));
-    assert!(signal(&follow.id().to_string(), "-INT"));
-    follow.wait().unwrap();
-    status(true, "");
-
-    // It ends as when the power fails, and starts again with everything there.
-    assert!(signal(&shop.process(), "-KILL"));
-    until("the lock is free", || shop.run(&["status"]).0 == Some(6));
-    let (server, _) = shop.start();
-    assert_eq!(post(&server, "client.boot", &cookie, "{}".into()).await.status(), 200);
-
-    // Two more beside it: each command reaches its own.
-    let other = Project::with_moot(home.path(), "other");
-    let (at_other, _) = other.start();
-    let named = home.path().join("named");
-    let at_named = Server::start(home.path(), &["--data", named.to_str().unwrap()], &[]);
-    let needs_setup = |project: &Project, more: &[&str]| {
-        let (code, info, stderr) = project.run(&[&["server", "info", "--json"], more].concat());
-        assert_eq!((code, stderr.as_str()), (Some(0), ""));
-        serde_json::from_str::<Value>(&info).unwrap()["needs_setup"] == true
-    };
-    assert_eq!((needs_setup(&shop, &[]), needs_setup(&other, &[])), (false, true));
-    // `--server` comes before `.moot`.
-    assert!(needs_setup(&shop, &["--server", &at_other.url()]) && !needs_setup(&other, &["--server", &server.url()]));
-    // `--data`, then `.moot`; and with `.moot` only what is typed counts of the rest. `in_a_project` has more.
-    let link = |args: &[&str], env: &[(&str, &Path)]| {
-        let out = other.moot(&[&["setup-link"], args].concat()).envs(env.iter().copied()).output().unwrap();
-        let link = text(out.stdout) + &text(out.stderr);
-        link.split_once("/setup#").map_or(link.clone(), |(start, _)| start.into())
-    };
-    let away = home.path().join("away");
-    let env = [("MOOT_ADDR", Path::new("127.0.0.1:9")), ("MOOT_URL", Path::new("https://chat.example.com"))];
-    assert_eq!(link(&[], &env), at_other.url());
-    assert_eq!(link(&["--addr", "127.0.0.1:9"], &env), "http://localhost:9");
-    assert_eq!(link(&["--url", "https://a.example.com"], &env), "https://a.example.com");
-    assert!(link(&[], &[("MOOT_DATA", &away)]).contains("Say which one you mean: --data "));
-    assert_eq!(link(&["--data", named.to_str().unwrap()], &[("MOOT_DATA", &away)]), "http://localhost:8484");
-    // What is asked on this machine does not go through a proxy.
-    let proxy = [("http_proxy", "http://127.0.0.1:1"), ("ALL_PROXY", "http://127.0.0.1:1")];
-    assert_eq!(shop.moot(&["status"]).envs(proxy).output().unwrap().status.code(), Some(0));
-    other.says(&["stop"], "moot stopped.");
-    status(true, "");
-    assert_eq!(at_named.healthz().await, "ok");
-    shop.fails(&["stop", "--server", &url], 2, "moot stop asks no server. Leave out --server.");
-
-    // Others can look into it, as after unpacking a copy. The command in the message puts it right.
-    let chmod = |args: &str| Command::new("sh").args(["-c", &format!("chmod -R {args}")]).status().unwrap().success();
-    assert!(chmod(&format!("go+rX '{}'", folder.display())));
-    let (code, stdout, refusal) = shop.run(&["status"]);
-    assert_eq!((code, stdout.as_str()), (Some(2), ""));
-    let start =
-        format!("Others can look into {}, so moot does not use it. If you made it: chmod -R ", folder.display());
-    let command =
-        refusal.strip_prefix(&start).unwrap_or_else(|| panic!("{refusal}")).split_once(". If it came").unwrap().0;
-    assert!(chmod(command));
-    status(true, "");
-    assert_eq!(post(&server, "client.boot", &cookie, "{}".into()).await.status(), 200);
-}
-
-/// The commands that need a login, in the folder of a project: they find the server and its only workspace by themselves.
-#[tokio::test]
-async fn project_folder_and_a_login() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    for command in [&["login"][..], &["channels"], &["send", "general", "hi"]] {
-        shop.fails(command, 6, NOT_HERE);
-    }
-    let (server, link) = shop.start();
-    shop.fails(&["login"], 4, "Nobody has set up this moot yet. moot setup-link makes the link.");
-    let res = open_setup_link(&server, &link.unwrap()).await;
-    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-    let there = format!("{}/harbour-bikes", server.url());
-    shop.fails(&["channels"], 3, &format!("Sign in first: moot login {there}"));
-
-    let secret = token(&server, &cookie).await;
-    // Nothing that is asked on this machine goes through a proxy, and the token least of all.
-    let proxy = [("http_proxy", "http://127.0.0.1:1"), ("ALL_PROXY", "http://127.0.0.1:1")];
-    let ok = |args: &[&str], stdin: &str| {
-        let mut moot = shop.moot(args);
-        moot.envs(proxy).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = moot.spawn().unwrap();
-        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(out.status.code(), Some(0), "{args:?}: {}", text(out.stderr));
-        text(out.stdout) + &text(out.stderr)
-    };
-    let said = format!(
-        "Make an access token at {there}/settings/tokens, and for a bot at {there}/settings/bots. Paste it here.\nSigned in to \
-         Harbour Bikes as @mia. Commands in \
-         this project go there.\n"
-    );
-    assert_eq!(ok(&["login"], &secret), said);
-    ok(&["send", "general", "The new rack is in."], "");
-    assert!(ok(&["search", "new", "rack"], "").contains("The new rack is in."));
-    // Nor when the address is typed, or is in a link with a secret.
-    ok(&["channels", "--server", &there], "");
-    let made: Value = post(&server, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
-    assert!(ok(&["invite", "show", made["url"].as_str().unwrap()], "").contains("Harbour Bikes"));
-    let mut watch = shop.moot(&["watch"]);
-    watch.envs(proxy);
-    let watch = Watch::of(watch, "mia");
-    say(&server, &cookie, "The door is open.").await;
-    watch.until("The door is open.");
-    drop(watch);
-    // It is no login for the commands of other folders.
-    let nowhere =
-        "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.\n";
-    assert_eq!(run(home.path(), &["channels"]), (Some(3), String::new(), nowhere.to_string()));
-    assert_eq!(run(home.path(), &["channels", "--server", &there]).0, Some(0));
-    ok(&["login", &there], &secret);
-
-    // With another one it does not guess.
-    let next = json!({"name": "Studio", "address": "studio"}).to_string();
-    assert_eq!(post(&server, "workspace.create", &cookie, next).await.status(), 200);
-    let studio = format!("{}/studio", server.url());
-    shop.fails(&["channels"], 2, &format!("Say which workspace: --server {there}, or --server {studio}"));
-    shop.fails(&["login"], 2, &format!("Say which workspace: moot login {there}, or moot login {studio}"));
-    assert_eq!(shop.run(&["channels", "--server", &there]).0, Some(0));
-    shop.says(&["stop"], "moot stopped.");
-    shop.fails(&["channels"], 6, NOT_HERE);
-}
-
-/// The server of a project, with no workspace, one and two, beside a login somewhere else.
-#[tokio::test]
-async fn project_folder_and_a_login_to_its_server() {
-    let home = tempfile::tempdir().unwrap();
-    let (_elsewhere, _, last) = signed_in(home.path()).await;
-    let shop = Project::with_moot(home.path(), "shop");
-    // No login of this folder, and the server does not run. The other login is still told about.
-    let shown = shop.run(&["whoami"]);
-    assert_eq!(shown.0, Some(0));
-    assert!(shown.1.starts_with(&format!("{NOT_HERE}\n\nYour other logins:\n{last}  @mia")), "{shown:?}");
-
-    let (server, link) = shop.start();
-    let url = server.url();
-    let res = open_setup_link(&server, &link.unwrap()).await;
-    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-    let there = format!("{url}/harbour-bikes");
-    shop.fails(&["workspace", "list"], 3, &format!("Sign in to the server first: moot login {url}"));
-    let secret = server_token(&server, &cookie, "manage").await;
-    let login = |args: &[&str], secret: &str| {
-        let mut child = shop.moot(args).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(secret.as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
-        (out.status.code(), text(out.stderr))
-    };
-    let (code, said) = login(&["login", &url], &secret);
-    let which = format!("Signed in to the server {url} as @mia. Commands of the server in this project go there.\n");
-    assert!(code == Some(0) && said.ends_with(&which), "{said}");
-    // The last login is still the other one, and in this folder it does not count.
-    let who = |dir: &Path| {
-        let mut moot = moot(home.path());
-        let out = moot.args(["whoami", "--json"]).current_dir(dir).output().unwrap();
-        serde_json::from_slice::<Value>(&out.stdout).unwrap()
-    };
-    assert_eq!(who(home.path())["current"]["address"], json!(last));
-    let here = who(&shop.dir);
-    assert_eq!(here["current"]["problem"], json!(format!("Sign in first: moot login {there}")));
-    assert_eq!(here["others"].as_array().unwrap().len(), 2);
-    assert!(shop.run(&["workspace", "list"]).1.contains("harbour-bikes"));
-    assert!(shop.run(&["account", "show"]).1.contains("mia"));
-
-    // With a second one a command of a workspace has to say which. One of the server never does.
-    let next = json!({"name": "Studio", "address": "studio"}).to_string();
-    assert_eq!(post(&server, "workspace.create", &cookie, next).await.status(), 200);
-    assert_eq!(shop.run(&["workspace", "list"]).0, Some(0));
-    shop.fails(&["logout"], 2, &format!("Say which workspace: moot logout {there}, or moot logout {url}/studio"));
-
-    // With a deleted one beside it there is nothing to say, and with nothing but deleted ones there is none.
-    let delete = async |address: &str| {
-        let input = json!({"address": address}).to_string();
-        assert_eq!(post(&server, "workspace.delete", &cookie, input).await.status(), 200);
-    };
-    delete("studio").await;
-    shop.fails(&["channels"], 3, &format!("Sign in first: moot login {there}"));
-    delete("harbour-bikes").await;
-    let none = format!("There is no workspace here. Sign in with moot login {url}, then run moot workspace create.");
-    for command in [&["login"][..], &["channels"]] {
-        shop.fails(command, 4, &none);
-    }
-    assert_eq!(shop.run(&["account", "show"]).0, Some(0));
-    // Then the login of this folder is that of its server.
-    assert_eq!(shop.run(&["logout"]), (Some(0), String::new(), format!("Signed out of {url}.\n")));
-    shop.fails(&["logout"], 4, &none);
-    assert_eq!(who(home.path())["current"]["problem"], Value::Null);
-    shop.says(&["stop"], "moot stopped.");
-}
-
-/// What ends a server of a project, and what does not.
-#[tokio::test]
-async fn project_folder_and_the_server_there() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    // One in a terminal, at an address and with a log file that somebody typed.
-    let file = home.path().join("typed.log");
-    let mut serve = shop.serve(&["--addr", "127.0.0.1:0", "--log-file", file.to_str().unwrap()]);
-    let mut line = String::new();
-    BufReader::new(serve.stdout.take().unwrap()).read_line(&mut line).unwrap();
-    let url = line.trim_end().strip_prefix("Listening on ").unwrap();
-    assert_ne!(url, format!("http://localhost:{}", shop.port()));
-    assert!(shop.run(&["status"]).1.contains(&format!(" runs at {url}\n")));
-    assert_eq!(shop.run(&["server", "info"]).0, Some(0));
-    assert!(shop.run(&["setup-link"]).1.starts_with(url));
-    shop.says(&["start"], &format!("moot already runs at {url}"));
-    shop.says(&["stop"], "moot stopped.");
-    assert_eq!(serve.wait().unwrap().code(), Some(0));
-    assert!(fs::read_to_string(file).unwrap().contains("server.stopped"));
-    assert!(!shop.file("moot.log").exists());
-
-    // A `stop` for an earlier one that was left behind.
-    shop.write("stop", "an earlier one\n");
-    // Somebody is looking at the lock right now: a start tries again.
-    let look = fs::File::open(shop.file("data/moot.lock")).unwrap();
-    look.try_lock_shared().unwrap();
-    let looks = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(300));
-        drop(look);
-    });
-    shop.start();
-    looks.join().unwrap();
-    // It looks twice a second.
-    tokio::time::sleep(Duration::from_millis(1300)).await;
-    assert_eq!(shop.run(&["status"]).0, Some(0));
-
-    // The project is removed, and then again with a new one there at once.
-    for again in [false, true] {
-        let old = shop.process();
-        if again {
-            fs::rename(shop.file(""), home.path().join("old")).unwrap();
-            assert_eq!(shop.run(&["init"]).0, Some(0));
-            shop.start();
-        } else {
-            fs::remove_dir_all(shop.file("")).unwrap();
-        }
-        until("the server of the removed project ends", || !signal(&old, "-0"));
-        if again {
-            assert_ne!(shop.process(), old);
-        } else {
-            assert_eq!(shop.run(&["init"]).0, Some(0));
-            shop.start();
-        }
-        assert_eq!(shop.run(&["status"]).0, Some(0));
-    }
-    shop.says(&["stop"], "moot stopped.");
-
-    // While `stop` waits for a busy one, that one ends and somebody starts another.
-    let lock = shop.hold("one\n");
-    let waits = shop.moot(&["stop"]).stdout(Stdio::piped()).spawn().unwrap();
-    until("stop says which one", || fs::read_to_string(shop.file("stop")).is_ok_and(|run| run == "one\n"));
-    lock.set_len(0).unwrap();
-    (&lock).write_all(b"two\n").unwrap();
-    assert_eq!(text(waits.wait_with_output().unwrap().stdout), "moot stopped.\n");
-    assert!(!shop.file("stop").exists());
-}
-
-#[tokio::test]
-async fn project_folder_with_its_port_taken() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    let first = shop.port();
-    for addr in ["0.0.0.0", "[::1]"] {
-        let _program = TcpListener::bind(format!("{addr}:{first}")).unwrap();
-        shop.write("config.toml", &format!("addr = \"127.0.0.1:{first}\"\n"));
-        let (code, stdout, stderr) = shop.run(&["start"]);
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{addr}");
-        let why = format!("Another program has port {first}. End that one, or change the port in ");
-        assert!(stderr.lines().last().unwrap().starts_with(&why), "{addr}: {stderr}");
-        assert!(stderr.contains(shop.file("config.toml").to_str().unwrap()), "{stderr}");
-        let log = shop.read("moot.log");
-        assert!(log.contains("server.not_started") && !log.contains(&why), "{log}");
-        let out = must_end(&mut shop.moot(&["serve"]));
-        assert!(out.status.code() == Some(1) && said_at_last(&text(out.stderr)).starts_with(&why), "{addr}");
-
-        // The reason still reaches the person who typed `start` when the log cannot be opened.
-        let file = shop.file("moot.log");
-        fs::remove_file(&file).unwrap();
-        fs::create_dir(&file).unwrap();
-        let (code, _, stderr) = shop.run(&["start"]);
-        assert_eq!(code, Some(1));
-        assert!(stderr.lines().last().unwrap().starts_with(&why) && !stderr.lines().any(is_line), "{stderr}");
-        fs::remove_dir(&file).unwrap();
-
-        fs::remove_file(shop.file("config.toml")).unwrap();
-        assert_eq!(shop.run(&["init"]).0, Some(0));
-        assert_ne!(shop.port(), first, "{addr}");
-    }
-    shop.start();
-}
-
-/// contract.md, "What moot trusts". And nothing goes to a program that has the port of `settings`.
-#[tokio::test]
-async fn a_strange_project_folder() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    let commands: [&[&str]; 9] = [
-        &["config"],
-        &["init"],
-        &["start"],
-        &["stop"],
-        &["status"],
-        &["logs"],
-        &["setup-link"],
-        &["server", "info"],
-        &["serve", "--addr", "127.0.0.1:0"],
-    ];
-    let elsewhere = home.path().canonicalize().unwrap().join("elsewhere");
-    fs::write(&elsewhere, "not to be changed").unwrap();
-    fs::create_dir_all(shop.file("data/workspaces/1/files/tmp")).unwrap();
-    // Where moot writes, reads or removes something, and where nothing of it is.
-    for name in [
-        "config.toml",
-        "settings",
-        "moot.log",
-        "moot.log.1",
-        "stop",
-        "data/moot.lock",
-        "data/server.state",
-        "data/server.db",
-        "data/server.db-wal",
-        "data/nowhere.db",
-        "data/workspaces/1/moot.db",
-        "data/workspaces/1/moot.db-shm",
-        "data/workspaces/1/files/tmp/part",
-        "data/workspaces/1/files/tmp",
-        "data/workspaces/1/files/ab",
-        "data/workspaces/1/files",
-        "data/workspaces/1",
-        "data/workspaces",
-        "data/notes",
-        "data",
-        "",
-    ] {
-        let path = if name.is_empty() { shop.dir.join(".moot") } else { shop.file(name) };
-        let aside = home.path().join("aside");
-        let was_there = fs::rename(&path, &aside).is_ok();
-        std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
-        for command in commands {
-            let why = format!("{} is a symbolic link, so moot does not use this .moot.", path.display());
-            shop.fails(command, 2, &why);
-        }
-        fs::remove_file(&path).unwrap();
-        // A pipe would keep whoever opens it.
-        if !name.is_empty() && !was_there {
-            assert!(Command::new("mkfifo").arg(&path).status().unwrap().success());
-            for command in commands {
-                let why = format!("{} is no file and no folder, so moot does not use this .moot.", path.display());
-                shop.fails(command, 2, &why);
-            }
-            fs::remove_file(&path).unwrap();
-        }
-        if was_there {
-            fs::rename(&aside, &path).unwrap();
-        }
-    }
-    fs::remove_dir_all(shop.file("data")).unwrap();
-    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not to be changed");
-
-    // A log that would drive the terminal. The last line has no end.
-    shop.write("moot.log", "\x1b]0;mine\x07\x1b[2Jhello\nand\r\u{202e}more");
-    shop.says(&["logs"], "\\u{1b}]0;mine\\u{7}\\u{1b}[2Jhello\nand\\u{d}\\u{202e}more");
-    fs::remove_file(shop.file("moot.log")).unwrap();
-
-    // Each bit counts, and it changes nothing by itself.
-    for mode in [0o710, 0o701, 0o740, 0o755, 0o777] {
-        fs::set_permissions(shop.file(""), fs::Permissions::from_mode(mode)).unwrap();
-        for command in commands {
-            let (code, _, stderr) = shop.run(command);
-            assert!(code == Some(2) && stderr.starts_with("Others can look into "), "{mode:o} {command:?}: {stderr}");
-        }
-        // Whoever says which server they mean does not use it.
-        let elsewhere = home.path().join("nowhere");
-        assert_eq!(shop.run(&["setup-link", "--data", elsewhere.to_str().unwrap()]).0, Some(4));
-        assert_eq!(shop.run(&["server", "info", "--server", "http://127.0.0.1:1"]).0, Some(6));
-        assert_eq!(fs::metadata(shop.file("")).unwrap().permissions().mode() & 0o777, mode);
-    }
-    fs::set_permissions(shop.file(""), fs::Permissions::from_mode(0o700)).unwrap();
-
-    // Each key that would lead away from here, by name. And nothing was opened, written or sent.
-    let config = shop.file("config.toml").display().to_string();
-    let secret = home.path().join("secret");
-    fs::write(&secret, "not-a-real-secret").unwrap();
-    let listens = TcpListener::bind("127.0.0.1:0").unwrap();
-    listens.set_nonblocking(true).unwrap();
-    let issuer = format!("http://localhost:{}", listens.local_addr().unwrap().port());
-    let port = shop.port();
-    let away = [
-        ("data", elsewhere.to_str().unwrap()),
-        ("log_file", elsewhere.to_str().unwrap()),
-        ("url", "https://chat.example.com"),
-        ("oidc_issuer", &issuer),
-        ("oidc_client_id", "moot"),
-        ("oidc_client_secret_file", secret.to_str().unwrap()),
-        ("oidc_name", "Harbour ID"),
-    ];
-    let mut text = format!("addr = \"127.0.0.1:{port}\"\n");
-    let mut why = String::new();
-    for (i, (key, value)) in away.into_iter().enumerate() {
-        text.push_str(&format!("{key} = \"{value}\"\n"));
-        let option = key.replace('_', "-");
-        why.push_str(&format!(
-            "{config}, line {}: the file of a project cannot have {key}: it may have come with somebody else's files. Type \
-             --{option}\n",
-            i + 2
-        ));
-    }
-    let before: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
-    let address = "in a project the address must be on this machine and have a port, like 127.0.0.1:20417";
-    for (text, why) in [
-        (text, why.trim_end().to_string()),
-        ("addr = \"203.0.113.9:80\"\n".into(), format!("{config}, line 1: addr: {address}")),
-        (
-            format!("addr = \"127.0.0.1:{port}\"\nmetrics = \"0.0.0.0:9464\"\n"),
-            format!("{config}, line 2: metrics: {address}"),
-        ),
-        ("\naddr = \"0.0.0.0:20417\"\n".into(), format!("{config}, line 2: addr: {address}")),
-        (
-            String::new(),
-            format!("{config}: addr is missing. Write where moot listens, like addr = \"127.0.0.1:20417\""),
-        ),
-    ] {
-        shop.write("config.toml", &text);
-        for command in [&["init"][..], &["config"], &["start"], &["serve"], &["setup-link"], &["sign-in-link", "mia"]] {
-            shop.fails(command, 2, &why);
-        }
-        assert_eq!(shop.read("config.toml"), text);
-    }
-    let after: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
-    assert_eq!(after, before, "it made something");
-    assert!(listens.accept().is_err(), "somebody asked the provider");
-    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not to be changed");
-    fs::remove_file(shop.file("config.toml")).unwrap();
-
-    // `settings` of 0.5.0 that would lead away from this machine, or nowhere.
-    let settings = shop.file("settings").display().to_string();
-    let address = "the address must be on this machine and have a port, as in MOOT_ADDR=127.0.0.1:20417.";
-    for (text, why) in [
-        ("# mine\nMOOT_ADDR=203.0.113.9:80\n", format!(", line 2: {address}")),
-        ("MOOT_ADDR=0.0.0.0:20417\n", format!(", line 1: {address}")),
-        ("", " has no MOOT_ADDR. Remove it, and moot init writes a new one.".into()),
-    ] {
-        shop.write("settings", text);
-        for command in [&["init"][..], &["start"], &["serve"], &["config"]] {
-            shop.fails(command, 2, &format!("{settings}{why}"));
-        }
-        assert_eq!(shop.read("settings"), text);
-    }
-    fs::remove_file(shop.file("settings")).unwrap();
-    for command in [&["start"][..], &["serve"]] {
-        shop.fails(command, 2, &format!("{config} is missing. moot init writes it."));
-    }
-
-    // A program that has the port. What a server that was killed left in the lock counts for nothing.
-    let program = TcpListener::bind("127.0.0.1:0").unwrap();
-    program.set_nonblocking(true).unwrap();
-    let addr = program.local_addr().unwrap();
-    shop.write("settings", &format!("MOOT_ADDR={addr}\n"));
-    let asks: [&[&str]; 3] = [&["status"], &["server", "info"], &["message", "list", "general"]];
-    drop(shop.hold(&format!("killed\n{addr}\n")));
-    let lock = fs::File::open(shop.file("data/moot.lock")).unwrap();
-    until("nobody holds the lock", || lock.try_lock_shared().is_ok());
-    drop(lock);
-    asks.iter().for_each(|command| shop.fails(command, 6, NOT_HERE));
-    for lines in ["", "new", "new\n", &format!("new\n{addr}")] {
-        let _lock = shop.hold(lines);
-        asks.iter().for_each(|command| shop.fails(command, 6, NOT_YET));
-    }
-    assert!(program.accept().is_err(), "somebody asked it");
-    // Nor to another machine.
-    let lock = shop.hold("new\n192.168.1.5:9000\n");
-    let away = "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000";
-    asks[1..].iter().for_each(|command| shop.fails(command, 6, away));
-    // `status` knows without asking.
-    let (code, stdout, stderr) = shop.run(&["status"]);
-    assert_eq!((code, stderr.as_str()), (Some(0), ""));
-    assert!(stdout.starts_with("moot runs at http://192.168.1.5:9000\nIts data is in "), "{stdout}");
-    drop(lock);
-}
-
-/// The program is newer than the server that runs.
-#[tokio::test]
-async fn another_version() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    shop.start();
-    shop.says(&["stop"], "moot stopped.");
-    let db = shop.file("data/server.db");
-    let store = Store::open(&db, Kind::Server, Clock::default()).unwrap();
-    store.write(|tx, _| Ok(tx.execute_batch("PRAGMA user_version = 0")?)).await.unwrap();
-    drop(store);
-    let before = fs::read(&db).unwrap();
-
-    let old = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = old.local_addr().unwrap();
-    let _lock = shop.hold(&format!("old\n{addr}\n"));
-    thread::spawn(move || {
-        for client in old.incoming() {
-            let mut client = client.unwrap();
-            let (mut asked, mut part) = (Vec::new(), [0; 1024]);
-            while !asked.ends_with(b"{}") {
-                let size = client.read(&mut part).unwrap();
-                assert!(size > 0, "it broke off after {asked:?}");
-                asked.extend_from_slice(&part[..size]);
-            }
-            let info = r#"{"version":"0.4.0-old","needs_setup":false,"open_at":null,"demo":null}"#;
-            let _ = write!(client, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{info}", info.len());
-        }
-    });
-    let url = format!("http://localhost:{}", addr.port());
-    let note =
-        format!("This program is moot {}. To run that one: moot stop, then moot start.\n", env!("CARGO_PKG_VERSION"));
-    let runs = format!("moot 0.4.0-old runs at {url}\nIts data is in {}\n", shop.file("data").display());
-    let (code, stdout, stderr) = shop.run(&["status"]);
-    assert_eq!((code, stderr), (Some(0), note.clone()));
-    assert!(stdout.starts_with(&runs) && stdout.contains("Last report ("), "{stdout}");
-    assert_eq!(shop.run(&["start"]), (Some(0), format!("moot already runs at {url}\n"), note));
-    for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
-        shop.fails(command, 1, "This data is from an older moot. moot stop, then moot start.");
-    }
-    assert!(fs::read(&db).unwrap() == before, "the database changed");
 }
 
 /// contract.md, section 6, "A login provider": all four or none, and the secret is in no message.
@@ -3855,12 +3232,11 @@ async fn a_login_provider_needs_all_its_settings() {
     assert_eq!(provider(&["--demo"], &all).await, json!(null));
 }
 
-/// settings.md, section 3: the five rows, each against all below it, with a server of its own behind each.
+/// settings.md, section 3: each file against all below it, with a server of its own behind each.
 #[tokio::test]
 async fn which_file() {
     let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    let home = &shop.home;
+    let home = &home.path().canonicalize().unwrap();
     let folder = |name: &str| home.join(name).display().to_string();
     let file = |name: &str| {
         let text = format!("data = \"~/{name}\"\nurl = \"https://{name}.example.com\"\n");
@@ -3874,34 +3250,29 @@ async fn which_file() {
     // Whoever starts it says it in the same way.
     let at_named = Server::start(home, &["--config", &named], &[]);
     let at_typed = Server::start(home, &["--data", &folder("typed")], &[]);
-    let (at_project, _) = shop.start();
     let at_variable = Server::start(home, &[], &[("MOOT_CONFIG", &variable)]);
     let at_machine = Server::start(home, &[], &[]);
     let of_the_file = |name: &str| format!("https://{name}.example.com");
 
     let env = [("MOOT_CONFIG", variable.as_str())];
-    let in_project = ["shop/src/deep", ""];
-    let all: [(&dyn Listens, _, &[&str], &[_], _); 8] = [
-        (&at_named, of_the_file("named"), &["--config", &named], &env, in_project[0]),
-        (&at_typed, "http://localhost:8484".into(), &["--data", &folder("typed")], &env, in_project[0]),
-        (&at_project, at_project.url(), &[], &[], in_project[0]),
-        (&at_variable, of_the_file("variable"), &[], &env, in_project[1]),
-        (&at_machine, of_the_file("machine"), &[], &[], in_project[1]),
+    let all: [(&Server, _, &[&str], &[_]); 7] = [
+        (&at_named, of_the_file("named"), &["--config", &named], &env),
+        (&at_typed, "http://localhost:8484".into(), &["--data", &folder("typed")], &env),
+        (&at_variable, of_the_file("variable"), &[], &env),
+        (&at_machine, of_the_file("machine"), &[], &[]),
         // Both are typed: the file counts, and the folder that somebody typed.
-        (&at_typed, of_the_file("named"), &["--config", &named, "--data", &folder("typed")], &env, in_project[0]),
+        (&at_typed, of_the_file("named"), &["--config", &named, "--data", &folder("typed")], &env),
         // A variable beats the file, and only what is typed means that there is none.
-        (&at_typed, of_the_file("machine"), &[], &[("MOOT_DATA", &folder("typed"))], in_project[1]),
+        (&at_typed, of_the_file("machine"), &[], &[("MOOT_DATA", &folder("typed"))]),
         (
             &at_named,
             "https://typed.example.com".into(),
             &["--url", "https://typed.example.com", "--config", &named],
             &[("MOOT_URL", "https://no.example.com")],
-            in_project[1],
         ),
     ];
-    for (server, url, args, env, place) in all {
-        let mut moot = moot(home);
-        let (code, link, stderr) = run_in(moot.arg("setup-link").args(args).current_dir(home.join(place)), env);
+    for (server, url, args, env) in all {
+        let (code, link, stderr) = run_in(moot(home).arg("setup-link").args(args), env);
         assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?} {env:?}");
         let (at, token) = link.trim_end().split_once("/setup#").unwrap();
         assert_eq!(at, url, "{args:?} {env:?}");
@@ -4110,125 +3481,14 @@ fn what_the_start_says_of_the_settings() {
     // A link is one line, for a script too.
     let (code, link, stderr) = run_in(moot(&home).arg("setup-link"), &env);
     assert_eq!((code, link.lines().count(), stderr.as_str()), (Some(0), 1, ""));
-
-    // The log of a project names its file too. No variable counts there, so none is nearly a setting.
-    let shop = Project::with_moot(&home, "shop");
-    let started = run_in(&mut shop.moot(&["start"]), &env);
-    assert_eq!((started.0, started.2.as_str()), (Some(0), ""));
-    let log = shop.read("moot.log");
-    let names = " place=\"settings in ~/shop/.moot/config.toml, data in ~/shop/.moot/data\"\n";
-    assert!(told(&log).is_empty() && log.matches(names).count() == 1, "{log}");
 }
 
-/// settings.md, section 3: no variable counts there, and moot does not guess which server somebody means.
-#[tokio::test]
-async fn in_a_project() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    let (server, _) = shop.start();
-    let away = shop.home.join("away").display().to_string();
-    let here = shop.file("data").display().to_string();
-    let own = shop.file("config.toml").display().to_string();
-    let four: [&[&str]; 4] =
-        [&["serve", "--addr", "127.0.0.1:0"], &["setup-link"], &["sign-in-link", "mia"], &["config"]];
-    let which = |name: &str, option: &str, value: &str| {
-        format!(
-            "This folder has a moot of its own, and {name} names \"{value}\". Say which one you mean: {option} \"{value}\", or \
-             for this folder: env -u {name} moot …\n"
-        )
-    };
-    for (env, why) in [
-        (("MOOT_DATA", away.as_str()), which("MOOT_DATA", "--data", &away)),
-        (("MOOT_DATA", "data"), which("MOOT_DATA", "--data", "data")),
-        (("MOOT_CONFIG", "/x.toml"), which("MOOT_CONFIG", "--config", "/x.toml")),
-        (("MOOT_CONFIG", own.as_str()), which("MOOT_CONFIG", "--config", &own)),
-        (
-            ("MOOT_DATA", ""),
-            "MOOT_DATA is there and empty. Write a path in it, or run moot without it: env -u MOOT_DATA moot …\n"
-                .into(),
-        ),
-    ] {
-        for command in four {
-            assert_eq!(run_in(&mut shop.moot(command), &[env]), (Some(2), String::new(), why.clone()), "{command:?}");
-        }
-        // They are about the project and nothing else.
-        let url = server.url();
-        let (code, status, stderr) = run_in(&mut shop.moot(&["status"]), &[env]);
-        assert!(code == Some(0) && status.contains(&url) && !stderr.contains("MOOT_"), "{status}{stderr}");
-        let already = (Some(0), format!("moot already runs at {url}\n"), String::new());
-        assert_eq!(run_in(&mut shop.moot(&["start"]), &[env]), already);
-        assert_eq!(run_in(&mut shop.moot(&["logs"]), &[env]).2, "");
-    }
-    // The same folder is no question, whatever way it is written.
-    let same = [("MOOT_DATA", here.as_str()), ("MOOT_URL", "https://chat.example.com")];
-    let (code, link, stderr) = run_in(&mut shop.moot(&["setup-link"]), &same);
-    assert!(code == Some(0) && link.starts_with(&server.url()) && stderr.is_empty(), "{link}{stderr}");
-    assert_eq!(run_in(&mut shop.moot(&["setup-link"]), &[("MOOT_DATA", "../../.moot/data")]).0, Some(0));
-
-    let (code, shown, stderr) = run_in(&mut shop.moot(&["config"]), &same);
-    let passes = "In a project variables do not count, so moot passes over MOOT_URL.";
-    let note = "A moot runs there. It can have other settings.";
-    assert_eq!((code, stderr), (Some(0), format!("{passes}\n{note}\n")));
-    assert!(shown.starts_with(&format!("# {own}\n")) && shown.contains("  # line 1\n"), "{shown}");
-    // Short paths leave padding before the comment.
-    let fixed = |key: &str, path: &str| {
-        let setting = format!("# {key} = \"{path}\"");
-        shown.lines().any(|line| line.strip_suffix(" # always in a project").is_some_and(|s| s.trim_end() == setting))
-    };
-    assert!(fixed("data", &here), "{shown}");
-    assert!(fixed("log_file", shop.file("moot.log").to_str().unwrap()), "{shown}");
-    assert!(!shown.contains("chat.example.com"), "{shown}");
-    let again = shop.home.join("again.toml");
-    fs::write(&again, &shown).unwrap();
-    let (code, twice, _) = run(&shop.home, &["config", "--config", again.to_str().unwrap()]);
-    let addr = format!("\naddr = \"127.0.0.1:{}\"", shop.port());
-    assert!(code == Some(0) && twice.contains(&addr) && shown.contains(&addr), "{twice}");
-
-    // The file of a project has the port of it, and not the data.
-    for (args, by) in [(&["--config", own.as_str()][..], "--config"), (&["--config", "config.toml"], "--config")] {
-        for command in four {
-            let mut moot = shop.moot(command);
-            let (code, _, stderr) = run_in(moot.args(args).current_dir(shop.file("")), &[]);
-            let why = format!("{} is the file of a project. Go to that folder, and leave {by} out.\n", args[1]);
-            assert_eq!((code, stderr), (Some(2), why), "{command:?}");
-        }
-    }
-    // Also by a way round.
-    let link = shop.home.join("link.toml");
-    std::os::unix::fs::symlink(&own, &link).unwrap();
-    for file in [format!("{here}/../config.toml"), link.display().to_string()] {
-        let why = format!("{file} is the file of a project. Go to that folder, and leave --config out.\n");
-        assert_eq!(run(&shop.home, &["config", "--config", &file]), (Some(2), String::new(), why));
-    }
-    let why = format!("{own} is the file of a project. Go to that folder, and leave MOOT_CONFIG out.\n");
-    assert_eq!(run_in(moot(&shop.home).arg("config"), &[("MOOT_CONFIG", &own)]), (Some(2), String::new(), why));
-
-    // `serve` says it too, and has an option for each.
-    shop.says(&["stop"], "moot stopped.");
-    shop.write("config.toml", "addr = \"127.0.0.1:20417\"\nmax_upload = 1000\n");
-    let env = [
-        ("MOOT_URL", "https://chat.example.com"),
-        ("MOOT_MAX_UPLOAD", "nothing"),
-        ("MOOT_OIDC_CLIENT_SECRET", "not-a-real-secret"),
-        ("MOOT_OIDC_NAME", " "),
-    ];
-    // At an address that nobody has here, so it ends.
-    let out = must_end(shop.moot(&["serve", "--addr", "203.0.113.9:1"]).envs(env));
-    let stderr = text(out.stderr);
-    let log = shop.read("moot.log");
-    let passes = "In a project variables do not count, so moot passes over MOOT_URL, MOOT_MAX_UPLOAD and \
-                  MOOT_OIDC_CLIENT_SECRET. Type them: --url --max-upload --oidc-client-secret-file";
-    assert!(log.contains(&format!(" what=\"{passes}\"\n")), "{log}");
-    assert!(stderr.starts_with("Cannot listen on 203.0.113.9:1"), "{stderr}");
-    assert!(!log.contains("not-a-real-secret") && !stderr.contains("not-a-real-secret"));
-}
-
-/// What is wrong in a file is told at once, and by `serve` and `start` as by `config`.
+/// What is wrong in a file is told at once, by `serve` and `setup-link` as by `config`.
 #[test]
 fn a_wrong_file() {
     let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    let file = shop.home.join("new.toml");
+    let home = home.path();
+    let file = home.join("new.toml");
     fs::write(&file, "adress = \"a:1\"\nmax_upload = 5.5\n\u{1b} = 1\ndatta = \"/d\"\n").unwrap();
     let said = |out: (Option<i32>, String, String), file: &str| {
         assert_eq!((out.0, out.1.as_str()), (Some(2), ""), "{}", out.2);
@@ -4242,70 +3502,18 @@ fn a_wrong_file() {
     };
     for command in ["config", "serve", "setup-link"] {
         // The name as somebody typed it.
-        said(run(&shop.home, &[command, "--config", "new.toml"]), "new.toml");
+        said(run(home, &[command, "--config", "new.toml"]), "new.toml");
     }
-    fs::copy(&file, shop.file("config.toml")).unwrap();
-    let before: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
-    for command in ["config", "serve", "start", "setup-link"] {
-        said(shop.run(&[command]), shop.file("config.toml").to_str().unwrap());
-    }
-    let after: Vec<_> = fs::read_dir(shop.file("")).unwrap().map(|one| one.unwrap().file_name()).collect();
-    assert_eq!(after, before, "it made something");
-    // Those are about what runs, and not about what starts next.
-    shop.fails(&["status"], 6, NOT_HERE);
-    shop.says(&["stop"], "moot does not run here.");
-
     // A variable that is no setting is a note, and no error.
     let env = [("MOOT_ADRR", "x"), ("MOOT_PORT", "tcp://10.0.0.11:8484"), ("MOOT_MAX_UPLOAD", "")];
-    let (code, shown, stderr) = run_in(moot(&shop.home).arg("config"), &env);
+    let (code, shown, stderr) = run_in(moot(home).arg("config"), &env);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
     assert!(shown.starts_with("# No file\n"), "{shown}");
     let end = "# MOOT_ADRR is no setting. Did you mean MOOT_ADDR?\n# MOOT_PORT is no setting.\n";
-    assert!(shown.ends_with(end) && shown.contains("# max_upload = \"50MB\"  "), "{shown}");
+    assert!(shown.contains(end) && shown.contains("# max_upload = \"50MB\"  "), "{shown}");
     assert!(shown.lines().all(|line| line.starts_with('#')), "nobody set anything: {shown}");
-    let made: Vec<_> = fs::read_dir(&shop.home).unwrap().map(|one| one.unwrap().file_name()).collect();
-    assert_eq!(made.len(), 2, "it made something: {made:?}");
-}
-
-/// A project that `moot init` of 0.5.0 to 0.7.0 made goes on as it was.
-#[tokio::test]
-async fn settings_of_0_5_0() {
-    let home = tempfile::tempdir().unwrap();
-    let shop = Project::with_moot(home.path(), "shop");
-    let port = shop.port();
-    let old = format!("# mine\n  MOOT_ADDR=127.0.0.1:{port}\r\n");
-    shop.write("settings", &old);
-    fs::remove_file(shop.file("config.toml")).unwrap();
-    let url = format!("http://localhost:{port}");
-
-    let (code, made, _) = shop.run(&["init"]);
-    assert!(code == Some(0) && made.ends_with(&format!("moot start runs it at {url}\n")), "{made}");
-    let (code, shown, stderr) = shop.run(&["config"]);
-    assert_eq!((code, stderr.as_str()), (Some(0), ""));
-    assert!(shown.starts_with(&format!("# {}\n", shop.file("settings").display())), "{shown}");
-    assert!(shown.contains(&format!("\n{:<48} # line 2\n", format!("addr = \"127.0.0.1:{port}\""))), "{shown}");
-    let (code, started, stderr) = shop.run(&["start"]);
-    assert!(code == Some(0) && started.starts_with(&format!("moot runs at {url}\n")) && stderr.is_empty(), "{started}");
-    assert!(shop.run(&["setup-link"]).1.starts_with(&url));
-    shop.says(&["stop"], "moot stopped.");
-    assert!(shop.run(&["setup-link"]).1.starts_with(&url), "also when it does not run");
-    assert!(!shop.file("config.toml").exists(), "only a project that has neither gets one");
-
-    // The new one counts, and the old one is not read.
-    shop.write("settings", "nothing that anybody can read");
-    shop.write("config.toml", "addr = \"127.0.0.1:20417\"\nmax_upload = \"1GB\"\n");
-    assert!(shop.run(&["init"]).1.ends_with("moot start runs it at http://localhost:20417\n"));
-    // Without an address it says which one was there: links in messages have it in them.
-    shop.write("settings", &old);
-    shop.write("config.toml", "max_upload = \"1GB\"\n");
-    let why = format!(
-        "{}: addr is missing. settings has it: addr = \"127.0.0.1:{port}\"",
-        shop.file("config.toml").display()
-    );
-    for command in [&["init"][..], &["config"], &["start"], &["serve"], &["setup-link"]] {
-        shop.fails(command, 2, &why);
-    }
-    assert_eq!(shop.read("settings"), old);
+    let made: Vec<_> = fs::read_dir(home).unwrap().map(|one| one.unwrap().file_name()).collect();
+    assert_eq!(made, ["new.toml"], "it made something");
 }
 
 /// settings.md, section 5. It is in no output, whatever is wrong with it.

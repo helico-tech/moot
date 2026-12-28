@@ -13,7 +13,7 @@ use tokio::runtime;
 use crate::cli::Failure;
 use crate::config::{self, For, options_of_a_link};
 use crate::help;
-use crate::project::Where;
+use crate::serve;
 
 pub fn setup_command() -> Command {
     let command =
@@ -33,16 +33,12 @@ pub fn sign_in_command() -> Command {
 
 /// The link goes to stdout, on a line of its own.
 pub fn setup(args: &ArgMatches) -> ExitCode {
-    let done = || Failure::here(ErrorCode::Conflict, "moot is already set up.");
-    print(config::look(args, For::Link).and_then(|found| new_setup_link(&found.place)?.ok_or_else(done)))
-}
-
-/// `None` when there is nothing to set up.
-pub fn new_setup_link(place: &Where) -> Result<Option<String>, Failure> {
-    make(place, async |accounts, home, now| {
+    print(make(args, async |accounts, home, now| {
         let token = new_setup_token(accounts, now, true).await.map_err(failed)?;
-        Ok(token.map(|token| setup_url(home, &token)))
-    })
+        token
+            .map(|token| setup_url(home, &token))
+            .ok_or_else(|| Failure::here(ErrorCode::Conflict, "moot is already set up."))
+    }))
 }
 
 pub fn sign_in(args: &ArgMatches) -> ExitCode {
@@ -62,16 +58,24 @@ pub fn sign_in(args: &ArgMatches) -> ExitCode {
         made.await.map_err(failed)?.ok_or(nobody)?;
         Ok(format!("{home}/link#{token}"))
     };
-    print(config::look(args, For::Link).and_then(|found| make(&found.place, link)))
+    print(make(args, link))
 }
 
 /// Works beside a running server: a new link changes nothing that a stream tells of.
-fn make<T>(place: &Where, link: impl AsyncFnOnce(&Arc<Store>, &str, Time) -> Result<T, Failure>) -> Result<T, Failure> {
-    let (accounts, now) = open(place)?;
-    // Before the link: the one before stops working by it.
-    let home = place.home()?;
+fn make(
+    args: &ArgMatches,
+    link: impl AsyncFnOnce(&Arc<Store>, &str, Time) -> Result<String, Failure>,
+) -> Result<String, Failure> {
+    let found = config::look(args, For::Link)?;
+    let settings = Settings::default();
+    let accounts = folder::beside(&found.data, &settings).map_err(failed)?.ok_or_else(|| {
+        let text =
+            format!("There is no moot in {}. Is the server using another one? Pass --data.", found.data.display());
+        Failure::here(ErrorCode::NotFound, text)
+    })?;
+    let home = serve::home(found.config.url.as_ref().map(|url| url.0.as_str()), &found.config.addr.0);
     let runtime = runtime::Builder::new_current_thread().build().map_err(|e| failed(e.into()))?;
-    runtime.block_on(link(&accounts, &home, now))
+    runtime.block_on(link(&accounts, &home, settings.clock.now()))
 }
 
 fn print(link: Result<String, Failure>) -> ExitCode {
@@ -82,28 +86,6 @@ fn print(link: Result<String, Failure>) -> ExitCode {
         }
         Err(failure) => failure.print(false),
     }
-}
-
-/// The accounts of the server in the data folder, and the time.
-fn open(place: &Where) -> Result<(Arc<Store>, Time), Failure> {
-    let settings = Settings::default();
-    let none = || {
-        let text = match &place.project {
-            Some(_) => "The moot of this project was never started. Run moot start.".into(),
-            None => {
-                format!("There is no moot in {}. Is the server using another one? Pass --data.", place.data.display())
-            }
-        };
-        Failure::here(ErrorCode::NotFound, text)
-    };
-    let accounts = folder::beside(&place.data, &settings).map_err(|e| match e {
-        store::Error::Older if place.project.is_some() => {
-            Failure::here(ErrorCode::Internal, "This data is from an older moot. moot stop, then moot start.")
-        }
-        e => failed(e),
-    });
-    let accounts = accounts?.ok_or_else(none)?;
-    Ok((accounts, settings.clock.now()))
 }
 
 fn failed(e: store::Error) -> Failure {
