@@ -177,12 +177,12 @@ function NewIncoming(props: Props) {
 }
 
 function NewOutgoing(props: Props) {
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(""), [name, setName] = useState("");
   return (
     <NewWebhook
       {...props}
       title="New outgoing webhook"
-      input={{ kind: "outgoing", url }}
+      input={{ kind: "outgoing", url, name: name.trim() || null }}
       check={() => ({ ...(!url.trim() && { url: "Enter an address." }) })}
       made={({ secret }) => (
         <>
@@ -197,9 +197,12 @@ function NewOutgoing(props: Props) {
       )}
     >
       {(wrong) => (
-        <Field label="Address" hint="It gets everything that happens in public channels." error={wrong.url}>
-          <Input type="url" autoComplete="off" value={url} onValueChange={setUrl} />
-        </Field>
+        <>
+          <Field label="Address" hint="It gets everything that happens in public channels." error={wrong.url}>
+            <Input type="url" autoComplete="off" value={url} onValueChange={setUrl} />
+          </Field>
+          <Field label="Name (optional)" error={wrong.name}><Input autoComplete="off" value={name} onValueChange={setName} /></Field>
+        </>
       )}
     </NewWebhook>
   );

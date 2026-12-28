@@ -1,6 +1,6 @@
 //! Where the browsers of the people in a workspace get their pushes, and the key that signs those.
 
-use moot_api::Time;
+use moot_api::{ApiError, ErrorCode, Time};
 use rusqlite::{Row, Transaction, params};
 
 use super::Result;
@@ -33,6 +33,12 @@ pub fn set_push_key(tx: &Transaction, key: &[u8]) -> Result<()> {
 /// One that is known already goes to whoever has it now. When somebody has too many, the oldest go.
 pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Result<()> {
     let Subscription { user_id, session_id, endpoint, p256dh, auth } = new;
+    // A page says it again at each load, and does not know what was pressed elsewhere. What a browser subscribes to anew has another `auth`.
+    let off = "SELECT EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off = 1)";
+    if tx.query_row(off, params![user_id, endpoint, auth], |r| r.get(0))? {
+        let text = "Notifications were turned off on all your devices.";
+        return Err(ApiError::new(ErrorCode::Gone, text).into());
+    }
     // Not an update: its new id makes it the newest.
     tx.execute("DELETE FROM push_subscriptions WHERE endpoint = ?1", [endpoint])?;
     tx.execute(
@@ -68,9 +74,15 @@ pub fn remove_subscriptions_of(tx: &Transaction, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Every one of this person, by their own wish. They stay, so that `add_subscription` knows them.
+pub fn turn_pushes_off(tx: &Transaction, user_id: i64) -> Result<()> {
+    tx.execute("UPDATE push_subscriptions SET off = 1 WHERE user_id = ?1", [user_id])?;
+    Ok(())
+}
+
 pub fn subscriptions_of(tx: &Transaction, user_id: i64) -> Result<Vec<Subscription>> {
-    let sql =
-        "SELECT user_id, session_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?1 ORDER BY id";
+    let sql = "SELECT user_id, session_id, endpoint, p256dh, auth FROM push_subscriptions
+         WHERE user_id = ?1 AND off = 0 ORDER BY id";
     let one = |r: &Row| {
         Ok(Subscription {
             user_id: r.get(0)?,

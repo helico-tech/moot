@@ -209,8 +209,8 @@ test("a menu picks with the keyboard, and a popover opens and closes", async ({ 
   await bell.focus();
   await keys.press("Enter");
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitemradio", { name: "Mentions" })).toBeChecked();
-  await expect(menu.getByRole("menuitemradio", { name: "Mentions" })).toBeFocused(); // before that no key is for the menu
+  await expect(menu.getByRole("menuitemradio", { name: "Mentions", exact: true })).toBeChecked();
+  await expect(menu.getByRole("menuitemradio", { name: "Mentions", exact: true })).toBeFocused(); // before that no key is for the menu
   await keys.press("ArrowUp");
   await expect(menu.getByRole("menuitemradio", { name: "Every message" })).toBeFocused();
   await keys.press("End");
@@ -227,7 +227,7 @@ test("a menu picks with the keyboard, and a popover opens and closes", async ({ 
   await bell.click();
   await expect(menu.getByRole("menuitemradio", { name: "Nothing" })).toBeFocused();
   await keys.press("ArrowUp");
-  await expect(menu.getByRole("menuitemradio", { name: "Mentions" })).toBeFocused();
+  await expect(menu.getByRole("menuitemradio", { name: "Mentions", exact: true })).toBeFocused();
   await keys.press("Escape");
 
   const who = button(page, "Who reacted");

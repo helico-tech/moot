@@ -73,7 +73,7 @@ pub use people::{
 };
 pub use push::{
     Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription,
-    remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of,
+    remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of, turn_pushes_off,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::{
@@ -116,6 +116,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0005_place.sql"),
                 include_str!("../../migrations/workspace/0006_deliveries.sql"),
                 include_str!("../../migrations/workspace/0007_rights.sql"),
+                include_str!("../../migrations/workspace/0008_pushes_off.sql"),
             ],
         }
     }

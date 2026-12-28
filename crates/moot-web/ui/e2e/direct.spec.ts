@@ -250,10 +250,10 @@ test("a name, a face and a mention show who it is, and closing goes back to the 
   await expect(profile(page)).toBeFocused();
   await expect(profile(page)).toContainText("Ben Okafor@ben");
   await expect(page).toHaveURL(/\/c\/1\/u\/2$/);
-  // One in place of the other. Of yourself there is nothing to send.
+  // One in place of the other. Yours leads to notes to yourself.
   await hello.locator("[data-slot=mention]").click();
   await expect(profile(page)).toContainText("Mia Larsen@mia");
-  await expect(profile(page).getByRole("button", { name: "Message" })).toHaveCount(0);
+  for (const name of ["Edit profile", "Message"]) await expect(profile(page).getByRole("button", { name })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(profile(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/c\/1$/);

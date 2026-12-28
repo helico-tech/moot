@@ -119,6 +119,13 @@ export const turnOff = () => inTurn(async () => {
   await subscription.unsubscribe();
 });
 
+/** In this workspace, on every device that I have. The others hear of it when moot opens there: `startPushes`. */
+export const turnOffAll = () => inTurn(async () => {
+  await sure(() => call("push.unsubscribe", {}));
+  choose("off");
+  if (canPush()) await (await (await worker()).getSubscription())?.unsubscribe();
+});
+
 /** What to say when it could not be turned on. */
 export const whyNot = (error: unknown) => (error instanceof ApiError && error.code !== "network" ? error.message : "Can’t turn on notifications on this device. Try again.");
 
@@ -166,8 +173,13 @@ export async function startPushes(account: number) {
       await end((address) => keptBy(account, choiceAt(address), "on"));
       if (!base()) return;
       const subscription = await (await worker()).getSubscription(), on = kept(choiceAt(base())) === "on";
-      if (subscription && on) await send(subscription);
-      else if (on) choose("");
+      if (!on) return;
+      if (!subscription) return choose("");
+      try { await send(subscription); } catch (error) {
+        if (!(error instanceof ApiError && error.code === "gone")) throw error;
+        choose("off"); // they turned them off on all their devices, on another one
+        await subscription.unsubscribe();
+      }
     });
   } catch { /* the next page tries it again */ }
 }

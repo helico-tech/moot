@@ -1,5 +1,5 @@
 import { type ComponentProps, useState } from "react";
-import type { Level } from "@/api/notify";
+import type { Choice } from "@/api/notify";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -42,8 +42,8 @@ export function MessageMenu({ shown = false }: { shown?: boolean }) {
 }
 
 export function NotifyMenu({ shown = false }: { shown?: boolean }) {
-  const [level, setLevel] = useState<Level>("mentions");
-  return <Bell align="start" variant="outline" level={level} onLevel={setLevel} {...(shown && { open: true, modal: false })} />;
+  const [choice, setChoice] = useState<Choice>("mentions");
+  return <Bell align="start" variant="outline" choice={choice} mine="mentions" onChoice={setChoice} quiet={choice === "none"} {...(shown && { open: true, modal: false })} />;
 }
 
 export const Reactions = ({ shown = false }: { shown?: boolean }) => (

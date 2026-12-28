@@ -13,7 +13,7 @@ import { useStill } from "@/lib/still";
 export function useOpenDirect(asking = true) {
   const qc = useQueryClient(), navigate = useNavigate(), { pathname } = useLocation(), waits = useStill(asking);
   return async (users: number[]) => {
-    const boot = qc.getQueryData<Boot>(BOOT), key = [...users, boot?.me.user.id ?? 0].sort((a, b) => a - b).join(), still = waits();
+    const boot = qc.getQueryData<Boot>(BOOT), key = [...new Set([...users, boot?.me.user.id ?? 0])].sort((a, b) => a - b).join(), still = waits();
     let channel = boot?.channels.find(({ member_ids, me }) => me && member_ids?.join() === key);
     if (!channel) {
       try { channel = await call("dm.open", { users }); } catch (error) {

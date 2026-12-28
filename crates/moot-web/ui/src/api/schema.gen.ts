@@ -1547,7 +1547,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send no more notifications to your browsers */
+        /**
+         * Send no more notifications to your browsers
+         * @description Without an address it is for all of them: each stays off until you turn them on there.
+         */
         post: operations["push.unsubscribe"];
         delete?: never;
         options?: never;

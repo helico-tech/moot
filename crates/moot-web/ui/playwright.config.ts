@@ -21,7 +21,7 @@ export default defineConfig({
   workers: process.env.CI ? 4 : 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
-  reporter: [["list"], ["./e2e/shots/report.ts"]],
+  reporter: [["list"], ["./e2e/shots/report.ts"], ["./e2e/places.ts"]],
   projects: [
     { name: "chromium", testIgnore: others, use: chromium },
     { name: "webkit", testIgnore: onMac ? "**" : others, grep: /@webkit/, use: { browserName: "webkit" } },

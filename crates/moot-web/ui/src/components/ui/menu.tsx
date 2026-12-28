@@ -107,7 +107,7 @@ export const MenuFace = ({ label, on = false, children, ...props }: FaceProps) =
   </Base.Item>
 );
 
-type RadioProps<T extends string> = { label: string; options: Option<T>[]; value: T; onValueChange: (value: T) => void };
+type RadioProps<T extends string> = { label: string; /** `note`: muted, behind the label. */ options: (Option<T> & { note?: string })[]; value: T; onValueChange: (value: T) => void };
 
 /** One of a few, with a tick at the one that holds. A press picks it and closes the menu. */
 export function MenuRadio<T extends string>({ label, options, value, onValueChange }: RadioProps<T>) {
@@ -123,7 +123,7 @@ export function MenuRadio<T extends string>({ label, options, value, onValueChan
         <Base.GroupLabel className="px-2 py-1 text-xs font-medium text-faint max-sm:px-3">{label}</Base.GroupLabel>
         {options.map((option) => (
           <Base.RadioItem key={option.value} value={option.value} disabled={option.disabled} closeOnClick className={item}>
-            <span title={option.label} className="flex-1 truncate">{option.label}</span>
+            <span title={option.label} className="flex-1 truncate">{option.label}{option.note && <span className="text-muted-foreground"> {option.note}</span>}</span>
             <Base.RadioItemIndicator><Icon name="check" className="max-sm:size-5" /></Base.RadioItemIndicator>
           </Base.RadioItem>
         ))}

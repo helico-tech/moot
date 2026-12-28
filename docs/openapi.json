@@ -7096,7 +7096,8 @@
           ],
           "command": "moot push unsubscribe",
           "tool": "push_unsubscribe"
-        }
+        },
+        "description": "Without an address it is for all of them: each stays off until you turn them on there."
       }
     },
     "/api/v1/setup.start": {

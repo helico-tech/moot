@@ -737,7 +737,7 @@ test.describe("with the demo team", () => {
     await dialog(page).getByRole("button", { name: "Invite people" }).click();
     const invite = page.getByRole("dialog", { name: "Invite people" });
     await expect(invite).toBeVisible();
-    await expect(invite.getByRole("radio", { name: "7 days" })).toBeFocused();
+    await expect(invite.getByRole("textbox", { name: "How many days it works" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.getByRole("main").getByRole("button", { name: "More", exact: true })).toBeFocused();

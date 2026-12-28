@@ -8,9 +8,9 @@ const dm = (id: number, member_ids: number[], more: Partial<Channel> = {}): Chan
 });
 const boot = (...channels: Channel[]) => ({ me: { user: { id: 1 }, notify: "mentions" }, users: [[1, "Mia"], [2, "Tom"], [3, "Priya"]].map(([id, name]) => ({ id, name })), channels }) as unknown as Boot;
 
-test("a direct message is called after the others in it", () => {
+test("a direct message is called after the others in it, and the notes to oneself say so", () => {
   const all = [dm(1, [1, 2]), dm(2, [1, 2, 3]), dm(3, [1]), dm(4, [], { kind: "public", name: "general", member_ids: null })];
-  expect(all.map((one) => nameOf(one, boot()))).toEqual(["Tom", "Tom, Priya", "Mia", "#general"]);
+  expect(all.map((one) => nameOf(one, boot()))).toEqual(["Tom", "Tom, Priya", "Mia (you)", "#general"]);
 });
 
 test("they stand by their newest message, and an empty one only for who made it", () => {

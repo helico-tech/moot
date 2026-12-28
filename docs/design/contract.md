@@ -559,7 +559,7 @@ The help of a command, the text of a tool and the document have the same words, 
 7. **An example** for every row, a line with `$`, with the people, the channels and the ids of the demo, as Mia. Each one runs. One that asks for
    `sure` stands there without `--sure`: the terminal asks. The two of `provider` need a server with a login provider. `moot serve --demo`
    has none, so the test gives its own demo one. In a demo a deleted workspace cannot come back, so the example of `workspace.restore` is
-   only shown.
+   only shown. The address `chat.example.com` and the invite link are made up. Whoever types them puts their own there, and so does the test.
 8. **The word after the dot** starts with a verb and means the same everywhere: `update` changes, `archive` can be undone, `revoke` ends a
    key or a link, `remove` takes out of something, `delete` takes away for good, `list_` gives many of what is not the noun itself, `show`
    gives one.
@@ -879,6 +879,7 @@ whole, with columns that later milestones use.
 | | `workspace/0005_place.sql` | `workspace.server_id`, `workspace.address` |
 | | `workspace/0006_deliveries.sql` | `webhooks.missed` |
 | | `workspace/0007_rights.sql` | `tokens.may`, `tokens.manage_until` |
+| | `workspace/0008_pushes_off.sql` | `push_subscriptions.off` |
 | | `server/0002_tokens.sql` | `tokens`, `old_handles` |
 | | `server/0003_deleted.sql` | `workspaces.deleted_at`, `workspaces.deleted_by` |
 | M6 Release | none | |
@@ -1179,6 +1180,12 @@ ALTER TABLE webhooks ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;  -- outgoing:
 -- workspace/0007_rights.sql
 ALTER TABLE tokens ADD COLUMN may TEXT NOT NULL DEFAULT 'write' CHECK (may IN ('read', 'write', 'manage'));
 ALTER TABLE tokens ADD COLUMN manage_until INTEGER;  -- for manage: from then on it counts as write
+```
+
+```sql
+-- workspace/0008_pushes_off.sql
+ALTER TABLE push_subscriptions ADD COLUMN off INTEGER NOT NULL DEFAULT 0;  -- 1: turned off for all browsers of its person. Nothing goes
+                                                                           -- there, and its browser hears so when it comes again
 ```
 
 ```sql
@@ -2136,11 +2143,16 @@ page that [the link](#a-person-says-yes) opens.
 - Errors: `invalid` for an endpoint that is not HTTPS on one of `fcm.googleapis.com`,
   `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`: the server posts to this
   address, so a member must not be able to pick any host.
+- `gone`, "Notifications were turned off on all your devices.", for a subscription that this person ended with `push.unsubscribe` for all
+  their browsers. A page says at each load again what its browser is subscribed to, and that alone must not undo it. What a browser subscribes to
+  anew has other keys, so it is taken.
 - Events: none. The browser has one subscription per workspace ([UI](ui.md#9-identity)). A known endpoint moves to this user and
   session. Over 20 for one user, the oldest goes.
 
 **`push.unsubscribe`** — In: `endpoint?: string` (left out: all browsers of this person in this workspace). Out: `{}`. Who: member; own
-only. Events: none. An unknown endpoint: nothing changes.
+only. Events: none. An unknown endpoint: nothing changes. For all browsers: each
+stays off until somebody turns them on there. The server remembers each subscription for as long as its session lasts, and answers `gone` when
+its browser says it again. After that session it knows nothing of it any more: who signs in there again can get notifications again.
 
 ### webhook
 

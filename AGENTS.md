@@ -87,8 +87,9 @@ no service to start.
 [names that can stay](docs/design/contract.md#names): its texts, one for each field of the output too, a `$` line that runs in the demo, a `!` line for
 each error of its own with a command that causes it, the word for its right, and what a second call does. One that needs another limit than
 the rest says so in `limits.rs`. 2. The handler in `moot-server/src/ops/<noun>.rs`, with its events. 3. A test
-through the router: the good path, who may not call it, bad input. A line in `access.rs` and one in `samples.rs`. 4. `just gen`. 5. Use it
-from the web app: everything that somebody can do is there too.
+through the router: the good path, who may not call it, bad input. A line in `access.rs` and one in `samples.rs`. 4. `just gen`. 5. Its place in
+the web app, in `ui/src/api/places.ts`: `tsc` fails without it, and `just e2e` when no test did it there. A new field needs its place too, with all
+its values: a form with three choices out of thirty is not enough.
 
 **Add a table or a column.** A new numbered file in `crates/moot-server/migrations/server/` or
 `workspace/`; never edit an old one. The queries go in `store`.

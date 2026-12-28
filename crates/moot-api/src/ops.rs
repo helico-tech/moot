@@ -428,6 +428,7 @@ macro_rules! operations {
                 /// $ moot push subscribe
                 push.subscribe(): Edit, Member, browser, same, OnlyQuestion => Done;
                 /// Send no more notifications to your browsers
+                /// Without an address it is for all of them: each stays off until you turn them on there.
                 /// $ moot push unsubscribe
                 push.unsubscribe(): Edit, Member, write, same, UnsubscribePush => Done;
             }

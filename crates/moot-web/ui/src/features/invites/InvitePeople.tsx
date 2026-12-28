@@ -6,10 +6,9 @@ import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { CopyField } from "@/components/ui/copy-field";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
-import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
+import { notANumber, NumberLine, numberIn } from "@/components/ui/number-line";
 import { OutLink, RUN_IT } from "@/components/ui/out-link";
-import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { isLocal } from "@/lib/address";
@@ -20,8 +19,8 @@ import { useStill } from "@/lib/still";
 /** Where the cache keeps the invites that still work. No event tells of them: the list is read again when it is opened. */
 export const INVITES = ["invite.list"] as const;
 
-const DAYS = [{ value: "1", label: "1 day" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }];
-const USES = [{ value: "1", label: "1" }, { value: "10", label: "10" }, { value: "100", label: "100" }];
+/** The most that the server takes. */
+const DAYS = 30, USES = 100;
 
 /** What to do about a link that only this computer can open. */
 export const OnlyHere = () => (
@@ -34,7 +33,7 @@ export const OnlyHere = () => (
 /** The dialog that makes an invite link. `ref` opens it. When a passkey is asked for in between, that takes its place. */
 export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
   const qc = useQueryClient(), [open, setOpen] = useState(false);
-  const [days, setDays] = useState("7"), [uses, setUses] = useState("10");
+  const [days, setDays] = useState("7"), [uses, setUses] = useState("10"), [wrong, setWrong] = useState<{ days?: string; uses?: string }>({});
   const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), waits = useStill(open);
 
   // What was pressed to open it: an item of a menu is gone by then.
@@ -47,6 +46,7 @@ export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
     opener.current = currentTarget;
     setDays("7");
     setUses("10");
+    setWrong({});
     setMade(undefined);
     setFailure(undefined);
     setSending(false);
@@ -54,12 +54,15 @@ export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
   };
   useImperativeHandle(ref, () => ask);
   const create = async () => {
+    const found = { days: notANumber(days, DAYS), uses: notANumber(uses, USES) };
     setFailure(undefined);
+    setWrong(found);
+    if (found.days || found.uses) return false;
     setSending(true);
     const still = waits(); // else somebody has closed it, and what is open by now has asked for another link, or for none
     try {
       const link = await fresh(async () => {
-        const link = await call("invite.create", { days: Number(days), max_uses: Number(uses) });
+        const link = await call("invite.create", { days: numberIn(days, DAYS), max_uses: numberIn(uses, USES) });
         void qc.invalidateQueries({ queryKey: INVITES });
         return link;
       }, still, () => setOpen(false));
@@ -91,11 +94,10 @@ export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
             <p className="text-balance">Anyone with this link can join until {date(made.invite.expires_at)}, {made.invite.max_uses} {made.invite.max_uses === 1 ? "person" : "people"} at most. It is shown only once.</p>
           </div>
         ) : (
-          // Enter sends a form, and a radio takes it for itself.
-          <div className="contents" onKeyDown={({ key, target }) => { if (key === "Enter") (target as Element).closest("form")?.requestSubmit(); }}>
-            <Field label="Expires after"><Segmented options={DAYS} value={days} onValueChange={setDays} /></Field>
-            <Field label="People who can use it"><Segmented options={USES} value={uses} onValueChange={setUses} /></Field>
-          </div>
+          <>
+            <NumberLine before="The link works for" after={numberIn(days, DAYS) === 1 ? "day" : "days"} name="How many days it works" error={wrong.days} value={days} onValueChange={setDays} />
+            <NumberLine before="For" after={numberIn(uses, USES) === 1 ? "person" : "people"} name="How many people can use it" error={wrong.uses} value={uses} onValueChange={setUses} />
+          </>
         )}
       </Dialog>
       {dialog}

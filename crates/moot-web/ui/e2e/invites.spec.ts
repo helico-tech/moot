@@ -167,12 +167,24 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
   await expect(general(page)).toBeVisible();
   await expect(button(page, "1 person")).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
-  const days = dialog(page).getByRole("radiogroup", { name: "Expires after" }), uses = dialog(page).getByRole("radiogroup", { name: "People who can use it" });
-  await expect(days.getByRole("radio", { name: "7 days" })).toBeChecked();
-  await expect(days.getByRole("radio", { name: "7 days" })).toBeFocused();
-  await expect(uses.getByRole("radio", { name: "10", exact: true })).toBeChecked();
-  await days.getByRole("radio", { name: "30 days" }).click();
-  await uses.getByRole("radio", { name: "1", exact: true }).click();
+  const days = dialog(page).getByRole("textbox", { name: "How many days it works" }), uses = dialog(page).getByRole("textbox", { name: "How many people can use it" });
+  await expect(days).toHaveValue("7");
+  await expect(days).toBeFocused();
+  await expect(uses).toHaveValue("10");
+  for (const typed of ["31", "0", "", "a week"]) {
+    await days.fill(typed);
+    await page.keyboard.press("Enter");
+    await expect(days).toHaveAccessibleDescription("Enter a number from 1 to 30.");
+  }
+  await page.keyboard.type("4"); // in place of what was wrong, and not behind it
+  await expect(days).toHaveValue("4");
+  await days.fill("30");
+  await uses.fill("101");
+  await page.keyboard.press("Enter");
+  await expect(uses).toHaveAccessibleDescription("Enter a number from 1 to 100.");
+  await expect(days).not.toHaveAccessibleDescription(/Enter/);
+  await uses.fill("1");
+  await expect(dialog(page).getByText(/^For\s*person$/)).toBeVisible(); // of 1
   await page.keyboard.press("Enter"); // as in every form
 
   await expect(button(page, "Copy")).toBeFocused(); // what was pressed is gone
@@ -203,7 +215,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
   // The next one starts over.
   await button(page, "Close").click();
   await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
-  await expect(days.getByRole("radio", { name: "7 days" })).toBeChecked();
+  await expect(days).toHaveValue("7");
   await expect(link(page)).toHaveCount(0);
 });
 
@@ -366,7 +378,7 @@ test.describe("with the demo team", () => {
     const main = page.getByRole("main"), workspace = page.getByRole("button", { name: "Harbour Bikes" });
     const closes = async (opener: ReturnType<typeof button>, where: string) => {
       await expect(dialog(page), where).toBeVisible();
-      await expect(dialog(page).getByRole("radio", { name: "7 days" }), where).toBeFocused();
+      await expect(dialog(page).getByRole("textbox", { name: "How many days it works" }), where).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(dialog(page), where).toHaveCount(0);
       await expect(opener, where).toBeFocused();

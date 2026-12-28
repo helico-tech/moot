@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError, call, type Schema, upload, words } from "@/api/client";
 import { applyEvent, putUser } from "@/api/events";
@@ -13,6 +13,7 @@ import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
+import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
@@ -32,7 +33,8 @@ type Has = { tokens: Token[]; posts: number[] };
 
 /** `/settings/bots`, for admins: the accounts for programs, and the tokens that these sign in with. */
 export function Bots() {
-  const { users } = useBoot(), bots = users.filter(({ kind, deactivated_at }) => kind === "bot" && deactivated_at === null).sort((a, b) => a.name.localeCompare(b.name));
+  const { users } = useBoot(), all = users.filter(({ kind }) => kind === "bot").sort((a, b) => a.name.localeCompare(b.name));
+  const bots = all.filter(({ deactivated_at }) => deactivated_at === null), gone = all.filter(({ deactivated_at }) => deactivated_at !== null);
   const ids = bots.map(({ id }) => id), key = [...TOKENS, ids], qc = useQueryClient(), phone = usePhone();
   // The tokens of all of them. No event tells of those: they are read again when the tab is shown, and when there is another bot.
   const { data: has, error, refetch } = useQuery({
@@ -50,7 +52,20 @@ export function Bots() {
   const start = useRef<HTMLButtonElement>(null), makeFor = (bot: User | "new") => () => { setBot(bot); setMakes(true); };
   const buttonOf = (id?: number) => document.getElementById(`new-token-${id}`) ?? start.current, revoked = useRef<number>(undefined);
   const revoke = useRevoke((id) => qc.setQueryData<Has>(key, (has) => has && { ...has, tokens: has.tokens.filter((one) => one.id !== id) }), () => buttonOf(revoked.current));
-  const takeOut = async ({ id }: User) => { applyEvent(qc, { type: "user.updated", at: 0, data: { user: await call("user.deactivate", { user: id, sure: true }) } }); };
+  const [busy, setBusy] = useState<number>(), moves = useRef<number>(undefined), put = (user: User) => applyEvent(qc, { type: "user.updated", at: 0, data: { user } });
+  const takeOut = async ({ id }: User) => { put(await call("user.deactivate", { user: id, sure: true })); moves.current = id; };
+  const letIn = async ({ id }: User) => {
+    if (busy !== undefined) return;
+    setBusy(id);
+    try { put(await call("user.reactivate", { user: id })); moves.current = id; } catch (error) { toast(words(error), { kind: "error" }); }
+    setBusy(undefined);
+  };
+  // It goes to the other list with the answer, and the focus was on the control that it had in this one.
+  useEffect(() => {
+    if (moves.current === undefined || busy !== undefined || does !== undefined || !moreOf(moves.current)) return;
+    if (document.activeElement === document.body) moreOf(moves.current)?.focus();
+    moves.current = undefined;
+  });
 
   const make = <Button ref={start} variant="primary" icon="plus" onClick={makeFor("new")}>New bot</Button>;
   const card = (bot: User, { tokens, posts }: Has) => {
@@ -74,13 +89,36 @@ export function Bots() {
     return <Card key={id} start={<Avatar user={bot} />} title={name} tags={<Tag>Bot</Tag>} text={`@${handle}`} actions={menu}>{rest}</Card>;
   };
 
+  const goneRow = (bot: User) => (
+    <ListRow
+      key={bot.id}
+      start={<Avatar user={bot} />}
+      title={bot.name}
+      tags={<Tag>Bot</Tag>}
+      text={`@${bot.handle}`}
+      actions={phone ? (
+        <Menu align="end" trigger={<IconButton id={`bot-${bot.id}`} icon="more" label={`More about ${bot.name}`} size="sm" loading={busy === bot.id} />}>
+          <MenuTitle title={bot.name} text={`@${bot.handle}`} />
+          <MenuItem icon="bot" onClick={() => void letIn(bot)}>Reactivate</MenuItem>
+        </Menu>
+      ) : <Button id={`bot-${bot.id}`} size="sm" aria-label={`Reactivate ${bot.name}`} loading={busy === bot.id} onClick={() => void letIn(bot)}>Reactivate</Button>}
+    />
+  );
+
   let content: ReactNode;
-  if (bots.length === 0) content = <EmptyState icon="bot" title="No bots yet" text="A bot is an account for a program. It posts with a token." action={make} />;
+  if (all.length === 0) content = <EmptyState icon="bot" title="No bots yet" text="A bot is an account for a program. It posts with a token." action={make} />;
   else if (has) content = (
     <Content>
       <AboutBots />
       {make}
-      <ul aria-label="Bots" className="mt-4 grid gap-4">{bots.map((bot) => card(bot, has))}</ul>
+      {bots.length > 0 && <ul aria-label="Bots" className="mt-4 grid gap-4">{bots.map((bot) => card(bot, has))}</ul>}
+      {gone.length > 0 && (
+        <section className="mt-8 border-t pt-6">
+          <h2 className="text-sm font-semibold">Deactivated</h2>
+          <p className="mt-1 mb-2 text-sm text-muted-foreground">One that comes back needs a new token.</p>
+          <ul aria-label="Deactivated" className="-mx-2">{gone.map(goneRow)}</ul>
+        </section>
+      )}
     </Content>
   );
   else if (error) content = (
@@ -103,7 +141,7 @@ export function Bots() {
           <EditBot bot={bots.find(({ id }) => id === one.id) ?? one} open={does === "edit"} onClose={() => setDoes(undefined)} back={() => openedFrom(moreOf(one.id))} />
           <Ask
             title={`Deactivate ${one.name}?`}
-            text="Its tokens stop working at once, and it can’t post any more. Its messages stay. You can reactivate it in People, and then make a new token."
+            text="Its tokens stop working at once, and it can’t post any more. Its messages stay. You can reactivate it here, and then make a new token."
             verb="Deactivate"
             open={does === "out"}
             onClose={() => setDoes(undefined)}
@@ -117,16 +155,16 @@ export function Bots() {
 }
 
 type EditProps = { bot: User; open: boolean; onClose: () => void; back: () => Element | null };
-type Wrong = { name?: string; handle?: string };
+type Wrong = { name?: string; handle?: string; status?: string };
 
 function EditBot({ bot, open, onClose, back }: EditProps) {
-  const qc = useQueryClient(), [name, setName] = useState(bot.name), [handle, setHandle] = useState(bot.handle), [picked, setPicked] = useState<Picked>();
+  const qc = useQueryClient(), [name, setName] = useState(bot.name), [handle, setHandle] = useState(bot.handle), [status, setStatus] = useState(bot.status), [picked, setPicked] = useState<Picked>();
   const [wrong, setWrong] = useState<Wrong>({}), [judged, setJudged] = useState(""); // what is wrong with a handle is about the one that was sent
   const [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [was, setWas] = useState(open), waits = useStill(open);
   // It starts anew each time that it opens.
   if (was !== open) {
     setWas(open);
-    if (open) { setName(bot.name); setHandle(bot.handle); setPicked(undefined); setWrong({}); setFailure(undefined); setSending(false); }
+    if (open) { setName(bot.name); setHandle(bot.handle); setStatus(bot.status); setPicked(undefined); setWrong({}); setFailure(undefined); setSending(false); }
   }
   const save = async () => {
     const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(!handle.trim() && { handle: "Enter a handle." }) };
@@ -137,13 +175,13 @@ function EditBot({ bot, open, onClose, back }: EditProps) {
     const still = waits();
     setSending(true);
     try {
-      const { user } = await call("user.update", { user: bot.id, name, handle, ...(picked ? { avatar_id: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
+      const { user } = await call("user.update", { user: bot.id, name, handle, status, ...(picked ? { avatar_id: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
       putUser(qc, user);
       if (still()) onClose();
       toast("Saved.");
     } catch (error) {
       if (!still()) toast(words(error), { kind: "error" });
-      else if (error instanceof ApiError && (error.field === "name" || error.field === "handle")) setWrong({ [error.field]: error.message });
+      else if (error instanceof ApiError && (error.field === "name" || error.field === "handle" || error.field === "status")) setWrong({ [error.field]: error.message });
       else setFailure(words(error));
     }
     if (still()) setSending(false);
@@ -164,6 +202,7 @@ function EditBot({ bot, open, onClose, back }: EditProps) {
       <Field label="Handle" hint="People use it to mention the bot." error={judged === handle ? wrong.handle : undefined}>
         <Input prefix="@" autoComplete="off" autoCapitalize="none" spellCheck={false} value={handle} onValueChange={setHandle} />
       </Field>
+      <Field label="Status" hint="What it does, such as “Reports each build”." error={wrong.status}><Input autoComplete="off" value={status} onValueChange={setStatus} /></Field>
     </Dialog>
   );
 }

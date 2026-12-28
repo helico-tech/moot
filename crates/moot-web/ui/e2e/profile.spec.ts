@@ -261,7 +261,7 @@ test.describe("in the demo", () => {
 
     const { me, channels } = await priya.api("client.boot", {}), general = channels.find(({ name }) => name === "general")!;
     await page.goto(`/c/${general.id}/u/${me.user.id}`);
-    await expect(button(page, "Message")).toHaveCount(0);
+    await expect(button(page, "Message")).toBeVisible(); // notes to herself
     await button(page, "Edit profile").click();
     await expect(field(page, "Name")).toHaveValue("Priya Nair");
     await expect(page.getByRole("main")).toBeFocused();
