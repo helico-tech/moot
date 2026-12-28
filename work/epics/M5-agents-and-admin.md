@@ -536,14 +536,14 @@ up.
 
 **Done when**
 
-- [ ] ui 5 and 8 have the new places before the code, in the first commit: those of [the design](../full-api.md#9-what-the-web-app-gets).
-- [ ] `/settings/bots` has ⋯ on each card: Edit, with the status too, Deactivate, and Reactivate for one that is out. When a story before this one did it, this line falls away.
-- [ ] The bell of a channel has "As in my settings". Search has "Between two days". The form for an outgoing webhook has a name.
-- [ ] One can open notes to oneself, from one's own profile and from New message. A new invite takes any number of days and people. Settings, Notifications has "Turn off on all my devices".
-- [ ] `places.ts` has a place for every row, and a row without one does not compile. Each place is a route of the app.
-- [ ] A full run of `just e2e` fails when a row was never called from its place, or a field was never sent, and says which one.
-- [ ] No page of moot sends something that the table or the list of steps does not have.
-- [ ] AGENTS.md says it in the recipe "Add an operation": the place in the web app, for the row and for each new field, with all its values.
+- [x] ui 5 and 8 have the new places before the code, in the first commit: those of [the design](../full-api.md#9-what-the-web-app-gets).
+- [x] `/settings/bots` has ⋯ on each card: Edit, with the status too, Deactivate, and Reactivate for one that is out. When a story before this one did it, this line falls away.
+- [x] The bell of a channel has "As in my settings". Search has "Between two days". The form for an outgoing webhook has a name.
+- [x] One can open notes to oneself, from one's own profile and from New message. A new invite takes any number of days and people. Settings, Notifications has "Turn off on all my devices".
+- [x] `places.ts` has a place for every row, and a row without one does not compile. Each place is a route of the app.
+- [x] A full run of `just e2e` fails when a row was never called from its place, or a field was never sent, and says which one.
+- [x] No page of moot sends something that the table or the list of steps does not have.
+- [x] AGENTS.md says it in the recipe "Add an operation": the place in the web app, for the row and for each new field, with all its values.
 
 **Test**
 

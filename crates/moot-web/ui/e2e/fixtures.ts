@@ -1,5 +1,6 @@
 import { test as base, expect } from "@playwright/test";
 import { type Op, type Output, pathOf } from "../src/api/client";
+import { CALLED, takeCalls } from "./called";
 import { Passkey } from "./passkey";
 import { atHome, cookieOf, likeSafari, Person } from "./person";
 import { Server, type Serve } from "./server";
@@ -20,6 +21,8 @@ type Fixtures = {
   watch: Watch;
   /** Allows the faults that match, in a test of failure. */
   expectErrors: (...patterns: RegExp[]) => void;
+  /** Hands what the pages asked for to `places.ts`. */
+  calls: void;
 };
 
 export const test = base.extend<Fixtures, object>({
@@ -33,6 +36,14 @@ export const test = base.extend<Fixtures, object>({
   }, { scope: "worker" }],
 
   serve: [{}, { option: true }],
+
+  // Around all others, so that it ends last.
+  calls: [async ({}, use, info) => {
+    takeCalls(); // of one that broke off
+    await use();
+    const calls = takeCalls();
+    if (calls.length > 0) await info.attach(CALLED, { body: JSON.stringify(calls), contentType: "application/json" });
+  }, { auto: true }],
 
   server: async ({ serve, browser }, use, info) => {
     const server = await Server.start(serve), people: Person[] = [];

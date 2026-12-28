@@ -37,7 +37,7 @@ const KitMessages = late(() => import("@/features/kit/Messages"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
 
 /** The pages of the server. */
-const OfServer = () => (
+export const OfServer = () => (
   <Routes>
     <Route path="/kit/foundations" element={<Foundations />} />
     <Route path="/kit/controls" element={<Controls />} />
@@ -76,7 +76,7 @@ function ProfilePage() {
 }
 
 /** Those of a workspace. Their addresses leave out the workspace's own, which the router puts in front. */
-const OfWorkspace = () => (
+export const OfWorkspace = () => (
   <Routes>
     <Route path="/invite" element={<Pane whole loading={<CardSkeleton />}><Invite /></Pane>} />
     <Route element={<Shell />}>

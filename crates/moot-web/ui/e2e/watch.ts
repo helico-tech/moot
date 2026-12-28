@@ -1,4 +1,5 @@
 import type { BrowserContext } from "@playwright/test";
+import { noteCalls } from "./called";
 
 /** Hears everything that goes wrong in a browser. Whatever is left at the end fails the test. */
 export class Watch {
@@ -8,6 +9,7 @@ export class Watch {
 
   /** Every page of this context, the ones that open later too. A page that breaks our policy says so on the console. */
   listen(context: BrowserContext) {
+    noteCalls(context);
     context.on("console", (message) => {
       if (message.type() === "error") this.#heard.push(`error: ${message.text()} (${message.location().url})`);
     });

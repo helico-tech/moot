@@ -275,7 +275,7 @@ test what the page asks the server for: which operation, on which path, and with
 - "workspace.delete was never called on /server/workspaces." The row, or what brings it, has to be called on that path by a page. What a test asks for
   itself, with `person.api`, does not count.
 - "webhook.create was never called with name." Each field has to be sent once, on any page, with something else than its default.
-- "message.read was called on /c/:channel, and moot has no such operation." So a page can send only what is in the table or a step. This holds in a run
+- "message.read was called on /c/7, and moot has no such operation." So a page can send only what is in the table or a step. This holds in a run
   of one file too.
 
 A run of some files or tests, or one in which a test failed, is not asked what was never called: it cannot know. What this does not prove is that a page can send
