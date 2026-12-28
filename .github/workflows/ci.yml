@@ -28,7 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
-      - name: Six storage combinations with Postgres, MinIO and Azurite
+      - name: Six storage combinations with Postgres, RustFS and Azurite
         run: bash scripts/storage/docker.sh
       - run: just private   # on a release build: only that leaves out what the libraries say
       - run: sudo --preserve-env=GITHUB_ACTIONS deploy/systemd/smoke.sh target/debug/moot   # the one that the tests ran

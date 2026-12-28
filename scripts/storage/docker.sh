@@ -34,9 +34,9 @@ EOF
 docker network create --internal "$name" >/dev/null
 secret=$(openssl rand -hex 24)
 key=$(openssl rand -base64 32)
-docker run -d --name "$name-s3" --network "$name" --network-alias minio \
-  -e MINIO_ROOT_USER=moot-test -e MINIO_ROOT_PASSWORD="$secret" \
-  quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z server /data >/dev/null
+docker run -d --name "$name-s3" --network "$name" --network-alias rustfs \
+  -e RUSTFS_ACCESS_KEY=moot-test -e RUSTFS_SECRET_KEY="$secret" \
+  rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620 >/dev/null
 docker run -d --name "$name-azure" --network "$name" --network-alias azurite \
   -e AZURITE_ACCOUNTS="mootstorage:$key" mcr.microsoft.com/azure-storage/azurite:3.35.0 \
   azurite-blob --silent --blobHost 0.0.0.0 >/dev/null
