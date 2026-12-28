@@ -328,7 +328,7 @@ const HOOK: &str = "/{workspace}/hooks/{token}";
 const PAGE: &str = "/{*page}";
 
 /// The routes as the log names them. A path can have a secret in it, or a name. A test holds them against the router.
-const PATTERNS: [&str; 11] = [
+pub const PATTERNS: [&str; 11] = [
     "/healthz",
     "/oidc/start",
     "/oidc/callback",

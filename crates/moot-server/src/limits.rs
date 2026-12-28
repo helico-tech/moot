@@ -41,6 +41,8 @@ enum Key {
     /// The account that makes a workspace.
     WorkspaceMaker(i64),
     Nobody(IpAddr),
+    /// Keys from there that do not work. One of its own: whoever has no key yet needs the other one to sign in.
+    Wrong(IpAddr),
 }
 
 #[derive(Debug, Default)]
@@ -101,7 +103,7 @@ impl Limits {
 
     /// Takes one for a key that does not work, or a request from another site.
     pub fn check_wrong(&self, from: Address) -> Result<(), ApiError> {
-        self.take(Key::Nobody(from.ip), Limit::Others, Who::Ip(from.ip), from)
+        self.take(Key::Wrong(from.ip), Limit::Others, Who::Ip(from.ip), from)
     }
 
     /// One more key from there that does not work. Gives how many there were, when that looks like somebody who tries.
@@ -134,7 +136,7 @@ impl Limits {
 
     /// `who`: whom the log names. Where the address counts, it is that and nobody.
     fn take(&self, key: Key, limit: Limit, who: Who, from: Address) -> Result<(), ApiError> {
-        let who = if let Key::Link(ip) | Key::Nobody(ip) = key { Who::Ip(ip) } else { who };
+        let who = if let Key::Link(ip) | Key::Nobody(ip) | Key::Wrong(ip) = key { Who::Ip(ip) } else { who };
         let taken = self.0.lock().unwrap_or_else(PoisonError::into_inner).take(key, limit, Instant::now());
         taken.map_err(|wait| {
             let of_a_proxy = matches!(who, Who::Ip(_)) && from.of_a_proxy;

@@ -87,6 +87,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, 
         store::token(tx, id, View { now, mine: None })
     });
     let token = made.await?;
+    app.has_not_used(token.id);
     // The session is in the other database. When it ended while this one was written, the token would be a way to stay.
     let still = app.accounts.read(move |tx| auth::still_there(tx, &session, now)).await;
     if let Err(e) = still {

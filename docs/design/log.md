@@ -115,10 +115,10 @@ Ids and never names: a name can change, and is of a person. In a workspace `user
 
 A test sends 100,000 lines with a new host and a new address each, and 50 real failures between them: all 50 are there, the log is under 100 KB, and memory grows by less than 2 MB.
 
-**Wrong keys.** A wrong token, a session that ended, a link that does not work, a wrong address of a webhook and a wrong site each take one from the bucket of their address (`Others`: 300, one back each 50 ms). When that is empty the answer is 429.
-It is asked **after** the look-up and only for a key that is wrong. Else one script with an old token would shut out a whole office behind one address.
+**Wrong keys.** A wrong token, a session that ended, a link that does not work, a wrong address of a webhook and a wrong site each take one from a bucket for wrong keys that their address has (as large as `Others`: 300, one back each 50 ms). When that is empty the answer is 429.
+It is asked **after** the look-up and only for a key that is wrong. Else one script with an old token would shut out a whole office behind one address. For the same reason the bucket is not the one of who has no key: the page for signing in needs that.
 20 wrong ones from one address in ten minutes are `auth.guessing`, `warn`, once and then with a count. Mostly it is a script with an old key. A secret has 32 random bytes, so nobody guesses one.
-A wrong site has no key, so it takes from the bucket and is not counted as guessing. The address for the bytes of one file has a key of its own that ends by itself: a wrong one is refused, and no more.
+A wrong site has no key, so it takes from that bucket and is not counted as guessing. The address for the bytes of one file has a key of its own that ends by itself: a wrong one is refused, and no more.
 
 ### The number of a request
 

@@ -256,6 +256,35 @@ async fn a_slow_upload_is_not_slow() {
     assert!(lines[0]["ms"].as_f64().unwrap() < 1000.0, "{lines:?}");
 }
 
+/// Nor has a download that waits for its place, also when whoever asked does not wait for it: 20 that nobody reads on hold all of them.
+#[tokio::test]
+async fn a_wait_that_is_given_up_is_not_slow() {
+    LazyLock::force(&PAGE);
+    let s = TestServer::with(Options { limits: true, ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    // More than what the connections hold by themselves.
+    let file = ada.upload("a.bin", "application/octet-stream", &vec![0; 30_000_000]).await;
+    let path = format!("/test/files/{file}/a.bin");
+    let held = join_all((0..20).map(|_| ada.raw(ada.request(Method::GET, &path)))).await;
+    assert!(held.iter().all(|res| res.status() == 200));
+    let given_up = ada.request(Method::GET, &path).timeout(Duration::from_millis(1300));
+    assert!(given_up.send().await.unwrap_err().is_timeout());
+    let until = Instant::now() + Duration::from_secs(5);
+    let line = loop {
+        // No other test gives up a download.
+        let fits =
+            |line: &Value| line["op"] == "file.download" && line["code"] != "ok" && line["event"] != "http.refused";
+        if let Some(line) = lines(fits).await.pop() {
+            break line;
+        }
+        assert!(Instant::now() < until, "it has no line");
+        sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!((&line["event"], &line["code"]), (&json!("http.request"), &json!("broke_off")), "{line}");
+    assert!(line["ms"].as_f64().unwrap() < 1000.0, "{line}");
+    drop(held);
+}
+
 /// Who asks and goes before the answer is there: it has its line all the same.
 #[tokio::test]
 async fn whoever_does_not_wait_has_a_line_too() {
@@ -276,7 +305,7 @@ async fn whoever_does_not_wait_has_a_line_too() {
     }
 }
 
-/// Wrong keys take from the bucket of their address, and only they: a script with an old one does not shut out who sits beside it.
+/// Wrong keys have a bucket of their own for each address: a script with an old one does not shut out who sits beside it, signed in or not.
 #[tokio::test]
 async fn whoever_tries_keys_is_told_to_wait_and_nobody_else() {
     LazyLock::force(&PAGE);
@@ -308,6 +337,10 @@ async fn whoever_tries_keys_is_told_to_wait_and_nobody_else() {
         assert_eq!(ask(&agent, Method::POST, "/test/api/v1/client.boot", nothing()).await.0, 200);
         ada.call("client.boot", nothing()).await;
         assert_eq!(post(&s, &hook, r#"{"text": "Hello"}"#).await.unwrap(), "ok");
+        for n in 0..50 {
+            let (status, _, answer) = ask(&s.nobody(), Method::POST, "/api/v1/server.info", nothing()).await;
+            assert_eq!(status, 200, "somebody who wants to sign in, {n}: {answer}");
+        }
         // And the bucket is empty for each key that is wrong, wherever it is shown.
         if is_mcp {
             for (method, path) in [
@@ -359,6 +392,32 @@ async fn another_site_is_told_to_wait_too() {
     assert_eq!((wrong.len(), &wrong[0]["host"]), (1, &json!(ada.header("host"))), "{wrong:?}");
     assert!(["ip", "user", "account"].iter().all(|who| wrong[0].get(who).is_none()), "{wrong:?}");
     assert!(lines(|line| line["event"] == "auth.guessing" && line["ip"] == from).await.is_empty());
+}
+
+/// A new token can have the number of one that was revoked, and nothing of what that did.
+#[tokio::test]
+async fn a_new_token_was_never_used() {
+    let s = server().await;
+    let ada = s.member("ada").await;
+    // The operation, because that is what forgets.
+    let made = async || {
+        let secret = ada.call("token.create", json!({"name": "script"})).await["secret"].as_str().unwrap().to_string();
+        s.nobody().with("authorization", &format!("Bearer {secret}")).keeping()
+    };
+    let first = made().await;
+    for n in 0..200 {
+        first.call("message.send", json!({"channel": "general", "text": format!("Message {n}")})).await;
+    }
+    let list = async || ada.call("token.list", nothing()).await["items"].clone();
+    let old = list().await[0].clone();
+    assert_eq!(old["last_hour"], 200);
+    ada.call("token.revoke", json!({"token_id": old["id"]})).await;
+
+    let second = made().await;
+    let new = list().await[0].clone();
+    assert_eq!((&new["id"], &new["last_hour"], &new["last_used_at"]), (&old["id"], &json!(0), &Value::Null));
+    second.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+    assert_eq!(list().await[0]["last_hour"], 1);
 }
 
 /// Two programs that answer each other do not stop by themselves.

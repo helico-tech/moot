@@ -232,12 +232,22 @@ pub fn refused(code: &'static str, field: Option<&'static str>) -> bool {
 
 /// Waits for whoever asks, or for somebody whom they made wait: that is no slow answer.
 pub async fn apart<T>(work: impl Future<Output = T>) -> T {
-    let began = Instant::now();
-    let done = work.await;
-    if let Some(one) = now() {
-        one.run.so_far().apart += began.elapsed();
+    let _apart = Apart { one: now(), began: Instant::now() };
+    work.await
+}
+
+/// Counts that time at its end, also when whoever asked has gone and nobody waits any more.
+struct Apart {
+    one: Option<Arc<Request>>,
+    began: Instant,
+}
+
+impl Drop for Apart {
+    fn drop(&mut self) {
+        if let Some(one) = &self.one {
+            one.run.so_far().apart += self.began.elapsed();
+        }
     }
-    done
 }
 
 /// A new task forgets the request, so this takes it along.

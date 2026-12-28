@@ -274,6 +274,11 @@ async fn the_routes_are_these() {
     assert_eq!(ours, ROUTES.iter().map(|route| route.path).collect(), "the router and `ROUTES`");
     assert_eq!(ours.len(), ROUTES.len(), "one of `ROUTES` is there twice");
 
+    // What the log says of each. One that is not in there is a page in the log.
+    ours.extend(["/oidc/start", "/oidc/callback", "/api/v1/{op}", "/{workspace}/api/v1/{op}"]);
+    assert!(ours.remove("/{workspace}/hooks/{token}"), "a webhook has a name of its own");
+    assert_eq!(ours, http::PATTERNS.into(), "the router and `PATTERNS`");
+
     let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
     let nobody = s.nobody();
     for route in ROUTES {

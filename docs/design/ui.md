@@ -347,7 +347,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron. What is wrong with it takes the place of the second line, in `--danger` and never cut off: the row grows with it |
 | `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it, and on the right what can be done with it, behind ⋯; what belongs to it below a hairline. Cards stand 16 apart |
-| `request-number` | | the number of a request that went wrong, "Number 7k2m9xqd", `small` in `--text-dim`, on a line of its own below what is said. A press copies it, and it says "Copied" behind it for 2 s; where the browser does not let moot copy, as in `copy-field`. It takes the mouse in 24 px and a finger in 44, and no more room than its line |
+| `request-number` | | the number of a request that went wrong, "Number 7k2m9xqd", `small` in `--text-dim`, with a small copy icon behind it, on a line of its own below what is said, and below the buttons of a message that was not sent. Its tooltip says for whom it is. A press copies it, and it says "Copied" behind it for 2 s; where the browser does not let moot copy, as in `copy-field`. It takes the mouse in 24 px and a finger in 44, and no more room than its line |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -925,7 +925,7 @@ Messages go out one after the other, so that none overtakes another. When one ge
 | Alt+Up, Alt+Down | previous, next conversation |
 | Alt+Shift+Up, Alt+Shift+Down | previous, next unread one; after the last one comes the first |
 | Mod+/ | keyboard shortcuts |
-| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, and again: back to where you were |
+| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, on its action when it has one, and again: back to where you were |
 | Esc | closes the top layer, and a tooltip along with it; then an edit; then the pane; then marks the conversation read and goes to the newest message |
 | Enter, Shift+Enter | send, new line |
 | Mod+B, Mod+I | bold, italic |
@@ -1159,7 +1159,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Text and code of a message | Copy text · Copied. · Copy code (the button on a code block) |
 | Message actions, for screen readers | More about your message · More about {Tom Becker}’s message · More about {Tom Becker} (in the list of people) · Edit message (the box) · Deleted message, {9:20 AM} |
 | Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
-| Number of a request | Number {7k2m9xqd} · Copied (behind it, after a press) |
+| Number of a request | Number {7k2m9xqd} · Copied (behind it, after a press) · Copy this for the person who runs the server (tooltip) |
 
 ## 9. Identity
 

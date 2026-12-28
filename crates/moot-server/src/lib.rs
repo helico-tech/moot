@@ -330,7 +330,13 @@ impl App {
         }
     }
 
-    /// The same for a message that it wrote. Two programs that answer each other do not stop by themselves.
+    /// A new token begins at nothing: SQLite gives it the number of the newest one, when that was revoked.
+    fn has_not_used(&self, token: i64) {
+        self.calls.forget((self.id, token));
+        self.messages.forget((self.id, token));
+    }
+
+    /// Counts one more message that a token wrote. Two programs that answer each other do not stop by themselves.
     fn wrote(&self, caller: &Caller) {
         const MINUTES: usize = 10;
         const MANY: u32 = 200;

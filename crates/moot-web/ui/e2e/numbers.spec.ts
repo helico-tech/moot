@@ -103,3 +103,63 @@ test("where the browser does not copy, the number is selected and one is told wh
   await expect(number(page)).toHaveText(/^Number 7k2m9xqd · Press (⌘|Ctrl )C$/);
   expect(await page.evaluate(() => getSelection()!.toString())).toBe("7k2m9xqd");
 });
+
+const FAILS = { status: 500, json: { error: { code: "internal", message: "That didn’t work. Try again.", field: null, retry_after: null, request: "7k2m9xqd" } } };
+
+test("the number of a message has a line of its own, and nothing moves when it is pressed @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1");
+  mia.expectErrors(/500/);
+  await page.route("**/api/v1/message.send", (route) => route.fulfill(FAILS));
+  for (const width of [320, 360, 390, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/c/1");
+    await send(page, `at ${width}`);
+    const row = message(page, `at ${width}`), again = row.getByRole("button", { name: "Try again" });
+    await number(row).click({ trial: true }); // once it stands still
+    const before = (await again.boundingBox())!, line = (await number(row).boundingBox())!;
+    expect(line.height, `one line at ${width}`).toBeLessThan(24);
+    expect(line.y, `below the buttons at ${width}`).toBeGreaterThanOrEqual(before.y + before.height);
+    await number(row).click();
+    await expect(number(row)).toHaveText(/ · (Copied|Press )/);
+    expect(await again.boundingBox(), `at ${width}`).toEqual(before);
+    expect((await number(row).boundingBox())!.height, `pressed, at ${width}`).toBe(line.height);
+  }
+});
+
+test("a page that asks once more still says why, with the number @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  mia.expectErrors(/500/);
+  let answer = Promise.resolve();
+  await page.route("**/api/v1/message.send", (route) => route.fulfill(FAILS));
+  await page.route("**/api/v1/message.list", async (route) => { await answer; await route.fulfill(FAILS); });
+  await page.goto("/c/1");
+  const cannot = page.locator("[data-slot=empty-state]"), again = cannot.getByRole("button", { name: "Try again" });
+  await expect(number(cannot)).toBeVisible();
+  await send(page, "hello");
+  await expect(message(page, "hello")).toContainText("Not sent.");
+  await expect(again).not.toHaveAttribute("aria-busy");
+  let go = () => {};
+  answer = new Promise((done) => { go = done; });
+  await again.click();
+  await expect(again).toHaveAttribute("aria-busy", "true");
+  await expect(number(cannot)).toBeVisible();
+  await expect(cannot).not.toContainText("connection");
+  go();
+  await expect(again).not.toHaveAttribute("aria-busy");
+});
+
+test("F6 goes to what a toast is for, and not to its number @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1"), toast = page.locator("[data-slot=toast]");
+  await mia.api("channel.create", { name: "plans", kind: "public" });
+  mia.expectErrors(/500/);
+  let fail = () => {};
+  const left = new Promise<void>((done) => { fail = done; });
+  await page.route("**/api/v1/message.send", async (route) => { await left; await route.fulfill(FAILS); });
+  await send(page, "hello");
+  await page.getByRole("link", { name: "plans" }).first().click();
+  await expect(box(page, "plans")).toBeFocused();
+  fail();
+  await expect(number(toast)).toBeVisible();
+  await page.keyboard.press("F6");
+  await expect(toast.getByRole("button", { name: "Open" })).toBeFocused();
+});

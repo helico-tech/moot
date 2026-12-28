@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import { ApiError, call } from "@/api/client";
+import { ApiError, call, numberOf } from "@/api/client";
 import { toast } from "@/components/ui/toast";
 import { base, within } from "@/lib/address";
 import { isApple } from "@/lib/device";
@@ -136,7 +136,7 @@ export async function wantPushes(here = false) {
     const now = await turnOn();
     if (now !== "on" && now !== "off") toast(WHY[now]);
   } catch (error) {
-    toast(whyNot(error), { kind: "error" });
+    toast(whyNot(error), { kind: "error", number: numberOf(error) });
   }
 }
 

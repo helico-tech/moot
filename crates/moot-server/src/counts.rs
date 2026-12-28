@@ -61,6 +61,11 @@ impl Counts {
         one.in_the_last(minutes)
     }
 
+    /// For a new token: it can have the number of one that is gone.
+    pub fn forget(&self, key: (i64, i64)) {
+        self.all().remove(&key);
+    }
+
     pub fn last_hour(&self, key: (i64, i64), now: Time) -> u32 {
         self.all().get_mut(&key).map_or(0, |one| {
             one.go_to(now.0.div_euclid(MINUTE));

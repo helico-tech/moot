@@ -33,11 +33,11 @@ export const ToastProvider = ({ toaster = app, children }: { toaster?: Manager; 
   <Base.Provider toastManager={toaster} limit={3}>{children}</Base.Provider>
 );
 
-/** F6 gives the focus to the area. What one can see and use is in it: the button of the newest toast, or that toast when it has none. */
+/** F6 gives the focus to the area. What one can see and use is in it: the button of the newest toast, first that of its action, or that toast when it has none. */
 function enter({ target, currentTarget: area, relatedTarget }: FocusEvent<HTMLElement>) {
   if (target !== area) return;
   const newest = area.querySelector<HTMLElement>("[data-slot=toast]:not([data-limited], [data-ending-style])");
-  const to = newest?.querySelector<HTMLElement>("button") ?? newest ?? (relatedTarget as HTMLElement | null);
+  const to = newest?.querySelector<HTMLElement>("[data-action]") ?? newest?.querySelector<HTMLElement>("button") ?? newest ?? (relatedTarget as HTMLElement | null);
   to?.focus({ preventScroll: true });
 }
 
@@ -91,7 +91,7 @@ export function Toasts({ className }: { className?: string }) {
               <Base.Title render={<p />} className="text-pretty wrap-anywhere">{toast.title}</Base.Title>
               {number && <RequestNumber number={number} tabIndex={tabIndex} />}
             </div>
-            {action && <Button tabIndex={tabIndex} variant="ghost" size="sm" className={cn("-my-1 -mr-2 text-link max-sm:-my-3", !error && "max-sm:-mr-4")} onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
+            {action && <Button data-action tabIndex={tabIndex} variant="ghost" size="sm" className={cn("-my-1 -mr-2 text-link max-sm:-my-3", !error && "max-sm:-mr-4")} onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
             {error && <IconButton tabIndex={tabIndex} icon="close" label="Close notice" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
           </Base.Root>
         );

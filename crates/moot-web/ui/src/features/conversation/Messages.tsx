@@ -192,9 +192,10 @@ export function Messages(props: Props) {
   }, [live, qc, id, thread]);
 
   // Above what I wrote it stays while the list is asked for again, or everything would move with each message.
-  const [failed, setFailed] = useState(false);
-  if (isError && !failed) setFailed(true);
-  const lost = isError || (failed && unsent.length > 0), instead = lost ? <CantLoad as="h2" what={thread === undefined ? undefined : "this thread"} why={error} again={again} loading={!isError} /> : thread === undefined ? <ConversationSkeleton /> : <ThreadSkeleton />, shared = { ...props, unsent, view, setView, line, setLine, written, reading };
+  // And it still says why: until the answer is there, that is all that is known.
+  const [failed, setFailed] = useState<Error | null>(null);
+  if (error && error !== failed) setFailed(error);
+  const lost = isError || (failed !== null && unsent.length > 0), instead = lost ? <CantLoad as="h2" what={thread === undefined ? undefined : "this thread"} why={error ?? failed} again={again} loading={!isError} /> : thread === undefined ? <ConversationSkeleton /> : <ThreadSkeleton />, shared = { ...props, unsent, view, setView, line, setLine, written, reading };
   return (
     <div className="relative min-h-0 flex-1">
       {page ? <Shown key="list" {...shared} page={page} />
@@ -521,13 +522,14 @@ export function NotSent({ message: { nonce, request }, again }: { message: Unsen
     run(nonce!);
   };
   return (
-    <div className="flex items-center gap-2 pt-1 pb-0.5 text-sm">
-      <div className="mr-1">
-        <p className="text-destructive">Not sent.</p>
-        {request && <RequestNumber number={request} />}
+    <div className="pt-1 pb-0.5 text-sm">
+      <div className="flex items-center gap-2">
+        <p className="mr-1 whitespace-nowrap text-destructive">Not sent.</p>
+        <Button size="sm" variant={again && "ghost" /* the one that loads the list leads */} onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
+        <Button size="sm" variant="ghost" className="-ml-1 max-sm:-ml-2" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
       </div>
-      <Button size="sm" variant={again && "ghost" /* the one that loads the list leads */} onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
-      <Button size="sm" variant="ghost" className="-ml-1 max-sm:-ml-2" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
+      {/* On a phone a finger that is meant for the number must not meet the buttons. */}
+      {request && <div className="max-sm:pt-3"><RequestNumber number={request} /></div>}
     </div>
   );
 }
