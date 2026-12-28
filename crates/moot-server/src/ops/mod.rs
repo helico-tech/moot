@@ -6,6 +6,7 @@ mod allow;
 mod auth;
 mod channel;
 mod client;
+pub(crate) mod diagnostics;
 mod dm;
 mod event;
 pub(crate) mod file;
@@ -33,15 +34,15 @@ use moot_api::{
     CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook,
     DeleteWorkspace, Done, DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish,
     FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, Limit, List, ListAccounts,
-    ListActions, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
-    May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook,
-    Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, ReportFailure, RestoreWorkspace, RevokeAccountToken, RevokeInvite,
-    RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start,
-    StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey,
-    UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who,
-    Workspace,
+    ListActions, ListChannels, ListEvents, ListMembers, ListMessages, ListProblems, ListTokens, ListUsers, LogLevels,
+    MakeSignInLink, MarkRead, May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken,
+    NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser,
+    OnlyQuestion, OpenDm, Passkey, PickDemoPerson, Problem, PushKey, ReactToMessage, ReportFailure, RestoreWorkspace,
+    RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages,
+    SendMessage, ServerAccount, ServerCheck, ServerInfo, ServerWorkspace, Session, SetLog, SetNotify, SetPresence,
+    SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
+    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider,
+    UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
@@ -254,7 +255,7 @@ fn request(place: &Place, cx: &Cx, op: &Row) -> Request {
     let (Asks { account, caller }, app) = (&cx.asks, place.parts().1);
     let account = account.as_ref().filter(|_| app.is_none()).map(|account| account.id);
     let user = caller.as_ref().map(|user| user.id);
-    Request::new(op.id, via(cx.browser.how), app.map(|app| app.id)).by(user, account)
+    Request::for_app(op.id, via(cx.browser.how), app).by(user, account)
 }
 
 /// An error on its way to whoever asked, over HTTP or MCP: it gets the number of the request, and the log hears of it.

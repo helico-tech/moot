@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustix::fs::OFlags;
@@ -198,9 +199,10 @@ impl Output {
         Self { stderr, both, file, open: None, since: None, reported: false, kept: VecDeque::new() }
     }
 
-    fn away(&mut self, now: SystemTime) {
+    fn away(&mut self, log: &Log, now: SystemTime) {
         self.open = None;
         if self.since.is_none() {
+            log.not_written.store(true, Relaxed);
             self.since = Some(now);
             self.reported = false;
             let _ = writeln!(self.stderr, "Cannot write the log file. moot will try again in a minute.");
@@ -211,7 +213,7 @@ impl Output {
     pub(super) fn check(&mut self, log: &Log, now: SystemTime) {
         let Some(file) = &self.file else { return };
         self.open = None;
-        let Ok(mut open) = file.open(now) else { return self.away(now) };
+        let Ok(mut open) = file.open(now) else { return self.away(log, now) };
         if let Some(since) = self.since {
             if !self.reported {
                 let (row, fields) = event::server::log_away { since: Own::time(since) }.parts();
@@ -219,6 +221,7 @@ impl Output {
                 if file.append(&mut open, now, &note).is_err() {
                     return;
                 }
+                log.held().note(row, row.event, now, &fields, None);
                 self.reported = true;
             }
             while let Some(line) = self.kept.front() {
@@ -228,15 +231,16 @@ impl Output {
                 self.kept.pop_front();
             }
             self.since = None;
+            log.not_written.store(false, Relaxed);
         }
         self.open = Some(open);
     }
 
-    pub(super) fn put(&mut self, line: &str) {
+    pub(super) fn put(&mut self, log: &Log, line: &str) {
         if let (Some(file), Some(open)) = (&self.file, &mut self.open) {
             let now = SystemTime::now();
             if file.append(open, now, line).is_err() {
-                self.away(now);
+                self.away(log, now);
             }
         }
         if self.open.is_none() || self.both {

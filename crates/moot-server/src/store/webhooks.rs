@@ -203,10 +203,35 @@ fn about(tx: &Transaction, kind: &str, payload: &str) -> Result<(Option<Channel>
 
 /// Only what it will actually send, never a private event just because it has a higher sequence number.
 pub fn waiting_for(tx: &Transaction, id: i64) -> Result<i64> {
+    Ok(backlog(tx, id)?.0)
+}
+
+fn backlog(tx: &Transaction, id: i64) -> Result<(i64, Option<i64>)> {
     let sql = format!(
-        "SELECT count(*) FROM events e WHERE e.seq > (SELECT cursor_seq FROM webhooks WHERE id = ?1) AND {FOR_WEBHOOKS}"
+        "SELECT count(*), min(e.at) FROM events e
+         WHERE e.seq > (SELECT cursor_seq FROM webhooks WHERE id = ?1) AND {FOR_WEBHOOKS}"
     );
-    Ok(tx.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
+    Ok(tx.prepare_cached(&sql)?.query_row([id], |r| r.try_into())?)
+}
+
+pub(crate) struct WebhookQueue {
+    pub id: i64,
+    pub failing: bool,
+    pub waiting: u64,
+    pub oldest: Option<Time>,
+}
+
+/// Only ids and counts, never names, addresses or the contents of events.
+pub(crate) fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
+    let mut all = tx.prepare_cached("SELECT id, tries > 0, kind = 'outgoing' FROM webhooks ORDER BY id")?;
+    let mut queues = Vec::new();
+    let mut rows = all.query([])?;
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        let (waiting, oldest) = if row.get(2)? { backlog(tx, id)? } else { (0, None) };
+        queues.push(WebhookQueue { id, failing: row.get(1)?, waiting: waiting as u64, oldest: oldest.map(Time) });
+    }
+    Ok(queues)
 }
 
 /// The last failure stays visible after a recovery. Only a fixed word, never a reply or an address.

@@ -46,6 +46,7 @@ async fn case(id: &str, s: &TestServer, small: &crate::small::Small) -> (Client,
         all
     };
     let input = match id {
+        "server.set_log" => json!({"log": "push=debug", "for": "15m"}),
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
         "workspace.delete" | "workspace.restore" => {
             drop(s.workspace("dock").await);

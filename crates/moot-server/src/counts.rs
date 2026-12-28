@@ -62,9 +62,13 @@ impl Counts {
     }
 
     pub fn last_hour(&self, key: (i64, i64), now: Time) -> u32 {
+        self.in_the_last(key, now, HOUR)
+    }
+
+    pub fn in_the_last(&self, key: (i64, i64), now: Time, minutes: usize) -> u32 {
         self.all().get_mut(&key).map_or(0, |one| {
             one.go_to(now.0.div_euclid(MINUTE));
-            one.in_the_last(HOUR)
+            one.in_the_last(minutes)
         })
     }
 }

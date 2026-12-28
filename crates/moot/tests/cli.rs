@@ -385,8 +385,17 @@ async fn a_folder_open_to_others_has_private_files() {
     let private = |name: &str| (name.to_string(), 0o600);
     assert_eq!(
         files,
-        ["moot.lock", "nowhere.db", "nowhere.db-shm", "nowhere.db-wal", "server.db", "server.db-shm", "server.db-wal",]
-            .map(private)
+        [
+            "moot.lock",
+            "nowhere.db",
+            "nowhere.db-shm",
+            "nowhere.db-wal",
+            "server.db",
+            "server.db-shm",
+            "server.db-wal",
+            "server.state"
+        ]
+        .map(private)
     );
     let link = server.setup_link.clone().unwrap();
     assert_eq!(set_up(&server, &link).await.0, 200);
@@ -3217,14 +3226,21 @@ async fn project_folder() {
     let runs =
         format!("moot {} runs at {url}\nIts data is in {}", env!("CARGO_PKG_VERSION"), folder.join("data").display());
     let not_set_up = "Nobody has set it up yet. moot setup-link makes the link.\n";
-    assert_eq!(shop.run(&["status"]), (Some(0), format!("{runs}\n"), not_set_up.into()));
+    let status = |running: bool, note: &str| {
+        let (code, stdout, stderr) = shop.run(&["status"]);
+        assert_eq!((code, stderr.as_str()), (Some(if running { 0 } else { 6 }), note));
+        let before = if running { format!("{runs}\n") } else { String::new() };
+        assert!(stdout.starts_with(&format!("{before}Disk now: ")), "{stdout}");
+        assert!(stdout.contains("Last report (") && stdout.contains(".moot/config.toml"), "{stdout}");
+    };
+    status(true, not_set_up);
     shop.fails(&["user", "list"], 4, "Nobody has set up this moot yet. moot setup-link makes the link.");
     let link = link.unwrap();
     assert!(link.starts_with(&format!("{url}/setup#")), "{link}");
     let res = open_setup_link(&server, &link).await;
     assert_eq!(res.status(), 200);
     let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-    shop.says(&["status"], &runs);
+    status(true, "");
     let (code, link, _) = shop.run(&["sign-in-link", "mia"]);
     assert!(code == Some(0) && link.starts_with(&format!("{url}/link#")), "{link}");
 
@@ -3239,7 +3255,7 @@ async fn project_folder() {
     assert_eq!(actions(&log), [SET_UP]);
     shop.says(&["stop"], "moot stopped.");
     shop.says(&["stop"], "moot does not run here.");
-    shop.fails(&["status"], 6, NOT_HERE);
+    status(false, &format!("{NOT_HERE}\n"));
     assert!(!shop.file("stop").exists());
     // A stop also collects the local commands that have not yet appeared in the log.
     let mut stop =
@@ -3258,7 +3274,7 @@ async fn project_folder() {
     assert!(shop.read("moot.log.1").starts_with(&first));
     assert!(signal(&follow.id().to_string(), "-INT"));
     follow.wait().unwrap();
-    shop.says(&["status"], &runs);
+    status(true, "");
 
     // It ends as when the power fails, and starts again with everything there.
     assert!(signal(&shop.process(), "-KILL"));
@@ -3296,7 +3312,7 @@ async fn project_folder() {
     let proxy = [("http_proxy", "http://127.0.0.1:1"), ("ALL_PROXY", "http://127.0.0.1:1")];
     assert_eq!(shop.moot(&["status"]).envs(proxy).output().unwrap().status.code(), Some(0));
     other.says(&["stop"], "moot stopped.");
-    shop.says(&["status"], &runs);
+    status(true, "");
     assert_eq!(at_named.healthz().await, "ok");
     shop.fails(&["stop", "--server", &url], 2, "moot stop asks no server. Leave out --server.");
 
@@ -3310,7 +3326,7 @@ async fn project_folder() {
     let command =
         refusal.strip_prefix(&start).unwrap_or_else(|| panic!("{refusal}")).split_once(". If it came").unwrap().0;
     assert!(chmod(command));
-    shop.says(&["status"], &runs);
+    status(true, "");
     assert_eq!(post(&server, "client.boot", &cookie, "{}".into()).await.status(), 200);
 }
 
@@ -3571,6 +3587,7 @@ async fn a_strange_project_folder() {
         "moot.log.1",
         "stop",
         "data/moot.lock",
+        "data/server.state",
         "data/server.db",
         "data/server.db-wal",
         "data/nowhere.db",
@@ -3761,7 +3778,9 @@ async fn another_version() {
     let note =
         format!("This program is moot {}. To run that one: moot stop, then moot start.\n", env!("CARGO_PKG_VERSION"));
     let runs = format!("moot 0.4.0-old runs at {url}\nIts data is in {}\n", shop.file("data").display());
-    assert_eq!(shop.run(&["status"]), (Some(0), runs, note.clone()));
+    let (code, stdout, stderr) = shop.run(&["status"]);
+    assert_eq!((code, stderr), (Some(0), note.clone()));
+    assert!(stdout.starts_with(&runs) && stdout.contains("Last report ("), "{stdout}");
     assert_eq!(shop.run(&["start"]), (Some(0), format!("moot already runs at {url}\n"), note));
     for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
         shop.fails(command, 1, "This data is from an older moot. moot stop, then moot start.");

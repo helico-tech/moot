@@ -461,6 +461,10 @@ async fn the_demo_is_only_the_demo() {
         from: _,
         max_upload: _,
         provider: _,
+        config_file: _,
+        sources: _,
+        log_path: _,
+        last_stop_unclean: _,
     } = Settings::default();
     let url = |url: &str| Some(url.to_string());
     for options in [
@@ -983,16 +987,21 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
 /// Those of [`NUMBERS`] that say where, and not how many.
 const PLACES: [&str; 8] = ["after", "around", "before", "counted_to", "seq", "since", "from", "to"];
 
-/// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
-const NUMBERS: [&str; 26] = [
+/// Whole numbers that are no id or timestamp: a place, count, size or duration.
+const NUMBERS: [&str; 43] = [
     "after",
     "around",
     "before",
     "counted_to",
     "seq",
     "since", // places
+    "begun",
+    "browsers",
+    "connected",
     "count",
     "days",
+    "done",
+    "failed",
     "last_hour",
     "limit",
     "manage_days",
@@ -1003,14 +1012,26 @@ const NUMBERS: [&str; 26] = [
     "people_count",
     "reply_count",
     "retry_after",
+    "returned",
+    "sent",
     "unread_count",
     "uses",
     "waiting", // how many
+    "backups",
+    "copies",
+    "database",
+    "files",
+    "free",
     "height",
+    "log",
     "max_message",
     "max_upload",
+    "server",
     "size",
+    "wal",
     "width", // how large
+    "longest_wait_ms",
+    "slowest_ms", // how long
 ];
 
 /// The fields whose name does not say what is in them: contract.md, section 1, "Names".

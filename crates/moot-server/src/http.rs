@@ -144,7 +144,7 @@ async fn operation(
     let row = ops::find(&id).ok_or_else(|| no_such(&id))?;
     let browser = Browser::of(shared, &headers);
     let address = auth::address(shared, &headers, peer.ip());
-    let request = log::Request::new(row.id, via(browser.how), app.map(|app| app.id));
+    let request = log::Request::for_app(row.id, via(browser.how), app);
     let asks = within(request, auth::identify(shared, app, &headers, address)).await?;
     let cx = Cx { asks, address, browser };
     let mut res = match ops::call(&place, &cx, row, input(&headers, body)).await {
@@ -226,7 +226,7 @@ async fn hook(
     let app = server.at(first_part(uri.path()));
     let Ok(Path(path)) = id else { return Err(nothing().await) };
     let token = path.get("token").map(String::as_str).unwrap_or_default();
-    let request = log::Request::new(HOOK, "hook", Some(app.id));
+    let request = log::Request::for_app(HOOK, "hook", Some(&app));
     within(request, hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip()))).await?;
     // What Slack says.
     Ok(([(header::CONTENT_TYPE, "text/plain"), (header::CACHE_CONTROL, "no-store")], "ok").into_response())
@@ -296,6 +296,17 @@ pub fn router(server: Server) -> Router {
     };
     Router::new()
         .route("/healthz", get(async || "ok"))
+        .route(
+            "/healthz/full",
+            get(async |State(server): State<Server>| {
+                if server.health.writable() {
+                    (StatusCode::OK, "ok")
+                } else {
+                    log::refused("unavailable", None);
+                    (StatusCode::SERVICE_UNAVAILABLE, "not well")
+                }
+            }),
+        )
         .route("/oidc/start", get(to_provider))
         .route("/oidc/callback", get(from_provider))
         .route("/api/v1/{op}", post(of_the_server))
@@ -328,8 +339,9 @@ const HOOK: &str = "/{workspace}/hooks/{token}";
 const PAGE: &str = "/{*page}";
 
 /// The routes as the log names them. A path can have a secret in it, or a name. A test holds them against the router.
-pub const PATTERNS: [&str; 11] = [
+pub const PATTERNS: [&str; 12] = [
     "/healthz",
+    "/healthz/full",
     "/oidc/start",
     "/oidc/callback",
     "/api/v1/{op}",
@@ -519,17 +531,22 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
         clean_up(&server).await;
     }
     let links = server.clone();
-    open.spawn(async move { within(log::Request::behind("links", None), command_links(&links)).await });
+    open.spawn(async move {
+        crate::supervise("links", || within(log::Request::behind("links", None), command_links(&links))).await
+    });
     let cleaner = server.clone();
     open.spawn(async move {
         tokio::select! {
             () = cleaner.stopped() => {},
             () = crate::supervise("clean_up", || keep_clean(&cleaner)) => {},
             () = crate::supervise("hour", || crate::hour::run(&cleaner)) => {},
-            () = crate::supervise("disk", || log::disk::watch(&cleaner)) => {},
+            () = crate::supervise("health", || crate::health::watch(&cleaner)) => {},
         }
     });
-    let port = listener.local_addr().ok().map(|at| at.port());
+    let port = listener.local_addr().ok().map(|at| {
+        let _ = server.health.external.set(!at.ip().is_loopback());
+        at.port()
+    });
     let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
     // They say where people open moot.
     within(log::Request::behind("start", None), server.senders.start_all(&server)).await;

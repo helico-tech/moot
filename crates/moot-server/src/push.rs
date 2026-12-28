@@ -76,6 +76,10 @@ impl Post {
         self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Arc::downgrade(store));
     }
 
+    pub(crate) fn down(&self, service: &str) -> bool {
+        self.failures.lock().unwrap_or_else(PoisonError::into_inner).get(service).is_some_and(|one| one.down)
+    }
+
     fn sent(&self, service: &'static str) {
         let mut all = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(one) = all.remove(service) {
@@ -205,6 +209,11 @@ fn service_of(endpoint: &str) -> Option<&'static str> {
     Some(name.trim_start_matches('.'))
 }
 
+/// Test servers can also send to their own receiver. Its address is never a service label.
+pub(crate) fn service(endpoint: &str, any: bool) -> Option<&'static str> {
+    service_of(endpoint).or(any.then_some("test"))
+}
+
 /// Whether moot can send there. The server calls this address, so it is not one that somebody made up.
 pub fn check(new: &Subscription) -> Result<(), ApiError> {
     if service_of(&new.endpoint).is_none() {
@@ -256,14 +265,14 @@ pub fn tell(app: &App, message_id: i64) {
         let mut all = Vec::new();
         for browsers in everyone {
             if browsers.is_empty() {
-                event::push::skipped { reason: "no_subscription" }.log();
+                skipped(&app, None, "no_subscription");
             }
             for to in browsers {
+                let service = service(&to.endpoint, app.any_push_service);
                 if app.streams.is_looking(to.user_id, now) {
-                    event::push::skipped { reason: "looking" }.log();
+                    skipped(&app, service, "looking");
                     continue;
                 }
-                let service = service_of(&to.endpoint).or(app.any_push_service.then_some("test"));
                 let whose = Whose { service: service.unwrap_or_default(), workspace: app.id, user: to.user_id };
                 all.push((whose, Push { app: app.clone(), message_id, service, to, request: log::now() }));
             }
@@ -300,14 +309,16 @@ fn send(post: &Arc<Post>) {
             match done {
                 Attempt::Sent => {
                     crate::hour::push(true);
+                    push.app.deliveries.push(push.service, true, push.app.clock.now());
                     if let Some(service) = push.service {
                         event::push::sent { service, ms: log::ms(began) }.log();
                         post.sent(service);
                     }
                 }
-                Attempt::Skipped(reason) => event::push::skipped { reason }.log(),
+                Attempt::Skipped(reason) => skipped(&push.app, push.service, reason),
                 Attempt::Failed(why) => {
                     crate::hour::push(false);
+                    push.app.deliveries.push(push.service, false, push.app.clock.now());
                     let reason = why.reason;
                     not_sent(push.app.id, push.service, why);
                     // A broken row or a database failure says nothing about the service.
@@ -440,8 +451,13 @@ async fn apple_reason(mut answer: reqwest::Response) -> &'static str {
     ["BadJwtToken", "VapidPkHashMismatch"].into_iter().find(|word| answer["reason"] == *word).unwrap_or("other")
 }
 
+fn skipped(app: &App, service: Option<&'static str>, reason: &'static str) {
+    app.deliveries.skipped(service, reason);
+    event::push::skipped { reason }.log();
+}
+
 pub(crate) fn too_many(app: &App, user: i64) {
-    event::push::skipped { reason: "too_many" }.log();
+    skipped(app, None, "too_many");
     event::push::ended { workspace: app.id, user, reason: "too_many" }.log();
 }
 
@@ -659,7 +675,7 @@ mod tests {
     async fn three_different_browsers_in_the_last_ten_minutes() {
         let post = Arc::new(Post::default());
         let failed = async |browser: &str, at| post.failed("test", browser, "timeout", at).await;
-        let down = || post.failures.lock().unwrap().get("test").is_some_and(|one| one.down);
+        let down = || post.down("test");
         failed("one", 0).await;
         failed("two", WINDOW - 1).await;
         failed("three", WINDOW - 1).await;

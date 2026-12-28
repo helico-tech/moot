@@ -15,6 +15,7 @@ for one in "${made[@]}"; do
 done
 if [[ ${GITHUB_ACTIONS:-} = true ]]; then
   unshare --mount --propagation private bash "$here/smoke/full-log.sh" "$program"
+  unshare --mount --propagation private bash "$here/smoke/full-data.sh" "$program"
 fi
 work="$(mktemp -d)"
 cleanup() {

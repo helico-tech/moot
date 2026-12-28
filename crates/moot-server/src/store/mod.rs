@@ -12,6 +12,7 @@ mod invites;
 mod messages;
 mod passkeys;
 mod people;
+pub(crate) mod probe;
 mod push;
 mod reactions;
 mod tokens;
@@ -87,6 +88,7 @@ pub use tokens::{
     NewToken, View, add_token, forget_manage, no_token, remove_token, remove_tokens, remove_tokens_for_bots, rights,
     still_has_token, token, token_caller, tokens_of, use_token,
 };
+pub(crate) use webhooks::webhook_queues;
 pub use webhooks::{
     Delivery, Due, Hook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for, outgoing,
     passed_over, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed, webhooks,
@@ -208,6 +210,11 @@ impl fmt::Display for Error {
 }
 
 impl Error {
+    pub(crate) fn is_full(&self) -> bool {
+        matches!(self, Self::Full(_))
+            || matches!(self, Self::Sql(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull))
+    }
+
     /// The sentence for the caller, and no line in the log: for who has written one that says more.
     pub fn answer(self) -> ApiError {
         let code = match self {

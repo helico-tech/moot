@@ -20,6 +20,8 @@ pub enum Value {
     Word(&'static str),
     /// One that only this file can make.
     Text(String),
+    /// A host, folder or setting. Only for the host’s own log, never a problem sent over the web.
+    Local(String),
     Ip(IpAddr),
     Who(Who),
     /// The field is left out.
@@ -269,13 +271,13 @@ impl From<&store::Error> for Cause {
 
 impl From<Own> for Value {
     fn from(own: Own) -> Self {
-        Self::Text(own.0)
+        Self::Local(own.0)
     }
 }
 
 impl From<Host> for Value {
     fn from(host: Host) -> Self {
-        Self::Text(host.0)
+        Self::Local(host.0)
     }
 }
 

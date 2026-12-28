@@ -1,0 +1,19 @@
+name: Report a bug
+description: Tell us what went wrong in moot.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Leave out private messages, logs and secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Server check
+      description: |
+        If you're a server admin, go to Server → How it is and choose **Copy for a bug report**.
+        Or paste the text from `moot server check`. If you use JSON, paste only the `report` field.
+        Don't include logs, settings files, tokens or sign-in links.
+      render: text

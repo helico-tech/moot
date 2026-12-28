@@ -93,11 +93,17 @@ pub fn has_ids(output: &Value) -> bool {
     }
 }
 
+/// A server's report can have several lines, but nothing that controls the terminal.
+pub fn report(text: &str) -> String {
+    text.lines().map(|line| plain(line) + "\n").collect()
+}
+
 /// What an operation answered, for people.
 pub fn people(op: &str, output: &Value, names: &Names) -> String {
     let row: fn(&Value, &Names) -> Row = match op {
         // Such as a message that was deleted.
         _ if output.as_object().is_some_and(Map::is_empty) => return String::new(),
+        "server.check" => return report(output["report"].as_str().unwrap_or_default()),
         _ if op.starts_with("message.") => message,
         "channel.list" => channel,
         "event.list" => event,
@@ -371,6 +377,7 @@ mod tests {
         message["files"] = one["files"].clone();
         let list = |one: &Value| json!({"items": [one], "count": 1});
         for (op, output) in [
+            ("server.check", json!({"report": HOSTILE})),
             ("channel.show", one.clone()),
             ("channel.list", list(&one)),
             ("user.list", list(&one)),

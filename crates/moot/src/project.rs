@@ -4,13 +4,13 @@
 use std::fs::{self, File, Metadata, TryLockError};
 use std::io::{self, ErrorKind, Read};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use moot_api::ErrorCode;
 use moot_server::settings::{Lines, quoted};
-use moot_server::{auth, store};
+use moot_server::store;
 
 use crate::cli::Failure;
 use crate::config;
@@ -54,7 +54,7 @@ impl Project {
         if !about.is_dir() {
             return Err(refused(format!("{shown} is not a folder, so moot does not use it.")));
         }
-        if !is_ours(&folder, &about)? {
+        if !is_ours(&about) {
             return Err(refused(format!(
                 "{shown} belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo."
             )));
@@ -282,20 +282,9 @@ fn parse(text: &str) -> Result<SocketAddr, String> {
     found.ok_or_else(|| " has no MOOT_ADDR. Remove it, and moot init writes a new one.".into())
 }
 
-/// Whether the folder is of the user who runs moot: a file that is made in it for a moment says who that is.
-fn is_ours(folder: &Path, about: &Metadata) -> Result<bool, Failure> {
-    let secret = auth::secret().map_err(|e| Failure::here(ErrorCode::Internal, e.message))?;
-    let mine = folder.join(format!(".whose-{secret}"));
-    match File::options().write(true).create_new(true).mode(0o600).open(&mine) {
-        Ok(file) => {
-            let me = file.metadata().map(|mine| mine.uid());
-            let _ = fs::remove_file(&mine);
-            Ok(me.map_err(|e| cannot_use(folder, e))? == about.uid())
-        }
-        // Its owner could have made one.
-        Err(e) if e.kind() == ErrorKind::PermissionDenied && about.mode() & 0o300 == 0o300 => Ok(false),
-        Err(e) => Err(cannot_use(folder, e)),
-    }
+/// Even `status` on a full disk needs this check, without creating a file.
+fn is_ours(about: &Metadata) -> bool {
+    about.uid() == rustix::process::geteuid().as_raw()
 }
 
 /// Refuses a link anywhere in it, which could lead to files of somebody else or to another moot, and what is no file at all: moot
@@ -386,9 +375,9 @@ mod tests {
     #[test]
     fn a_folder_of_another_user_is_not_ours() {
         let var = Path::new("/var");
-        assert!(!is_ours(var, &fs::metadata(var).unwrap()).unwrap());
+        assert!(!is_ours(&fs::metadata(var).unwrap()));
         let mine = tempfile::tempdir().unwrap();
-        assert!(is_ours(mine.path(), &fs::metadata(mine.path()).unwrap()).unwrap());
+        assert!(is_ours(&fs::metadata(mine.path()).unwrap()));
         assert_eq!(fs::read_dir(mine.path()).unwrap().count(), 0, "it left something");
     }
 }

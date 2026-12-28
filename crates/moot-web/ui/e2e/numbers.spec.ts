@@ -51,6 +51,21 @@ test("an operation that fails shows its number, a press copies it, and the log h
   await row.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(number(page)).toHaveCount(0);
+
+  // The number just copied finds that failure in Server settings, not only in the log.
+  await page.goto("/server/health");
+  const filter = page.getByRole("textbox", { name: "Request number" }), problems = page.getByRole("list", { name: "Problems" });
+  await filter.fill("invalid");
+  await filter.press("Enter");
+  await expect(filter).toHaveAttribute("aria-invalid", "true");
+  await filter.fill("00000000");
+  await filter.press("Enter");
+  await expect(page.getByText("No problem with this number.")).toBeVisible();
+  await filter.fill(copied);
+  await filter.press("Enter");
+  await expect(problems).toContainText("http.failed");
+  await expect(problems).toContainText("message.list");
+  await expect(problems).toContainText(copied);
 });
 
 test("a toast shows the number and stays longer for it @webkit", async ({ server }) => {

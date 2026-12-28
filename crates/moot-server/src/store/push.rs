@@ -21,18 +21,27 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    /// `None` for a service that has no browser here. Stop as soon as one did not fail.
-    pub(crate) fn all_failed(tx: &Transaction, failed: impl Fn(&str) -> Option<bool>) -> Result<Option<bool>> {
+    /// Visit each browser with pushes on, until the caller has seen enough.
+    pub(crate) fn active(tx: &Transaction, mut visit: impl FnMut(&str) -> bool) -> Result<()> {
         let mut all = tx.prepare_cached("SELECT endpoint FROM push_subscriptions WHERE off = 0")?;
-        let mut rows = all.query([])?;
-        let mut found = None;
-        while let Some(row) = rows.next()? {
-            match failed(&row.get::<_, String>(0)?) {
-                None => continue,
-                Some(false) => return Ok(Some(false)),
-                Some(true) => found = Some(true),
+        let rows = all.query_map([], |row| Ok(visit(row.get_ref(0)?.as_str()?)))?;
+        for more in rows {
+            if !more? {
+                break;
             }
         }
+        Ok(())
+    }
+
+    /// `None` for a service that has no browser here. Stop as soon as one did not fail.
+    pub(crate) fn all_failed(tx: &Transaction, failed: impl Fn(&str) -> Option<bool>) -> Result<Option<bool>> {
+        let mut found = None;
+        Self::active(tx, |endpoint| {
+            if let Some(one) = failed(endpoint) {
+                found = Some(one);
+            }
+            found != Some(false)
+        })?;
         Ok(found)
     }
 }
