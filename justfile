@@ -23,6 +23,7 @@ rust:
 postgres:
     scripts/test-postgres.sh cargo test --locked -p moot-server --lib -- --ignored store::schema:: store::instance:: store::backend:: store::postgres:: store::uploads::tests::postgres_
     scripts/test-postgres.sh cargo test --locked -p moot --test postgres -- --ignored
+    scripts/test-postgres.sh cargo test --locked -p moot --test cli -- --ignored --exact storage::postgres_local
     scripts/test-postgres.sh cargo test --locked -p moot-server --test it -- --ignored postgres
     scripts/test-postgres.sh env MOOT_TEST_POSTGRES=1 cargo test --locked -p moot-server --test it -- ops:: access::
 

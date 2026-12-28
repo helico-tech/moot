@@ -39,6 +39,8 @@ mod small;
 mod metrics;
 #[path = "cli/private.rs"]
 mod private;
+#[path = "cli/storage.rs"]
+mod storage;
 #[path = "cli/system.rs"]
 mod system;
 
