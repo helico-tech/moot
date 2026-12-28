@@ -148,6 +148,9 @@ server, which belongs to an account; one of a workspace belongs to a user of it,
 
 | Operation | Kind | Who | Does | Right |
 |---|---|---|---|---|
+| `server.check` | query | server admin | how the server is, without names or setting values | manage |
+| `server.list_problems` | query | server admin | recent warnings and errors, also by request number | manage |
+| `server.set_log` | edit | server admin | log more for a while or end a temporary change | manage |
 | `server.list_actions` | query | server admin | what was done to the server, newest first | manage |
 | `server.info` | query | anyone | version, whether setup is needed, where passkeys work, the login provider, whether it is the demo | read |
 | `auth.logout` | edit | account | ends this session, for all workspaces | read |
@@ -269,7 +272,7 @@ The whole list. A test compares the router to the tables plus this list. Those t
 | `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
 | `/mcp`, `/{workspace}/mcp` | MCP's own protocol, for the operations of the server and for those of a workspace |
 | `GET /oidc/start`, `GET /oidc/callback` | the way to the login provider and back: the provider sends the browser here, and a redirect is not a call |
-| `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |
+| `GET /api/v1/openapi.json`, `GET /healthz`, `GET /healthz/full` | plain reads for tools and probes, of the server |
 | `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, `/files` and `/files/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page. Files are under the address of a workspace |
 | everything else | the web app's files, with `index.html` for unknown paths |
 

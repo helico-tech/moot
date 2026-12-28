@@ -90,7 +90,8 @@ fn rule(id: &str) -> Rule {
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" | "client.report" => Rule::Account,
-        "account.list" | "account.set_admin" | "server.list_actions" => Rule::ServerAdmin,
+        "account.list" | "account.set_admin" => Rule::ServerAdmin,
+        "server.check" | "server.list_problems" | "server.set_log" | "server.list_actions" => Rule::ServerAdmin,
         "workspace.list" | "workspace.create" | "workspace.delete" | "workspace.restore" => Rule::ServerAdmin,
         "push.subscribe" => Rule::PersonInTheBrowser,
         "push.keep" => Rule::WithASession,
@@ -303,7 +304,14 @@ async fn every_operation_lets_in_who_may_call_it() {
                     if op.id == "account.update" {
                         input["handle"] = json!(format!("by-{}", name.replace('_', "-")));
                     }
-                    caller.with_session().await.call(op.id, input).await;
+                    let answer = caller.with_session().await.call(op.id, input).await;
+                    if op.id == "account.show" {
+                        if *name == "server_admin" {
+                            assert!(answer["server_wrong"].is_boolean());
+                        } else {
+                            assert!(answer.get("server_wrong").is_none());
+                        }
+                    }
                     if !out {
                         let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                         assert_eq!((e.status, e.message.as_str()), (401, "Sign in to go on."));

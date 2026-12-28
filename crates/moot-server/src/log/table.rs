@@ -142,7 +142,7 @@ events! {
         /// moot may open few files at once, so few people fit in.
         few_files: Warn { most: i64 }
         /// The level of the log was changed for a while.
-        log_changed: Info { account: i64, minutes: i64 }
+        log_changed: Info all true { account: i64, minutes: i64, action: Option<&'static str> }
         /// A library of moot says that something is wrong.
         library: Warn per library line { library: &'static str, line: Option<i64> }
         /// The log could not be written for a while. What was kept of it follows.

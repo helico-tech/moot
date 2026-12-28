@@ -94,7 +94,7 @@ The login provider needs all four or none. With some of them moot stops and name
 `metrics` opens a separate port for [Prometheus](release.md#prometheus). It is off by default. In a project it needs an address of this machine.
 
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
-- `serve` has every option. `config`, `setup-link`, `sign-in-link`, and later `status` (M5.3-06) and `backup` (M6), have `--config` and `--data`; the two links also `--addr` and `--url`.
+- `serve` has every option. `config`, `setup-link`, `sign-in-link`, `status` and later `backup` (M6) have `--config` and `--data`; the two links also `--addr` and `--url`.
 - **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA` and `MOOT_CONFIG`: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
 - **`addr`** may have an IPv6 address without brackets, as in 0.7.0: `:::8484` is `[::]:8484`. `fe80::1%en0:8484` works too.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB`.
@@ -177,7 +177,7 @@ max_upload = "100MB"                             # MOOT_MAX_UPLOAD
 # oidc_name                                      # not set
 ```
 
-(Shortened. It has all of them.) From M5.3-06 the second line also says `moot server check`, which shows those of the one that runs.
+(Shortened. It has all of them.) `moot server check` shows which settings the running server uses.
 
 - **The second line is there because a terminal does not have the variables of a service:** not those of `moot.env`, of the unit or of the formula. When a server holds `moot.lock` in that data folder, stderr says so once more: "A moot runs there. It can have other settings."
 - **The data folder is always shown**, also when it is the default. In a project `data` and `log_file` are comments, because its file may not have them.
@@ -208,9 +208,9 @@ new.toml, line 4: "datta" is no setting. Did you mean data?
 - **The nearest name:** one typing mistake or two, then a name that is a part of the other (`log_level`, `upload`), then one that begins alike (`adress`). When none is near, it lists all. What it repeats out of a file has no control characters.
 - A `MOOT_…` variable that is no setting is listed at the end. `serve` warns when it has a typing mistake (`MOOT_ADRR`, and `MOOT_CONFG` too), and only then, because of Kubernetes: `MOOT_PORT_8484_TCP_ADDR` contains `addr`. It is never an error.
 - It is about files on this machine, before there is a server. So it is a command and no operation, one more in the closed list of contract 1.
-- **What the server that runs has:** [`server.check`](log.md#five-operations) (M5.3-06) gets `settings`: the file, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste that text into a bug report. So the web app, the command line and MCP show it alike.
+- **What the server that runs has:** [`server.check`](log.md#five-operations) shows `settings`: the file, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste that text into a bug report. So the web app, the command line and MCP show it alike.
 
-**While moot runs nothing changes.** The file is read once, at the start. A new value needs a restart; the chart does it by itself. Only the log can be louder for a while, with `moot server set-log` (M5.3-06).
+**While moot runs nothing changes.** The file is read once, at the start. A new value needs a restart; the chart does it by itself. Only the log can be louder for a while, with `moot server set-log`.
 
 ## 5. Secrets
 

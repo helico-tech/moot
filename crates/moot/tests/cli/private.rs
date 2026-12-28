@@ -545,6 +545,14 @@ async fn other_ways(site: &mut Site, data: &Path, provider: &Small) {
         has_nothing_private(&saved, &site.secrets, data.parent().unwrap());
     }
 
+    // The host can copy the check and search through problems, not the settings or addresses behind them.
+    let check = site.good("server.check", json!({})).await;
+    assert!(check["report"].as_str().unwrap().contains("Settings file:"));
+    has_nothing_private(&check.to_string(), &site.secrets, data.parent().unwrap());
+    let problems = site.good("server.list_problems", json!({})).await;
+    assert!(!problems["items"].as_array().unwrap().is_empty());
+    has_nothing_private(&problems.to_string(), &site.secrets, data.parent().unwrap());
+
     // Databases that are not what moot left there: a column that is gone, a text where a number belongs, a table that is gone.
     let one = json!({"channel": channel});
     let new = json!({"channel": channel, "text": site.mark()});
@@ -680,6 +688,9 @@ async fn nothing_private(format: &str) {
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
     has_nothing_private(&log, &secrets, home.path());
+    let snapshot = fs::read_to_string(home.path().join("data/server.state")).unwrap();
+    assert!(snapshot.contains("Settings file:"));
+    has_nothing_private(&snapshot, &secrets, home.path());
     if format == "text" {
         let stderr = fs::read_to_string(home.path().join("log")).unwrap();
         has_nothing_private(&stderr, &secrets, home.path());

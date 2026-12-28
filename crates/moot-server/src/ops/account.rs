@@ -42,7 +42,14 @@ pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, 
     for app in server.workspaces().into_iter().filter(|app| places.contains(&app.id)) {
         items.extend(mine(&app, me.uid).await?);
     }
-    Ok(AccountShown { account, connected, sign_in_links, workspaces: by_name(items, |one| (&one.name, one.id)).items })
+    let server_wrong = account.server_admin.then(|| server.health.wrong(server));
+    Ok(AccountShown {
+        account,
+        connected,
+        server_wrong,
+        sign_in_links,
+        workspaces: by_name(items, |one| (&one.name, one.id)).items,
+    })
 }
 
 /// Workspaces as a list, in the order of their names.

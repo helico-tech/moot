@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::{ErrorCode, Time};
 use moot_server::log::{self, Own, event};
-use moot_server::provider::Provider;
 use moot_server::settings::{Config, Format, public_url};
 use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, metrics, store};
 use tokio::net::TcpListener;
@@ -150,8 +149,9 @@ fn with(
     lock: Option<Result<Arc<Lock>, NotStarted>>,
     began: Instant,
 ) -> Result<(), NotStarted> {
-    let Found { config, place, file, .. } = found;
-    let (addr, url) = (place.addr.clone(), place.url.clone());
+    let sources = if lock.is_some() { found.sources() } else { Vec::new() };
+    let Found { config, place, file, config_file, .. } = found;
+    let (addr, url, max_upload) = (place.addr.clone(), place.url.clone(), config.max_upload.0);
     let place = lock.as_ref().map(|_| place);
     // Whoever looks for a setting that does nothing sees whether moot read their file. The number is for whose server hangs.
     let parts = [file.as_deref().map(Path::new), place.as_ref().map(|place| place.data.as_path())];
@@ -175,7 +175,23 @@ fn with(
     }
     let runtime = tokio::runtime::Runtime::new().map_err(because("other"))?;
     let held = place.as_ref().zip(lock.as_ref());
-    let done = runtime.block_on(serve(held, &addr, url, &config, provider, began));
+    let (clock, limits) = clock_and_limits().map_err(because("settings"))?;
+    let asset = |path: &str| moot_web::ASSETS.iter().find(|file| file.path == path).map(|file| file.path);
+    let settings = Settings {
+        clock,
+        url,
+        limits,
+        max_upload,
+        asset,
+        // Nobody of the demo has an account anywhere else, or a log on disk.
+        provider: provider.filter(|_| held.is_some()),
+        log_path: config.log_file.clone().filter(|_| held.is_some()),
+        config_file,
+        sources,
+        last_stop_unclean: lock.as_ref().is_some_and(|lock| lock.unclean.is_some()),
+        ..Default::default()
+    };
+    let done = runtime.block_on(serve(held, &addr, settings, &config, began));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done
@@ -185,20 +201,13 @@ fn with(
 async fn serve(
     held: Option<(&Where, &Arc<Lock>)>,
     addr: &str,
-    url: Option<String>,
+    settings: Settings,
     config: &Config,
-    provider: Option<Provider>,
     began: Instant,
 ) -> Result<(), NotStarted> {
     let data = held.map(|(place, _)| place.data.as_path());
     let project = held.and_then(|(place, _)| place.project.clone());
-    let (clock, limits) = clock_and_limits().map_err(because("settings"))?;
-    // Nobody of the demo has an account anywhere else.
-    let provider = provider.filter(|_| data.is_some());
-    let asset = |path: &str| moot_web::ASSETS.iter().find(|file| file.path == path).map(|file| file.path);
     let metrics = config.metrics.as_ref().map(|addr| (metrics::start(began), &addr.0));
-    let settings =
-        Settings { clock, url, limits, max_upload: config.max_upload.0, provider, asset, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await?,
         None => demo::server(settings).await?,
@@ -265,6 +274,7 @@ async fn serve(
         event::server::waits_for_setup {}.log();
     }
     tell_of(server.warnings(local).await?);
+    server.check_health().await;
     if let Some((_, lock)) = held {
         lock.listens(local).map_err(|e| because("folder")(format!("Cannot write in {LOCK}: {e}")))?;
     }

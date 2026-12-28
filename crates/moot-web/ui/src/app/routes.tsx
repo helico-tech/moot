@@ -7,7 +7,7 @@ import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { PeoplePane } from "@/features/people/PeoplePane";
 import { Profile } from "@/features/people/Profile";
-import { Actions as ServerActions, People as Accounts, Tokens as ServerTokens, Workspaces } from "@/features/server/pages";
+import { Actions as ServerActions, ACTIONS as SERVER_ACTIONS, Health, HEALTH, People as Accounts, PEOPLE, Tokens as ServerTokens, Workspaces, WORKSPACES } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
 import { BotsSkeleton } from "@/features/settings/BotsSkeleton";
@@ -19,7 +19,6 @@ import { Account, ACCOUNT, Actions, ACTIONS, Bots, BOTS, Invites, INVITES, Notif
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
-import { Entrance } from "./Entrance";
 import { Guarded } from "./Guarded";
 import { Home } from "./Home";
 import { NoPage, NotFound } from "./NotFound";
@@ -27,9 +26,10 @@ import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
 import { PressedNotification } from "./push";
 import { Router } from "./Router";
-import { ACTIONS as SERVER_ACTIONS, PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
+const Entrance = late(() => import("./Entrance"));
+const ServerShell = late(() => import("./ServerShell"));
 const Controls = late(() => import("@/features/kit/Controls"));
 const Dialogs = late(() => import("@/features/kit/Dialogs"));
 const Foundations = late(() => import("@/features/kit/Foundations"));
@@ -55,6 +55,7 @@ export const OfServer = () => (
       <Route path="/server" element={<Navigate to={WORKSPACES.to} replace />} />
       <Route path={WORKSPACES.to} element={<Workspaces />} />
       <Route path={PEOPLE.to} element={<Accounts />} />
+      <Route path={HEALTH.to} element={<Health />} />
       <Route path={SERVER_ACTIONS.to} element={<ServerActions />} />
       <Route path="/server/*" element={<NoPage />} />
       <Route path={OF_SERVER.to} element={<ServerTokens />} />

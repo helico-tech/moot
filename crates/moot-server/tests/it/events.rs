@@ -407,8 +407,19 @@ async fn cleans_up_while_it_runs() {
     ben.call("client.boot", nothing()).await;
 }
 
+#[test]
+fn disk_full() {
+    // The disk probe and its once-a-day warning belong to the process, not to one test server.
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "events::disk_full_alone", "--ignored", "--nocapture"])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+}
+
 #[tokio::test]
-async fn disk_full() {
+#[ignore = "disk_full runs this with its own disk probe"]
+async fn disk_full_alone() {
     let s = crate::numbers::server().await;
     moot_server::log::disk::check(s.dir());
     let ada = s.member("ada").await;

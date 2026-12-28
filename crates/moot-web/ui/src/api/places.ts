@@ -34,6 +34,9 @@ export type Place = {
 };
 
 export const PLACES = {
+  "server.check": { at: "/server/health", press: "" },
+  "server.list_problems": { at: "/server/health", press: "" },
+  "server.set_log": { at: "/server/health", press: "Log more" },
   "server.list_actions": { at: "/server/actions", press: "" },
   "server.info": { at: "/login", press: "" },
   "auth.list_sessions": { at: "/settings/account", press: "" },

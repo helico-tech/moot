@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use axum::http::{StatusCode, header::CONTENT_TYPE};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
-use moot_api::{ApiError, ChannelRef, Delivered, ErrorCode, May, Role, SendMessage, SentFrom};
+use moot_api::{ApiError, ChannelRef, Delivered, ErrorCode, May, Role, SendMessage, SentFrom, Time};
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
@@ -49,13 +49,10 @@ async fn receive(
 ) -> Result<(), ApiError> {
     let webhook = hook.id;
     let result = post(app, hook, body, address).await;
-    crate::hour::webhook(result.is_ok());
+    record(app, webhook, "incoming", result.is_ok());
     let at = app.clock.now();
     let noted = match &result {
-        Ok(()) => {
-            arrived(app, webhook, "incoming");
-            app.store.note(move |tx, _| store::delivered(tx, webhook, at, None)).await
-        }
+        Ok(()) => app.store.note(move |tx, _| store::delivered(tx, webhook, at, None)).await,
         Err(e) => {
             // Failures of the server already have the one line with the number of the request.
             if e.code.status() < 500 {
@@ -104,12 +101,22 @@ async fn post(app: &App, hook: store::Hook, body: Result<Vec<u8>, ApiError>, add
 }
 
 /// One way or the other, a tool that posts what it hears can run in circles.
-fn arrived(app: &App, webhook: i64, way: &'static str) {
-    const MINUTES: usize = 10;
+const MINUTES: usize = 10;
+const MANY: u32 = 200;
+
+pub(crate) fn busy(app: &App, webhook: i64, now: Time) -> bool {
+    app.arrivals.in_the_last((app.id, webhook), now, MINUTES) > MANY
+}
+
+fn record(app: &App, webhook: i64, way: &'static str, sent: bool) {
     let workspace = app.id;
-    let deliveries = app.arrivals.add((workspace, webhook), app.clock.now(), MINUTES);
-    if deliveries > 200 {
-        event::hook::busy { workspace, webhook, way, deliveries: deliveries.into(), minutes: MINUTES as i64 }.log();
+    crate::hour::webhook(sent);
+    app.deliveries.webhook(workspace, webhook, way, sent);
+    if sent {
+        let deliveries = app.arrivals.add((workspace, webhook), app.clock.now(), MINUTES);
+        if deliveries > MANY {
+            event::hook::busy { workspace, webhook, way, deliveries: deliveries.into(), minutes: MINUTES as i64 }.log();
+        }
     }
 }
 
@@ -190,6 +197,7 @@ impl Senders {
         if let Some(task) = self.lock().remove(&(app.id, id)) {
             task.abort();
         }
+        app.deliveries.deleted(app.id, id);
     }
 
     /// Waits until all of them have seen that the server stops.
@@ -321,7 +329,7 @@ async fn deliver(
     let (workspace, seq, at, began) = (app.id, event.seq, event.at, Instant::now());
     let sent = send(app, http, to, webhook, event).await;
     let now = app.clock.now();
-    crate::hour::webhook(sent.is_ok());
+    record(app, webhook, "outgoing", sent.is_ok());
     if let Err(why) = sent {
         let expired = now.0.saturating_sub(at.0) > KEPT;
         let reason = why.reason;
@@ -342,7 +350,6 @@ async fn deliver(
     }
     losses.report();
     event::hook::sent { workspace, webhook, seq, ms: ms(began) }.log();
-    arrived(app, webhook, "outgoing");
     let back = app.store.write(move |tx, _| store::delivered(tx, webhook, now, Some(seq))).await?;
     if let Some((tries, waiting)) = back {
         event::hook::works_again { workspace, webhook, tries, waiting }.log();

@@ -46,6 +46,7 @@ struct SoFar {
     is_open: bool,
     /// What it turned out to be: the operation, once that is known.
     about: Option<What>,
+    timings: Option<(Arc<crate::health::Timings>, crate::Clock)>,
     /// In the database, and waiting for a turn there.
     db: Duration,
     waited: Duration,
@@ -84,6 +85,15 @@ impl Request {
     pub fn new(op: &'static str, via: &'static str, workspace: Option<i64>) -> Self {
         let run = now().map_or_else(|| Run::new(None, false), |one| one.run.clone());
         Self { what: What { op, via, workspace, user: None, account: None }, run, is_behind: false }
+    }
+
+    /// Keep a workspace's timings with the workspace, never keyed by somebody's address.
+    pub(crate) fn for_app(op: &'static str, via: &'static str, app: Option<&crate::App>) -> Self {
+        let request = Self::new(op, via, app.map(|a| a.id));
+        if let Some(app) = app {
+            request.run.so_far().timings.get_or_insert_with(|| (app.timings.clone(), app.clock.clone()));
+        }
+        request
     }
 
     /// The same, once that is known.
@@ -183,7 +193,7 @@ struct End {
 impl Drop for End {
     fn drop(&mut self) {
         let took = self.run.began.elapsed();
-        let SoFar { about, db, waited, apart, longest: _, held_by, seq, failed, refused, .. } =
+        let SoFar { about, db, waited, apart, longest, held_by, seq, failed, refused, timings, .. } =
             std::mem::take(&mut *self.run.so_far());
         let took = took.saturating_sub(apart);
         let Some(what) = failed.as_ref().map(|(what, ..)| *what).or(about) else { return };
@@ -192,6 +202,9 @@ impl Drop for End {
         let (ms, db_ms, waited_ms) = (ms_of(took), ms_of(db), ms_of(waited));
         let failure = failed.is_some() || refused.is_some_and(|(code, _)| matches!(code, "internal" | "unavailable"));
         crate::hour::request(what.op, ms, waited_ms, failure, refused.is_some());
+        if let Some((timings, clock)) = timings {
+            timings.add(clock.now(), what.op, took, longest);
+        }
         let is_slow = slow().is_some_and(|most| took >= most);
         let is_answered = self.is_answered;
         let code = match (&failed, refused) {
@@ -294,7 +307,7 @@ pub fn on_a_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static)
 
 /// From when on something is slow. `None`: never.
 fn slow() -> Option<Duration> {
-    LOG.get()?.slow
+    LOG.get()?.effective().slow
 }
 
 /// Who had a connection last. It stands beside it, behind the same lock.

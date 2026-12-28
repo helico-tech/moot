@@ -737,9 +737,19 @@ mod sending {
         assert_eq!(service.next_for(2).await, ["private-address"; 2]);
         service.is_quiet().await;
         assert!(!numbers::lines_of(&second).await.iter().any(|line| line["event"] == "push.service_down"));
+        let check = s.owner().call("server.check", nothing()).await;
+        assert!(!check["wrong"].as_array().unwrap().iter().any(|one| one["what"] == "push_fails"));
         service.answers(StatusCode::CREATED);
         let lines = push_lines(&mention(&s.owner(), "ada").await, "push.sent", 9).await;
         assert!(!lines.iter().any(|line| line["event"] == "push.works_again"));
+        let check = s.owner().call("server.check", nothing()).await;
+        assert_eq!(
+            check["pushes"],
+            json!([{
+                "service": "test", "browsers": 10, "sent": 9, "failed": 2, "skipped": [], "last_sent_at": s.clock().now().0
+            }])
+        );
+        assert!(!check.to_string().contains("private-address"));
     }
 
     #[tokio::test]
@@ -774,6 +784,18 @@ mod sending {
             }
         }
         skipped("resting").await;
+        let check = s.owner().call("server.check", nothing()).await;
+        let down = |check: &Value| check["wrong"].as_array().unwrap().iter().any(|one| one["what"] == "push_fails");
+        assert!(down(&check));
+        assert_eq!(check["pushes"][0]["service"], "none");
+        assert_eq!(check["pushes"][0]["skipped"], json!([{"reason": "no_subscription", "count": 1}]));
+        assert_eq!(
+            check["pushes"][1],
+            json!({
+                "service": "test", "browsers": 1, "sent": 0, "failed": 3, "last_sent_at": null,
+                "skipped": [{"reason": "looking", "count": 1}, {"reason": "resting", "count": 1}]
+            })
+        );
         assert!(timeout(Duration::from_millis(300), silent.0.accept()).await.is_err(), "it was tried again");
         assert_eq!(subscribed(&s).await.len(), 1, "it is only for a while");
         let mut service = Service::start().await;
@@ -788,6 +810,9 @@ mod sending {
             if i == 1 {
                 assert_eq!(works.len(), 1);
                 assert_eq!(works[0]["failed"], 3, "skips do not count");
+                let check = s.owner().call("server.check", nothing()).await;
+                assert!(!down(&check));
+                assert_eq!(check["pushes"][1]["sent"], 1);
             } else {
                 assert!(works.is_empty());
             }

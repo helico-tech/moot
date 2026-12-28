@@ -218,7 +218,8 @@ async fn a_name_is_never_a_path_nor_a_header() {
     assert_eq!(on_disk(&s), [HI]);
     let mut here: Vec<_> = fs::read_dir(s.dir()).unwrap().map(|e| e.unwrap().file_name()).collect();
     here.retain(|name| !name.to_str().unwrap().contains(".db"));
-    assert_eq!(here, ["workspaces"]);
+    here.sort();
+    assert_eq!(here, ["server.state", "workspaces"]);
 }
 
 /// Whatever somebody says it is, it never runs as a page of moot.

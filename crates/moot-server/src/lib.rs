@@ -6,10 +6,12 @@ mod addresses;
 pub mod auth;
 mod clock;
 mod counts;
+mod deliveries;
 pub mod demo;
 pub mod events;
 pub mod files;
 pub mod folder;
+mod health;
 mod hooks;
 mod hour;
 pub mod http;
@@ -24,6 +26,7 @@ pub mod provider;
 mod push;
 mod questions;
 pub mod settings;
+pub mod state;
 pub mod store;
 mod text;
 pub mod time;
@@ -77,6 +80,11 @@ pub struct Settings {
     pub max_upload: u64,
     /// The settings `oidc_…`: where people can sign in too.
     pub provider: Option<Provider>,
+    /// A known file label and the sources of non-default settings. Never their values.
+    pub config_file: Option<String>,
+    pub sources: Vec<(String, String)>,
+    pub log_path: Option<PathBuf>,
+    pub last_stop_unclean: bool,
 }
 
 impl Default for Settings {
@@ -92,6 +100,10 @@ impl Default for Settings {
             from: None,
             max_upload: 50_000_000,
             provider: None,
+            config_file: None,
+            sources: Vec::new(),
+            log_path: None,
+            last_stop_unclean: false,
         }
     }
 }
@@ -121,6 +133,8 @@ pub struct Shared {
     senders: Arc<hooks::Senders>,
     /// Successful posts and deliveries in the last hour, in either direction.
     arrivals: Arc<Counts>,
+    pub(crate) deliveries: Arc<deliveries::Deliveries>,
+    pub(crate) health: Arc<health::Health>,
     /// After how many steps a test stops: see [`Shared::step`]. 0: never.
     pub stop_after: Arc<AtomicUsize>,
     /// What sends the pushes.
@@ -141,6 +155,7 @@ impl Deref for Shared {
 
 impl Shared {
     pub fn new(accounts: Arc<Store>, settings: Settings) -> Self {
+        let health = Arc::new(health::Health::new(settings.clock.now()));
         Self {
             accounts,
             running: Arc::new(Running::new(&settings.clock)),
@@ -155,6 +170,8 @@ impl Shared {
             turn: Default::default(),
             senders: Default::default(),
             arrivals: Default::default(),
+            deliveries: Default::default(),
+            health,
             stop_after: Default::default(),
             post: Default::default(),
             stopping: watch::Sender::new(false),
@@ -232,6 +249,7 @@ impl Server {
             address: "".into(),
             store,
             streams: Default::default(),
+            timings: Default::default(),
             files: Default::default(),
             look_ups: Default::default(),
             closed: watch::Sender::new(false),
@@ -300,6 +318,7 @@ impl Server {
             address: address.into(),
             store,
             streams: Default::default(),
+            timings: Default::default(),
             files: Arc::new(Files::new(id, folder)),
             look_ups: Default::default(),
             closed: watch::Sender::new(false),
@@ -316,6 +335,7 @@ pub struct App {
     pub address: Arc<str>,
     pub store: Arc<Store>,
     pub streams: Arc<events::Streams>,
+    timings: Arc<health::Timings>,
     /// The bytes that people uploaded.
     pub files: Arc<Files>,
     pub look_ups: hooks::LookUps,

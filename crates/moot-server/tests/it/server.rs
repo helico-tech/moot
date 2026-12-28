@@ -375,6 +375,7 @@ async fn run(
         true => demo::server(settings).await.unwrap(),
         false => Server::open(dir.path(), settings).await.unwrap(),
     };
+    server.check_health().await;
     let (stop, stopped) = oneshot::channel();
     let listener = From { tcp: listener, from: o.from };
     let serve = http::serve(listener, server.clone(), http::router(server.clone()), async {

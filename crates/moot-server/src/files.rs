@@ -493,7 +493,7 @@ pub async fn upload(
 ) -> Result<Response, Fail> {
     let (address, browser) = (auth::address(&app, &headers, peer.ip()), Browser::of(&app, &headers));
     let over = over(&asked, &browser);
-    let request = |user| Request::new("file.upload", over, Some(app.id)).by(user, None);
+    let request = |user| Request::for_app("file.upload", over, Some(&app)).by(user, None);
     let taken = match asked.get("key") {
         Some(key) => match within(request(None), Claim::of(&app, key)).await {
             Err(e) => Err(e),
@@ -668,7 +668,7 @@ pub async fn download(
     headers: HeaderMap,
 ) -> Result<Response, Fail> {
     let (browser, address) = (Browser::of(&app, &headers), auth::address(&app, &headers, peer.ip()));
-    let request = Request::new("file.download", over(&asked, &browser), Some(app.id));
+    let request = Request::for_app("file.download", over(&asked, &browser), Some(&app));
     within(request, give(app, id, asked, uri, headers, (browser, address))).await
 }
 

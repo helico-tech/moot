@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T12:36:50.201Z",
+  "updated": "2026-12-28T13:04:04.313Z",
   "phase": "build",
   "now": "Server health, offline status and optional Prometheus metrics.",
   "milestones": [
@@ -698,7 +698,7 @@
         {
           "id": "M5.3-06",
           "title": "How the server is",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T13:04:04.312Z",
+      "text": "M5.3-06 done"
+    },
+    {
       "at": "2026-12-28T12:36:50.177Z",
       "text": "M5.3-07 doing"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.923Z",
       "text": "M5-20 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.897Z",
-      "text": "M5-19 done"
     }
   ]
 }

@@ -134,31 +134,6 @@ fn cpu(stat: &str, ticks: u64) -> Option<f64> {
     Some(user.checked_add(kernel)? as f64 / ticks as f64)
 }
 
-struct Health {
-    wrong: Vec<Word>,
-    databases: u64,
-    files: u64,
-    copies: u64,
-    log: u64,
-    oldest_seconds: f64,
-    pushes: Vec<(Word, Word, u64)>,
-    webhooks: Vec<(Word, Word, u64)>,
-}
-
-fn health(_server: &Server) -> Health {
-    // M5.3-06 merge seam: take the cached server.check gauges and deliveries.push_totals()/webhook_totals() here.
-    Health {
-        wrong: vec![],
-        databases: 0,
-        files: 0,
-        copies: 0,
-        log: 0,
-        oldest_seconds: 0.0,
-        pushes: vec![],
-        webhooks: vec![],
-    }
-}
-
 /// Prometheus text 0.0.4. Label values are fixed words (including the route patterns, never paths).
 #[derive(Default)]
 struct Page(String);
@@ -227,7 +202,7 @@ impl Page {
 
 impl Metrics {
     fn page(&self, server: &Server) -> String {
-        let health = health(server);
+        let health = server.health.gauges(server);
         // Never hold the counters while formatting or reading from the OS.
         let all = self.totals.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut page = Page::default();
@@ -246,7 +221,7 @@ impl Metrics {
             "log_not_written",
             "last_stop_unclean",
         ] {
-            page.one("moot_wrong", "what", what, u8::from(health.wrong.contains(&what)));
+            page.one("moot_wrong", "what", what, u8::from(health.wrong.iter().any(|problem| problem.what == what)));
         }
         page.process(self.started);
         let requests = all.requests.into_iter().map(|((op, code), n)| (op, code, n));
@@ -272,13 +247,18 @@ impl Metrics {
         {
             page.one("moot_data_bytes", "what", what, bytes);
         }
-        page.single("moot_disk_free_bytes", "gauge", "Space available on the data disk in bytes.", log::disk::free());
-        page.counters("moot_push_total", "Pushes sent, failed or skipped.", ["service", "result"], health.pushes);
+        page.single("moot_disk_free_bytes", "gauge", "Space available on the data disk in bytes.", health.free);
+        page.counters(
+            "moot_push_total",
+            "Pushes sent, failed or skipped.",
+            ["service", "result"],
+            server.deliveries.push_totals(),
+        );
         page.counters(
             "moot_webhook_total",
             "Webhook deliveries by direction and result.",
             ["way", "result"],
-            health.webhooks,
+            server.deliveries.webhook_totals(),
         );
         page.single(
             "moot_webhook_oldest_waiting_seconds",
@@ -339,6 +319,29 @@ moot_db_wait_seconds_sum{kind="read"} 20.262
 moot_db_wait_seconds_count{kind="read"} 5
 "#
         );
+    }
+
+    #[tokio::test]
+    async fn a_scrape_uses_the_health_report_and_live_delivery_totals() {
+        let dir = tempfile::tempdir().unwrap();
+        let server =
+            Server::open(dir.path(), crate::Settings { last_stop_unclean: true, ..Default::default() }).await.unwrap();
+        server.check_health().await;
+        let check = crate::health::check(&server).await.unwrap();
+        assert!(check.disk.server > 0);
+        assert!(check.wrong.iter().any(|problem| problem.what == "last_stop_unclean"));
+        server.deliveries.push(Some("apple"), true, server.clock.now());
+        server.deliveries.webhook(1, 2, "outgoing", false);
+        let page = start(Instant::now()).page(&server);
+        for expected in [
+            format!("moot_data_bytes{{what=\"databases\"}} {}", check.disk.server),
+            format!("moot_disk_free_bytes {}", check.disk.free.unwrap()),
+            r#"moot_wrong{what="last_stop_unclean"} 1"#.into(),
+            r#"moot_push_total{service="apple",result="sent"} 1"#.into(),
+            r#"moot_webhook_total{way="outgoing",result="failed"} 1"#.into(),
+        ] {
+            assert!(page.lines().any(|line| line == expected), "{expected} missing from {page}");
+        }
     }
 
     #[test]

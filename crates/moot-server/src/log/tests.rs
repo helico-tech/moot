@@ -85,23 +85,26 @@ fn a_log_that_goes_away_and_comes_back() {
     let mut out = Output::new(Box::new(stderr.clone()), Some(LogFile { path: path.clone(), size: 50_000 }), false);
     let now = SystemTime::now();
     out.check(&log, now);
-    out.put("before\n");
+    out.put(&log, "before\n");
     std::fs::remove_file(&path).unwrap();
     out.check(&log, now);
-    out.put("after\n");
+    out.put(&log, "after\n");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "after\n");
     // A folder in its place fails even when the test runs as root.
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
     out.check(&log, now);
+    assert!(log.not_written.load(Relaxed));
     for n in 0..205 {
-        out.put(&format!("{n}\n"));
+        out.put(&log, &format!("{n}\n"));
     }
     out.check(&log, now);
     assert_eq!(stderr.lines().len(), 206);
     std::fs::remove_dir(&path).unwrap();
     out.check(&log, now);
-    out.put("back\n");
+    assert!(!log.not_written.load(Relaxed));
+    assert_eq!(log.problems()[0].event, "server.log_away");
+    out.put(&log, "back\n");
     let text = std::fs::read_to_string(path).unwrap();
     let mut lines = text.lines();
     let note: Json = serde_json::from_str(lines.next().unwrap()).unwrap();
@@ -661,4 +664,49 @@ async fn a_problem_has_its_last_numbers() {
     whole("/", "web", async { within(of(1, 4), work).await }).await;
     log.flush(MINUTE);
     assert!(page.lines().iter().any(|line| line.contains(" ip=10.0.0.1 ") && !line.contains("request=")));
+}
+
+#[test]
+fn a_temporary_level_only_adds_to_the_settings() {
+    let (log, page) = open("error,http=warn,push=debug", false, MINUTE);
+    let clock = crate::Clock::stopped_at(Time(10_000));
+    let change = |text, slow| log.control.change(&clock, 7, Some(Levels::extra(text).unwrap()), slow, 15);
+    let raised = change("push=warn,http=debug", Some(Duration::from_secs(2)));
+    assert_eq!(raised.log, "error,http=debug,push=debug");
+    assert_eq!(raised.slow, "1s");
+    assert_eq!(raised.expires_at, Some(Time(910_000)));
+    assert_eq!(raised.by_id, Some(7));
+    let request = || event::http::refused { code: "invalid", field: None }.to(&log);
+    request();
+    clock.advance(MINUTE * 15);
+    request();
+    assert_eq!(log.effective().levels, Levels::read("error,http=warn,push=debug").unwrap());
+    assert!(log.control.current().1.is_none());
+    let raised = change("debug", Some(Duration::from_millis(100)));
+    assert_eq!((raised.log.as_str(), raised.slow.as_str()), ("debug", "100ms"));
+    assert_eq!(log.effective().slow, Some(Duration::from_millis(100)));
+    let (restarted, _) = open("error,http=warn,push=debug", false, MINUTE);
+    assert_eq!(restarted.effective().levels, Levels::read("error,http=warn,push=debug").unwrap());
+    assert_eq!(restarted.effective().slow, Some(Duration::from_secs(1)));
+    log.flush(MINUTE);
+    assert_eq!(page.lines().len(), 1);
+}
+
+#[test]
+fn problems_keep_causes_but_not_paths_settings_or_addresses() {
+    let (log, _) = open("error", false, MINUTE);
+    let folder = Own::folder(Path::new("/private-mark/data"));
+    event::server::setting { what: Own::says("settings in {}", std::slice::from_ref(&folder)) }.to(&log);
+    event::server::strange_folder { folder }.to(&log);
+    event::server::panic { at: Own::place("private-mark/file.rs", 1), said: Some("private-mark") }.to(&log);
+    event::auth::wrong_site { host: Host::of("private-mark"), origin: Some(Host::of("private-mark")) }.to(&log);
+    let ip = IpAddr::from([192, 0, 2, 1]);
+    event::auth::guessing { ip, tries: 22 }.to(&log);
+    event::http::limited { limit: "others", who: Who::Ip(ip), behind_proxy: None }.to(&log);
+    failed("no such column").to(&log);
+    let problems = log.problems().into_iter().map(moot_api::Problem::from).collect::<Vec<_>>();
+    assert_eq!(problems.len(), 7);
+    assert!(problems[0].line.contains("no such column"));
+    let text = serde_json::to_string(&problems).unwrap();
+    assert!(!text.contains("private-mark") && !text.contains("192.0.2.1"), "{text}");
 }

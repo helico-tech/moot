@@ -266,7 +266,7 @@ Of the server:
 |---|---|
 | `/` | signed out: goes to `/login`. With one workspace: goes to it. With more: to the last one this browser had, else the list of 5.15. With none: says so |
 | `/setup#<token>`, `/login`, `/link#<token>` | the signed-out pages |
-| `/server`, `/server/<page>` with `workspaces`, `people`, `actions` | the server's settings, for a server admin |
+| `/server`, `/server/<page>` with `workspaces`, `people`, `health`, `actions` | the server's settings, for a server admin |
 | `/account/tokens` | the access tokens of the server ([5.13](#access-tokens-of-the-server-accounttokens)), for everybody with an account. The server sends people here when a program has no token of the server, or one that may not do what it asked. Signed out: signs in first and comes back |
 | `/account/allow#<secret>` | what a program asked for, and No and Allow ([5.16](#516-allow-accountallow)). Signed out: signs in first and comes back |
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
@@ -511,6 +511,7 @@ Direct messages        +  new message
   ```
 - **Workspace menu:** the workspaces, then Invite people, People, Browse channels, Settings, Keyboard shortcuts (not on a touch
   screen, nor in the palette there); for a server admin New workspace and Server settings; then "moot 1.4.2" as plain text.
+  When `account.show` says `server_wrong`, a server admin sees a warning by the workspace name and at Server settings, here and in the list of workspaces at `/`. It says "The server needs attention." It is not the dot for another workspace.
   **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`; it ends the sign-in
   for all your workspaces in this browser).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title,
@@ -751,14 +752,19 @@ A picture that somebody picks, and one that they remove, shows on the page alone
 with changes is asked first, whatever way they go: a link, the browser's Back, the palette, signing out. Before it loads another
 page or closes the tab, the browser asks in its own words.
 
-**Server settings**, `/server`. The same page with its own navigation, "Workspaces", "People" and "Who did what", and "‹ Back to Harbour Bikes"
-(or "‹ Back" when one is in none). Below those three stands "You", with "Access tokens".
+**Server settings**, `/server`. The same page with its own navigation, "Workspaces", "People", "How it is" and "Who did what", and "‹ Back to Harbour Bikes"
+(or "‹ Back" when one is in none). Below those four stands "You", with "Access tokens". The warning on Server settings leads on to the same mark at "How it is".
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last three rows lead to People, Who did what and Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last four rows lead to People, How it is, Who did what and Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| How it is | What is wrong now, with a sentence each on what to do, or "All is well." Version, start and connections. "Copy for a bug report" copies only the text of `moot server check`. Disk space, workspaces by id with sizes and times, pushes, webhooks, the login provider and where the settings came from. Then "Last problems", newest first: the last line, how often, first and last time, and request numbers. Filter by the number under an error. Then "Log more for a while" ([log](log.md#3-how-the-server-is)). | `server.check`, `server.list_problems`, `server.set_log` | nothing wrong, warnings, no problems, logging more |
 | Who did what | Changes to the server in the last year, with the same controls as for a workspace. | `server.list_actions` | none yet |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
+
+**Log more for a while.** The current levels and time for slow requests. While a change lasts, the id of the account that made it, until when, and "End now".
+Give a log level for all parts or for some, a time for slow requests, or both. The change lasts 15 minutes unless one gives minutes or hours, up to 24 hours.
+"Log more" never ends a change with a blank form. The page asks for the numbers again after a change, when the time is up, and once a minute while open.
 
 #### Access tokens of the server, `/account/tokens`
 
@@ -1024,6 +1030,8 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
+| Server health | How it is · All is well. · Copy for a bug report · Last problems · Warnings and errors since moot started. Look up the number shown under an error. · Request number · Filter · No problems yet. · No problem with this number. · Show older problems |
+| Log more for a while | With http=debug the log says what is asked and when, and not by whom. No level shows what people write. · You can only add to what the settings log. A restart ends the change. · Log level · Count a request as slow after · How long · Log more · Changed by account {1} until {2 March, 09:20}. · End now |
 | Not set up | This server isn’t set up yet · Run `moot setup-link` on the server, and open the link it prints. |
 | Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
@@ -1252,6 +1260,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `home/failed` | `client.boot` answers 500 | M1 |
 | `home/first-day` | `/` on an empty server just after setup | M1 |
 | `home/workspace-menu` | press the workspace name; from M2.5 with two workspaces, one with something new | M0 |
+| `home/server-warning` | the workspace menu when the server needs attention | M5.3 |
 | `home/workspace-menu-member` | the same as Priya, who has one and is no server admin | M2.5 |
 | `workspace-new/empty` | New workspace | M2.5 |
 | `workspace-new/taken` | name `Harbour Bikes`, Create workspace | M2.5 |
@@ -1406,6 +1415,10 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `server/workspaces-deleted` | `/server/workspaces`, Canal Rowing Club was deleted | M5 |
 | `server/actions` | `/server/actions`, a long list | M5.3 |
 | `server/actions-empty` | nothing in the last year | M5.3 |
+| `server/health` | `/server/health`, all is well now, two slow requests earlier | M5.3 |
+| `server/health-wrong` | the disk is nearly full | M5.3 |
+| `server/health-empty` | no workspaces and no problems | M5.3 |
+| `server/health-log` | the end of the page, while logging more | M5.3 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |

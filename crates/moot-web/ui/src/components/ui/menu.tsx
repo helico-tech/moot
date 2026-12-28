@@ -60,6 +60,7 @@ type LinkProps = {
   /** Without one it stands where the others have it: a tick for the one that one is at, or nothing. */
   icon?: IconName;
   current?: boolean;
+  warning?: string;
   unread?: boolean;
   /** Messages for you there. */
   count?: number;
@@ -67,12 +68,13 @@ type LinkProps = {
 };
 
 /** A row that leads to a page which the browser loads, such as another workspace. */
-export function MenuLink({ href, icon, current = false, unread = false, count = 0, children }: LinkProps) {
+export function MenuLink({ href, icon, warning, current = false, unread = false, count = 0, children }: LinkProps) {
   const shown = icon ?? (current ? "check" : undefined);
   return (
-    <Base.LinkItem href={href} label={children} closeOnClick aria-current={current || undefined} className={cn(item, unread && "font-semibold")}>
+    <Base.LinkItem href={href} aria-description={warning} label={children} closeOnClick aria-current={current || undefined} className={cn(item, unread && "font-semibold")}>
       <span className="grid size-4 shrink-0 place-items-center max-sm:size-5">{shown && <Icon name={shown} className={cn("max-sm:size-5", icon && "text-muted-foreground")} />}</span>
       <News name={children} unread={unread} count={count} />
+      {warning && <Icon name="warning" className="text-destructive max-sm:size-5" />}
     </Base.LinkItem>
   );
 }

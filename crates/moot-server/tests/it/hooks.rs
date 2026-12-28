@@ -501,6 +501,9 @@ async fn the_last_failure_and_the_first_recovery() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0]["seq"], seq);
     assert!(sent[0]["ms"].is_number());
+    let check = ben.call("server.check", nothing()).await;
+    assert_eq!(check["webhooks"], json!([{"workspace_id": s.app.id, "id": id, "sent": 2, "failed": 2, "waiting": 0}]));
+    assert!(!check["wrong"].as_array().unwrap().iter().any(|one| one["what"] == "webhook_fails"));
 
     let _s = s.restart().await;
     let after = &ben.call("webhook.list", nothing()).await["items"][0];
@@ -522,6 +525,10 @@ async fn a_refusal_belongs_to_the_webhook_and_not_its_replacement() {
     assert_eq!(failed["reason"], "invalid");
     assert_eq!(failed["failed_at"], s.clock().now().0);
     assert_eq!(lines(802, "hook.refused").await[0]["code"], "invalid");
+    let failing = |check: &Value| check["wrong"].as_array().unwrap().iter().any(|one| one["what"] == "webhook_fails");
+    let check = s.owner().call("server.check", nothing()).await;
+    assert!(failing(&check));
+    assert_eq!(check["webhooks"][0]["failed"], 1);
     s.clock().advance(Duration::from_secs(60));
     says(&s, &path, "back").await.unwrap();
     let back = item().await;
@@ -530,12 +537,18 @@ async fn a_refusal_belongs_to_the_webhook_and_not_its_replacement() {
     assert_eq!(back["failed_at"], failed["failed_at"]);
     assert_eq!(back["waiting"], 0);
     assert_eq!(lines(802, "hook.works_again").await[0]["tries"], 1);
+    assert!(!failing(&s.owner().call("server.check", nothing()).await));
     ben.call("webhook.delete", json!({"webhook_id": 802})).await;
     incoming(&ben, json!("general")).await;
     let next = item().await;
     assert_ne!(next["id"], 802);
     assert_eq!(next["last_hour"], 0);
     assert_eq!(next["arrived_at"], Value::Null);
+    let check = s.owner().call("server.check", nothing()).await;
+    assert_eq!(
+        check["webhooks"],
+        json!([{"workspace_id": s.app.id, "id": next["id"], "sent": 0, "failed": 0, "waiting": 0}])
+    );
 }
 
 /// The post has to wait for the writer. Its caller gives up before the message commits.
@@ -600,7 +613,14 @@ async fn a_receiver_that_posts_back_names_both_webhooks() {
         assert!(busy[0].get("count").is_none());
         assert_eq!(list[n]["last_hour"], 201);
     }
-    s.clock().advance(Duration::from_secs(3600));
+    let busy = |check: &Value| check["wrong"].as_array().unwrap().iter().any(|one| one["what"] == "webhook_busy");
+    let check = ben.call("server.check", nothing()).await;
+    assert!(busy(&check));
+    assert_eq!(check["webhooks"][0]["sent"], 201);
+    assert_eq!(check["webhooks"][1]["sent"], 201);
+    s.clock().advance(Duration::from_secs(600));
+    assert!(!busy(&ben.call("server.check", nothing()).await));
+    s.clock().advance(Duration::from_secs(3000));
     assert_eq!(caught_up(&ben).await[0]["last_hour"], 0);
 }
 

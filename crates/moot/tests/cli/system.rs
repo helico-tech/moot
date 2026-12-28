@@ -201,3 +201,87 @@ async fn open_files() {
     let log = server.stop_and_read();
     assert!(!log.contains("http.not_accepted") && !log.contains("server.few_files"), "{log}");
 }
+
+/// The first check is already on disk when moot says it is listening. No account or running server needed.
+#[tokio::test]
+async fn offline_status() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let data = home.join("private-folder");
+    let path = data.join("server.state");
+    let file = home.join(".config/moot/config.toml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, format!("data = \"{}\"\nurl = \"https://private-url.example.com\"\n", data.display())).unwrap();
+    let first = Server::start_ready(home, &["--max-upload", "123MB"], &[]);
+    assert_eq!(first.end("-KILL").await.0.code(), None);
+    let saved = fs::metadata(&path).unwrap();
+    assert_eq!((saved.mode() & 0o777, saved.len()), (0o600, 16384));
+    let before = fs::read(&path).unwrap();
+    let demo = Server::start_ready(home, &["--data", data.to_str().unwrap(), "--demo"], &[]);
+    demo.stop_and_read();
+    assert_eq!(fs::read(&path).unwrap(), before);
+    File::open(&path).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(120)).unwrap();
+    let explicit = ["status", "--data", data.to_str().unwrap()];
+    for args in [&["status"][..], &explicit, &["status", "--config", file.to_str().unwrap()]] {
+        let (code, stdout, stderr) = run(home, args);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?}");
+        for word in
+            ["Disk now:", "seconds ago", "~/.config/moot/config.toml", "line 1", "line 2", "--max-upload", "MOOT_ADDR"]
+        {
+            assert!(stdout.contains(word), "no {word} in {stdout}");
+        }
+        let age = stdout.split_once("Last report (").unwrap().1.split_once(' ').unwrap().0;
+        assert!(age.parse::<u64>().unwrap() >= 120);
+        for private in ["private-folder", "private-url", "123MB", "127.0.0.1", home.to_str().unwrap()] {
+            assert!(!stdout.contains(private), "{stdout}");
+        }
+    }
+    let config = run(home, &["config"]).1;
+    assert!(config.lines().nth(1).unwrap().ends_with(": moot server check"));
+    let again = Server::start_ready(home, &["--config", file.to_str().unwrap()], &[]);
+    let (code, report, _) = run(home, &explicit);
+    assert_eq!(code, Some(0));
+    assert!(report.contains("--config") && report.contains("server.unclean_stop"), "{report}");
+    assert!(!report.contains("--max-upload"));
+    assert_eq!(fs::metadata(&path).unwrap().ino(), saved.ino());
+    again.stop_and_read();
+    // No other settings count here, not even a missing file with a secret.
+    fs::write(&file, format!("data = \"{}\"\noidc_client_secret_file = \"/missing\"\n", data.display())).unwrap();
+    let shop = Project::with_moot(home, "shop");
+    assert_eq!(shop.run(&["status", "--config", file.to_str().unwrap()]).0, Some(0));
+    assert_eq!(shop.run(&explicit).0, Some(0));
+    shop.fails(&["status"], 6, NOT_HERE);
+    // Not even an escape sequence in an unrelated file can reach the terminal.
+    fs::write(&path, "private-marker\x1b[2J").unwrap();
+    let (code, stdout, stderr) = run(home, &explicit);
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    assert!(stderr.contains("server.state") && !stderr.contains("private-marker") && !stderr.contains('\x1b'));
+}
+
+#[tokio::test]
+async fn server_check_on_the_command_line() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, _) = signed_in(home).await;
+    let key = server_token(&server, &cookie, "manage").await;
+    assert_eq!(login(home, &server.url(), &key).0, Some(0));
+    let command = |args: &[&str]| {
+        let (code, stdout, stderr) = run(home, &[&["server"][..], args].concat());
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?}");
+        stdout
+    };
+    let check: Value = serde_json::from_str(&command(&["check", "--json"])).unwrap();
+    assert_eq!(check["settings"]["file"], Value::Null);
+    let sources = check["settings"]["settings"].as_array().unwrap();
+    assert!(sources.contains(&json!({"name":"data", "source":"--data"})));
+    assert!(sources.contains(&json!({"name":"addr", "source":"MOOT_ADDR"})));
+    let report = command(&["check"]);
+    assert_eq!(report.trim_end(), check["report"].as_str().unwrap().trim_end());
+    assert!(!report.contains(home.to_str().unwrap()) && !report.contains(server.addr()));
+    let changed = command(&["set-log", "http=debug", "--slow", "200ms", "--for", "30m"]);
+    assert!(changed.contains("http=debug") && changed.contains("200ms") && changed.contains("expires at"), "{changed}");
+    let reset = command(&["set-log"]);
+    assert!(!reset.contains("debug") && !reset.contains("expires at"), "{reset}");
+    let problems = command(&["list-problems", "--request", "7k2m9xqd", "--json"]);
+    assert_eq!(serde_json::from_str::<Value>(&problems).unwrap()["items"], json!([]));
+}

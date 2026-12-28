@@ -669,6 +669,7 @@ How it works:
 | `setup-link` | the link starts with `url`; without it with `http://localhost:` and the port |
 | [The log](log.md) of `serve` | stderr unless a file is set. In a terminal with a file, both. Its first line names the file with the settings and the data folder. It says so when others will need HTTPS, when the passkeys are of another host name than `url`, when something [looks wrong with the settings](settings.md#4-moot-config), and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
+| `GET /healthz/full` | 200 and `ok`, or 503 and `not well` if the disk is full or a database cannot be written. Use for alerts, never to restart moot: people can still read. |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
 | `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url`, their variables and a `.moot` like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
@@ -916,7 +917,7 @@ VOLUME /data
 USER 10001:10001
 EXPOSE 8484
 # No curl in the image: bash can open a socket itself.
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=1h --start-interval=1s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8484 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
 ENTRYPOINT ["/usr/local/bin/moot"]
 CMD ["serve"]
