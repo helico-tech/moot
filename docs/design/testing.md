@@ -262,6 +262,19 @@ again with `inline` is a picture; and the longest text and the longest PDF with 
 What no test can say: that Claude Code shows the longest text in the conversation and puts it in no file. Try it by hand when `mcp.rs` in the
 server or its `_meta` changes, with a text in Japanese.
 
+### Storage through the binary
+
+`storage::sqlite_local` runs with ordinary CLI tests. `just postgres` also tests `storage::postgres_local` in a fresh cluster. Both set up a team with a passkey, send a message with a file, check the bytes, stop and start the binary, then read the message and file again.
+
+The other four CLI cases write to real cloud storage. Run them **only with permission**, each in a new disposable private prefix. Use `sqlite_s3`, `sqlite_azure`, `postgres_s3` or `postgres_azure` as `TEST_MOOT_STORAGE_CASE`. Set `TEST_MOOT_UPLOADS` to the matching `s3` or `azure`, `TEST_MOOT_UPLOAD_INIT=1`, `TEST_MOOT_UPLOAD_PREFIX` to a fresh name beginning with `moot-test-`, and set both `TEST_MOOT_S3_BUCKET` and `TEST_MOOT_AWS_REGION` for S3, or both `TEST_MOOT_AZURE_CONTAINER` and `TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME` for Azure. Use the provider's [credential settings](settings.md#6-remote-uploads). Never put secrets in command arguments. Run exactly the selected test, for example:
+
+```sh
+cargo test --locked -p moot --test cli -- --ignored --exact storage::sqlite_s3
+scripts/test-postgres.sh cargo test --locked -p moot --test cli -- --ignored --exact storage::postgres_azure
+```
+
+The Postgres cases with remote uploads restart with an empty data folder. Before cleanup, verify that this run claimed the prefix in the designated account and that every object there belongs to this run. Never delete a prefix rejected as occupied or mismatched. If ownership is uncertain, leave it untouched and ask the resource owner. Never reuse a test prefix.
+
 ## 3. Web unit tests
 
 Vitest runs in Node, with no browser and no fake DOM. Markdown is tested by rendering with

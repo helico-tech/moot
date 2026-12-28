@@ -217,6 +217,21 @@ The login provider can take its secret from a file. The Postgres URL comes only 
 - With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, where it stands with a `#` in front because systemd starts nothing when that file is missing, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
 - Only `serve` needs it. `moot config` looks whether it can be read. When it cannot, because you are not who runs moot, it says so and that is no error. The same below `/run/credentials`, which is there only while the service runs.
 
+### Choosing storage for a new server
+
+The same binary includes both databases and all three upload stores. Run one `moot serve` process. Choose where to keep records and where to keep uploaded bytes separately. Leave both settings unset for SQLite and local files.
+
+| Records (`MOOT_DATABASE`) | Uploads (`MOOT_UPLOADS`) | What must survive a restart |
+|---|---|---|
+| `sqlite` | `local` | The data folder, including its workspace folders |
+| `sqlite` | `s3` or `azure` | The data folder and the private upload prefix |
+| `postgres` | `local` | The Postgres database and the original data folder |
+| `postgres` | `s3` or `azure` | The Postgres database and the private upload prefix |
+
+A temporary data folder still needs space for uploads in progress. Keep configuration, credentials and any logs you need separately. A database dump alone is not a backup of uploaded files. Moot does not move data between stores or provide a restore command for these combinations.
+
+If startup fails, check the selected database, the data folder and the upload destination before making changes. For an existing installation, restore the original settings and access to those resources. Do not set an initialization flag to get past a missing database or an ownership error. If another server holds the lock, stop it before starting a replacement.
+
 ### Using Postgres
 
 Use a dedicated **Postgres 17** database with UTF-8 encoding. The role needs permission to create schemas and must keep
@@ -251,7 +266,7 @@ Use the provider's own HTTPS endpoints. A token file must be readable by the ser
 
 The database and uploaded bytes are separate. With SQLite, keep the data volume even if the bytes are remote. Allow space for uploads in progress: moot stages each locally before sending it. The bucket is never a download URL.
 
-**Provider checks.** Use a disposable private target, a fresh prefix beginning with `moot-test-` and `MOOT_UPLOAD_INIT=1`. For each credential mode run `cargo test -p moot-server --test it -- --ignored --exact files::private_attachment_on_a_remote_service`. This writes real objects and leaves a marker. Remove only the test prefix afterwards. Also check multipart transfers and identity renewal before shipping.
+**Provider checks.** Only with permission, use the [test-only destination variables](testing.md#storage-through-the-binary) and a fresh private `moot-test-` prefix. For this test set `TEST_MOOT_STORAGE_CASE=attachment_s3` or `TEST_MOOT_STORAGE_CASE=attachment_azure`. For each credential mode run `cargo test -p moot-server --test it -- --ignored --exact files::private_attachment_on_a_remote_service`. This writes real objects and leaves a marker. Remove only objects confirmed to belong to that run. Never delete a prefix rejected as occupied or mismatched. Also check multipart transfers and identity renewal before shipping.
 
 ## 7. File or database
 

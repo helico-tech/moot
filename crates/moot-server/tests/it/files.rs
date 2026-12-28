@@ -176,13 +176,18 @@ async fn private_attachment_in_an_object_store() {
 #[tokio::test]
 #[ignore = "needs a private S3 bucket or Azure container with a fresh moot-test- prefix"]
 async fn private_attachment_on_a_remote_service() {
-    assert!(matches!(std::env::var("MOOT_UPLOADS").as_deref(), Ok("s3" | "azure")), "Set MOOT_UPLOADS to s3 or azure.");
-    assert!(std::env::var("MOOT_UPLOAD_INIT").as_deref() == Ok("1"), "Set MOOT_UPLOAD_INIT=1.");
-    assert!(
-        std::env::var("MOOT_UPLOAD_PREFIX").is_ok_and(|prefix| prefix.starts_with("moot-test-")),
-        "Set MOOT_UPLOAD_PREFIX to an empty, disposable prefix starting with moot-test-."
-    );
-    private_attachment(Uploads::from_env(&|name| std::env::var_os(name)).unwrap(), true).await;
+    let provider = std::env::var("TEST_MOOT_UPLOADS").unwrap();
+    assert!(matches!(provider.as_str(), "s3" | "azure"));
+    assert!(std::env::var("TEST_MOOT_STORAGE_CASE").is_ok_and(|case| case == format!("attachment_{provider}")));
+    assert!(std::env::var("TEST_MOOT_UPLOAD_INIT").as_deref() == Ok("1"));
+    assert!(std::env::var("TEST_MOOT_UPLOAD_PREFIX").is_ok_and(|prefix| prefix.starts_with("moot-test-")));
+    let settings = |name: &str| match name {
+        "AWS_REGION" => std::env::var_os("TEST_MOOT_AWS_REGION"),
+        "AZURE_STORAGE_ACCOUNT_NAME" => std::env::var_os("TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME"),
+        _ if name.starts_with("MOOT_") => std::env::var_os(format!("TEST_{name}")),
+        _ => std::env::var_os(name),
+    };
+    private_attachment(Uploads::from_env(&settings).unwrap(), true).await;
 }
 
 async fn private_attachment(uploads: Uploads, remote: bool) {
