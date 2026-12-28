@@ -249,7 +249,7 @@ can be temporary. Changing the database selection does not migrate a team. Back 
 
 ## 6. Remote uploads
 
-The default is local files. The remote adapters are under test. The tests with an in-memory object store do not establish that either cloud service works. Do not switch an existing server to remote uploads or change its target. There is no migration tool.
+The default is local files. The remote adapters are experimental. We tested the S3 API with RustFS and the Azure Blob API with Azurite in Docker, using both SQLite and Postgres. We have not verified hosted AWS or Azure services, workload identity or credential renewal. Do not switch an existing server to remote uploads or change its target. There is no migration tool.
 
 For a **new server**, create a private bucket or container. Reserve an empty prefix such as `team-chat` inside it. Set `MOOT_UPLOAD_PREFIX=team-chat` and choose one row. Give the service one form of credentials, not both. Inject secrets through the process manager, never as command arguments or in the repository.
 
