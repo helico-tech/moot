@@ -11,7 +11,7 @@ What works in version 0.7.0:
 - **Files.** Paste, drop or pick pictures and documents, up to 50 MB each. Pictures, films and sound show in the conversation.
 - **Search.** Find any message that you may read, by its words, channel, person and time.
 - **On your phone.** Put moot on the Home Screen, and get a notification for what is for you, also when moot is closed. That needs
-  HTTPS. On an iPhone, add moot to the Home Screen first. No real Android phone has tried it yet.
+  HTTPS. On an iPhone, add moot to the Home Screen first. It is not tried on Android yet.
 - **Who is there.** You see who is there and who is writing. Everybody has a picture and a status, such as "At the workshop".
 - **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link. If your team has a
   login provider that speaks OpenID Connect, they can also [sign in with that](docs/design/release.md#a-login-provider).
@@ -47,10 +47,10 @@ at the name where it was made.
    Or without Docker: download it, check it, unpack it, start it. It is one file, and runs on any Linux.
 
    ```sh
-   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.5.0/{moot-0.5.0-x86_64-linux.tar.gz,SHA256SUMS}"
+   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.6.0/{moot-0.6.0-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
-   tar -xzf moot-0.5.0-x86_64-linux.tar.gz
-   MOOT_URL=https://chat.example.com moot-0.5.0-x86_64-linux/moot serve
+   tar -xzf moot-0.6.0-x86_64-linux.tar.gz
+   MOOT_URL=https://chat.example.com moot-0.6.0-x86_64-linux/moot serve
    ```
 
    That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the five lines at the
@@ -60,7 +60,7 @@ at the name where it was made.
 
 3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker it is
    in the terminal where moot started, and a new one needs the address:
-   `moot-0.5.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
+   `moot-0.6.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
    both this command and `moot sign-in-link <handle>` need root and `--data /var/lib/moot`.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot

@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T21:33:53.022Z",
+  "updated": "2026-12-28T08:34:18.230Z",
   "phase": "build",
-  "now": "M4: what the review of 0.6.0 found is fixed",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -411,13 +411,16 @@
       "id": "M4",
       "title": "Notifications",
       "version": "0.6.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.6.0",
+        "brew": true
+      },
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -458,8 +461,8 @@
         {
           "id": "M4-06",
           "title": "Release 0.6.0",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Not tried on Android yet",
           "ui": false,
           "release": true
         }
@@ -669,6 +672,34 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T08:34:18.230Z",
+      "text": "M4-06 done: Not tried on Android yet"
+    },
+    {
+      "at": "2026-12-28T08:33:49.713Z",
+      "text": "M4 released as v0.6.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-28T07:55:26.419Z",
+      "text": "M4 e2e pass"
+    },
+    {
+      "at": "2026-12-28T07:45:59.493Z",
+      "text": "M4 ci pass"
+    },
+    {
+      "at": "2026-12-28T07:44:07.677Z",
+      "text": "M4-06 doing"
+    },
+    {
+      "at": "2026-12-28T07:44:07.652Z",
+      "text": "M4 security pass"
+    },
+    {
+      "at": "2026-12-28T07:44:07.627Z",
+      "text": "M4 design pass"
+    },
+    {
       "at": "2026-12-27T19:46:23.314Z",
       "text": "M4-05 done"
     },
@@ -759,34 +790,6 @@
     {
       "at": "2026-12-27T15:22:48.790Z",
       "text": "M3 ci pass"
-    },
-    {
-      "at": "2026-12-27T14:27:04.463Z",
-      "text": "M3 e2e pass"
-    },
-    {
-      "at": "2026-12-27T14:22:01.770Z",
-      "text": "M3 ci pass"
-    },
-    {
-      "at": "2026-12-27T14:20:20.833Z",
-      "text": "M3 review"
-    },
-    {
-      "at": "2026-12-27T14:10:21.927Z",
-      "text": "M3 doing"
-    },
-    {
-      "at": "2026-12-27T14:10:05.683Z",
-      "text": "M3-07 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.650Z",
-      "text": "M3-06 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.618Z",
-      "text": "M3-04 done"
     }
   ]
 }

@@ -26,7 +26,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 
 | When | What |
 |---|---|
-| M4-06 | Try moot on an iPhone, with a real push, before the release |
 | M5.5-03 | Lend the Cloudflare account again, for the tests that need the real thing |
 | M5.5-05 | Make the public repository `helico-tech/moot-cloudflare` that the button points to |
 | M5.5-07 | Make the chart's package public at GitHub |
