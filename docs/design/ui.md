@@ -971,7 +971,7 @@ archive, access token, incoming webhook, outgoing webhook.
 |---|---|
 | **Buttons** | Sign in with a passkey · Make a passkey · Sign in with {Harbour ID} · Connect · Disconnect · Go to {Harbour ID} · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
 | Setup title, line | Set up moot · Name your first workspace and make your account. The address can’t be changed later. |
-| Setup, no token | Open the setup link · Run `moot setup-link` on the server for a new one. |
+| Setup, no token | Open the setup link · Run `moot setup-link` on the server. It prints the link. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
 | Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. · With a login provider: With a passkey you sign in with your finger, your face or a PIN. There is no password. |
@@ -1018,7 +1018,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
-| Not set up | This server isn’t set up yet · Run `moot setup-link` on the server, and open the link that it prints. |
+| Not set up | This server isn’t set up yet · Run `moot setup-link` on the server, and open the link it prints. |
 | Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
@@ -1209,7 +1209,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
 | `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
 | `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
-| `signin/named` | the same at `https://chat.example.com`, where the command has the address in it | M2.5 |
+| `signin/not-set-up` | `/login` on a server that nobody has set up | M5.3 |
+| `signin/named` | the same as `signin/empty` at `https://chat.example.com`, where the command has the address in it | M2.5 |
 | `signin/limited` | press Sign in, `auth.start` answers 429 | M1 |
 | `signin/failed` | press Sign in, the authenticator refuses | M2.5 |
 | `signin/unknown` | sign in with a passkey that the server does not have | M2.5 |

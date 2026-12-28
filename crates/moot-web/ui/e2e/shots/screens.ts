@@ -344,6 +344,7 @@ export const screens: Screen[] = [
     },
   },
   { id: "signin/empty", path: "/login", server: "empty", before: setUp },
+  { id: "signin/not-set-up", path: "/login", server: "empty" },
   { id: "signin/failed", path: "/login", server: "empty", before: setUp, reach: signInWith() },
   { id: "signin/unknown", path: "/login", server: "empty", before: setUp, reach: signInWith(stranger()), allow: [/401/] },
   { id: "signin/named", path: "https://chat.example.com/login", server: "empty", before: async (page, server) => { await server.setup(); await under(page, server, "https://chat.example.com"); } },

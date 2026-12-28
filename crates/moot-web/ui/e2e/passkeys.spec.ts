@@ -481,7 +481,7 @@ test("E7-10 an address of numbers has no passkeys, also with HTTPS", async ({ pa
 
 test("a command that a page shows has the address of that page", async ({ page, server }) => {
   await page.goto("/login");
-  await expect(page.getByText("Run moot setup-link on the server, and open the link that it prints.")).toBeVisible();
+  await expect(page.getByText("Run moot setup-link on the server, and open the link it prints.")).toBeVisible();
   await under(page, server, "https://chat.example.com");
   await page.goto("https://chat.example.com/login");
   await expect(page.getByRole("main")).toContainText("moot sign-in-link <handle> --url https://chat.example.com");

@@ -46,7 +46,7 @@ fn of(workspace: i64, user: i64) -> Request {
 
 /// As within a request.
 fn inside(request: Request, work: impl FnOnce()) {
-    REQUEST.sync_scope(Arc::new(request), work);
+    REQUEST.sync_scope(Some(Arc::new(request)), work);
 }
 
 fn slow(ms: f64) -> event::http::slow {
@@ -432,6 +432,15 @@ async fn a_request_goes_along() {
     })
     .await;
     assert!(so_far().is_none());
+    // One thread for both: the second work is of nobody.
+    let after = thread::spawn(|| {
+        let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let first = within(of(7, 1), async { on_a_thread(so_far).await.unwrap() }).await;
+            (first.is_some(), on_a_thread(so_far).await.unwrap().is_some())
+        })
+    });
+    assert_eq!(after.join().unwrap(), (true, false));
     log.flush(MINUTE);
     let lines = page.lines();
     assert!(lines.len() == 2 && lines.iter().all(|line| line.contains(" workspace=7 ")), "{lines:?}");

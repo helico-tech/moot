@@ -71,7 +71,7 @@ test("E0-01 first start", async ({ page, server, expectErrors }) => {
 test("E0-02 setup needs the link", async ({ page, server, expectErrors }) => {
   await page.goto("/setup");
   await expect(heading(page, "Open the setup link")).toBeVisible();
-  await expect(page.getByRole("main")).toContainText("Run moot setup-link on the server for a new one.");
+  await expect(page.getByRole("main")).toContainText("Run moot setup-link on the server. It prints the link.");
   await expect(page.getByRole("textbox")).toHaveCount(0);
 
   expectErrors(/404/);

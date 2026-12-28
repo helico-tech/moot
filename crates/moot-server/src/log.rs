@@ -16,6 +16,7 @@
 mod table;
 mod values;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::{self, Display, Write as _};
 use std::fs::File;
@@ -163,37 +164,52 @@ pub fn via(how: AskedHow) -> &'static str {
 }
 
 tokio::task_local! {
-    static REQUEST: Arc<Request>;
+    static REQUEST: Option<Arc<Request>>;
+}
+
+thread_local! {
+    /// The same for a thread that `on_a_thread` uses.
+    static ON_THREAD: RefCell<Option<Arc<Request>>> = const { RefCell::new(None) };
 }
 
 fn request() -> Option<Arc<Request>> {
-    REQUEST.try_with(Arc::clone).ok()
+    let of_the_task = REQUEST.try_with(Clone::clone).ok().flatten();
+    of_the_task.or_else(|| ON_THREAD.with_borrow(Clone::clone))
 }
 
 /// From here on every line of this work is of this request.
 pub async fn within<T>(request: Request, work: impl Future<Output = T>) -> T {
-    REQUEST.scope(Arc::new(request), work).await
+    REQUEST.scope(Some(Arc::new(request)), work).await
 }
 
 /// A new task forgets the request, so this takes it along.
 pub fn spawn<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> JoinHandle<T> {
-    match request() {
-        Some(one) => tokio::spawn(REQUEST.scope(one, work)),
-        None => tokio::spawn(work),
+    tokio::spawn(REQUEST.scope(request(), work))
+}
+
+/// Takes the request off the thread again, also after a panic: other work comes to it.
+struct Off;
+
+impl Drop for Off {
+    fn drop(&mut self) {
+        ON_THREAD.set(None);
     }
 }
 
-/// The same for work that waits, on a thread for that.
+/// The same for work that waits, on a thread for that. Each query of the store has a copy of this in the program, so it is small:
+/// with `sync_scope` of tokio, and another way for work of no request, the program was 2 MB larger.
 pub fn on_a_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> JoinHandle<T> {
-    match request() {
-        Some(one) => spawn_blocking(move || REQUEST.sync_scope(one, work)),
-        None => spawn_blocking(work),
-    }
+    let one = request();
+    spawn_blocking(move || {
+        ON_THREAD.set(one);
+        let _off = Off;
+        work()
+    })
 }
 
 /// For how long the request runs, in milliseconds. `None`: this is in none.
 pub fn so_far() -> Option<f64> {
-    REQUEST.try_with(|one| ms(one.began)).ok()
+    request().map(|one| ms(one.began))
 }
 
 /// Since then, in milliseconds.
