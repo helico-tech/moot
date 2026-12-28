@@ -151,7 +151,7 @@ export class Server {
   }
 
   /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. With this on stdin. */
-  cli(args: string[], stdin = "") { return this.#run(["--server", this.url + this.workspace, ...args], stdin); }
+  cli(args: string[], stdin = "", target = this.url + this.workspace) { return this.#run(["--server", target, ...args], stdin); }
 
   /** The same for a command that goes on, `watch`: its lines on stdout and stderr so far, and its exit code when it ends. */
   follow(args: string[]) {

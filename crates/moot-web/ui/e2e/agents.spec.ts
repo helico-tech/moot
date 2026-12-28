@@ -687,7 +687,7 @@ test("E7-18 a token of the server", async ({ server }) => {
   const token = (await secret(page).textContent())!;
   await button(page, "Done").click();
 
-  const login = await server.cli(["login", server.url], `${token}\n`);
+  const login = await server.cli(["login"], `${token}\n`, server.url);
   expect(login.stderr).toContain(`Signed in to the server ${server.url} as @ben.`);
   const renamed = await server.cli(["account", "update", "--handle", "benny"]);
   expect(renamed.code, renamed.stderr).toBe(0);
