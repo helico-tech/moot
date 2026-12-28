@@ -54,7 +54,8 @@ at the name where it was made.
    curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.7.0/{moot-0.7.0-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
    tar -xzf moot-0.7.0-x86_64-linux.tar.gz
-   MOOT_URL=https://chat.example.com moot-0.7.0-x86_64-linux/moot serve
+   echo 'url = "https://chat.example.com"' > config.toml
+   moot-0.7.0-x86_64-linux/moot serve --config config.toml
    ```
 
    That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the lines at the
@@ -73,8 +74,7 @@ is wrong in the file before you use it. After a change, with Docker:
 docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot
 ```
 
-There is [such a line for each way](docs/design/release.md#the-settings) to install moot. Variables work too, such as
-`-e MOOT_URL=https://chat.example.com`, and they beat the file.
+There is [such a line for each way](docs/design/release.md#the-settings) to install moot.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Write the new
 one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
@@ -84,6 +84,16 @@ new passkey. Then make a link for each of the others, in the server settings.
 
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
+
+## When something goes wrong
+
+If an error shows a number, copy it and tell a server admin what you were trying to do. As an admin, open **Server settings → How it is**. You can look up the number under **Last problems**, see what needs attention and log more for a while.
+
+From a terminal, run `moot server check`. Even when moot has stopped or you cannot sign in, `moot status --data /data` shows the last report. Replace `/data` with your data folder. In a project, just run `moot status`.
+
+To find the number in the log, use `moot logs 7k2m9xqd` in a project. With Docker look in `docker logs moot`, with systemd in `journalctl -u moot`, and with Homebrew in `$(brew --prefix)/var/log/moot/moot.log`. [How to search each log](docs/design/release.md#find-a-line-in-the-log).
+
+For a [bug report](https://github.com/helico-tech/moot/issues/new/choose), include the steps, what you expected and what happened. **Copy for a bug report** gives the same text as `moot server check`, without names or setting values. Do not paste the whole log, your settings or a sign-in link.
 
 ## From the command line
 

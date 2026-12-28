@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T13:04:04.313Z",
+  "updated": "2026-12-28T13:11:18.314Z",
   "phase": "build",
-  "now": "Server health, offline status and optional Prometheus metrics.",
+  "now": "Checking 0.8.0: server health, metrics and release tests",
   "milestones": [
     {
       "id": "M0",
@@ -705,14 +705,14 @@
         {
           "id": "M5.3-07",
           "title": "Metrics",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.3-09",
           "title": "Release 0.8.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -851,6 +851,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T13:11:18.284Z",
+      "text": "M5.3-09 doing"
+    },
+    {
+      "at": "2026-12-28T13:11:18.257Z",
+      "text": "M5.3-07 review"
+    },
+    {
       "at": "2026-12-28T13:04:04.312Z",
       "text": "M5.3-06 done"
     },
@@ -961,14 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.973Z",
       "text": "M5-22 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.948Z",
-      "text": "M5-21 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.923Z",
-      "text": "M5-20 done"
     }
   ]
 }
