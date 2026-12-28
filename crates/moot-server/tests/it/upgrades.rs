@@ -144,6 +144,7 @@ async fn before_0_7_0() {
     let back = "ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
                 ALTER TABLE webhooks DROP COLUMN missed;
                 ALTER TABLE tokens DROP COLUMN may; ALTER TABLE tokens DROP COLUMN manage_until;
+                ALTER TABLE push_subscriptions DROP COLUMN off;
                 INSERT INTO events (at, type, payload) VALUES (0, 'workspace.updated', '{\"workspace\":{\"general_id\":1}}');
                 PRAGMA user_version = 4;";
     s.owner().with_token_that(May::Manage).await;
@@ -200,8 +201,7 @@ async fn a_deleted_workspace_from_before() {
     let ada = dock.member("ada").await;
     ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
     // As the version before left it: today's, without its newest migration.
-    let back = "ALTER TABLE tokens DROP COLUMN may; ALTER TABLE tokens DROP COLUMN manage_until;
-                PRAGMA user_version = 6;";
+    let back = "ALTER TABLE push_subscriptions DROP COLUMN off; PRAGMA user_version = 7;";
     let version = "SELECT json(user_version) FROM pragma_user_version";
     let newest = dock.ask(version).await;
     dock.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();
@@ -223,5 +223,5 @@ async fn a_deleted_workspace_from_before() {
     let copies =
         fs::read_dir(s.dir().join("workspaces/2")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
     let copies: Vec<_> = copies.filter(|name| name.starts_with("moot.db.v")).collect();
-    assert_eq!((copies, old.is_empty()), (vec!["moot.db.v6".to_string()], false));
+    assert_eq!((copies, old.is_empty()), (vec!["moot.db.v7".to_string()], false));
 }
