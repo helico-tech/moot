@@ -22,6 +22,7 @@ use crate::config::{self, For, Found, user};
 use crate::help;
 use crate::links;
 use crate::project::{LOCK, Project, Where, first_line, is_taken};
+use crate::show::plain;
 
 /// The start of the first line on stdout. `moot start` waits for it.
 pub const LISTENING: &str = "Listening on ";
@@ -64,7 +65,7 @@ pub fn home(url: Option<&str>, addr: &str) -> String {
 }
 
 pub fn run(args: &ArgMatches) -> Result<(), Failure> {
-    let Found { config, place, .. } = config::find(args, For::Serve)?;
+    let Found { config, place, file, .. } = config::find(args, For::Serve)?;
     let (addr, url, max_upload) = (place.addr.clone(), place.url.clone(), config.max_upload.0);
     let provider = config.provider().map_err(failed)?;
     // Also with a data folder in the environment, as in the Docker image: the demo never touches it.
@@ -73,7 +74,7 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
     // Until this function ends, so also while the last write finishes.
     let lock = place.as_ref().map(|place| Lock::take(&place.data)).transpose().map_err(failed)?.map(Arc::new);
     let runtime = tokio::runtime::Runtime::new().map_err(|e| failed(e.to_string()))?;
-    let done = runtime.block_on(serve(place.as_ref().zip(lock.as_ref()), &addr, url, max_upload, provider));
+    let done = runtime.block_on(serve(place.as_ref().zip(lock.as_ref()), file, &addr, url, max_upload, provider));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done.map_err(failed)
@@ -82,6 +83,7 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
 /// Without a data folder: the demo.
 async fn serve(
     held: Option<(&Where, &Arc<Lock>)>,
+    file: Option<String>,
     addr: &str,
     url: Option<String>,
     max_upload: u64,
@@ -89,9 +91,11 @@ async fn serve(
 ) -> Result<(), String> {
     let data = held.map(|(place, _)| place.data.as_path());
     let project = held.and_then(|(place, _)| place.project.clone());
+    // Whoever looks for a setting that does nothing sees whether moot read their file.
+    let file = file.map_or_else(String::new, |file| format!("settings in {}, ", plain(&file)));
     if let Some(data) = data.filter(|_| project.is_some()) {
         // The first line of `moot.log`: the number is for a person whose server hangs.
-        log(format_args!("moot {VERSION}, process {}, data in {}", std::process::id(), data.display()));
+        log(format_args!("moot {VERSION}, process {}, {file}data in {}", std::process::id(), data.display()));
     }
     let (clock, limits) = clock_and_limits()?;
     // Nobody of the demo has an account anywhere else.
@@ -137,7 +141,7 @@ async fn serve(
     let setup = links::new_setup_token(&server.accounts, server.clock.now()).await.map_err(|e| e.to_string())?;
     match data {
         Some(_) if project.is_some() => {}
-        Some(data) => log(format_args!("moot {VERSION}, data in {}", data.display())),
+        Some(data) => log(format_args!("moot {VERSION}, {file}data in {}", data.display())),
         None => log(format_args!("moot {VERSION}, a demo in memory")),
     }
     for line in server.warnings(local).await.map_err(|e| e.to_string())? {

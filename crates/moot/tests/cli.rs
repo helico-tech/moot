@@ -3394,6 +3394,132 @@ async fn which_file() {
     assert!(!home.join("Library").exists() && !home.join(".local").exists(), "the usual folder was made");
 }
 
+/// settings.md, section 3, "Where the file is": first the home folder, then the machine, and nowhere else.
+#[test]
+fn the_two_places() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let (own, etc) = (home.join(".config/moot/config.toml"), home.join("etc/moot/config.toml"));
+    let write = |file: &Path, url: &str| {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, format!("url = \"https://{url}.example.com\"\n")).unwrap();
+    };
+    let etc_is = ("MOOT_TEST_ETC", etc.to_str().unwrap());
+    let look = |more: &[(&str, &str)]| run_in(moot(&home).arg("config").env(etc_is.0, etc_is.1), more);
+    let counts = |file: &str, more: &[(&str, &str)]| {
+        let (code, shown, stderr) = look(more);
+        assert_eq!(code, Some(0), "{stderr}");
+        assert!(shown.starts_with(&format!("# {file}\n")), "{shown}");
+        stderr
+    };
+    assert_eq!(counts("No file", &[]), "");
+    write(&etc, "machine");
+    assert_eq!(counts(etc_is.1, &[]), "");
+    // Both: one of them counts, and nothing of the other.
+    write(&own, "own");
+    fs::write(&etc, "max_upload = \"1GB\"\n").unwrap();
+    assert_eq!(counts(own.to_str().unwrap(), &[]), "");
+    assert!(look(&[]).1.contains("# max_upload = \"50MB\""));
+
+    // What stands in the place of the first is not passed over for the second.
+    fs::remove_file(&own).unwrap();
+    fs::create_dir(&own).unwrap();
+    assert_eq!(look(&[]).0, Some(2));
+    fs::remove_dir(&own).unwrap();
+
+    // That of the machine stops everybody on it, and says how to go on.
+    fs::set_permissions(&etc, fs::Permissions::from_mode(0o000)).unwrap();
+    for command in ["config", "serve", "setup-link"] {
+        let (code, stdout, stderr) = run_in(moot(&home).arg(command), &[etc_is]);
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{command}");
+        assert!(stderr.starts_with(&format!("moot cannot read {}. It runs as the user ", etc.display())), "{stderr}");
+        assert!(stderr.ends_with(" For a moot of your own: moot serve --data <folder>\n"), "{stderr}");
+    }
+    let data = home.join("try");
+    let server = Server::start(&home, &["--data", data.to_str().unwrap()], &[etc_is]);
+    assert!(fs::read_to_string(&server.log).unwrap().ends_with(&format!(", data in {}\n", data.display())));
+    drop(server);
+    fs::remove_file(&etc).unwrap();
+    fs::create_dir(&etc).unwrap();
+    assert!(look(&[]).2.starts_with(&format!("{} is a folder. ", etc.display())));
+    fs::remove_dir(&etc).unwrap();
+
+    // The command line has its logins there, so somebody may write the settings there too.
+    let other = home.join("other/moot/config.toml");
+    write(&other, "other");
+    let xdg = home.join("other").display().to_string();
+    let note = format!(
+        "moot does not read {}. It looks for ~/.config/moot/config.toml, and then for /etc/moot/config.toml.\n",
+        other.display()
+    );
+    assert_eq!(counts("No file", &[("XDG_CONFIG_HOME", &xdg)]), note);
+    write(&own, "own");
+    assert_eq!(counts(own.to_str().unwrap(), &[("XDG_CONFIG_HOME", &xdg)]), note);
+    // Only when it is another file, and only when moot looked for one.
+    std::os::unix::fs::symlink(home.join(".config"), home.join("link")).unwrap();
+    assert_eq!(counts(own.to_str().unwrap(), &[("XDG_CONFIG_HOME", home.join("link").to_str().unwrap())]), "");
+    let named = other.to_str().unwrap();
+    assert_eq!(counts(named, &[("XDG_CONFIG_HOME", &xdg), ("MOOT_CONFIG", named)]), "");
+    let (_, _, stderr) =
+        run_in(moot(&home).args(["setup-link", "--url", "https://a.example"]), &[("XDG_CONFIG_HOME", &xdg)]);
+    assert!(stderr.starts_with("There is no moot in "), "{stderr}");
+}
+
+/// settings.md, sections 3 to 5: what `serve` says of the settings before it listens, and at no other time.
+#[test]
+fn what_the_start_says_of_the_settings() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let file = home.join(".config/moot/config.toml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let write = |text: &str, mode: u32| {
+        fs::write(&file, text).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let start = |args: &[&str], env: &[(&str, &str)]| {
+        let server = Server::start(&home, args, env);
+        fs::read_to_string(&server.log).unwrap()
+    };
+    let (shown, data) = (file.display(), home.join("data").display().to_string());
+    let first = format!("moot {}, settings in {shown}, data in {data}\n", env!("CARGO_PKG_VERSION"));
+
+    // `Server` sets MOOT_ADDR, as the image does. The unit sets MOOT_DATA, and says what the file says.
+    write("# mine\ndata = \"~/data\"\nurl = \"https://chat.example.com\"\n", 0o644);
+    let kubernetes = ("MOOT_PORT_8484_TCP_ADDR", "10.0.0.11");
+    let usual = [("MOOT_DATA", data.as_str()), ("MOOT_URL", "https://chat.example.com/"), kubernetes];
+    assert_eq!(start(&[], &usual), first);
+    // Who has no file sees what they saw before.
+    let without = first.replace(&format!("settings in {shown}, "), "");
+    assert_eq!(start(&["--data", &data], &[]), without);
+
+    let env = [("MOOT_URL", "https://other.example.com"), ("MOOT_ADRR", "0.0.0.0:80"), ("MOOT_CONFG", "/x.toml")];
+    let near = "MOOT_ADRR is no setting, so it does nothing. Did you mean MOOT_ADDR?\n\
+                MOOT_CONFG is no setting, so it does nothing. Did you mean MOOT_CONFIG?\n";
+    let beats = format!("MOOT_URL counts, and not url in line 3 of {shown}.\n");
+    assert_eq!(start(&[], &env), format!("{near}{beats}{first}"));
+    // Whoever types it knows, and what does not count needs no word.
+    assert_eq!(start(&["--url", "https://typed.example.com"], &env[..1]), first);
+
+    write(&format!("data = \"{data}\"\n"), 0o646);
+    let open = format!(
+        "Everybody on this machine can write in {shown}, which has the settings of moot. Type: chmod o-w {shown}\n"
+    );
+    assert_eq!(start(&[], &[]), format!("{open}{first}"));
+    assert_eq!(run(&home, &["config"]).2, open);
+    // A link is one line, for a script too.
+    let (code, link, stderr) = run_in(moot(&home).arg("setup-link"), &env);
+    assert_eq!((code, link.lines().count(), stderr.as_str()), (Some(0), 1, ""));
+
+    // The log of a project names its file too. No variable counts there, so none is nearly a setting.
+    let shop = Project::with_moot(&home, "shop");
+    let started = run_in(&mut shop.moot(&["start"]), &env);
+    assert_eq!((started.0, started.2.as_str()), (Some(0), ""));
+    let log = shop.read("moot.log");
+    let names =
+        format!(", settings in {}, data in {}\n", shop.file("config.toml").display(), shop.file("data").display());
+    assert!(log.lines().count() == 1 && log.ends_with(&names), "{log}");
+}
+
 /// settings.md, section 3: no variable counts there, and moot does not guess which server somebody means.
 #[tokio::test]
 async fn in_a_project() {

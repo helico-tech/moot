@@ -35,6 +35,8 @@ pub struct Setting {
     /// The file, the option and one of its two variables name a file that has it.
     pub secret: bool,
     check: fn(&str) -> Result<(), String>,
+    /// Whether two texts are the same value.
+    same: fn(&str, &str) -> bool,
 }
 
 impl Setting {
@@ -67,7 +69,7 @@ impl Setting {
 }
 
 /// How a text becomes the value. The error says what to write, and never what stood there.
-trait Value: Sized {
+trait Value: Sized + PartialEq {
     fn read(text: &str) -> Result<Self, String>;
 }
 
@@ -85,6 +87,7 @@ macro_rules! settings {
             project: $project,
             secret: false $(|| !stringify!($secret).is_empty())?,
             check: |text| <$type as Value>::read(text).map(drop),
+            same: |one, other| <$type>::read(one).is_ok_and(|one| <$type>::read(other).is_ok_and(|other| one == other)),
         }),+];
 
         /// What counts. Not `Debug`: it has a secret.
@@ -119,15 +122,22 @@ settings! {
 }
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
+#[derive(PartialEq)]
 pub struct Addr(pub String);
 /// `https://chat.example.com`, without a slash at the end.
+#[derive(PartialEq)]
 pub struct Url(pub String);
 /// In bytes.
+#[derive(PartialEq)]
 pub struct Size(pub u64);
+#[derive(PartialEq)]
 pub struct Issuer(pub String);
+#[derive(PartialEq)]
 pub struct Name(pub String);
+#[derive(PartialEq)]
 pub struct Text(pub String);
 /// Not `Debug`.
+#[derive(PartialEq)]
 pub struct Secret(String);
 
 impl<T: Value> Value for Option<T> {
@@ -339,7 +349,7 @@ fn like(name: &str, project: bool) -> String {
 
 /// The variable that this one may be a typing mistake of.
 pub fn like_variable(name: &str) -> Option<String> {
-    let all: Vec<_> = ALL.iter().map(Setting::key).collect();
+    let all: Vec<_> = ALL.iter().map(Setting::key).chain(["config".into()]).collect();
     near(name, &all).map(|key| format!("MOOT_{}", key.to_uppercase()))
 }
 
@@ -445,6 +455,24 @@ pub fn choose(lines: &Lines, from: &Sources<'_>) -> Result<(Config, Shown), Vec<
         return Err(wrong);
     }
     Ok((Config::read(&texts).map_err(|why| vec![why])?, shown))
+}
+
+/// The variables that count while a line of the file says something else: of each its name, the key and the line.
+pub fn beaten(
+    lines: &Lines,
+    shown: &Shown,
+    whole: impl Fn(&str, bool) -> Result<String, String>,
+) -> Vec<(String, String, usize)> {
+    let one = |setting: &Setting| {
+        let (Some((text, Source::Variable(name))), Some((there, line))) =
+            (shown.get(setting.name), lines.get(setting.name))
+        else {
+            return None;
+        };
+        let path = setting.is_path().then(|| whole(there, true).ok()).flatten();
+        (!(setting.same)(text, path.as_ref().unwrap_or(there))).then(|| (name.clone(), setting.key(), *line))
+    };
+    ALL.iter().filter_map(one).collect()
 }
 
 /// The text of one setting, and what somebody can see of it.
@@ -659,6 +687,34 @@ mod tests {
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
     }
 
+    #[test]
+    fn a_variable_that_beats_a_line() {
+        let whole = |text: &str, _: bool| Ok(text.replace("~", "/home"));
+        for (key, line, env, is_said) in [
+            ("url", "https://a.example/", "https://a.example", false),
+            ("url", "https://a.example", "https://b.example", true),
+            ("max_upload", "50MB", "50000000", false),
+            ("max_upload", "50MB", "50000001", true),
+            ("data", "~/moot", "/home/moot/", false),
+            ("data", "~/moot", "/data", true),
+            ("oidc_client_secret_file", "~/s", "/home/s", false),
+            ("oidc_client_secret_file", "~/s", "/s", true),
+        ] {
+            let one = setting(key);
+            let says = Says::default().line(one, line).with_the_rest(one).env(&one.variable(), env);
+            let lines = parse(says.file.as_bytes(), false).unwrap();
+            let told = vec![(one.variable(), key.to_string(), 1)];
+            assert_eq!(beaten(&lines, &says.shown(), whole), if is_said { told } else { vec![] }, "{key} {env}");
+            // Whoever types it knows.
+            assert_eq!(beaten(&lines, &says.typed(one, env).shown(), whole), [], "{key} {env}");
+        }
+        // The secret itself beats the path of it, and nobody can say that they are the same.
+        let file = setting("oidc_client_secret_file");
+        let direct = Says::default().line(file, "/s").with_the_rest(file).env("MOOT_OIDC_CLIENT_SECRET", SECRET);
+        let lines = parse(direct.file.as_bytes(), false).unwrap();
+        assert_eq!(beaten(&lines, &direct.shown(), whole), [("MOOT_OIDC_CLIENT_SECRET".into(), file.key(), 1)]);
+    }
+
     /// It worked in 0.7.0. With the brackets a link to this machine says `localhost`.
     #[test]
     fn an_ipv6_address_without_brackets() {
@@ -864,6 +920,7 @@ mod tests {
             assert_eq!(like_variable(name), None, "{name}");
         }
         assert_eq!(like_variable("MOOT_ADRR").unwrap(), "MOOT_ADDR");
+        assert_eq!(like_variable("MOOT_CONFG").unwrap(), "MOOT_CONFIG");
     }
 
     #[test]

@@ -22,6 +22,15 @@ const DATA: &str = if cfg!(target_os = "macos") { "Library/Application Support/m
 const OWN: &str = ".config/moot/config.toml";
 const OF_THE_MACHINE: &str = "/etc/moot/config.toml";
 
+/// The one for everybody on the machine. A test cannot write there, so in a debug build it can name another.
+fn of_the_machine() -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(file) = env("MOOT_TEST_ETC") {
+        return file.into();
+    }
+    OF_THE_MACHINE.into()
+}
+
 /// What a command needs of the settings.
 #[derive(Clone, Copy, PartialEq)]
 pub enum For {
@@ -81,7 +90,7 @@ pub struct Found {
     pub config: Config,
     pub place: Where,
     /// The file, for people.
-    file: Option<String>,
+    pub file: Option<String>,
     shown: Shown,
 }
 
@@ -105,9 +114,19 @@ pub fn find(args: &ArgMatches, what: For) -> Result<Found, Failure> {
     let typed = |name: &str| args.try_get_one::<String>(name).ok().flatten().cloned();
     let is_demo = what == For::Serve && args.get_flag("demo");
     // It reads no file, and never touches the data of anybody.
-    let which = if is_demo { Which::None } else { which(typed("config"), typed("data").is_some())? };
+    let which = if is_demo { Which::None } else { which(typed("config"), typed("data").is_some(), what)? };
+    // In a project no variable counts, whatever its name is.
+    if what == For::Serve && !matches!(which, Which::Project(_)) {
+        nearly_settings();
+    }
     let (file, lines, project) = match which {
-        Which::File(file) => (Some(file.clone()), read(Path::new(&file), &file, false)?, None),
+        Which::File(file) => {
+            let lines = read(Path::new(&file), &file, false)?;
+            if what != For::Link {
+                who_can_write(&file);
+            }
+            (Some(file), lines, None)
+        }
         Which::Project(project) => {
             let (file, lines) = project.settings()?;
             (Some(file.display().to_string()), lines, Some(project))
@@ -125,6 +144,11 @@ pub fn find(args: &ArgMatches, what: For) -> Result<Found, Failure> {
         open: &|file, in_file| secret(file, in_file, what),
     };
     let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    if let Some(file) = file.as_ref().filter(|_| what == For::Serve) {
+        for (variable, key, line) in settings::beaten(&lines, &shown, whole) {
+            log(plain(&format!("{variable} counts, and not {key} in line {line} of {file}.")));
+        }
+    }
     let data = match (&project, &config.data) {
         _ if is_demo => PathBuf::new(),
         (Some(project), _) => project.data(),
@@ -146,7 +170,7 @@ fn home() -> Result<PathBuf, Failure> {
 }
 
 /// The table of settings.md, section 3. `data`: whether that is typed.
-fn which(config: Option<String>, data: bool) -> Result<Which, Failure> {
+fn which(config: Option<String>, data: bool, what: For) -> Result<Which, Failure> {
     if let Some(file) = config {
         if file.is_empty() {
             return Err(wrong("--config is empty."));
@@ -176,7 +200,7 @@ fn which(config: Option<String>, data: bool) -> Result<Which, Failure> {
         return named(file, "MOOT_CONFIG");
     }
     let own = std::env::home_dir().map(|home| home.join(OWN));
-    let mut all = own.into_iter().chain([OF_THE_MACHINE.into()]);
+    let mut all = own.into_iter().chain([of_the_machine()]);
     // One that cannot be looked at is there, and stops moot when it is read. But not when even its folder cannot be seen, as with
     // `ProtectHome=yes` in a unit: nobody knows of a file there, and whoever has only variables has none.
     let is_there = |file: &PathBuf| match fs::symlink_metadata(file) {
@@ -190,7 +214,33 @@ fn which(config: Option<String>, data: bool) -> Result<Which, Failure> {
         Err(e) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
         Ok(_) => true,
     };
-    Ok(all.find(is_there).map_or(Which::None, |file| Which::File(file.display().to_string())))
+    let found = all.find(is_there);
+    if what != For::Link {
+        in_the_other_place(found.as_deref());
+    }
+    Ok(found.map_or(Which::None, |file| Which::File(file.display().to_string())))
+}
+
+/// moot keeps its logins below `XDG_CONFIG_HOME`, so somebody may write the settings there too. A service does not have that
+/// variable, and would read another file than a terminal.
+fn in_the_other_place(found: Option<&Path>) {
+    let other = env("XDG_CONFIG_HOME").map(|folder| Path::new(&folder).join("moot/config.toml"));
+    let is_read = |other: &Path| found.is_some_and(|found| is_same(found, other));
+    if let Some(other) = other.filter(|file| file.is_absolute() && file.exists() && !is_read(file)) {
+        log(plain(&format!(
+            "moot does not read {}. It looks for ~/{OWN}, and then for {OF_THE_MACHINE}.",
+            other.display()
+        )));
+    }
+}
+
+/// Whoever can write there says where moot sends people to sign in.
+fn who_can_write(file: &str) {
+    if fs::metadata(file).is_ok_and(|about| about.permissions().mode() & 0o002 != 0) {
+        log(plain(&format!(
+            "Everybody on this machine can write in {file}, which has the settings of moot. Type: chmod o-w {file}"
+        )));
+    }
 }
 
 /// That of a project would bring its port, and leave its data.
@@ -214,6 +264,25 @@ fn is_same(one: &Path, other: &Path) -> bool {
             .unwrap_or(path)
     };
     real(one) == real(other)
+}
+
+/// The variables `MOOT_…` that are no setting.
+fn strangers() -> Vec<String> {
+    let is_known =
+        |name: &str| name == "MOOT_CONFIG" || ALL.iter().any(|setting| setting.variables().any(|one| one == name));
+    let mut all: Vec<_> = std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+    all.retain(|name| name.starts_with("MOOT_") && !is_known(name));
+    all.sort_unstable();
+    all
+}
+
+/// Says which of them may be a typing mistake. Not the others: Kubernetes sets some for each Service called `moot`.
+fn nearly_settings() {
+    for name in strangers() {
+        if let Some(meant) = settings::like_variable(&name) {
+            log(plain(&format!("{name} is no setting, so it does nothing. Did you mean {meant}?")));
+        }
+    }
 }
 
 /// In a project no variable counts. Whoever has some set may wonder.
@@ -265,7 +334,7 @@ pub fn read(file: &Path, shown: &str, project: bool) -> Result<Lines, Failure> {
         ErrorKind::NotFound => wrong(format!("{shown} is not there.")),
         ErrorKind::PermissionDenied => {
             // It counts for everybody on the machine, also for who only wants to try moot.
-            let own = if shown == OF_THE_MACHINE { " For a moot of your own: moot serve --data <folder>" } else { "" };
+            let own = if file == of_the_machine() { " For a moot of your own: moot serve --data <folder>" } else { "" };
             wrong(format!("{}{own}", cannot_read(shown)))
         }
         _ => wrong(format!("Cannot read {shown}: {e}")),
@@ -354,12 +423,7 @@ pub fn run(args: &ArgMatches) -> ExitCode {
     };
     page.push_str("# For a moot that is started from this terminal. One that runs can have others.\n");
     page.push_str(&settings::print(&found.shown, &place.data, place.project.is_some()));
-    let is_known =
-        |name: &str| name == "MOOT_CONFIG" || ALL.iter().any(|setting| setting.variables().any(|one| one == name));
-    let mut others: Vec<_> = std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect();
-    others.retain(|name| name.starts_with("MOOT_") && !is_known(name));
-    others.sort_unstable();
-    for name in others {
+    for name in strangers() {
         let meant = settings::like_variable(&name).map_or_else(String::new, |one| format!(" Did you mean {one}?"));
         page.push_str(&format!("# {} is no setting.{meant}\n", plain(&name)));
     }
