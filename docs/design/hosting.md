@@ -74,23 +74,45 @@ For a folder that is still to be made it says "Make the folder and give it to th
 
 ## 4. Kubernetes
 
-`deploy/helm/moot`, published to `oci://ghcr.io/helico-tech/charts/moot` by the release workflow, with the version of moot.
+The [chart](../../deploy/helm/moot/README.md) runs one moot with SQLite and local uploads. From 0.9.0 the release workflow
+publishes it after the image, with the same version. The first time, the owner must make the `charts/moot` package public on GitHub.
 
 ```sh
 helm install moot oci://ghcr.io/helico-tech/charts/moot --namespace moot --create-namespace \
-  --set host=chat.example.com --set gateway.name=public --set gateway.namespace=gateway
+  --set host=chat.example.com --set gateway.name=public --set gateway.namespace=gateway \
+  --set networkPolicy.from=gateway --wait
 kubectl -n moot exec moot-0 -- moot setup-link        # open the link that it prints
 ```
 
-- A StatefulSet with one replica. There is no value for more, and no value `replicas`.
-- One volume, `ReadWriteOnce`, at `/data`, that stays when the chart is removed. `fsGroup: 10001`, not root, a read-only root
-  file system, no service account token.
-- `host` is the one value that must be there. It is the name in the route, and `MOOT_URL` is made of it.
-- The way in is an `HTTPRoute` when `gateway.name` is set, an `Ingress` when `ingress.className` is, and otherwise none. TLS belongs
-  to the cluster's own gateway or ingress. It must take bodies of 50 MB and keep a socket open: `NOTES.txt` says so.
-- `networkPolicy.from`, empty by default, takes the namespace that the gateway's own pods run in, and then only they reach moot.
-- Probes on `/healthz`. Other values: `storage.size` (5Gi), `storage.className`, `resources`, `image`. That is all.
-- Not on a volume that is a network share, such as NFS or EFS. The page and `NOTES.txt` say it.
+**The way in.** Set `host` to the name people open. Choose a Gateway (`gateway.name` and optionally `gateway.namespace`) for an
+`HTTPRoute`, or set `ingress.className` for an `Ingress`. With neither, supply your own route to the `moot` Service on port 8484.
+The cluster handles HTTPS. [The proxy](release.md#https-in-front) must allow uploads of 50 MB by default and WebSockets that are
+quiet for 30 seconds. Set `networkPolicy.from` to the namespace where the proxy pods run (`gateway` above), not necessarily the
+Gateway's namespace. With HTTPS configured, moot trusts the last `X-Forwarded-For` address from private IPs for sign-in limits.
+On a shared cluster, enforce NetworkPolicy and keep untrusted pods out of the proxy namespace: a pod with direct access to port
+8484 could supply a false address.
+
+**The data.** The StatefulSet has one replica. There is no `replicas` value. The pod runs as user and group 10001 with `fsGroup: 10001`,
+a read-only root file system and no service account token. The `ReadWriteOnce` volume at `/data` needs a writable disk, **not NFS,
+EFS or another network share**. Choose `storage.className` and `storage.size` (default `5Gi`) at install time. `helm uninstall` keeps
+the claim `data-moot-0`; deleting the namespace does not. To take a copy, stop the pod by scaling the StatefulSet to zero, wait for it
+to finish, snapshot the whole volume, then scale back to one.
+
+**The settings.** `config` takes [settings](settings.md#2-the-table) as strings. The chart writes them into a ConfigMap mounted at
+`/etc/moot/config.toml`. A change through Helm restarts moot. `log_format` defaults to `json`. The chart writes `url` from `host`,
+not `MOOT_URL`. The image sets `addr` and `data`. Do not put these three settings or `metrics` in `config`. `image` and `resources`
+override the default image and the container's resource requests and limits. For a login provider, set `secretName` to an existing
+Secret. Its keys appear as files under `/run/secrets/moot` with mode `0440`. Set `config.oidc_client_secret_file` to the file's path,
+not its contents. Restart the pod after changing the Secret alone.
+
+**Checks and links.** The startup probe checks `/healthz` every five seconds for up to an hour during upgrades. Readiness and
+liveness use the same path. The setup link is not in the log. `kubectl -n moot exec moot-0 -- moot sign-in-link tom` makes a
+one-time link for `tom`. Restrict access to `exec`: someone who can make these links can sign in as anyone.
+
+**Prometheus.** Use a cluster that enforces NetworkPolicy. Set `metrics.enabled=true` and `metrics.from` to the namespace of
+Prometheus. This opens `0.0.0.0:9464` in the pod and port 9464 on the Service, never on the route. Scrape
+`http://moot.moot.svc:9464/metrics` without signing in. The policy allows that port only from `metrics.from`, independently of
+`networkPolicy.from`. Check that no other policy grants wider access.
 
 ## 5. Cloudflare
 

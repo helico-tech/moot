@@ -810,7 +810,11 @@ export const screens: Screen[] = [
     id: "search/dates", path: "/search",
     reach: async (page) => { await search("frame")(page); await press(page, "When: any time"); await asks(page, () => page.getByRole("menuitemradio", { name: "Between two days" }).click()); },
   },
-  { id: "search/none", path: "/search", reach: async (page) => { await search("frame")(page); await byTom(page); await search("zzz")(page); } },
+  {
+    id: "search/none",
+    path: async (server) => `/search?q=zzz&from=${(await callerOf(server, MIA)("user.show", { user: TOM.handle })).id}`,
+    reach: (page) => page.getByRole("button", { name: "Search everywhere" }).waitFor(),
+  },
   { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/message.search", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("frame"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
   {
     id: "search/failed",

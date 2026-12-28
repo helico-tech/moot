@@ -9,6 +9,7 @@ version="${1:-}"
 tag="v$version"
 tap="https://github.com/helico-tech/homebrew-tap.git"
 formula="helico-tech/tap/moot"
+chart=deploy/helm/moot/Chart.yaml
 server="http://127.0.0.1:8484"
 
 stop() {
@@ -85,8 +86,8 @@ gate() { # its name, then the recipes that decide it
 # Whatever stops the script between a changed version and its commit: the next run has to find a clean tree.
 undo() {
   git reset --quiet
-  git restore -- Cargo.toml Cargo.lock CHANGELOG.md README.md docs/openapi.json docs/api-examples.json crates/moot-web/ui/src/api/schema.gen.ts
-  rm -f Cargo.toml.bak CHANGELOG.md.bak README.md.bak
+  git restore -- Cargo.toml Cargo.lock CHANGELOG.md README.md "$chart" docs/openapi.json docs/api-examples.json crates/moot-web/ui/src/api/schema.gen.ts
+  rm -f Cargo.toml.bak CHANGELOG.md.bak README.md.bak "$chart.bak"
   # Before the first one was released git does not know this file.
   git restore -- docs/openapi-released.json 2> /dev/null || rm -f docs/openapi-released.json
   rm -rf "crates/moot-server/tests/data/$tag" # the two databases of this version
@@ -112,10 +113,12 @@ if ! grep -qxF "$tag" <<< "$tags"; then
     step "setting the version"
     trap undo EXIT
     sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
+    sed -i.bak -e "s/^version: .*/version: $version/" -e "s/^appVersion: .*/appVersion: \"$version\"/" "$chart"
+    rm "$chart.bak"
     cargo update --workspace --offline
     just gen
     cp docs/openapi.json docs/openapi-released.json # what the next version may not take away: nothing_was_taken_away
-    sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak # what it says to download
+    sed -i.bak -E "s/(moot-|\/v|^MOOT_VERSION=|^What works in version )[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak # what it says to download
     UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open
     cargo test --quiet --workspace --locked # a test may read the version, and step 2 had the old one
     sed -i.bak "s/^## Unreleased\$/## Unreleased\\
@@ -124,6 +127,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   fi
 
   # ---- 5. Commit and push
+  grep -qxF "version: $version" "$chart" && grep -qxF "appVersion: \"$version\"" "$chart" || stop "$chart must match $version"
   step "pushing the commit"
   git add -A
   git diff --cached --quiet || git commit --quiet -m "Release $version"
@@ -142,8 +146,8 @@ fi
 git fetch --quiet --tags --force origin
 commit="$(git rev-parse "$tag^{commit}")"
 
-# ---- 8. Wait for the image and the GitHub release
-step "waiting for the image, the programs and the GitHub release"
+# ---- 8. Wait for the image, chart and GitHub release
+step "waiting for the image, the chart, the programs and the GitHub release"
 wait_for release.yml "$commit" || stop "release.yml did not pass on $tag"
 
 # ---- 9. Update the tap
@@ -179,14 +183,20 @@ curl -fsS --retry 30 --retry-delay 1 --retry-connrefused "$server/healthz" > /de
 [ "$(moot --version)" = "moot $version" ] || stop "moot --version does not say $version: $(command -v moot)"
 anyone_can_pull() {
   local token
-  token="$(curl -fsS 'https://ghcr.io/token?scope=repository:helico-tech/moot:pull' | jq -r .token)" &&
-    curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' \
-      "https://ghcr.io/v2/helico-tech/moot/manifests/$version"
+  token="$(curl -fsS "https://ghcr.io/token?scope=repository:helico-tech/$1:pull" | jq -er .token)" &&
+    curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.$2.v1+json" \
+      "https://ghcr.io/v2/helico-tech/$1/manifests/$version"
 }
-if ! anyone_can_pull; then
+if ! anyone_can_pull moot index; then
   private="nobody else can pull the image: make the package public at https://github.com/orgs/helico-tech/packages/container/moot/settings"
   [ "$version" = 0.1.0 ] || stop "$private"
   echo "release: $private" >&2 # expected this once: GitHub makes a new package private, and only the owner can change that
+fi
+
+if ! anyone_can_pull charts/moot manifest; then
+  private="cannot pull the chart anonymously: make the charts/moot package public at https://github.com/orgs/helico-tech/packages/container/charts%2Fmoot/settings"
+  [ "$version" = 0.9.0 ] || stop "$private"
+  echo "release: $private" >&2 # the first chart is private too
 fi
 
 # ---- 13. Deploy the site
