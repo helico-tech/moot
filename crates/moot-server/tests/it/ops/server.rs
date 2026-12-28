@@ -30,3 +30,68 @@ mod info {
         assert_eq!(ping["data"]["version"], version);
     }
 }
+
+mod list_actions {
+    use crate::server::{TestServer, nothing};
+    use moot_api::May;
+    use moot_server::store;
+    use serde_json::json;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (owner, ada) = (s.owner(), s.member("ada").await);
+        let program = owner.with_server_token(May::Manage).await;
+        program.call("workspace.create", json!({"name":"Dock", "address":"dock"})).await;
+        owner.call("account.set_admin", json!({"account":"ada", "server_admin":true})).await;
+        ada.call("account.sign_in_link", json!({"account":"olga"})).await;
+        let page = program.call("server.list_actions", json!({"limit":1, "user":"@olga"})).await;
+        assert_eq!(page["items"][0]["role"], "server_admin");
+        assert_eq!(page["count"], 1);
+        let next = owner.call("server.list_actions", json!({"user":owner.account, "cursor":page["next_cursor"]})).await;
+        let action = &next["items"][0];
+        assert_eq!(action["op"], "workspace.create");
+        assert_eq!(action["key"], "token");
+        assert_eq!(action["token_id"], 1);
+        assert!(action["sentence"].as_str().unwrap().contains("with the token “a test”"));
+        assert!(next["next_cursor"].is_null());
+        // A later token must not give a new name to a previous action.
+        owner.call("account.revoke_token", json!({"token_id": 1})).await;
+        let new = owner.with_server_token(May::Manage).await;
+        let again = new.call("server.list_actions", json!({"cursor": page["next_cursor"]})).await;
+        assert!(again["items"][0]["sentence"].as_str().unwrap().ends_with("with the token 1."));
+        assert_eq!(
+            owner.call("account.show", nothing()).await["sign_in_links"],
+            json!([{"at":s.clock().now(),"by_id":ada.account,"by_name":"ada"}])
+        );
+        // A restart can leave old rows on disk until the next clean-up.
+        s.clock().advance(Duration::from_secs(365 * 86_400));
+        let viewer = owner.with_session().await;
+        assert_eq!(viewer.call("server.list_actions", nothing()).await["count"], 3);
+        s.clock().advance(Duration::from_millis(1));
+        assert_eq!(viewer.call("server.list_actions", nothing()).await["count"], 0);
+        assert_eq!(viewer.call("account.show", nothing()).await["sign_in_links"], json!([]));
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM actions").await, 3);
+        let old = s.clock().now();
+        s.server.accounts.write(move |tx, _| store::clean_up_accounts(tx, old)).await.unwrap();
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM actions").await, 0);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        for caller in [s.admin("ben").await, s.owner().with_server_token(May::Write).await] {
+            assert_eq!(caller.fails("server.list_actions", nothing()).await.status, 403);
+        }
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        for input in [json!({"limit":0}), json!({"cursor":"no"})] {
+            assert_eq!(s.owner().fails("server.list_actions", input).await.status, 400);
+        }
+        assert_eq!(s.owner().fails("server.list_actions", json!({"user":"nobody"})).await.status, 404);
+    }
+}

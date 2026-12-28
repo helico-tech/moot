@@ -7,14 +7,14 @@ use serde_json::{Map, Value};
 
 use crate::limits::{Limit, limit_of};
 use crate::{
-    Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot,
+    Account, AccountShown, AccountToken, Action, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot,
     Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook,
     CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, DeleteWorkspace, Done,
     DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite,
-    InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents,
-    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile,
-    OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
+    InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListActions, ListChannels,
+    ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership,
+    Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat,
+    OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
     RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
     ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
     ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
@@ -27,7 +27,7 @@ use crate::{
 /// A row: a line that says what it does, from its first word, a verb; a line with what else one has to know, when there is something;
 /// a line for each example, with `$` before it; one for each error of its own, `! <code>: <a command that causes it>`; and then
 /// `noun.verb(what the CLI takes without a flag, in order)`, the kind, who may call it, what a token needs for it, what a second call does,
-/// the input and the output. A test runs these commands on the demo. Contract.md, section 1, has the rules for the texts and what the
+/// the input and the output, and for what belongs in Who did what, `noted` or `noted_for_others`. A test runs these commands on the demo. Contract.md, section 1, has the rules for the texts and what the
 /// words mean.
 #[macro_export]
 macro_rules! operations {
@@ -42,18 +42,18 @@ macro_rules! operations {
                 /// Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace.
                 /// $ moot workspace create "Paint Shop" paint-shop
                 /// ! conflict: moot workspace create "Harbour Bikes" harbour-bikes
-                workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => ServerWorkspace;
+                workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => ServerWorkspace, noted;
                 /// Delete a workspace, with everything in it
                 /// Only server admins can. It closes for everyone at once, and its people see that you did it. For 14 days it can be restored, and after that nobody can bring it back.
                 /// $ moot workspace delete canal-rowing
                 /// ! not_found: moot workspace delete nowhere
-                workspace.delete(address): Destructive, ServerAdmin, passkey, same, DeleteWorkspace => ServerWorkspace;
+                workspace.delete(address): Destructive, ServerAdmin, passkey, same, DeleteWorkspace => ServerWorkspace, noted;
                 /// Bring a deleted workspace back
                 /// Only server admins can, within 14 days. Its people, messages, files and tokens are there again.
                 /// $ moot workspace restore canal-rowing
                 /// ! not_found: moot workspace restore nowhere
                 /// ! conflict
-                workspace.restore(address): Edit, ServerAdmin, manage, same, RestoreWorkspace => ServerWorkspace;
+                workspace.restore(address): Edit, ServerAdmin, manage, same, RestoreWorkspace => ServerWorkspace, noted;
                 /// Show which workspace an invite link is for
                 /// $ moot invite show "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
                 /// ! not_found: moot invite show https://chat.example.com/harbour-bikes/invite#nobody-made-this
@@ -84,13 +84,13 @@ macro_rules! operations {
                 /// $ moot account sign-in-link tom
                 /// ! not_found: moot account sign-in-link nobody
                 /// ! forbidden
-                account.sign_in_link(account): Edit, Account, passkey, another, MakeSignInLink => SignInLink;
+                account.sign_in_link(account): Edit, Account, passkey, another, MakeSignInLink => SignInLink, noted_for_others;
                 /// Make somebody a server admin, or take that away
                 /// Only server admins can. One creates and deletes workspaces, and creates sign-in links, with which one can sign in as anybody. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
                 /// $ moot account set-admin tom yes
                 /// ! not_found: moot account set-admin nobody yes
                 /// ! conflict: moot account set-admin mia no
-                account.set_admin(account, server_admin): Edit, ServerAdmin, passkey, same, SetServerAdmin => Account;
+                account.set_admin(account, server_admin): Edit, ServerAdmin, passkey, same, SetServerAdmin => Account, noted;
                 /// List your access tokens of the server
                 /// It says when each was last used, and never shows the token itself.
                 /// $ moot account list-tokens
@@ -148,11 +148,21 @@ macro_rules! operations {
                 /// ! not_found
                 /// ! conflict
                 provider.disconnect(): Destructive, Account, passkey, same, OnlyQuestion => Done;
+                /// List what was done to the server
+                /// Only server admins can. The last year, newest first. Give a user to see only what they did.
+                /// $ moot server list-actions
+                /// ! not_found: moot server list-actions --user nobody
+                server.list_actions(): Query, ServerAdmin, manage, same, ListActions => List<Action>;
                 /// Show the version of a server, and whether it is set up
                 /// $ moot server info --server https://chat.example.com
                 server.info(): Query, Anyone, read, same, Nothing => ServerInfo;
             }
             workspace {
+                /// List what admins did in this workspace
+                /// Only admins can. The last year, newest first. Give a user to see only what they did.
+                /// $ moot workspace list-actions --user tom
+                /// ! not_found: moot workspace list-actions --user nobody
+                workspace.list_actions(): Query, Admin, manage, same, ListActions => List<Action>;
                 /// List the messages of a channel, or of one thread
                 /// It gives the newest ones, the oldest of them first. This marks nothing as read. Use at most one of before, after and around.
                 /// $ moot message list website --limit 20
@@ -204,7 +214,7 @@ macro_rules! operations {
                 /// $ moot message delete 562
                 /// ! not_found: moot message delete 99999
                 /// ! forbidden
-                message.delete(message_id): Destructive, Member, write, refused, DeleteMessage => Done;
+                message.delete(message_id): Destructive, Member, write, refused, DeleteMessage => Done, noted_for_others;
                 /// List the channels and direct messages that you can open
                 /// These are every public channel, the private ones that you are in, and your direct messages.
                 /// $ moot channel list
@@ -255,7 +265,7 @@ macro_rules! operations {
                 /// ! not_found: moot channel remove-member nowhere aiko
                 /// ! forbidden
                 /// ! conflict: moot channel remove-member general aiko
-                channel.remove_member(channel, user): Destructive, Member, write, same, OneMember => Done;
+                channel.remove_member(channel, user): Destructive, Member, write, same, OneMember => Done, noted;
                 /// Mark a channel as read
                 /// Up to the newest message, or up to the one that you name. It never goes back.
                 /// $ moot channel mark-read website
@@ -274,12 +284,12 @@ macro_rules! operations {
                 /// ! not_found: moot channel archive nowhere
                 /// ! forbidden
                 /// ! conflict: moot channel archive general
-                channel.archive(channel): Destructive, Member, write, same, ArchiveChannel => Channel;
+                channel.archive(channel): Destructive, Member, write, same, ArchiveChannel => Channel, noted;
                 /// Open an archived channel again
                 /// Only admins can.
                 /// $ moot channel unarchive ideas
                 /// ! not_found: moot channel unarchive nowhere
-                channel.unarchive(channel): Edit, Admin, manage, same, OneChannel => Channel;
+                channel.unarchive(channel): Edit, Admin, manage, same, OneChannel => Channel, noted;
                 /// Open a direct message with one or more people
                 /// The same people always share the same one. It is created when it is new.
                 /// $ moot dm open tom priya
@@ -308,7 +318,7 @@ macro_rules! operations {
                 /// ! not_found: moot file delete 99
                 /// ! forbidden
                 /// ! conflict: moot file delete 12 --only-unsent
-                file.delete(file_id): Destructive, Member, write, refused, DeleteFile => Done;
+                file.delete(file_id): Destructive, Member, write, refused, DeleteFile => Done, noted_for_others;
                 /// List the people and bots of the workspace
                 /// Those who were taken out are in the list too, with the time.
                 /// $ moot user list
@@ -322,7 +332,7 @@ macro_rules! operations {
                 /// $ moot user create-bot stock-bot "Stock bot"
                 /// $ moot token create server --user stock-bot
                 /// ! conflict: moot user create-bot tom "Tom’s bot"
-                user.create_bot(handle, name): Edit, Admin, manage, refused, CreateBot => User;
+                user.create_bot(handle, name): Edit, Admin, manage, refused, CreateBot => User, noted;
                 /// Change your name, status, picture or notifications
                 /// What you leave out stays as it is. An admin can also change a bot.
                 /// $ moot user update --status "At the workshop"
@@ -330,27 +340,27 @@ macro_rules! operations {
                 /// ! not_found: moot user update --user nobody --name "Nobody"
                 /// ! forbidden: moot user update --user tom --name "Tom"
                 /// ! conflict: moot user update --user workshop-bot --handle tom
-                user.update(): Edit, Member, write, same, UpdateUser => Me;
+                user.update(): Edit, Member, write, same, UpdateUser => Me, noted_for_others;
                 /// Change somebody’s role
                 /// An owner, an admin or a member. Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on. Whoever becomes a member also loses the tokens that they made for bots, for good, and their webhooks stop.
                 /// $ moot user set-role priya admin
                 /// ! not_found: moot user set-role nobody admin
                 /// ! forbidden
                 /// ! conflict: moot user set-role mia member
-                user.set_role(user, role): Edit, Admin, passkey, same, SetRole => User;
+                user.set_role(user, role): Edit, Admin, passkey, same, SetRole => User, noted;
                 /// Take somebody out of the workspace
                 /// Only admins can. What they wrote stays. Their tokens stop working, also those that they made for bots, and so do their webhooks and every open invite. A server admin stays one, and can still get in with a sign-in link: take that away first.
                 /// $ moot user deactivate priya
                 /// ! not_found: moot user deactivate nobody
                 /// ! forbidden
                 /// ! conflict: moot user deactivate mia
-                user.deactivate(user): Destructive, Admin, manage, same, DeactivateUser => User;
+                user.deactivate(user): Destructive, Admin, manage, same, DeactivateUser => User, noted;
                 /// Let somebody back in who was taken out
                 /// Only admins can. They come back as a member, whatever they were before, and their old tokens do not come back.
                 /// $ moot user reactivate priya
                 /// ! not_found: moot user reactivate nobody
                 /// ! forbidden
-                user.reactivate(user): Edit, Admin, manage, same, OneUser => User;
+                user.reactivate(user): Edit, Admin, manage, same, OneUser => User, noted;
                 /// List the invites that still work
                 /// You see your own. An admin sees those of everyone. The newest comes first.
                 /// $ moot invite list
@@ -360,16 +370,16 @@ macro_rules! operations {
                 /// $ moot invite create
                 /// $ moot invite create --days 1 --max-uses 1
                 /// ! conflict
-                invite.create(): Edit, Member, passkey, another, CreateInvite => NewInvite;
+                invite.create(): Edit, Member, passkey, another, CreateInvite => NewInvite, noted;
                 /// Revoke an invite, so that nobody can join with it
                 /// You can revoke your own. An admin can revoke any.
                 /// $ moot invite revoke 2
                 /// ! not_found: moot invite revoke 99
-                invite.revoke(invite_id): Destructive, Member, manage, same, RevokeInvite => Done;
+                invite.revoke(invite_id): Destructive, Member, manage, same, RevokeInvite => Done, noted;
                 /// Change the name of the workspace
                 /// Only admins of the workspace can. The address stays.
                 /// $ moot workspace update --name "Harbour Cycles"
-                workspace.update(): Edit, Admin, manage, same, UpdateWorkspace => Workspace;
+                workspace.update(): Edit, Admin, manage, same, UpdateWorkspace => Workspace, noted;
                 /// List your access tokens
                 /// It says when each was last used, and never shows the token itself.
                 /// $ moot token list
@@ -384,12 +394,12 @@ macro_rules! operations {
                 /// ! not_found: moot token create laptop --user nobody
                 /// ! forbidden: moot token create laptop --user tom
                 /// ! conflict
-                token.create(name): Edit, Member, passkey, another, CreateToken => NewToken;
+                token.create(name): Edit, Member, passkey, another, CreateToken => NewToken, noted_for_others;
                 /// Revoke an access token
                 /// Whatever uses it stops working at once.
                 /// $ moot token revoke 3
                 /// ! not_found: moot token revoke 99
-                token.revoke(token_id): Destructive, Member, manage, refused, RevokeToken => Done;
+                token.revoke(token_id): Destructive, Member, manage, refused, RevokeToken => Done, noted_for_others;
                 /// List the webhooks
                 /// Only admins can. Their secrets are not shown, and of an address only the host.
                 /// $ moot webhook list
@@ -401,12 +411,12 @@ macro_rules! operations {
                 /// ! not_found: moot webhook create incoming --name Deploys --channel nowhere
                 /// ! forbidden: moot webhook create incoming --name Deploys --channel photography
                 /// ! conflict: moot webhook create incoming --name Deploys --channel summer-fair-2025
-                webhook.create(kind): Edit, Admin, passkey, another, CreateWebhook => NewWebhook;
+                webhook.create(kind): Edit, Admin, passkey, another, CreateWebhook => NewWebhook, noted;
                 /// Delete a webhook
                 /// Only admins can. It stops at once. What it wrote stays.
                 /// $ moot webhook delete 3
                 /// ! not_found: moot webhook delete 99
-                webhook.delete(webhook_id): Destructive, Admin, manage, refused, DeleteWebhook => Done;
+                webhook.delete(webhook_id): Destructive, Admin, manage, refused, DeleteWebhook => Done, noted;
                 /// Show who you are, everyone, and your channels, at one moment
                 /// A program calls this first. The seq in it is where the events go on.
                 /// $ moot client boot --json
@@ -561,6 +571,23 @@ pub enum Again {
     Another,
 }
 
+/// Whether the change belongs in Who did what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Noting {
+    Always,
+    ForOthers,
+}
+
+#[macro_export]
+macro_rules! noting {
+    (noted) => {
+        $crate::Noting::Always
+    };
+    (noted_for_others) => {
+        $crate::Noting::ForOthers
+    };
+}
+
 pub struct Op {
     /// `message.send`
     pub id: &'static str,
@@ -574,6 +601,7 @@ pub struct Op {
     pub who: Who,
     pub right: Right,
     pub again: Again,
+    pub noting: Option<Noting>,
     pub(crate) input: fn(&mut SchemaGenerator) -> Schema,
     pub(crate) output: fn(&mut SchemaGenerator) -> Schema,
 }
@@ -728,11 +756,20 @@ macro_rules! again {
     };
 }
 
+macro_rules! noting_option {
+    () => {
+        None
+    };
+    ($note:ident) => {
+        Some(noting!($note))
+    };
+}
+
 macro_rules! table {
     ($($scope:ident {$(
         $(#[doc = $text:literal])+
         $noun:ident . $verb:ident ($($positional:ident),*):
-            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty $(, $note:ident)?;
     )*})*) => {
         /// Every operation, in the order of the table.
         pub static OPS: &[Op] = &[$($(Op {
@@ -745,6 +782,7 @@ macro_rules! table {
             who: Who::$who,
             right: right!($right),
             again: again!($again),
+            noting: noting_option!($($note)?),
             input: |g| g.subschema_for::<$in>(),
             output: |g| g.subschema_for::<$out>(),
         }),*),*];

@@ -101,6 +101,12 @@ pub fn people(op: &str, output: &Value, names: &Names) -> String {
         _ if op.starts_with("message.") => message,
         "channel.list" => channel,
         "event.list" => event,
+        "server.list_actions" | "workspace.list_actions" => |one, names| {
+            vec![
+                ("time".into(), cell("at", &one["at"], names)),
+                ("action".into(), cell("sentence", &one["sentence"], names)),
+            ]
+        },
         _ => any,
     };
     if let Some(items) = output["items"].as_array() {

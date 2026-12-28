@@ -2323,6 +2323,105 @@
         "description": "It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
+    "/api/v1/server.list_actions": {
+      "post": {
+        "operationId": "server.list_actions",
+        "summary": "List what was done to the server",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListActions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server list-actions",
+          "tool": "server_list_actions"
+        },
+        "description": "Only server admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage."
+      }
+    },
     "/api/v1/server.info": {
       "post": {
         "operationId": "server.info",
@@ -2408,6 +2507,116 @@
           "command": "moot server info",
           "tool": "server_info"
         }
+      }
+    },
+    "/{workspace}/api/v1/workspace.list_actions": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "The address of the workspace: `harbour-bikes`."
+        }
+      ],
+      "post": {
+        "operationId": "workspace.list_actions",
+        "summary": "List what admins did in this workspace",
+        "tags": [
+          "workspace"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListActions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot workspace list-actions",
+          "tool": "workspace_list_actions"
+        },
+        "description": "Only admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage."
       }
     },
     "/{workspace}/api/v1/message.list": {
@@ -10224,6 +10433,50 @@
         },
         "description": "The same, for what somebody says yes to in the browser."
       },
+      "ListActions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who did it: the handle or the id"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
+            "default": 200
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to go on: the next_cursor of the answer before"
+          }
+        }
+      },
+      "UserRef": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A person's or a bot's id, or their handle."
+      },
       "ListMessages": {
         "type": "object",
         "additionalProperties": false,
@@ -10361,18 +10614,6 @@
           "query"
         ],
         "description": "What to look for, and where."
-      },
-      "UserRef": {
-        "anyOf": [
-          {
-            "type": "integer",
-            "format": "int64"
-          },
-          {
-            "type": "string"
-          }
-        ],
-        "description": "A person's or a bot's id, or their handle."
       },
       "When": {
         "anyOf": [
@@ -12652,12 +12893,20 @@
               "$ref": "#/components/schemas/MyWorkspace"
             },
             "description": "Those that you are in, by name. One that was deleted stays among them until it is gone."
+          },
+          "sign_in_links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkMade"
+            },
+            "description": "Sign-in links made for you by others in the last year, newest first."
           }
         },
         "required": [
           "account",
           "connected",
-          "workspaces"
+          "workspaces",
+          "sign_in_links"
         ]
       },
       "Account": {
@@ -12694,6 +12943,36 @@
           "created_at"
         ],
         "description": "A person on this server. In each workspace that they are in they are a `User`."
+      },
+      "LinkMade": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When the link was made."
+          },
+          "by_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account of the server admin, or none for the command line on the server."
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their name today, or none for the command line."
+          }
+        },
+        "required": [
+          "at",
+          "by_id",
+          "by_name"
+        ]
       },
       "SignInLink": {
         "type": "object",
@@ -13016,6 +13295,140 @@
           "last_used_at"
         ],
         "description": "One of your passkeys. moot has only its public half."
+      },
+      "ActionList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            },
+            "description": "In the order of their ids, unless the operation says another one."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "Action": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of the action in this list."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When it happened."
+          },
+          "op": {
+            "type": "string",
+            "description": "The operation or command."
+          },
+          "by_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The user in this workspace or account on this server, or none for the command line on the server."
+          },
+          "key": {
+            "type": "string",
+            "description": "How they asked: session, token or command."
+          },
+          "token_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The token they used, if any."
+          },
+          "asked_by_token_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The token they pressed Allow for, if any."
+          },
+          "on": {
+            "type": "string",
+            "description": "What kind of thing they changed."
+          },
+          "target_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its number, unless it is private."
+          },
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The channel, when you may see it."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new role, for a change of role."
+          },
+          "sentence": {
+            "type": "string",
+            "description": "What happened, with the names of today."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "op",
+          "by_id",
+          "key",
+          "token_id",
+          "asked_by_token_id",
+          "on",
+          "target_id",
+          "channel_id",
+          "role",
+          "sentence"
+        ]
       },
       "ServerInfo": {
         "type": "object",

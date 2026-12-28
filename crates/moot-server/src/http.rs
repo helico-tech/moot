@@ -387,6 +387,22 @@ fn word(status: StatusCode) -> &'static str {
     }
 }
 
+async fn command_links(server: &Server) {
+    let mut stopping = false;
+    loop {
+        if let Err(e) = store::log_links(&server.accounts).await {
+            drop(ApiError::from(e));
+        }
+        if stopping {
+            return;
+        }
+        tokio::select! {
+            () = server.stopped() => stopping = true,
+            () = sleep(Duration::from_secs(60)) => {},
+        }
+    }
+}
+
 async fn keep_clean(server: &Server) {
     loop {
         sleep(server.times.clean_up).await;
@@ -488,6 +504,8 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     if server.clock.is_stopped() {
         clean_up(&server).await;
     }
+    let links = server.clone();
+    open.spawn(async move { within(log::Request::behind("links", None), command_links(&links)).await });
     let cleaner = server.clone();
     open.spawn(async move {
         tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }

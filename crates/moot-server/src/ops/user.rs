@@ -24,7 +24,7 @@ pub async fn show(app: &App, _: &Cx, input: OneUser) -> Result<User, ApiError> {
     Ok(app.store.read(move |tx| store::user(tx, &input.user)).await?)
 }
 
-pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiError> {
+pub async fn update(app: &App, cx: &Cx, input: UpdateUser, actor: store::Actor) -> Result<Me, ApiError> {
     let UpdateUser { name, handle, status, avatar_id, remove_avatar, notify, user } = input;
     let name = name.map(|name| text::name(&name).map_err(|e| e.at("name"))).transpose()?;
     let handle = handle.map(|handle| text::handle(&handle).map_err(|e| e.at("handle"))).transpose()?;
@@ -74,6 +74,9 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
             let old = if stays { Vec::new() } else { store::set_avatar(tx, id, avatar_id)? };
             let after = store::me(tx, id)?;
             tell(out, &before, &after);
+            if after != before {
+                out.note(actor.on("user", id).of(id));
+            }
             Ok((after, old, store::uid_of(tx, id)?))
         });
         let (after, old, uid) = written.await?;
@@ -169,7 +172,7 @@ fn word(role: Role) -> &'static str {
     }
 }
 
-pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiError> {
+pub async fn set_role(app: &App, cx: &Cx, input: SetRole, actor: store::Actor) -> Result<User, ApiError> {
     let (caller, now, role) = (cx.caller()?.clone(), app.clock.now(), input.role);
     let changed = app.store.write(move |tx, out| {
         let user = who_changes(tx, &caller, &input, now)?;
@@ -177,6 +180,7 @@ pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiErr
             return Ok(user);
         }
         store::set_role(tx, user.id, role)?;
+        out.note(actor.on("user", user.id).of(user.id).role(word(role)));
         store::forget_manage(tx, user.id)?;
         if role == Role::Member {
             // They know the secrets of those, and a member has no bots.
@@ -245,7 +249,7 @@ pub mod asks {
     }
 }
 
-pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<User, ApiError> {
+pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser, actor: store::Actor) -> Result<User, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     move_out_or_in(app, false, move |tx, out| {
         let user = removable(tx, &caller, &input.user, now)?;
@@ -253,6 +257,7 @@ pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<Use
             return Ok(user);
         }
         store::deactivate(tx, user.id, now)?;
+        out.note(actor.on("user", user.id).of(user.id));
         out.check.push(user.id);
         out.check.extend(store::remove_tokens(tx, user.id)?);
         if user.kind == UserKind::Human {
@@ -266,7 +271,7 @@ pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<Use
     .await
 }
 
-pub async fn reactivate(app: &App, cx: &Cx, input: OneUser) -> Result<User, ApiError> {
+pub async fn reactivate(app: &App, cx: &Cx, input: OneUser, actor: store::Actor) -> Result<User, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     move_out_or_in(app, true, move |tx, out| {
         let (_, user) = beneath(tx, &caller, &input.user, now)?;
@@ -274,6 +279,7 @@ pub async fn reactivate(app: &App, cx: &Cx, input: OneUser) -> Result<User, ApiE
             return Ok(user);
         }
         store::reactivate(tx, user.id)?;
+        out.note(actor.on("user", user.id).of(user.id).role("member"));
         let user = User { deactivated_at: None, role: Role::Member, ..user };
         out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
         Ok(user)
@@ -313,7 +319,7 @@ async fn move_out_or_in(
     .await
 }
 
-pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot) -> Result<User, ApiError> {
+pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot, actor: store::Actor) -> Result<User, ApiError> {
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let (app, now, me) = (app.clone(), app.clock.now(), cx.caller()?.id);
@@ -331,6 +337,7 @@ pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot) -> Result<User, Ap
             let id =
                 store::add_user(tx, &NewUser { account: None, handle: &handle, name: &name, role: Role::Member }, now)?;
             let bot = store::user(tx, &UserRef::Id(id))?;
+            out.note(actor.on("user", id).of(id));
             out.events.push(Sent::to_everyone(EventBody::UserCreated { user: bot.clone() }));
             Ok(bot)
         });

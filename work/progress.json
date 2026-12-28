@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T11:41:28.919Z",
+  "updated": "2026-12-28T12:34:25.928Z",
   "phase": "build",
   "now": "Keep the log small and make it searchable with moot logs.",
   "milestones": [
@@ -691,8 +691,8 @@
         {
           "id": "M5.3-08",
           "title": "Who did what",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Keep a year of admin actions and show who made sign-in links. CI and Chromium passed.",
           "ui": true
         },
         {
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T12:34:25.928Z",
+      "text": "M5.3-08 done: Keep a year of admin actions and show who made sign-in links. CI and Chromium passed."
+    },
+    {
       "at": "2026-12-28T11:41:28.893Z",
       "text": "M5.3-03 doing"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.697Z",
       "text": "M5-11 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.671Z",
-      "text": "M5-10 done"
     }
   ]
 }

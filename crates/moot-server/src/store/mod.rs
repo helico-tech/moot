@@ -3,6 +3,7 @@
 
 mod account_tokens;
 mod accounts;
+mod actions;
 mod cause;
 mod channels;
 mod events;
@@ -48,6 +49,8 @@ pub use accounts::{
     remove_sign_in_links, remove_sign_in_links_of, renew_session, session, session_hash, sessions, set_name,
     set_server_admin, set_verified_at, still_signed_in, use_session, use_sign_in_link,
 };
+pub use actions::Actor;
+pub(crate) use actions::{actions, links_made, log_links};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
     door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
@@ -79,6 +82,7 @@ pub use push::{
     remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of, turn_pushes_off,
 };
 pub use reactions::{add_reaction, remove_reaction};
+pub(crate) use tokens::undo_new_token;
 pub use tokens::{
     NewToken, View, add_token, forget_manage, no_token, remove_token, remove_tokens, remove_tokens_for_bots, rights,
     still_has_token, token, token_caller, tokens_of, use_token,
@@ -110,6 +114,7 @@ impl Kind {
                 include_str!("../../migrations/server/0001_start.sql"),
                 include_str!("../../migrations/server/0002_tokens.sql"),
                 include_str!("../../migrations/server/0003_deleted.sql"),
+                include_str!("../../migrations/server/0004_actions.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -121,6 +126,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0007_rights.sql"),
                 include_str!("../../migrations/workspace/0008_pushes_off.sql"),
                 include_str!("../../migrations/workspace/0009_token_ids.sql"),
+                include_str!("../../migrations/workspace/0010_actions.sql"),
             ],
         }
     }
@@ -347,7 +353,13 @@ impl Store {
         let value = f(&tx, &mut out)?;
         let at = self.clock.now();
         let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
+        if let Some(action) = &out.action {
+            action.write(&tx, at)?;
+        }
         tx.commit()?;
+        if let Some(action) = out.action {
+            action.committed();
+        }
         turn.wrote(frames.last().and_then(|frame| frame.seq));
         // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
         // that skips what it has seen would drop one.
@@ -412,6 +424,7 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
 
 /// Removes what has had its time in a workspace: contract.md, section 2, "Clean-up". Gives the sha256 of the files among it.
 pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
+    actions::remove_old_actions(tx, now)?;
     events::remove_old_events(tx, now)?;
     invites::remove_old_invites(tx, now)?;
     tokens::remove_old_tokens(tx, now)?;
@@ -420,6 +433,7 @@ pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
 
 /// The same in the server's database.
 pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<()> {
+    actions::remove_old_actions(tx, now)?;
     accounts::remove_old_sessions(tx, now)?;
     accounts::remove_old_handles(tx, now)?;
     account_tokens::remove_old_account_tokens(tx, now)?;

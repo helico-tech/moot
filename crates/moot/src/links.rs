@@ -40,7 +40,7 @@ pub fn setup(args: &ArgMatches) -> ExitCode {
 /// `None` when there is nothing to set up.
 pub fn new_setup_link(place: &Where) -> Result<Option<String>, Failure> {
     make(place, async |accounts, home, now| {
-        let token = new_setup_token(accounts, now).await.map_err(failed)?;
+        let token = new_setup_token(accounts, now, true).await.map_err(failed)?;
         Ok(token.map(|token| setup_url(home, &token)))
     })
 }
@@ -52,8 +52,11 @@ pub fn sign_in(args: &ArgMatches) -> ExitCode {
         let nobody = Failure::here(ErrorCode::NotFound, format!("There is nobody called @{handle} on this server."));
         let token = auth::secret().map_err(|e| failed(e.into()))?;
         let hash = auth::hash(&token);
-        let made = accounts.write(move |tx, _| match store::account_with(tx, &handle)? {
-            Some(id) => store::add_sign_in_link(tx, id, None, false, &hash, now).map(Some),
+        let made = accounts.write(move |tx, out| match store::account_with(tx, &handle)? {
+            Some(id) => {
+                out.command_link(Some(id));
+                store::add_sign_in_link(tx, id, None, false, &hash, now).map(Some)
+            }
             None => Ok(None),
         });
         made.await.map_err(failed)?.ok_or(nobody)?;
@@ -108,13 +111,16 @@ fn failed(e: store::Error) -> Failure {
 }
 
 /// Makes the one setup link that works. `None` when somebody has an account: then there is nothing to set up.
-pub async fn new_setup_token(accounts: &Arc<Store>, now: Time) -> store::Result<Option<String>> {
+pub async fn new_setup_token(accounts: &Arc<Store>, now: Time, command: bool) -> store::Result<Option<String>> {
     let token = auth::secret()?;
     let hash = auth::hash(&token);
-    let made = accounts.write(move |tx, _| {
+    let made = accounts.write(move |tx, out| {
         let needed = !store::has_accounts(tx)?;
         if needed {
             store::add_setup_link(tx, &hash, now)?;
+            if command {
+                out.command_link(None);
+            }
         }
         Ok(needed)
     });

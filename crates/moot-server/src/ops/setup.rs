@@ -69,6 +69,7 @@ async fn set_up(
         check(tx, &token)?;
         let account = add_person(tx, out, (uid, &handle, &name), true, &Way::Passkey(Box::new(new)), &opening)?;
         store::remove_setup_link(tx)?;
+        out.setup(account.id);
         Ok(account)
     });
     let account = account.await?;
@@ -76,9 +77,7 @@ async fn set_up(
     // Also when there is no workspace in the end: with the account they can make one.
     cx.browser.keep(&session);
     server.step().await;
-    let app = workspace::make(server, (account.id, uid), workspace_name, address, |_| Ok(())).await?;
-    let (op, by, on, id) = ("setup.finish", Some(account.id), "workspace", Some(app.id));
-    event::action::done { op, by, token: None, on, id }.log();
+    let app = workspace::make(server, (account.id, uid), workspace_name, address, |_| Ok(None)).await?;
     let workspace = account::mine(&app, uid).await?;
     let workspace = workspace.ok_or_else(|| store::Error::Other("a new workspace has no owner".into()))?;
     Ok(SetupDone { account, workspace })

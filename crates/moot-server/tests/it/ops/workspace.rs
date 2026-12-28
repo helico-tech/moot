@@ -577,3 +577,64 @@ mod update {
         assert_eq!(olga.call("workspace.update", json!({"name": longest})).await["name"], longest);
     }
 }
+
+mod list_actions {
+    use crate::server::{TestServer, nothing};
+    use moot_api::May;
+    use moot_server::store;
+    use serde_json::json;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben, outside) = (s.admin("ada").await, s.member("ben").await, s.owner());
+        let channel = s.private("surprise", &[ada.id, ben.id]).await;
+        let sent = ben.call("message.send", json!({"channel":channel, "text":"Confidential"})).await;
+        ada.call("message.delete", json!({"message_id":sent["id"]})).await;
+        ada.call("channel.remove_member", json!({"channel":channel,"user":ben.id})).await;
+        ada.call("user.update", json!({"name":"Ada Today"})).await;
+        let page = ada.call("workspace.list_actions", json!({"user":"ada", "limit":1})).await;
+        let first = &page["items"][0];
+        assert_eq!(first["target_id"], ben.id);
+        assert_eq!(first["channel_id"], channel);
+        assert_eq!(first["sentence"], "“Ada Today” took “ben” out of #surprise.");
+        let next = ada.call("workspace.list_actions", json!({"user":ada.id, "cursor":page["next_cursor"]})).await;
+        assert_eq!(next["items"][0]["sentence"], "“Ada Today” deleted a message in #surprise.");
+        assert!(!next.to_string().contains("Confidential"));
+        assert!(next["next_cursor"].is_null());
+        let hidden = outside.call("workspace.list_actions", nothing()).await;
+        assert_eq!(hidden["count"], 2);
+        assert!(!hidden.to_string().contains("surprise"));
+        assert!(!hidden.to_string().contains("ben"));
+        for action in hidden["items"].as_array().unwrap() {
+            assert!(action["channel_id"].is_null() && action["target_id"].is_null());
+            assert!(action["sentence"].as_str().unwrap().contains("a private channel"));
+        }
+        // A restart can leave old rows on disk until the next clean-up.
+        s.clock().advance(Duration::from_secs(365 * 86_400));
+        let viewer = outside.with_session().await;
+        assert_eq!(viewer.call("workspace.list_actions", nothing()).await["count"], 2);
+        s.clock().advance(Duration::from_millis(1));
+        assert_eq!(viewer.call("workspace.list_actions", nothing()).await["count"], 0);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions").await, 2);
+        let old = s.clock().now();
+        s.app.store.write(move |tx, _| store::clean_up(tx, old)).await.unwrap();
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions").await, 0);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        for caller in [s.bot("bot").await, s.member("ada").await, s.owner().with_token_that(May::Write).await] {
+            assert_eq!(caller.fails("workspace.list_actions", nothing()).await.status, 403);
+        }
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        assert_eq!(s.owner().fails("workspace.list_actions", json!({"cursor":"0"})).await.status, 400);
+        assert_eq!(s.owner().fails("workspace.list_actions", json!({"user":"nobody"})).await.status, 404);
+    }
+}

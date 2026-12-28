@@ -90,7 +90,7 @@ fn rule(id: &str) -> Rule {
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" => Rule::Account,
-        "account.list" | "account.set_admin" => Rule::ServerAdmin,
+        "account.list" | "account.set_admin" | "server.list_actions" => Rule::ServerAdmin,
         "workspace.list" | "workspace.create" | "workspace.delete" | "workspace.restore" => Rule::ServerAdmin,
         "push.subscribe" => Rule::PersonInTheBrowser,
         "push.keep" => Rule::WithASession,
@@ -102,7 +102,7 @@ fn rule(id: &str) -> Rule {
         // Of one that is not theirs it says the same, and changes nothing: `ops/push.rs`.
         | "push.unsubscribe" => Rule::SignedIn,
         "presence.set" => Rule::Person,
-        "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
+        "workspace.list_actions" | "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
         "user.set_role" | "webhook.create" | "webhook.list" | "webhook.delete" => Rule::Admin,
         "channel.show" | "channel.list_members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" | "file.download" => Rule::CanRead,

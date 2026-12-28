@@ -51,10 +51,9 @@ pub fn invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<O
 }
 
 /// From here on nobody can join with it. One that has ended already stays as it is. `of` as in [`invite`].
-pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<()> {
+pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<bool> {
     invite(tx, id, of, now)?;
-    tx.execute(&format!("UPDATE invites SET revoked_at = ?1 WHERE id = ?2 AND {OPEN}"), params![now.0, id])?;
-    Ok(())
+    Ok(tx.execute(&format!("UPDATE invites SET revoked_at = ?1 WHERE id = ?2 AND {OPEN}"), params![now.0, id])? != 0)
 }
 
 /// The same for every invite that still works.

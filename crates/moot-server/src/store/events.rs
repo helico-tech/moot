@@ -20,6 +20,7 @@ impl Sent {
 /// What a write leaves behind.
 #[derive(Debug, Default)]
 pub struct Out {
+    pub(super) action: Option<super::actions::Change>,
     pub events: Vec<Sent>,
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
     /// a workspace.

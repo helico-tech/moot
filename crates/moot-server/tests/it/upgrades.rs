@@ -141,7 +141,7 @@ async fn before_0_7_0() {
     // One as 0.6.0 left it: today's, without what came since.
     let s = TestServer::start().await;
     s.member("ada").await.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
-    let back = "ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
+    let back = "DROP TABLE actions; ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
                 ALTER TABLE webhooks DROP COLUMN missed;
                 ALTER TABLE tokens DROP COLUMN may; ALTER TABLE tokens DROP COLUMN manage_until;
                 ALTER TABLE push_subscriptions DROP COLUMN off;
@@ -201,7 +201,7 @@ async fn a_deleted_workspace_from_before() {
     let ada = dock.member("ada").await;
     ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
     // As the version before left it: today's, without its newest migration.
-    let back = "ALTER TABLE push_subscriptions DROP COLUMN off; PRAGMA user_version = 7;";
+    let back = "DROP TABLE actions; ALTER TABLE push_subscriptions DROP COLUMN off; PRAGMA user_version = 7;";
     let version = "SELECT json(user_version) FROM pragma_user_version";
     let newest = dock.ask(version).await;
     dock.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();

@@ -189,12 +189,13 @@ pub mod asks {
     }
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage) -> Result<Done, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let app = app.clone();
     let delete = move |tx: &Transaction, out: &mut Out| {
         let old = deletable(tx, input.message_id, &caller)?;
         let files = store::delete_message(tx, old.id, now)?;
+        out.note(actor.on("message", old.id).of(old.user_id).in_channel(old.channel_id));
         let message = store::message(tx, old.id)?;
         out.events.push(Sent {
             channel_id: Some(message.channel_id),

@@ -458,6 +458,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List what was done to the server
+         * @description Only server admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage.
+         */
+        post: operations["server.list_actions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server.info": {
         parameters: {
             query?: never;
@@ -469,6 +489,29 @@ export interface paths {
         put?: never;
         /** Show the version of a server, and whether it is set up */
         post: operations["server.info"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/workspace.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List what admins did in this workspace
+         * @description Only admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage.
+         */
+        post: operations["workspace.list_actions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2565,6 +2608,20 @@ export interface components {
             /** @description Who asked and has a link already: the question of that answer */
             question?: string | null;
         };
+        ListActions: {
+            /** @description Who did it: the handle or the id */
+            user?: components["schemas"]["UserRef"] | null;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        /** @description A person's or a bot's id, or their handle. */
+        UserRef: number | string;
         ListMessages: {
             /** @description A channel: its name, or its id. Or a person: @tom */
             channel: components["schemas"]["ChannelRef"];
@@ -2618,8 +2675,6 @@ export interface components {
             /** @description Where to go on: the next_cursor of the answer before */
             cursor?: string | null;
         };
-        /** @description A person's or a bot's id, or their handle. */
-        UserRef: number | string;
         /** @description A moment: Unix milliseconds, or a text such as `2026-03-12` or `3d`, which the server reads with its own clock. */
         When: number | string;
         /** @description For what needs nothing but the message. */
@@ -3640,6 +3695,8 @@ export interface components {
             connected: boolean;
             /** @description Those that you are in, by name. One that was deleted stays among them until it is gone. */
             workspaces: components["schemas"]["MyWorkspace"][];
+            /** @description Sign-in links made for you by others in the last year, newest first. */
+            sign_in_links: components["schemas"]["LinkMade"][];
         };
         /** @description A person on this server. In each workspace that they are in they are a `User`. */
         Account: {
@@ -3659,6 +3716,20 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
+        };
+        LinkMade: {
+            /**
+             * Format: unix-ms
+             * @description When the link was made.
+             */
+            at: number;
+            /**
+             * Format: int64
+             * @description The account of the server admin, or none for the command line on the server.
+             */
+            by_id: number | null;
+            /** @description Their name today, or none for the command line. */
+            by_name: string | null;
         };
         /** @description A link that signs one browser in, once. */
         SignInLink: {
@@ -3821,6 +3892,71 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             last_used_at: number;
+        };
+        ActionList: {
+            /** @description In the order of their ids, unless the operation says another one. */
+            items: components["schemas"]["Action"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        Action: {
+            /**
+             * Format: int64
+             * @description The number of the action in this list.
+             */
+            id: number;
+            /**
+             * Format: unix-ms
+             * @description When it happened.
+             */
+            at: number;
+            /** @description The operation or command. */
+            op: string;
+            /**
+             * Format: int64
+             * @description The user in this workspace or account on this server, or none for the command line on the server.
+             */
+            by_id: number | null;
+            /** @description How they asked: session, token or command. */
+            key: string;
+            /**
+             * Format: int64
+             * @description The token they used, if any.
+             */
+            token_id: number | null;
+            /**
+             * Format: int64
+             * @description The token they pressed Allow for, if any.
+             */
+            asked_by_token_id: number | null;
+            /** @description What kind of thing they changed. */
+            on: string;
+            /**
+             * Format: int64
+             * @description Its number, unless it is private.
+             */
+            target_id: number | null;
+            /**
+             * Format: int64
+             * @description The channel, when you may see it.
+             */
+            channel_id: number | null;
+            /** @description The new role, for a change of role. */
+            role: string | null;
+            /** @description What happened, with the names of today. */
+            sentence: string;
         };
         ServerInfo: {
             /** @description Of moot, such as `0.7.0`. */
@@ -6025,6 +6161,49 @@ export interface operations {
             };
         };
     };
+    "server.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListActions"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionList"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            404: components["responses"]["not_found"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "server.info": {
         parameters: {
             query?: never;
@@ -6049,6 +6228,52 @@ export interface operations {
                 };
             };
             400: components["responses"]["invalid"];
+            413: components["responses"]["too_large"];
+            429: components["responses"]["rate_limited"];
+            500: components["responses"]["internal"];
+            503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.list_actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListActions"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionList"];
+                };
+            };
+            400: components["responses"]["invalid"];
+            401: components["responses"]["unauthorized"];
+            403: components["responses"]["forbidden"];
+            404: components["responses"]["not_found"];
             413: components["responses"]["too_large"];
             429: components["responses"]["rate_limited"];
             500: components["responses"]["internal"];

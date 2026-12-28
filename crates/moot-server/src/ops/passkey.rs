@@ -2,8 +2,8 @@ use moot_api::{
     ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, KeepPasskey, List, Nothing, Passkey, Start, UpdatePasskey,
 };
 
+use super::Cx;
 use super::allow::{did, going};
-use super::{Cx, Place};
 use crate::auth::{OpenSession, Opening, SignedIn, With, still_there};
 use crate::passkeys::{self, What, Whose};
 use crate::store::{self, Transaction};
@@ -53,7 +53,7 @@ pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Pass
     let passkey = passkey.await?;
     cx.browser.keep(&session);
     if let Some(question) = question {
-        did(Place::Server(server.clone()), cx, &question, &passkey).await;
+        did(server, &question, &passkey);
     }
     Ok(passkey)
 }

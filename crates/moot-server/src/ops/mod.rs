@@ -28,12 +28,12 @@ mod workspace;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ApiError, ArchiveChannel, AskProvider,
-    Boot, Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
+    Account, AccountShown, AccountToken, Action, AllowDone, AllowShown, AnswerAllow, ApiError, ArchiveChannel,
+    AskProvider, Boot, Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
     CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook,
     DeleteWorkspace, Done, DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish,
-    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, Kind, LeaveChannel, Limit, List,
-    ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
+    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, Limit, List, ListAccounts,
+    ListActions, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
     May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook,
     Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey,
     PickDemoPerson, PushKey, ReactToMessage, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession,
@@ -85,18 +85,15 @@ impl Cx {
         self.asks.caller()
     }
 
-    /// With which token they came, or for which one a person says yes.
-    fn token(&self) -> Option<i64> {
-        let Asks { account, caller } = &self.asks;
-        let own = caller.as_ref().and_then(Caller::token);
-        own.or_else(|| Some(account.as_ref()?.token()?.id)).or(self.browser.for_token)
-    }
-
-    /// In the log, that they did this. In a workspace `by` is a user, and at the server an account.
-    pub fn did(&self, op: &'static str, on: &'static str, id: Option<i64>) {
-        let Asks { account, caller } = &self.asks;
-        let by = caller.as_ref().map(|user| user.id).or(account.as_ref().map(|account| account.id));
-        log::event::action::done { op, by, token: self.token(), on, id }.log();
+    fn actor(&self, op: &'static str, noting: moot_api::Noting) -> Result<store::Actor, ApiError> {
+        let (by, token, server) = match &self.asks.caller {
+            Some(user) => (user.id, user.token(), false),
+            None => {
+                let account = self.account()?;
+                (account.id, account.token().map(|key| key.id), true)
+            }
+        };
+        Ok(store::Actor { op, noting, by, token, asked_by: self.browser.for_token, server })
     }
 }
 
@@ -140,10 +137,10 @@ macro_rules! handler {
     (workspace, $right:ident, $($run:tt)*) => {
         Some(Handler::Workspace(handler!(@ $($run)*)))
     };
-    (@ $noun:ident . $verb:ident, $in:ty => $out:ty) => {
+    (@ $noun:ident . $verb:ident, $in:ty => $out:ty $(, $note:ident)?) => {
         |place, cx, input| Box::pin(async move {
             let input: $in = read(input)?;
-            let output: $out = $noun::$verb(place, cx, input).await?;
+            let output: $out = $noun::$verb(place, cx, input $(, cx.actor(concat!(stringify!($noun), ".", stringify!($verb)), moot_api::noting!($note))?)?).await?;
             Ok(serde_json::to_value(output).map_err(crate::store::Error::from)?)
         })
     };
@@ -184,11 +181,11 @@ macro_rules! handlers {
     ($($scope:ident {$(
         $(#[doc = $text:literal])+
         $noun:ident . $verb:ident ($($positional:ident),*):
-            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty $(, $note:ident)?;
     )*})*) => {
         /// In the order of `OPS`: both come from the one table.
         static HANDLERS: &[(Option<Handler>, Option<Second>)] = &[$($((
-            handler!($scope, $right, $noun.$verb, $in => $out),
+            handler!($scope, $right, $noun.$verb, $in => $out $(, $note)?),
             second!($scope, $kind, $right, $noun.$verb, $in),
         )),*),*];
     };
@@ -217,8 +214,6 @@ pub struct Row {
     limit: Limit,
     /// The bucket for the calls that destroy or make something: `Op::limit_on_top`.
     on_top: Option<Limit>,
-    /// Whether it changes nothing.
-    only_reads: bool,
     /// The line that says what it does.
     action: &'static str,
     /// `None`: only a browser can do it.
@@ -231,13 +226,6 @@ impl Row {
     fn needs_a_person(&self) -> bool {
         matches!(self.right, Some(Right::Passkey | Right::Browser))
     }
-
-    /// Whether its handler writes in the log that it was done: those of the server are there whoever did it.
-    fn logs_itself(&self) -> bool {
-        let handlers =
-            ["account.set_admin", "account.sign_in_link", "workspace.create", "workspace.delete", "workspace.restore"];
-        handlers.contains(&self.id)
-    }
 }
 
 pub fn find(id: &str) -> Option<Row> {
@@ -249,7 +237,6 @@ pub fn find(id: &str) -> Option<Row> {
         right: Some(op.right),
         limit: op.limit(),
         on_top: op.limit_on_top(),
-        only_reads: op.kind == Kind::Query,
         action: op.summary(),
         run,
         second: *second,
@@ -257,18 +244,7 @@ pub fn find(id: &str) -> Option<Row> {
     op.or_else(|| {
         let (step, run) = STEPS.iter().zip(STEP_HANDLERS).find(|(step, _)| step.id == id)?;
         let (id, scope, who, action) = (step.id, step.scope, step.who, step.summary());
-        Some(Row {
-            id,
-            scope,
-            who,
-            right: None,
-            limit: step.limit(),
-            on_top: None,
-            only_reads: false,
-            action,
-            run,
-            second: None,
-        })
+        Some(Row { id, scope, who, right: None, limit: step.limit(), on_top: None, action, run, second: None })
     })
 }
 
@@ -339,16 +315,8 @@ async fn checked(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError>
         if ["passkey.start", "provider.start"].contains(&op.id) {
             crate::auth::fresh(shared, cx).await?;
         }
-        let (input, asked) = question::meant(place, cx, &op, fields).await?;
-        // Before it runs: what it is about may be gone after it.
-        let is_told = (asked || op.right == Some(Right::Manage)) && !op.only_reads && !op.logs_itself();
-        let is_told = is_told && cx.token().is_some();
-        let hit = if is_told { Some(question::Hit::of(place, cx, &op, &input).await) } else { None };
-        let output = run(place, cx, &op, input).await;
-        if let (Ok(output), Some(hit)) = (&output, hit) {
-            hit.log(cx, output);
-        }
-        output
+        let input = question::meant(place, cx, &op, fields).await?;
+        run(place, cx, &op, input).await
     }
     .await;
     // After the handler: the cookie of a new session goes before that of the one they came with.
@@ -501,6 +469,30 @@ mod tests {
 
     use super::*;
     use crate::auth::{Key, OpenSession, With};
+
+    /// The request was admitted, but the demotion committed before its read transaction started.
+    #[tokio::test]
+    async fn list_actions_checks_again_when_it_reads() {
+        let server = crate::demo::server(crate::Settings::default()).await.unwrap();
+        let app = server.at("harbour-bikes");
+        let now = server.clock.now();
+        let mia = server.accounts.read(move |tx| store::session(tx, &[1; 32], now)).await.unwrap().unwrap();
+        let caller = crate::auth::caller(&app, &mia).await.unwrap().unwrap();
+        let (account, user) = (mia.id, caller.id);
+        let cx = |caller| Cx {
+            asks: Asks { account: Some(mia.clone()), caller },
+            address: Address::here(),
+            browser: Browser::default(),
+        };
+        let page = || ListActions { user: None, cursor: None, limit: 1 };
+        let (here, there) = (cx(None), cx(Some(caller)));
+        server::list_actions(&server, &here, page()).await.unwrap();
+        workspace::list_actions(&app, &there, page()).await.unwrap();
+        server.accounts.write(move |tx, _| store::set_server_admin(tx, account, false)).await.unwrap();
+        app.store.write(move |tx, _| store::set_role(tx, user, Role::Member)).await.unwrap();
+        assert_eq!(server::list_actions(&server, &here, page()).await.unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(workspace::list_actions(&app, &there, page()).await.unwrap_err().code, ErrorCode::Forbidden);
+    }
 
     #[test]
     fn admit_asks_for_a_session_and_then_for_the_role() {

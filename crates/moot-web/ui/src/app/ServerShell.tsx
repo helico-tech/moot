@@ -49,6 +49,7 @@ export function ServerShell() {
 export const useMine = () => useOutletContext<Mine>();
 
 export const WORKSPACES = { name: "Workspaces", to: "/server/workspaces" };
+export const ACTIONS = { name: "Who did what", to: "/server/actions" };
 export const PEOPLE = { name: "People", to: "/server/people" };
 
 function ServerNav({ mine }: { mine: Mine }) {
@@ -57,7 +58,7 @@ function ServerNav({ mine }: { mine: Mine }) {
   return (
     <nav aria-label="Server settings" className="h-full overflow-y-auto px-2 py-3">
       <NavItem icon="chevron-left" name={label} onClick={leave} />
-      {mine.account.server_admin && <><SectionLabel>Server</SectionLabel>{[WORKSPACES, PEOPLE].map(page)}</>}
+      {mine.account.server_admin && <><SectionLabel>Server</SectionLabel>{[WORKSPACES, PEOPLE, ACTIONS].map(page)}</>}
       <SectionLabel>You</SectionLabel>
       {page(OF_SERVER)}
     </nav>

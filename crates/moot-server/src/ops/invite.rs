@@ -19,20 +19,22 @@ use crate::{App, Server, auth, text};
 const MOST: u32 = 100;
 const DAY: i64 = 86_400_000;
 
-pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite, ApiError> {
+pub async fn create(app: &App, cx: &Cx, input: CreateInvite, actor: store::Actor) -> Result<NewInvite, ApiError> {
     let me = cx.caller()?.id;
     let address = cx.browser.address.as_deref();
     let address = address.ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
     let (token, now) = (auth::secret()?, app.clock.now());
     let url = format!("{address}/{}/invite#{token}", app.address);
     let (hash, expires_at) = (auth::hash(&token), Time(now.0 + i64::from(input.days) * DAY));
-    let invite = app.store.write(move |tx, _| {
+    let invite = app.store.write(move |tx, out| {
         // Whoever was taken out since they asked would have one that was not there to be cancelled.
         if store::is_deactivated(tx, me)? {
             return Err(auth::no_workspace().into());
         }
         room(tx, now)?;
-        store::add_invite(tx, &hash, me, now, expires_at, input.max_uses)
+        let invite = store::add_invite(tx, &hash, me, now, expires_at, input.max_uses)?;
+        out.note(actor.on("invite", invite.id));
+        Ok(invite)
     });
     Ok(NewInvite { invite: invite.await?, url })
 }
@@ -52,9 +54,16 @@ pub async fn list(app: &App, cx: &Cx, _: Nothing) -> Result<List<Invite>, ApiErr
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
-pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Done, ApiError> {
+pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite, actor: store::Actor) -> Result<Done, ApiError> {
     let (of, now) = (whose(cx)?, app.clock.now());
-    app.store.write(move |tx, _| store::revoke_invite(tx, input.invite_id, of, now)).await?;
+    app.store
+        .write(move |tx, out| {
+            if store::revoke_invite(tx, input.invite_id, of, now)? {
+                out.note(actor.on("invite", input.invite_id));
+            }
+            Ok(())
+        })
+        .await?;
     Ok(Done {})
 }
 

@@ -185,6 +185,46 @@ pub struct AccountShown {
     pub connected: bool,
     /// Those that you are in, by name. One that was deleted stays among them until it is gone.
     pub workspaces: Vec<MyWorkspace>,
+    /// Sign-in links made for you by others in the last year, newest first.
+    pub sign_in_links: Vec<LinkMade>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkMade {
+    /// When the link was made.
+    pub at: Time,
+    /// The account of the server admin, or none for the command line on the server.
+    pub by_id: Option<i64>,
+    /// Their name today, or none for the command line.
+    pub by_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Action {
+    /// The number of the action in this list.
+    pub id: i64,
+    /// When it happened.
+    pub at: Time,
+    /// The operation or command.
+    pub op: String,
+    /// The user in this workspace or account on this server, or none for the command line on the server.
+    pub by_id: Option<i64>,
+    /// How they asked: session, token or command.
+    pub key: String,
+    /// The token they used, if any.
+    pub token_id: Option<i64>,
+    /// The token they pressed Allow for, if any.
+    pub asked_by_token_id: Option<i64>,
+    /// What kind of thing they changed.
+    pub on: String,
+    /// Its number, unless it is private.
+    pub target_id: Option<i64>,
+    /// The channel, when you may see it.
+    pub channel_id: Option<i64>,
+    /// The new role, for a change of role.
+    pub role: Option<String>,
+    /// What happened, with the names of today.
+    pub sentence: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -877,6 +917,19 @@ pub struct RevokeSession {
 pub struct UpdateAccount {
     /// What people type after @ to mention you
     pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListActions {
+    /// Who did it: the handle or the id
+    pub user: Option<UserRef>,
+    /// How many at once
+    #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
+    pub limit: u32,
+    /// Where to go on: the next_cursor of the answer before
+    pub cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

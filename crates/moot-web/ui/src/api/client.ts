@@ -9,7 +9,7 @@ export type Schema<K extends keyof components["schemas"]> = components["schemas"
 /** Those that belong to the server. All others belong to a workspace, and are asked for there. */
 type ServerOp = { [P in keyof paths]: P extends `/api/v1/${infer O extends Op}` ? O : never }[keyof paths];
 const OF_SERVER: Record<ServerOp, true> = {
-  "server.info": true,
+  "server.info": true, "server.list_actions": true,
   "setup.start": true, "setup.finish": true,
   "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.use_provider": true, "auth.demo": true, "auth.logout": true,
   "auth.list_sessions": true, "auth.revoke_session": true,

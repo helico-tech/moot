@@ -139,7 +139,7 @@ async fn fill(data: &Path) -> Vec<String> {
         store::account(tx, 1)
     });
     let owner = Owner::of(&accounts.await.unwrap(), uid(0));
-    let app = server.make(owner, "Large".into(), "large".into(), |_| Ok(())).await.unwrap();
+    let app = server.make(owner, "Large".into(), "large".into(), |_| Ok(None)).await.unwrap();
     let filled = app.store.write(move |tx, _| {
         let mut people = Vec::new();
         for (i, hash) in hashes.iter().enumerate() {

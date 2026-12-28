@@ -877,6 +877,23 @@ export const screens: Screen[] = [
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
+  { id: "settings/actions-empty", path: "/settings/actions", server: "empty", before: ownServer },
+  {
+    id: "settings/actions", path: "/settings/actions", server: "empty",
+    before: async (page, server) => {
+      const mia = await server.setup();
+      await signIn(page.context(), server, mia);
+      for (let i = 0; i < 21; i++) await mia.api("invite.create", {});
+      await mia.api("user.create_bot", { handle: "stock", name: "Stock Bot" });
+      await mia.api("token.create", { user: "stock", name: "Stock counter" });
+    },
+  },
+  { id: "settings/account-links", path: "/settings/account", server: "empty", before: async (page, server) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+    await mia.api("account.sign_in_link", { account: "ben" });
+    await server.link("ben");
+    await signIn(page.context(), server, ben);
+  }, reach: (page) => page.getByText("Made by Mia Larsen").scrollIntoViewIfNeeded() },
   { id: "settings/workspace", path: "/settings/workspace", reach: samePort },
   { id: "settings/account", path: "/settings/account" },
   {
@@ -1110,6 +1127,22 @@ export const screens: Screen[] = [
   { id: "server/workspace-menu", path: "/server/workspaces", at: "server", reach: about(ROWING.name) },
   { id: "server/workspace-delete", path: "/server/workspaces", at: "server", reach: async (page) => { await about(ROWING.name, "Delete")(page); await page.getByRole("alertdialog").waitFor(); } },
   { id: "server/workspaces-deleted", path: "/server/workspaces", at: "server", before: (_, server) => deleteRowing(server) },
+  {
+    id: "server/actions", path: "/server/actions", at: "server", server: "empty",
+    before: async (page, server) => {
+      const mia = await server.setup();
+      await signIn(page.context(), server, mia);
+      await server.join("ben", "Ben Okafor");
+      for (let i = 0; i < 21; i++) await mia.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
+      await mia.api("account.sign_in_link", { account: "ben" });
+      await mia.api("workspace.create", { name: "Canal Rowing Club", address: "canal-rowing" });
+    },
+  },
+  { id: "server/actions-empty", path: "/server/actions", at: "server", server: "empty", before: async (page, server) => {
+    await ownServer(page, server);
+    // As on a server that was set up more than a year ago.
+    await page.route("**/api/v1/server.list_actions", (route) => route.fulfill({ json: { items: [], count: 0, limit: 20, truncated: false, next_cursor: null } }));
+  } },
   { id: "server/people", path: "/server/people", at: "server" },
   { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Tom Becker") },
   {

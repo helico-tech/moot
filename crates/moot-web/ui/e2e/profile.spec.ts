@@ -207,7 +207,7 @@ test("leaving with changes asks, whatever way one leaves @webkit", async ({ serv
 test("on a phone: the arrow asks too, and it works again after one has stayed @webkit", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/settings", { size: "phone" });
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-  await expect(page.getByRole("link")).toHaveText([/Profile/, /Account/, /Notifications/, /Access tokens/, /People/, /Invites/, /Bots/, /Webhooks/, /Workspace/]);
+  await expect(page.getByRole("link")).toHaveText([/Profile/, /Account/, /Notifications/, /Access tokens/, /People/, /Invites/, /Bots/, /Webhooks/, /Who did what/, /Workspace/]);
   await page.getByRole("link", { name: "Profile" }).tap();
   await field(page, "Status").fill("Away");
   const back = button(page, "Back to settings");

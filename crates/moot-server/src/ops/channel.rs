@@ -187,7 +187,7 @@ pub mod asks {
     }
 }
 
-pub async fn archive(app: &App, cx: &Cx, input: ArchiveChannel) -> Result<Channel, ApiError> {
+pub async fn archive(app: &App, cx: &Cx, input: ArchiveChannel, actor: store::Actor) -> Result<Channel, ApiError> {
     let caller = cx.caller()?.clone();
     let (me, now) = (caller.id, app.clock.now());
     let channel = app.store.write(move |tx, out| {
@@ -196,13 +196,14 @@ pub async fn archive(app: &App, cx: &Cx, input: ArchiveChannel) -> Result<Channe
             return Ok(channel);
         }
         store::archive(tx, channel.id, Some(now))?;
+        out.note(actor.on("channel", channel.id).in_channel(channel.id));
         tell(tx, out, channel.id, |channel| EventBody::ChannelArchived { channel })?;
         store::channel_for(tx, channel.id, me)
     });
     Ok(channel.await?)
 }
 
-pub async fn unarchive(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
+pub async fn unarchive(app: &App, cx: &Cx, input: OneChannel, actor: store::Actor) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
     let channel = app.store.write(move |tx, out| {
         let channel = seen(tx, &input.channel, me)?;
@@ -210,6 +211,7 @@ pub async fn unarchive(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel,
             return Ok(channel);
         }
         store::archive(tx, channel.id, None)?;
+        out.note(actor.on("channel", channel.id).in_channel(channel.id));
         tell(tx, out, channel.id, |channel| EventBody::ChannelUnarchived { channel })?;
         store::channel_for(tx, channel.id, me)
     });
@@ -263,11 +265,15 @@ pub async fn add_member(app: &App, cx: &Cx, input: OneMember) -> Result<Member, 
     Ok(member.await?)
 }
 
-pub async fn remove_member(app: &App, cx: &Cx, input: OneMember) -> Result<Done, ApiError> {
+pub async fn remove_member(app: &App, cx: &Cx, input: OneMember, actor: store::Actor) -> Result<Done, ApiError> {
     let caller = cx.caller()?.clone();
     let removed = app.store.write(move |tx, out| {
         let (channel, name, user) = removable(tx, &input, &caller)?;
-        exit(tx, out, channel.id, &name, user.id, caller.id)
+        exit(tx, out, channel.id, &name, user.id, caller.id)?;
+        if !out.events.is_empty() {
+            out.note(actor.on("user", user.id).of(user.id).in_channel(channel.id));
+        }
+        Ok(())
     });
     removed.await?;
     Ok(Done {})

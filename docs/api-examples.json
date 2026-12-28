@@ -543,7 +543,8 @@
                 "gone_at": null,
                 "deleted_by_handle": null
               }
-            ]
+            ],
+            "sign_in_links": []
           }
         }
       ],
@@ -1254,6 +1255,43 @@
       ],
       "errors": []
     },
+    "server.list_actions": {
+      "examples": [
+        {
+          "command": "moot server list-actions",
+          "operation": "server.list_actions",
+          "input": {},
+          "output": {
+            "items": [],
+            "count": 0,
+            "limit": 200,
+            "truncated": false,
+            "next_cursor": null
+          }
+        }
+      ],
+      "errors": [
+        {
+          "command": "moot server list-actions --user nobody",
+          "operation": "server.list_actions",
+          "input": {
+            "user": "nobody"
+          },
+          "error": {
+            "code": "not_found",
+            "message": "That person doesn’t exist.",
+            "field": "user",
+            "retry_after": null,
+            "open_url": null,
+            "question": null,
+            "expires_at": null,
+            "prove": null,
+            "about": null,
+            "request": "7k2m9xqd"
+          }
+        }
+      ]
+    },
     "server.info": {
       "examples": [
         {
@@ -1337,6 +1375,74 @@
         }
       ],
       "errors": []
+    },
+    "workspace.list_actions": {
+      "examples": [
+        {
+          "command": "moot workspace list-actions --user tom",
+          "operation": "workspace.list_actions",
+          "input": {
+            "user": "tom"
+          },
+          "output": {
+            "items": [
+              {
+                "id": 2,
+                "at": 1773325800000,
+                "op": "invite.create",
+                "by_id": 2,
+                "key": "session",
+                "token_id": null,
+                "asked_by_token_id": null,
+                "on": "invite",
+                "target_id": 1,
+                "channel_id": null,
+                "role": null,
+                "sentence": "“Tom Becker” created invite 1."
+              },
+              {
+                "id": 1,
+                "at": 1773325800000,
+                "op": "channel.archive",
+                "by_id": 2,
+                "key": "session",
+                "token_id": null,
+                "asked_by_token_id": null,
+                "on": "channel",
+                "target_id": 4,
+                "channel_id": 4,
+                "role": null,
+                "sentence": "“Tom Becker” archived #summer-fair-2025."
+              }
+            ],
+            "count": 2,
+            "limit": 200,
+            "truncated": false,
+            "next_cursor": null
+          }
+        }
+      ],
+      "errors": [
+        {
+          "command": "moot workspace list-actions --user nobody",
+          "operation": "workspace.list_actions",
+          "input": {
+            "user": "nobody"
+          },
+          "error": {
+            "code": "not_found",
+            "message": "That person doesn’t exist.",
+            "field": null,
+            "retry_after": null,
+            "open_url": null,
+            "question": null,
+            "expires_at": null,
+            "prove": null,
+            "about": null,
+            "request": "7k2m9xqd"
+          }
+        }
+      ]
     },
     "message.list": {
       "examples": [

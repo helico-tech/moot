@@ -109,6 +109,7 @@ An **account** is a person on the server. A **user** is that person in one works
 | `tokens` | access tokens of the server (hash only) |
 | `old_handles` | handles that somebody gave up, kept for them for 30 days |
 | `links` | the setup link and sign-in links (hash only), expiry |
+| `actions` | what was done to the server in the last year |
 | `workspaces` | address, name; its id is the name of its folder |
 | `memberships` | which account is in which workspace, for the switcher; the workspace's `users` row decides |
 
@@ -126,6 +127,7 @@ A workspace's database:
 | `reactions` | message, user, emoji |
 | `mentions` | one row per person a message is for, with the reason (worked out when the message is written) |
 | `files` | uploads: name, type, size, sha256, image width and height, the message it belongs to |
+| `actions` | what was done to the workspace in the last year |
 | `events` | `seq`, time, type, channel, target user, payload |
 | `push_subscriptions` | Web Push endpoints per user |
 | `webhooks` | incoming (a URL that posts into one channel) and outgoing (events sent to a URL, signed as Standard Webhooks has it) |
@@ -146,6 +148,7 @@ server, which belongs to an account; one of a workspace belongs to a user of it,
 
 | Operation | Kind | Who | Does | Right |
 |---|---|---|---|---|
+| `server.list_actions` | query | server admin | what was done to the server, newest first | manage |
 | `server.info` | query | anyone | version, whether setup is needed, where passkeys work, the login provider, whether it is the demo | read |
 | `auth.logout` | edit | account | ends this session, for all workspaces | read |
 | `auth.list_sessions` | query | account | my sessions | read |
@@ -180,6 +183,7 @@ server, which belongs to an account; one of a workspace belongs to a user of it,
 | `invite.revoke` | destructive | member | one they made; an admin any | manage |
 | `client.boot` | query | member | me, workspace, users, my channels with unread counts, presence, and the `seq` to resume from | read |
 | `event.list` | query | member | events after a `seq` (for agents that cannot hold a socket) | read |
+| `workspace.list_actions` | query | admin | who did what here, newest first | manage |
 | `workspace.update` | edit | admin | name | manage |
 | `user.list` | query | member | | read |
 | `user.show` | query | member | | read |

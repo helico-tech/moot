@@ -33,6 +33,8 @@ pub fn sample(id: &str) -> Value {
         | "auth.logout"
         | "auth.list_sessions"
         | "account.show"
+        | "server.list_actions"
+        | "workspace.list_actions"
         | "account.list_tokens"
         | "workspace.list"
         | "client.boot"

@@ -287,9 +287,9 @@ async fn workspace(
     people: People,
     start: Time,
 ) -> Result<App> {
-    let id = server.accounts.write(move |tx, _| {
-        let id = store::add_workspace(tx, 0, address, name, start)?;
-        store::make_ready(tx, id)?;
+    let id = server.accounts.write(move |tx, out| {
+        let id = store::add_workspace(tx, 0, address, name, start, None)?;
+        store::make_ready(tx, out, id)?;
         store::set_memberships(tx, id, &people.iter().filter_map(|(handle, ..)| uid(handle)).collect::<Vec<_>>())?;
         Ok(id)
     });

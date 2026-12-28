@@ -133,7 +133,7 @@ pub mod asks {
     }
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Done, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteFile, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let app = app.clone();
     let delete = move |tx: &Transaction, out: &mut Out| {
@@ -142,6 +142,7 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Done, ApiEr
         // Of one that nobody has sent, nobody has heard.
         let Some(id) = file.message_id else { return Ok(sha256) };
         let left = store::message(tx, id)?;
+        out.note(actor.on("file", file.id).of(file.user_id).in_channel(left.channel_id));
         let empty = left.text.is_empty() && left.files.is_empty();
         if empty {
             store::delete_message(tx, id, now)?;

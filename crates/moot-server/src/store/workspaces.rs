@@ -6,7 +6,7 @@ use moot_api::{ApiError, ErrorCode, MyWorkspace, ServerWorkspace, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::accounts::SESSION;
-use super::{Result, Uid, look_into, version};
+use super::{Actor, Out, Result, Uid, look_into, version};
 
 /// How long a deleted workspace can be restored, in milliseconds.
 const KEPT: i64 = 14 * 86_400_000;
@@ -132,7 +132,14 @@ pub fn remove_deleted(tx: &Transaction, id: i64) -> Result<()> {
 }
 
 /// Holds an address for a workspace that is being made. Its id is above every one that ever was, and above `above`.
-pub fn add_workspace(tx: &Transaction, above: i64, address: &str, name: &str, now: Time) -> Result<i64> {
+pub fn add_workspace(
+    tx: &Transaction,
+    above: i64,
+    address: &str,
+    name: &str,
+    now: Time,
+    actor: Option<Actor>,
+) -> Result<i64> {
     let mut there = tx.prepare_cached("SELECT deleted_at IS NOT NULL FROM workspaces WHERE address = ?1")?;
     if let Some(is_deleted) = there.query_row([address], |r| r.get(0)).optional()? {
         let text = match is_deleted {
@@ -142,16 +149,26 @@ pub fn add_workspace(tx: &Transaction, above: i64, address: &str, name: &str, no
         return Err(ApiError::new(ErrorCode::Conflict, text).at("address").into());
     }
     tx.execute(
-        "INSERT INTO workspaces (id, address, name, created_at) VALUES (
-           1 + max(?1, ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'workspaces'), 0)), ?2, ?3, ?4)",
-        params![above, address, name, now.0],
+        "INSERT INTO workspaces (id, address, name, created_at, making_by, making_token) VALUES (
+           1 + max(?1, ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'workspaces'), 0)), ?2, ?3, ?4, ?5, ?6)",
+        params![above, address, name, now.0, actor.map(|a| a.by), actor.and_then(|a| a.token)],
     )?;
     Ok(tx.last_insert_rowid())
 }
 
 /// It is whole: from here on it is there.
-pub fn make_ready(tx: &Transaction, id: i64) -> Result<()> {
-    tx.execute("UPDATE workspaces SET ready = 1 WHERE id = ?1", [id])?;
+pub fn make_ready(tx: &Transaction, out: &mut Out, id: i64) -> Result<()> {
+    // Also at the next start after a crash. Setup, the demo and old databases have no such caller.
+    let (by, token): (Option<i64>, Option<i64>) =
+        tx.query_row("SELECT making_by, making_token FROM workspaces WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    if let Some(by) = by {
+        let actor =
+            Actor { op: "workspace.create", by, token, asked_by: None, server: true, noting: moot_api::Noting::Always };
+        out.note(actor.on("workspace", id));
+    }
+    tx.execute("UPDATE workspaces SET ready = 1, making_by = NULL, making_token = NULL WHERE id = ?1", [id])?;
     Ok(())
 }
 
