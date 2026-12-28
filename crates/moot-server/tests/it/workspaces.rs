@@ -254,6 +254,12 @@ async fn what_is_no_address_is_nobodys() {
 
 /// Calls an operation that stops for good after so many steps, and starts the server again on what it left.
 async fn stopped(s: TestServer, client: &Client, op: &str, input: &Value, steps: usize) -> TestServer {
+    interrupt(&s, client, op, input, steps).await;
+    s.restart().await
+}
+
+/// Leave the operation at the chosen step so another client can try it before repair.
+async fn interrupt(s: &TestServer, client: &Client, op: &str, input: &Value, steps: usize) {
     s.server.stop_after.store(steps, Ordering::SeqCst);
     let (request, body) = (client.request(Method::POST, &client.path(op)), sure(op, input.clone()));
     let call = tokio::spawn(async move { request.json(&body).send().await.map(|res| res.status()) });
@@ -265,7 +271,6 @@ async fn stopped(s: TestServer, client: &Client, op: &str, input: &Value, steps:
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     call.abort();
-    s.restart().await
 }
 
 /// The names of what is in `workspaces/`.
@@ -340,8 +345,11 @@ mod between_two_databases {
             fs::create_dir(&kept).unwrap();
             fs::write(kept.join("moot.db"), "not to be touched").unwrap();
             let program = s.owner().with_server_token(moot_api::May::Manage).await;
-            let s = stopped(s, &program, "workspace.create", &input, step).await;
+            interrupt(&s, &program, "workspace.create", &input, step).await;
+            assert_eq!(s.owner().at("dock").fails("client.boot", nothing()).await.message, NO_WORKSPACE);
 
+            // Step 3 has committed in 8.new. Only the rename in step 4 makes it whole.
+            let s = s.restart().await;
             let ready = step >= 4;
             let actions = s.owner().call("server.list_actions", nothing()).await;
             assert_eq!(actions["count"], u8::from(ready));
@@ -355,10 +363,15 @@ mod between_two_databases {
             let pending =
                 "SELECT json(count(*)) FROM workspaces WHERE making_by IS NOT NULL OR making_token IS NOT NULL";
             assert_eq!(s.ask_server(pending).await, 0);
-            let olga = with_link(&s, &s.nobody(), &s.owner()).await;
             let there: &[&str] = if ready { &["dock", "test"] } else { &["test"] };
-            assert_eq!(workspaces_of(&olga).await, there);
+            assert_eq!(workspaces_of(&s.owner()).await, there);
             assert_eq!(folders(&s), if ready { vec!["1", "7", "8"] } else { vec!["1", "7"] });
+
+            // Running the repair again must not create another membership or action.
+            let s = s.restart().await;
+            assert_eq!(s.owner().call("server.list_actions", nothing()).await, actions);
+            let olga = with_link(&s, &s.nobody(), &s.owner()).await;
+            assert_eq!(workspaces_of(&olga).await, there);
             if ready {
                 assert_eq!(olga.fails("workspace.create", input.clone()).await.status, 409);
                 assert_eq!(olga.at("dock").call("client.boot", nothing()).await["workspace"]["id"], 8);
