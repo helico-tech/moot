@@ -141,7 +141,7 @@ async fn say(client: &Client, input: Value) -> i64 {
 
 /// Whose subscriptions a workspace has, by the end of their endpoints, the oldest first.
 async fn subscribed(at: &Workspace) -> Vec<String> {
-    let all = at.ask("SELECT json_group_array(endpoint ORDER BY id) FROM push_subscriptions").await;
+    let all = at.ask("SELECT json_group_array(endpoint ORDER BY id) FROM push_subscriptions WHERE off = 0").await;
     let all = all.as_array().unwrap().iter().map(|one| one.as_str().unwrap().rsplit('/').next().unwrap().to_string());
     all.collect()
 }
@@ -351,6 +351,30 @@ mod unsubscribe {
                 (vec!["ben".into()], vec!["elsewhere".into()])
             );
         }
+    }
+
+    /// A page says at each load what its browser has. That undoes nothing; who turns them on there gets them.
+    #[tokio::test]
+    async fn all_of_mine_until_i_turn_them_on() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let phone = Browser::at("https://fcm.googleapis.com/fcm/send/phone").input();
+        ada.call("push.keep", phone.clone()).await;
+        ada.call("push.unsubscribe", nothing()).await;
+        for _ in 0..2 {
+            let e = ada.fails("push.keep", phone.clone()).await;
+            super::super::is(e, 410, "Notifications were turned off on all your devices.");
+            assert_eq!(subscribed(&s).await.len(), 0);
+        }
+        // A browser that subscribes anew has another key, and maybe the same address.
+        let mut anew = phone.clone();
+        anew["auth"] = json!(URL_SAFE_NO_PAD.encode([8; 16]));
+        ada.call("push.keep", anew).await;
+        assert_eq!(subscribed(&s).await, ["phone"]);
+        // And whoever signs in there next is somebody else.
+        ada.call("push.unsubscribe", nothing()).await;
+        ben.call("push.keep", phone).await;
+        assert_eq!(subscribed(&s).await, ["phone"]);
     }
 
     #[tokio::test]

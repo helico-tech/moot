@@ -40,7 +40,7 @@ pub async fn unsubscribe(app: &App, cx: &Cx, input: UnsubscribePush) -> Result<D
     let me = cx.caller()?.id;
     let remove = move |tx: &store::Transaction, _: &mut store::Out| match &input.endpoint {
         Some(endpoint) => store::remove_subscription(tx, me, endpoint),
-        None => store::remove_subscriptions_of(tx, me),
+        None => store::turn_pushes_off(tx, me),
     };
     app.store.write(remove).await?;
     Ok(Done {})
