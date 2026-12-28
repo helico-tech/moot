@@ -1579,13 +1579,132 @@ async fn asks_first() {
         did("channel.archive", 2, "channel id=2"),
         did("channel.unarchive", 2, "channel id=2"),
         did("user.create_bot", 2, "user id=2"),
-        did("webhook.list", 2, "webhook"),
     ];
+    // And nothing of `webhook list`, which only reads.
     assert_eq!(actions(&log), all);
     assert!(
         !log.contains("rack") && !log.contains("Stock Bot") && !log.contains("money") && !log.contains("moot_"),
         "{log}"
     );
+}
+
+/// A key that may manage one workspace keeps nobody from seeing what is done elsewhere, or with itself.
+#[tokio::test]
+async fn a_busy_token_hides_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let (server, cookie, there) = signed_in(home.path()).await;
+    let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
+    let token: Value = post(&server, "token.create", &cookie, input.to_string()).await.json().await.unwrap();
+    let (client, times) = (reqwest::Client::new(), 100);
+    for (op, input) in [("webhook.list", json!({})), ("workspace.update", json!({"name": "Harbour Bikes"}))] {
+        for _ in 0..times {
+            let call = client.post(format!("{there}/api/v1/{op}")).bearer_auth(token["secret"].as_str().unwrap());
+            assert_eq!(call.json(&input).send().await.unwrap().status(), 200, "{op}");
+        }
+    }
+    let input = json!({"name": "Night Shop", "address": "night-shop"}).to_string();
+    assert_eq!(post(&server, "workspace.create", &cookie, input).await.status(), 200);
+    assert_eq!(post(&server, "account.sign_in_link", &cookie, "{}".into()).await.status(), 200);
+    let (_, _, log) = server.end("-TERM").await;
+    let (busy, others): (Vec<_>, Vec<_>) = actions(&log).into_iter().partition(|line| line.contains(" token=2 "));
+    assert_eq!(busy, vec!["op=workspace.update by=1 token=2 on=workspace id=1 workspace=1 via=api"; times]);
+    let did = [
+        SET_UP,
+        "op=workspace.create by=1 on=workspace id=2 via=web",
+        "op=account.sign_in_link by=1 on=account id=1 via=web",
+    ];
+    assert_eq!(others, did);
+}
+
+/// What an action was done to, where the number in the answer is of something else, or where two are named.
+#[tokio::test]
+async fn what_an_action_was_done_to() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, there) = signed_in(home).await;
+    let made = async |op: &str, input: Value| -> Value {
+        post(&server, op, &cookie, input.to_string()).await.json().await.unwrap()
+    };
+    made("user.create_bot", json!({"handle": "stock-bot", "name": "Stock Bot"})).await;
+    made("channel.create", json!({"name": "website"})).await;
+    for op in ["add-member", "remove-member"] {
+        let (code, _, stderr) = run(home, &["channel", op, "website", "stock-bot", "--sure", "--server", &there]);
+        assert_eq!(code, Some(0), "{stderr}");
+    }
+    made("invite.create", json!({})).await;
+    let link = made("invite.create", json!({})).await;
+    let secret = server_token(&server, &cookie, "manage").await;
+    assert_eq!(login(home, &server.url(), &secret).0, Some(0));
+    let (code, _, stderr) = run(home, &["invite", "join", link["url"].as_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let log = fs::read_to_string(&server.log).unwrap();
+    let did = [
+        SET_UP,
+        "op=channel.remove_member by=1 token=1 on=user id=2 workspace=1 via=cli",
+        "op=invite.join by=1 token=1 on=workspace id=1 via=cli",
+    ];
+    assert_eq!(actions(&log), did);
+}
+
+/// Also what fails before it is known who asks, or in what is no operation.
+#[tokio::test]
+async fn a_failure_says_where() {
+    let home = tempfile::tempdir().unwrap();
+    let (server, cookie, there) = signed_in(home.path()).await;
+    let made = async |op: &str, input: Value| -> Value {
+        post(&server, op, &cookie, input.to_string()).await.json().await.unwrap()
+    };
+    let token = token(&server, &cookie).await;
+    let hook = made("webhook.create", json!({"kind": "incoming", "name": "Build", "channel": "general"})).await;
+    let up = made("file.upload", json!({"name": "plan.txt"})).await;
+    let client = reqwest::Client::new();
+    let fails = async |to: &str, body: Option<&'static str>, token: Option<&str>| {
+        let call = match body {
+            Some(body) => client.post(to).body(body),
+            None => client.get(to),
+        };
+        let call = if let Some(token) = token { call.bearer_auth(token) } else { call };
+        let call =
+            call.header("content-type", "application/json").header("accept", "application/json, text/event-stream");
+        let res = call.send().await.unwrap();
+        assert_eq!(res.status(), 500, "{to}");
+    };
+    let data = home.path().join("data");
+    let files = data.join("workspaces/1/files");
+    fs::create_dir_all(&files).unwrap();
+    let mode = |mode| fs::set_permissions(&files, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    fails(&format!("{there}/api/v1/files?name=plan.txt"), Some("the plan"), Some(&token)).await;
+    fails(up["upload_url"].as_str().unwrap(), Some("the plan"), None).await;
+    mode(0o700);
+
+    let workspace = Store::open(&data.join("workspaces/1/moot.db"), Kind::Workspace, Clock::default()).unwrap();
+    let broken = "ALTER TABLE tokens RENAME COLUMN hash TO x; ALTER TABLE webhooks RENAME COLUMN hash TO x";
+    workspace.write(move |tx, _| Ok(tx.execute_batch(broken)?)).await.unwrap();
+    drop(workspace);
+    fails(&format!("{there}/api/v1/channel.list"), Some("{}"), Some(&token)).await;
+    fails(&format!("{there}/files/1/plan.txt"), None, Some(&token)).await;
+    fails(&format!("{there}/mcp"), Some("{}"), Some(&token)).await;
+    fails(hook["post_url"].as_str().unwrap(), Some("{}"), None).await;
+    let accounts = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
+    let broken = "ALTER TABLE accounts RENAME COLUMN server_admin TO x";
+    accounts.write(move |tx, _| Ok(tx.execute_batch(broken)?)).await.unwrap();
+    drop(accounts);
+    assert_eq!(post(&server, "account.show", &cookie, "{}".into()).await.status(), 500);
+
+    let (_, _, log) = server.end("-TERM").await;
+    let failed = log.lines().filter_map(|line| line.split_once(" http.failed ")?.1.split_once(" op="));
+    let places: Vec<_> = failed.map(|(_, place)| place).collect();
+    let all = [
+        "file.upload workspace=1 via=api user=1",
+        "file.upload workspace=1 via=api user=1",
+        "channel.list workspace=1 via=api",
+        "file.download workspace=1 via=api",
+        "/{workspace}/mcp workspace=1 via=mcp",
+        "/{workspace}/hooks/{token} workspace=1 via=hook",
+        "account.show via=web",
+    ];
+    assert_eq!(places, all, "{log}");
 }
 
 /// Writes in `#general`.
@@ -1748,7 +1867,6 @@ async fn deletes_a_workspace() {
     let did = [
         SET_UP,
         "op=workspace.delete by=1 token=1 on=workspace id=1 via=web",
-        "op=workspace.list by=1 token=1 on=workspace via=cli",
         "op=workspace.restore by=1 token=1 on=workspace id=1 via=cli",
     ];
     assert_eq!(actions(&log), did);

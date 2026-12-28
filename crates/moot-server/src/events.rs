@@ -14,9 +14,9 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout};
 
-use crate::auth::{Asks, Caller, Key, SignedIn, Still};
+use crate::auth::{Asks, Browser, Caller, Key, SignedIn, Still};
 use crate::http::{At, Fail};
-use crate::log::event;
+use crate::log::{Request, event, via, within};
 use crate::store::{Frame, Live, events_after, newest_seq};
 use crate::{App, VERSION, auth};
 
@@ -221,7 +221,8 @@ pub async fn stream(
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, Fail> {
     let ws = ws.map_err(|_| ApiError::new(ErrorCode::Invalid, "Open this address as a WebSocket."))?;
-    let me = match auth::identify(&app, Some(&app), &headers).await {
+    let request = Request::new("/{workspace}/api/v1/events", via(Browser::of(&app, &headers).how), Some(app.id));
+    let me = match within(request, auth::identify(&app, Some(&app), &headers)).await {
         Err(e) if e.code == ErrorCode::Forbidden => return Err(e.into()),
         me => me,
     };

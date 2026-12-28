@@ -119,7 +119,7 @@ pub struct Hit {
     id: Option<i64>,
 }
 
-/// The fields that say it, the closest first.
+/// The fields that say it, the closest first. A person before the channel that they are put in or taken out of.
 const HITS: [(&str, &str); 11] = [
     ("message_id", "message"),
     ("file_id", "file"),
@@ -128,10 +128,10 @@ const HITS: [(&str, &str); 11] = [
     ("token_id", "token"),
     ("passkey_id", "passkey"),
     ("session_id", "session"),
-    ("channel", "channel"),
-    ("channel_id", "channel"),
     ("user", "user"),
     ("user_id", "user"),
+    ("channel", "channel"),
+    ("channel_id", "channel"),
 ];
 
 impl Hit {
@@ -139,7 +139,9 @@ impl Hit {
         let named = HITS.into_iter().find_map(|(field, on)| Some((on, input.get(field).filter(|one| !one.is_null())?)));
         // `channel` of `channel.create`: its number is in the answer.
         let Some((on, typed)) = named else {
-            return Self { op: op.id, on: op.id.split('.').next().unwrap_or_default(), id: None };
+            let noun = op.id.split('.').next().unwrap_or_default();
+            // The number in its answer is that of the workspace.
+            return Self { op: op.id, on: if op.id == "invite.join" { "workspace" } else { noun }, id: None };
         };
         let id = match (typed.as_i64(), typed.as_str(), place, &cx.asks.caller) {
             (Some(id), ..) => Some(id),

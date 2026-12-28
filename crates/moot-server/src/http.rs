@@ -30,7 +30,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
 
 use crate::auth::{Asks, Browser};
-use crate::log::event;
+use crate::log::{Request, event, via, within};
 use crate::ops::{self, Cx, Place, invalid};
 use crate::{App, Server, auth, events, files, hooks, mcp, passkeys, provider, push, store};
 
@@ -140,11 +140,10 @@ async fn operation(
     let (shared, app) = place.parts();
     let id = id.ok().and_then(|Path(mut path)| path.remove("op")).unwrap_or_default();
     let row = ops::find(&id).ok_or_else(|| no_such(&id))?;
-    let cx = Cx {
-        asks: auth::identify(shared, app, &headers).await?,
-        address: auth::address(shared, &headers, peer.ip()),
-        browser: Browser::of(shared, &headers),
-    };
+    let browser = Browser::of(shared, &headers);
+    let request = Request::new(row.id, via(browser.how), app.map(|app| app.id));
+    let asks = within(request, auth::identify(shared, app, &headers)).await?;
+    let cx = Cx { asks, address: auth::address(shared, &headers, peer.ip()), browser };
     let mut res = match ops::call(&place, &cx, row, input(&headers, body)).await {
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         // Else it is a passkey that moot does not know.
@@ -162,9 +161,12 @@ async fn to_provider(
     headers: HeaderMap,
     query: Said,
 ) -> Result<Response, Fail> {
-    let cx = visitor(&server, peer, &headers).await?;
-    let to = provider::go(&server, &cx, &said(query)).await;
-    Ok(redirect(cx, &to))
+    let work = async {
+        let cx = visitor(&server, peer, &headers).await?;
+        let to = provider::go(&server, &cx, &said(query)).await;
+        Ok(redirect(cx, &to))
+    };
+    within(Request::new("/oidc/start", "web", None), work).await
 }
 
 /// `GET /oidc/callback`: back from it.
@@ -174,9 +176,12 @@ async fn from_provider(
     headers: HeaderMap,
     query: Said,
 ) -> Result<Response, Fail> {
-    let cx = visitor(&server, peer, &headers).await?;
-    let to = provider::come_back(&server, &cx, said(query)).await;
-    Ok(redirect(cx, &to))
+    let work = async {
+        let cx = visitor(&server, peer, &headers).await?;
+        let to = provider::come_back(&server, &cx, said(query)).await;
+        Ok(redirect(cx, &to))
+    };
+    within(Request::new("/oidc/callback", "web", None), work).await
 }
 
 /// What stands behind `?`. One that cannot be read says nothing.
@@ -218,7 +223,8 @@ async fn hook(
     let app = server.at(first_part(uri.path()));
     let Ok(Path(path)) = id else { return Err(nothing().await) };
     let token = path.get("token").map(String::as_str).unwrap_or_default();
-    hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip())).await?;
+    let request = Request::new("/{workspace}/hooks/{token}", "hook", Some(app.id));
+    within(request, hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip()))).await?;
     // What Slack says.
     Ok(([(header::CONTENT_TYPE, "text/plain"), (header::CACHE_CONTROL, "no-store")], "ok").into_response())
 }

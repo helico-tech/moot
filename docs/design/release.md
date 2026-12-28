@@ -1168,7 +1168,7 @@ reads no file, and the link is for `localhost`.
 
 [Which file counts](settings.md#3-the-order) and [all that can be in it](settings.md#2-the-table). The first half of each line says what is
 wrong in the file, and then nothing is restarted. At the start the log has a line that names the file: `server.starting` with "settings in …, data in …".
-The lines just before it say what looks wrong with the settings: a variable that beats a line, a name with a typing mistake, a secret that
+The lines after it, `server.setting`, say what looks wrong with the settings: a variable that beats a line, a name with a typing mistake, a secret that
 others can read.
 
 **The other way are variables:** `MOOT_URL` for `url`, `MOOT_MAX_UPLOAD` for `max_upload`. They stand in `~/.homebrew/services/moot.env`,

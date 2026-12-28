@@ -340,8 +340,8 @@ tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it 
 
 - On GitHub the folder of each server is in memory (`/dev/shm`): the disk there is busy for a while after the build, and moot waits for it.
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
-  screen `signin/limited`) and reads two lines from stdout:
-  `Listening on http://localhost:<port>` and, before setup, `Set up moot: http://localhost:<port>/setup#<token>`.
+  screen `signin/limited`) and reads one line from stdout: `Listening on http://localhost:<port>`. The link to set it up comes from
+  `moot setup-link --data <dir>`, because `serve` prints it only at a terminal.
 - **Every page fails its test** on a console error, an uncaught error, a content-security-policy
   report or a 5xx answer, unless `expectErrors` allows it.
 - `e2e/chat.ts` has the page helpers, and there are no others: `send(page, text)`, `message(page, text)`, `box(page, channel?)`, `texts(page)`,

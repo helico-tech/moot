@@ -8,7 +8,7 @@ use super::{Cause, Host, LOG, Level, Log, Own, Row, Who};
 macro_rules! events {
     ($($part:ident {$(
         #[doc = $says:literal]
-        $name:ident: $level:ident $(each $each:literal)? $(per $($by:ident)+)? { $($field:ident: $kind:ty),* }
+        $name:ident: $level:ident $(each $each:literal)? $(all $all:literal)? $(per $($by:ident)+)? { $($field:ident: $kind:ty),* }
     )*})*) => {
         /// The first word of an event. Each can have a level of its own.
         pub const PARTS: &[&str] = &[$(stringify!($part)),*];
@@ -38,6 +38,7 @@ macro_rules! events {
                                 per
                             },
                             each: false $(|| $each)?,
+                            all: false $(|| $all)?,
                         };
 
                         /// Writes it in the log of this program.
@@ -234,6 +235,6 @@ events! {
     }
     action {
         /// Done.
-        done: Info { op: &'static str, by: Option<i64>, token: Option<i64>, on: &'static str, id: Option<i64> }
+        done: Info all true { op: &'static str, by: Option<i64>, token: Option<i64>, on: &'static str, id: Option<i64> }
     }
 }

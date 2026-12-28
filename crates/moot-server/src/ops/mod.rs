@@ -34,15 +34,15 @@ use moot_api::{
     Boot, Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
     CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook,
     DeleteWorkspace, Done, DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish,
-    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, Limit, List, ListAccounts,
-    ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, May, Me,
-    Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing,
-    OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson,
-    PushKey, ReactToMessage, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Right,
-    Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
-    SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider,
-    Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile,
-    UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
+    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, Kind, LeaveChannel, Limit, List,
+    ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
+    May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook,
+    Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey,
+    PickDemoPerson, PushKey, ReactToMessage, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession,
+    RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace,
+    Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite,
+    StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser,
+    UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
@@ -215,6 +215,8 @@ pub struct Row {
     limit: Limit,
     /// The bucket for the calls that destroy or make something: `Op::limit_on_top`.
     on_top: Option<Limit>,
+    /// Whether it changes nothing.
+    only_reads: bool,
     /// The line that says what it does.
     action: &'static str,
     /// `None`: only a browser can do it.
@@ -245,6 +247,7 @@ pub fn find(id: &str) -> Option<Row> {
         right: Some(op.right),
         limit: op.limit(),
         on_top: op.limit_on_top(),
+        only_reads: op.kind == Kind::Query,
         action: op.summary(),
         run,
         second: *second,
@@ -252,7 +255,18 @@ pub fn find(id: &str) -> Option<Row> {
     op.or_else(|| {
         let (step, run) = STEPS.iter().zip(STEP_HANDLERS).find(|(step, _)| step.id == id)?;
         let (id, scope, who, action) = (step.id, step.scope, step.who, step.summary());
-        Some(Row { id, scope, who, right: None, limit: step.limit(), on_top: None, action, run, second: None })
+        Some(Row {
+            id,
+            scope,
+            who,
+            right: None,
+            limit: step.limit(),
+            on_top: None,
+            only_reads: false,
+            action,
+            run,
+            second: None,
+        })
     })
 }
 
@@ -315,7 +329,8 @@ async fn checked(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError>
         }
         let (input, asked) = question::meant(place, cx, &op, fields).await?;
         // Before it runs: what it is about may be gone after it.
-        let is_told = cx.token().is_some() && (asked || op.right == Some(Right::Manage)) && !op.logs_itself();
+        let is_told = (asked || op.right == Some(Right::Manage)) && !op.only_reads && !op.logs_itself();
+        let is_told = is_told && cx.token().is_some();
         let hit = if is_told { Some(question::Hit::of(place, cx, &op, &input).await) } else { None };
         let output = run(place, cx, &op, input).await;
         if let (Ok(output), Some(hit)) = (&output, hit) {

@@ -433,7 +433,7 @@ the answer says what would:
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
 
-**The log** has a line for every row with `manage` or `sure` that a token called and that was done: when, the workspace when it was in one, who, which token, and what it hit,
+**The log** has a line for every row with `manage` or `sure` that a token called and that was done, but not for those that only read. However many there are, each has its line: when, the workspace when it was in one, who, which token, and what it hit,
 as numbers and handles. Never the text, and a channel never by its name. For a row that somebody allowed the line says which token asked, and who allowed it.
 
 ### A person says yes

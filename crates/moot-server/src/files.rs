@@ -17,7 +17,7 @@ use axum::extract::{ConnectInfo, Query};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::{Frame, SizeHint};
-use moot_api::{ApiError, ErrorCode, File, Limit, May, Time};
+use moot_api::{ApiError, AskedHow, ErrorCode, File, Limit, May, Time};
 use sha2::{Digest, Sha256};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinHandle;
@@ -27,7 +27,7 @@ use crate::addresses::{self, Addresses, Claim, Coming};
 use crate::auth::{self, Browser};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
-use crate::log::{self, event};
+use crate::log::{self, Request, event, via, within};
 use crate::ops::file::{find, gone};
 use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
@@ -444,6 +444,11 @@ pub fn size(bytes: u64) -> String {
     format!("{} {unit}", (count * 10.0).round() / 10.0)
 }
 
+/// The word for the log. Whoever has an address from `file.upload` or `file.download` is a program, and sends no token.
+fn over(asked: &HashMap<String, String>, browser: &Browser) -> &'static str {
+    via(if asked.contains_key("key") { AskedHow::Http } else { browser.how })
+}
+
 /// `POST /<workspace>/api/v1/files?name=plan.pdf`: the bytes are the body. With `?key=…` it is an address of `file.upload`: who sends it
 /// and what they say of the file is known then, and what the request says of either does not count.
 pub async fn upload(
@@ -455,19 +460,24 @@ pub async fn upload(
     mut body: Body,
 ) -> Result<Response, Fail> {
     let (address, browser) = (auth::address(&app, &headers, peer.ip()), Browser::of(&app, &headers));
+    let over = over(&asked, &browser);
+    let request = |user| Request { user, ..Request::new("file.upload", over, Some(app.id)) };
     let taken = match asked.get("key") {
-        Some(key) => match Claim::of(&app, key).await {
+        Some(key) => match within(request(None), Claim::of(&app, key)).await {
             Err(e) => Err(e),
             Ok(claim) => {
                 let cx = Cx { asks: claim.asks.clone(), address, browser };
-                take(&app, &cx, Some(claim), &asked, &headers, &mut body).await.map(|file| (file, HeaderMap::new()))
+                let request = request(cx.asks.caller.as_ref().map(|user| user.id));
+                let file = within(request, take(&app, &cx, Some(claim), &asked, &headers, &mut body)).await;
+                file.map(|file| (file, HeaderMap::new()))
             }
         },
-        None => match auth::identify(&app, Some(&app), &headers).await {
+        None => match within(request(None), auth::identify(&app, Some(&app), &headers)).await {
             Err(e) => Err(e),
             Ok(asks) => {
                 let cx = Cx { asks, address, browser };
-                let file = take(&app, &cx, None, &asked, &headers, &mut body).await;
+                let request = request(cx.asks.caller.as_ref().map(|user| user.id));
+                let file = within(request, take(&app, &cx, None, &asked, &headers, &mut body)).await;
                 auth::touch(&app, Some(&app), &cx).await;
                 file.map(|file| (file, cx.browser.headers()))
             }
@@ -612,6 +622,17 @@ pub async fn download(
     At(app): At,
     id: Id,
     Query(asked): Query<HashMap<String, String>>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Result<Response, Fail> {
+    let request = Request::new("file.download", over(&asked, &Browser::of(&app, &headers)), Some(app.id));
+    within(request, give(app, id, asked, uri, headers)).await
+}
+
+async fn give(
+    app: App,
+    id: Id,
+    asked: HashMap<String, String>,
     uri: Uri,
     headers: HeaderMap,
 ) -> Result<Response, Fail> {

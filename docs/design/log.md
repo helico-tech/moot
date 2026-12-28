@@ -107,9 +107,10 @@ Ids and never names: a name can change, and is of a person. In a workspace `user
 2. **What says where it happened is in the key, or it is not in the counted line.** So a slow workspace does not hide behind another one.
 3. **A key never has a text from outside in it.** `auth.wrong_site` and `auth.wrong_address` have one key each, and the last host as an example.
 4. **Each event may write 60 lines a minute**, whatever its key is, also one without `per`. What is more is one line with `others=99940`. A line that counts is one of the 60 too, and waits when there is no room. This holds from `info` up. At `debug` the host asked for each.
+   **`action.done` is not held back** (`all true` in the table). Else whoever has a key that may manage something could do 60 harmless things, and what is done next, by them or by others, would be a number without a name. Nobody can cause one without a key, and what may be done with a key has limits of its own.
 5. **moot holds 1,000 keys at most.** What does not fit counts as `others`.
 6. `http.failed` is not held back below those 60, because somebody may quote its number.
-7. It is held back before the queue and not behind it. The thread that writes looks for what is due by the clock, not with each line.
+7. It is held back before the queue and not behind it. The thread that writes looks for what is due by the clock, not with each line. When something is held back that had no line, it hears of that, so the count is told in time on a quiet server too.
 8. The queue has 8,192 places. The last thousand are never for `debug`, so an error always gets in. What does not fit is lost, and the thread itself writes how many (`server.lines_lost`), past the queue.
 
 A test sends 100,000 lines with a new host and a new address each, and 50 real failures between them: all 50 are there, the log is under 100 KB, and memory grows by less than 2 MB.
@@ -377,7 +378,7 @@ A failed request is not reported: the server knows it already. A lost connection
 
 ## 5. Who did what
 
-This is M5.3-08. Until then `action.done` is in the log for what was done to the server, and for each row that a token calls and that destroys something or needs a token that may manage.
+This is M5.3-08. Until then `action.done` is in the log for what was done to the server, and for each row that a token calls and that destroys something, or that changes something and needs a token that may manage. One that only reads, such as `account.list`, has no line.
 
 **Yes, and not in the log.** The log goes when its files turn, and the admins of a workspace cannot read it. A server admin has no rights inside a workspace, so what happened there belongs to those who run it.
 

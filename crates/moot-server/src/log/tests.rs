@@ -278,11 +278,39 @@ fn sixty_lines_a_minute() {
     }
     assert_eq!(log.problems()[0].count, 100);
 
+    // But for who did what: else whoever does much hides what is done beside it.
+    let (log, page) = open("info", false, MINUTE);
+    let done =
+        |id| event::action::done { op: "workspace.update", by: Some(id), token: None, on: "workspace", id: None };
+    (0..100).for_each(|n| done(n).to(&log));
+    log.flush(MINUTE);
+    assert_eq!(page.lines().len(), 100);
+
     // The host asked for each of these.
     let (log, page) = open("debug", false, MINUTE);
     (0..200).for_each(|_| event::push::skipped { reason: "looking" }.to(&log));
     log.flush(MINUTE);
     assert_eq!(page.lines().len(), 200);
+}
+
+/// On a server where nothing else happens, what was left out is told by the clock, and not with the next line.
+#[test]
+fn what_was_left_out_is_told_in_time() {
+    let (log, page) = open("info", false, Duration::from_secs(2));
+    let until = |lines: usize| {
+        let began = Instant::now();
+        while page.lines().len() < lines {
+            assert!(began.elapsed() < Duration::from_secs(20), "{} lines", page.lines().len());
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    (0..60).for_each(|_| failed("no row").to(&log));
+    until(60);
+    // The thread sleeps now.
+    thread::sleep(Duration::from_millis(100));
+    failed("no row").to(&log);
+    until(61);
+    assert!(page.lines()[60].contains(". others=1 since="), "{:?}", page.lines()[60]);
 }
 
 /// Seen from outside: how much memory this process has.

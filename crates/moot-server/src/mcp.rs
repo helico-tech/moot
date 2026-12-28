@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{self, Asks, Browser};
 use crate::http::{Fail, MAX_BODY, all_of, first_part};
+use crate::log::{self, within};
 use crate::ops::file::PICTURES;
 use crate::ops::{self, Cx, Place};
 use crate::{App, Server, VERSION};
@@ -104,7 +105,9 @@ pub async fn admit(
     let (head, body) = req.into_parts();
     let mut req = Request::from_parts(head, Body::from(all_of(&server, body).await?));
     let app = (scope == Scope::Workspace).then(|| server.at(first_part(req.uri().path())));
-    let asks = auth::by_token(&server, app.as_ref(), req.headers()).await?;
+    let route = if app.is_some() { "/{workspace}/mcp" } else { "/mcp" };
+    let request = log::Request::new(route, "mcp", app.as_ref().map(|app| app.id));
+    let asks = within(request, auth::by_token(&server, app.as_ref(), req.headers())).await?;
     let address = auth::address(&server, req.headers(), peer.ip());
     let mut browser = Browser::of(&server, req.headers());
     browser.how = AskedHow::Mcp;
