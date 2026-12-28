@@ -58,7 +58,7 @@ fn log_files_keep_whole_lines_from_eight_threads() {
             });
         }
     });
-    log.flush(Duration::from_secs(5));
+    log.flush(MINUTE);
     let mut last = [None; 8];
     for suffix in [".4", ".3", ".2", ".1", ""] {
         let file = home.path().join(format!("moot.log{suffix}"));
@@ -337,6 +337,7 @@ fn what_says_where_it_was_is_in_the_key() {
     let (log, page) = open("info", false, MINUTE);
     for n in 0..10 {
         inside(of(1 + n % 2, 4), || slow(1.0).to(&log));
+        event::stream::cut { reason: "too_many", workspace: 1 + n % 2, user: 4, cause: None }.to(&log);
         let (what, workspace) = ("files", Some(n));
         event::server::not_cleaned { what, workspace, cause: "no row".into() }.to(&log);
     }
@@ -347,6 +348,11 @@ fn what_says_where_it_was_is_in_the_key() {
     assert_eq!(slow.len(), 4, "{lines:?}");
     for workspace in [1, 2] {
         assert!(slow[2..].iter().any(|line| line.contains(&format!(" workspace={workspace} count=4 "))), "{lines:?}");
+    }
+    let cut = of("stream.cut");
+    assert_eq!(cut.len(), 4, "{lines:?}");
+    for workspace in [1, 2] {
+        assert!(cut[2..].iter().any(|line| line.contains(&format!(" workspace={workspace} count=4 "))), "{lines:?}");
     }
     let cleaned = of("not_cleaned");
     assert!(cleaned.len() == 2 && cleaned[1].contains(" what=files cause=\"no row\" count=9 "), "{lines:?}");

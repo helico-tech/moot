@@ -13,6 +13,7 @@
 //! moot_server::log::event::push::failed { workspace, service: Some(&text), reason: "gone", status, cause }.log();
 //! ```
 
+pub mod disk;
 mod files;
 mod request;
 mod table;
@@ -35,6 +36,7 @@ use moot_api::Number;
 use crate::time::{DAY, civil};
 use files::Output;
 pub use files::{LogFile, read_file};
+pub(crate) use request::inside;
 pub use request::{
     HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,
 };
@@ -431,6 +433,11 @@ impl Log {
                 add(&mut fields, "account", one.account.into());
             }
         }
+        if row.event.starts_with("push.")
+            && let Some(seq) = one.as_ref().and_then(|one| one.seq())
+        {
+            add(&mut fields, "seq", seq.into());
+        }
         // It would lead from an address to a person who stands in another line.
         if !fields.iter().any(|(_, value)| matches!(value, Value::Who(Who::Ip(_)) | Value::Ip(_))) {
             add(&mut fields, "request", number.into());
@@ -454,8 +461,10 @@ impl Log {
     fn shared(&self, row: &Row, fields: &[Field]) -> String {
         let per = row.per.unwrap_or_default();
         let mut line = String::with_capacity(120);
-        for (name, value) in fields.iter().filter(|(name, _)| per.contains(name) || !WHERE.contains(name)) {
-            put(&mut line, self.json, name, value);
+        for (name, value) in fields {
+            if *name != "user" && (per.contains(name) || !WHERE.contains(name)) {
+                put(&mut line, self.json, name, value);
+            }
         }
         line
     }

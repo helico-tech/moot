@@ -85,7 +85,7 @@ pub use tokens::{
 };
 pub use webhooks::{
     Delivery, Due, Hook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for, outgoing,
-    passed_over, remove_webhook, webhook, webhook_behind, webhooks,
+    passed_over, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed, webhooks,
 };
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
@@ -121,6 +121,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0007_rights.sql"),
                 include_str!("../../migrations/workspace/0008_pushes_off.sql"),
                 include_str!("../../migrations/workspace/0009_token_ids.sql"),
+                include_str!("../../migrations/workspace/0010_webhook_delivery.sql"),
             ],
         }
     }
@@ -154,6 +155,9 @@ impl From<ApiError> for Error {
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
+        if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+            log::disk::full();
+        }
         Self::Sql(e)
     }
 }
@@ -168,7 +172,10 @@ impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
         let cause = Cause::from(&e);
         match e.kind() {
-            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::Full(cause),
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+                log::disk::full();
+                Self::Full(cause)
+            }
             _ => Self::Other(cause),
         }
     }
@@ -349,6 +356,9 @@ impl Store {
         let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
         tx.commit()?;
         turn.wrote(frames.last().and_then(|frame| frame.seq));
+        for (workspace, webhook, events) in out.lost {
+            event::hook::lost { workspace, webhook, events }.log();
+        }
         // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
         // that skips what it has seen would drop one.
         let checks = out.check.into_iter().map(Live::Check);
@@ -411,19 +421,20 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
 }
 
 /// Removes what has had its time in a workspace: contract.md, section 2, "Clean-up". Gives the sha256 of the files among it.
-pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
-    events::remove_old_events(tx, now)?;
+pub fn clean_up(tx: &Transaction, out: &mut Out, now: Time) -> Result<(i64, Vec<String>)> {
+    let events = events::remove_old_events(tx, out, now)?;
     invites::remove_old_invites(tx, now)?;
     tokens::remove_old_tokens(tx, now)?;
-    files::remove_loose_files(tx, now)
+    Ok((events, files::remove_loose_files(tx, now)?))
 }
 
 /// The same in the server's database.
-pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<()> {
-    accounts::remove_old_sessions(tx, now)?;
+pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<i64> {
+    let sessions = accounts::remove_old_sessions(tx, now)?;
     accounts::remove_old_handles(tx, now)?;
     account_tokens::remove_old_account_tokens(tx, now)?;
-    accounts::remove_old_links(tx, now)
+    accounts::remove_old_links(tx, now)?;
+    Ok(sessions)
 }
 
 /// The id in a typed reference. No handle and no name of a channel is digits alone.

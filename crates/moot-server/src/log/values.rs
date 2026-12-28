@@ -238,8 +238,13 @@ pub fn no_answer(e: &reqwest::Error) -> &'static str {
     // So says rustls, through hyper, when it cannot trust the other side or does not understand it.
     let mut is_tls = false;
     while let Some(one) = cause {
-        is_tls |= one.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::InvalidData);
-        cause = one.source();
+        // io::Error::source skips the wrapped error itself, which can be another io::Error.
+        if let Some(io) = one.downcast_ref::<io::Error>() {
+            is_tls |= io.kind() == io::ErrorKind::InvalidData;
+            cause = io.get_ref().map(|inner| inner as &dyn Error);
+        } else {
+            cause = one.source();
+        }
     }
     match e {
         e if e.is_timeout() => "timeout",

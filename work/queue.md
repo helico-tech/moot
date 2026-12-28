@@ -63,13 +63,13 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | ["Turn off on all my devices" does not hold where one signs in again](issues/off-after-signing-in-again.md) |
 | M5-09 | [In a direct message the bell says "Mentions", and one hears of every message](issues/bell-in-a-direct-message.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
-| the next change of `webhooks` | [Nobody sees in the app that an outgoing webhook does not arrive](issues/webhook-that-does-not-arrive.md) |
+| M5.3-04 | [Show failed webhook deliveries](issues/webhook-that-does-not-arrive.md). Settings now shows the last success and failure |
 | M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
 | M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
-| M5.3-04 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
+| M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
-| M5.3-04 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md). The part of the server |
+| the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
 | when somebody wants to know if pushes reach them | [A test push](issues/test-push.md) |
 | when somebody runs moot in such a network | [A server that reaches the internet only through a proxy cannot send webhooks](issues/webhooks-behind-a-proxy.md) |

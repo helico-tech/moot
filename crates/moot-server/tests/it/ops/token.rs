@@ -490,7 +490,7 @@ mod age {
         s.bot("bot").await;
         s.clock().advance(90 * DAY);
         let now = s.clock().now();
-        s.app.store.write(move |tx, _| moot_server::store::clean_up(tx, now)).await.unwrap();
+        s.app.store.write(move |tx, out| moot_server::store::clean_up(tx, out, now)).await.unwrap();
         assert_eq!(s.ask("SELECT json_group_array(user_id) FROM tokens").await, json!([3]));
     }
 

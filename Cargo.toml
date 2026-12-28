@@ -17,7 +17,7 @@ moot-web = { path = "crates/moot-web" }
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["string"] }
-futures-util = "0.3.34"                # tests, and `moot watch`
+futures-util = "0.3.34"                # tests, background tasks and `moot watch`
 getrandom = "0.4.4"
 hmac = "0.13.0"                        # signs outgoing webhooks
 http = "1.6.0"                         # names the type rmcp puts the request in
@@ -28,7 +28,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rpassword = "7.5.5"                    # asks for the token in `moot login`
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-rustix = { version = "1.1.7", features = ["fs"] } # open the log without following links (ADR 0009)
+rustix = { version = "1.1.7", features = ["fs", "process"] } # log files, free disk and the limit of open files (ADR 0009)
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

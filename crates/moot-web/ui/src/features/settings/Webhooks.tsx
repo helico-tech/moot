@@ -33,6 +33,36 @@ type Kind = Webhook["kind"];
 
 const WEBHOOKS = ["webhook.list"] as const, START = "new-webhook";
 
+/** Never show an address, what the receiver answered, or a code in place of a sentence. */
+function why(reason: string | null) {
+  switch (reason) {
+    case "invalid": return "The post was not in the right form.";
+    case "too_large": return "The post was too large.";
+    case "forbidden": case "not_found": return "The bot can’t post in this channel.";
+    case "conflict": return "The channel is archived or the post conflicts with an earlier one.";
+    case "timeout": return "The receiver took too long to answer.";
+    case "connect": return "Couldn’t reach the receiver.";
+    case "tls": return "Couldn’t make a secure connection.";
+    case "status": return "The receiver refused the event.";
+    case "no_host": return "Couldn’t find the host.";
+    case "not_allowed": return "The server can’t send to this address.";
+    case "broken_key": case "no_address": return "Make a new webhook.";
+    default: return "Ask the person who runs moot to check the log.";
+  }
+}
+
+function Delivery({ arrived_at, failed_at, reason, waiting, last_hour }: Webhook) {
+  const failed = failed_at !== null && (arrived_at === null || failed_at > arrived_at);
+  return (
+    <>
+      {arrived_at === null ? "Nothing has arrived yet" : `Last arrived ${shortMoment(arrived_at)}`}
+      {arrived_at !== null && ` · ${last_hour.toLocaleString("en-GB")} in the last hour`}
+      {waiting > 0 && ` · ${waiting.toLocaleString("en-GB")} waiting`}
+      {failed_at !== null && <span className={failed ? "block text-destructive" : "block"}>Last failed {shortMoment(failed_at)}. {why(reason)}</span>}
+    </>
+  );
+}
+
 /** `/settings/webhooks`, for admins: where other tools post into a channel, and where moot sends its events. */
 export function Webhooks() {
   const boot = useBoot(), qc = useQueryClient(), phone = usePhone();
@@ -87,6 +117,7 @@ export function Webhooks() {
         whole={!incoming} // whose a host is stands at its end
         text={text}
         wrong={wrong}
+        detail={<Delivery {...one} />}
         actions={phone ? (
           <Menu align="end" trigger={<IconButton id={`webhook-${one.id}`} icon="more" label={`More about ${named}`} />}>
             <MenuTitle title={title} text={wrong ?? text} />

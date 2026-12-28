@@ -984,7 +984,7 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
 const PLACES: [&str; 8] = ["after", "around", "before", "counted_to", "seq", "since", "from", "to"];
 
 /// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
-const NUMBERS: [&str; 25] = [
+const NUMBERS: [&str; 26] = [
     "after",
     "around",
     "before",
@@ -1004,7 +1004,8 @@ const NUMBERS: [&str; 25] = [
     "reply_count",
     "retry_after",
     "unread_count",
-    "uses", // how many
+    "uses",
+    "waiting", // how many
     "height",
     "max_message",
     "max_upload",

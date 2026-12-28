@@ -29,7 +29,7 @@ moot-web = { path = "crates/moot-web" }
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["string"] }
-futures-util = "0.3.34"                # tests, and `moot watch`
+futures-util = "0.3.34"                # tests, background tasks and `moot watch`
 getrandom = "0.4.4"
 http = "1.6.0"                         # names the type rmcp puts the request in
 hyper = { version = "1.13.1", features = ["http1", "server"] }   # what axum::serve uses, with a time limit (ADR 0002)
@@ -37,6 +37,7 @@ hyper-util = { version = "0.1.22", features = ["service", "tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustix = { version = "1.1.7", features = ["fs", "process"] } # log files, free disk and the limit of open files (ADR 0009)
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -69,10 +70,10 @@ strip = "symbols"
 | Crate | Uses |
 |---|---|
 | `moot-api` | schemars, serde, serde_json |
-| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, strsim, tokio, toml, tracing, web-push-native, webauthn-rs, webauthn-rs-proto |
-| `moot-server`, tests | futures-util, tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
+| `moot-server` | moot-api, axum, base64, futures-util, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, rustix, serde, serde_json, sha2, strsim, tokio, toml, tracing, web-push-native, webauthn-rs, webauthn-rs-proto |
+| `moot-server`, tests | tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
 | `moot-web` | axum |
-| `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, serde_json, tokio, tokio-tungstenite |
+| `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, rustix, serde_json, tokio, tokio-tungstenite |
 | `moot`, tests | base64, getrandom, sha2, tempfile, web-push-native: a passkey in software |
 
 Not in the program, but in the list: `hmac = "0.13.0"` (signs outgoing webhooks), `rpassword = "7.5.5"` (asks for the
@@ -1323,7 +1324,7 @@ tracing::subscriber::set_global_default(Libraries)   // once for a process, befo
   stands in the code as it is; one that was put together is a `String`.
 
 `rustix` 1.1.7, Apache-2.0 or MIT, features `fs` and `process`: ADR 0009 accepts it for opening logs (`OFlags::NOFOLLOW | OFlags::NONBLOCK` with `OpenOptionsExt::custom_flags`), the free disk (`statvfs`) and the limit of open files (`getrlimit`, `setrlimit`).
-It gets into `Cargo.toml` with its first use, in M5.3-04. Until then only the tests bring it.
+`statvfs` gives the blocks available to this user in `f_bavail`, in units of `f_frsize`. In `Rlimit`, `None` means unlimited. Raise only `current`, never `maximum`.
 
 What is generic over each query of the store is in the program some hundred times. `task_local!`'s `sync_scope` there, and a second branch without
 it, made the program 2 MB larger; a `thread_local!` with a guard does the same work without that.

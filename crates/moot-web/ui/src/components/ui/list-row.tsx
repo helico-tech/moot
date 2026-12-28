@@ -15,6 +15,8 @@ type Props = {
   tags?: ReactNode;
   /** The second line. With it the row is 56 px high. */
   text?: string;
+  /** Further details below the second line, never cut off. */
+  detail?: ReactNode;
   /** What is wrong with it, in the place of the second line: in red, and never cut off. The row grows with it. */
   wrong?: string;
   /** Buttons, on the right. */
@@ -36,9 +38,9 @@ type Props = {
 };
 
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
-export function ListRow({ title, whole = false, start, tags, text, wrong, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
+export function ListRow({ title, whole = false, start, tags, text, detail, wrong, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
-  const grows = wrong !== undefined || whole;
+  const grows = wrong !== undefined || detail !== undefined || whole;
   const body = {
     className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2", grows && "py-2"),
     children: (
@@ -51,6 +53,7 @@ export function ListRow({ title, whole = false, start, tags, text, wrong, action
             {tags}
           </span>
           {wrong !== undefined ? <span className="block text-xs text-pretty wrap-anywhere text-destructive">{wrong}</span> : text !== undefined && <span title={text} className={cn("block text-xs text-muted-foreground", whole ? "wrap-anywhere" : "truncate")}>{text}</span>}
+          {detail !== undefined && <span className="block text-xs wrap-anywhere text-muted-foreground">{detail}</span>}
         </span>
         {news && <span aria-hidden="true" className="contents"><CountPill count={news.count} /></span>}
         {onward && <Icon name="chevron-right" className="text-muted-foreground" />}

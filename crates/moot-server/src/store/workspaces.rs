@@ -1,5 +1,6 @@
 //! The server's database: which workspaces there are, and who is in which. Of the second the workspace itself has the last word.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use moot_api::{ApiError, ErrorCode, MyWorkspace, ServerWorkspace, Time};
@@ -182,15 +183,24 @@ pub fn set_membership(tx: &Transaction, uid: &Uid, workspace_id: i64, is_in: boo
     Ok(())
 }
 
-/// These accounts are in it, and no other.
-pub fn set_memberships(tx: &Transaction, workspace_id: i64, accounts: &[Uid]) -> Result<()> {
-    tx.execute("DELETE FROM memberships WHERE workspace_id = ?1", [workspace_id])?;
-    let sql = "INSERT INTO memberships (account_id, workspace_id) SELECT id, ?2 FROM accounts WHERE uid = ?1";
+/// These accounts are in it, and no other. Gives only what changed: the account and whether it is in now.
+pub fn set_memberships(tx: &Transaction, workspace_id: i64, accounts: &[Uid]) -> Result<Vec<(i64, bool)>> {
+    let mut remove = tx.prepare_cached("DELETE FROM memberships WHERE workspace_id = ?1 RETURNING account_id")?;
+    let mut before = remove.query_map([workspace_id], |r| r.get(0))?.collect::<rusqlite::Result<BTreeSet<i64>>>()?;
+    let sql = "INSERT INTO memberships (account_id, workspace_id) SELECT id, ?2 FROM accounts WHERE uid = ?1
+               RETURNING account_id";
     let mut add = tx.prepare_cached(sql)?;
+    let mut changes = Vec::new();
     for uid in accounts {
-        add.execute(params![uid, workspace_id])?;
+        let account = add.query_row(params![uid, workspace_id], |r| r.get(0)).optional()?;
+        if let Some(id) = account
+            && !before.remove(&id)
+        {
+            changes.push((id, true));
+        }
     }
-    Ok(())
+    changes.extend(before.into_iter().map(|id| (id, false)));
+    Ok(changes)
 }
 
 /// Those that an account is in, for all that the server knows. The deleted ones too.

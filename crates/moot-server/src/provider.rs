@@ -2,10 +2,9 @@
 //! section 6, "A login provider"; the library is in docs/references/login-provider.md.
 
 use std::collections::HashMap;
-use std::error::Error;
 use std::io::{self, ErrorKind};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use moot_api::{ApiError, Done, ErrorCode, Time, ToProvider};
@@ -69,6 +68,25 @@ pub struct Provider {
     http: Http,
     /// What it last said of itself, and when.
     said: Arc<Mutex<Option<(Time, CoreProviderMetadata)>>>,
+    sign_ins: Arc<Mutex<SignIns>>,
+}
+
+/// The way to the provider and back, before moot looks for the account here.
+#[derive(Clone, Copy, Default)]
+pub struct SignIns {
+    pub begun: i64,
+    pub returned: i64,
+    pub done: i64,
+    pub failed: i64,
+    pub last_success: Option<Time>,
+    /// Failures on the provider's side since the last good ID token.
+    consecutive: i64,
+}
+
+impl SignIns {
+    pub fn provider_fails(&self) -> bool {
+        self.consecutive >= 3
+    }
 }
 
 impl Provider {
@@ -87,8 +105,10 @@ impl Provider {
             id: ClientId::new(id.into()),
             secret: ClientSecret::new(secret.into()),
             name,
-            http: Http(http.map_err(|e| format!("Cannot ask a login provider: {}", in_full(&e)))?),
+            // A machine without certificates can still serve moot. Report it when somebody tries to sign in.
+            http: Http(http.ok()),
             said: Default::default(),
+            sign_ins: Default::default(),
         })
     }
 
@@ -101,6 +121,44 @@ impl Provider {
         &self.name
     }
 
+    pub fn sign_ins(&self) -> SignIns {
+        *self.counts()
+    }
+
+    fn counts(&self) -> MutexGuard<'_, SignIns> {
+        self.sign_ins.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn success(&self, now: Time) {
+        let mut counts = self.counts();
+        counts.done += 1;
+        counts.last_success = Some(now);
+        if counts.provider_fails() {
+            event::auth::provider_works_again { failed: counts.consecutive }.log();
+        }
+        counts.consecutive = 0;
+    }
+
+    /// A browser can make up an error in the answer, or bring a code that does not work.
+    fn note_failure(&self, step: &'static str, reason: &'static str, status: Option<i64>) {
+        let mut counts = self.counts();
+        counts.failed += 1;
+        if step != "answer" && reason != "invalid_grant" {
+            counts.consecutive += 1;
+        }
+        event::auth::provider_failed { step, reason, status, cause: None }.log();
+    }
+
+    fn failed(&self, step: &'static str, reason: &'static str) -> Why {
+        self.note_failure(step, reason, None);
+        Why::Failed
+    }
+
+    fn unreachable(&self, step: &'static str, reason: &'static str, status: Option<i64>) -> Why {
+        self.note_failure(step, reason, status);
+        Why::Unreachable
+    }
+
     /// Where it does what, and its keys. Two at once both ask.
     async fn known(&self, now: Time) -> Result<CoreProviderMetadata, Why> {
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -109,15 +167,13 @@ impl Provider {
         }
         let known =
             CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http).await.map_err(|e| match e {
-                DiscoveryError::Request(e) => Why::unreachable("discovery", no_answer(&e)),
+                DiscoveryError::Request(e) => self.unreachable("discovery", no_answer(&e), None),
                 DiscoveryError::Response(status, ..) => {
-                    let (step, reason, status) = ("discovery", "status", Some(status.as_u16().into()));
-                    event::auth::provider_failed { step, reason, status, cause: None }.log();
-                    Why::Unreachable
+                    self.unreachable("discovery", "status", Some(status.as_u16().into()))
                 }
                 // Such as when it calls itself something else than the setting does.
-                DiscoveryError::Validation(_) => Why::unreachable("discovery", "wrong_issuer"),
-                _ => Why::unreachable("discovery", "no_answer_of_one"),
+                DiscoveryError::Validation(_) => self.unreachable("discovery", "wrong_issuer", None),
+                _ => self.unreachable("discovery", "no_answer_of_one", None),
             })?;
         *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, known.clone()));
         Ok(known)
@@ -135,7 +191,7 @@ impl Provider {
                 && all.contains(&CoreClientAuthMethod::ClientSecretPost)
         });
         let back = RedirectUrl::new(format!("{}/oidc/callback", site.address()))
-            .map_err(|_| Why::failed("discovery", "own_address"))?;
+            .map_err(|_| self.failed("discovery", "own_address"))?;
         let client = CoreClient::from_provider_metadata(known, self.id.clone(), Some(self.secret.clone()));
         let how = if by_post { AuthType::RequestBody } else { AuthType::BasicAuth };
         Ok(client.set_auth_type(how).set_redirect_uri(back))
@@ -144,7 +200,7 @@ impl Provider {
 
 /// What the library asks with.
 #[derive(Clone)]
-struct Http(reqwest::Client);
+struct Http(Option<reqwest::Client>);
 
 impl Http {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, io::Error> {
@@ -157,7 +213,8 @@ impl Http {
                 _ => ErrorKind::Other,
             })
         };
-        let mut res = self.0.execute(request.try_into().map_err(failed)?).await.map_err(failed)?;
+        let client = self.0.as_ref().ok_or(ErrorKind::InvalidData)?;
+        let mut res = client.execute(request.try_into().map_err(failed)?).await.map_err(failed)?;
         let mut answer = HttpResponse::default();
         *answer.status_mut() = res.status();
         *answer.headers_mut() = std::mem::take(res.headers_mut());
@@ -189,17 +246,6 @@ fn no_answer(e: &io::Error) -> &'static str {
         ErrorKind::FileTooLarge => "too_large",
         _ => "other",
     }
-}
-
-/// An error and what is behind it.
-fn in_full(e: &dyn Error) -> String {
-    let mut text = e.to_string();
-    let mut next = e.source();
-    while let Some(e) = next {
-        text = format!("{text}: {e}");
-        next = e.source();
-    }
-    text
 }
 
 /// The one that this server has.
@@ -269,17 +315,6 @@ enum Why {
 }
 
 impl Why {
-    /// `step` and `reason`: words for the log, which docs/design/log.md explains.
-    fn failed(step: &'static str, reason: &'static str) -> Self {
-        event::auth::provider_failed { step, reason, status: None, cause: None }.log();
-        Self::Failed
-    }
-
-    fn unreachable(step: &'static str, reason: &'static str) -> Self {
-        let _ = Self::failed(step, reason);
-        Self::Unreachable
-    }
-
     fn word(self) -> &'static str {
         match self {
             Self::Cancelled => "cancelled",
@@ -379,6 +414,7 @@ async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: [u8; 32])
         // Google says when it asked them only to who asks for it like this.
         to = to.add_extra_param("claims", r#"{"id_token":{"auth_time":{"essential":true}}}"#);
     }
+    provider.counts().begun += 1;
     Ok(to.url().0.into())
 }
 
@@ -406,32 +442,33 @@ async fn check(
     verifier: PkceCodeVerifier,
 ) -> Result<(Identity, Option<Time>), Why> {
     let provider = of(server)?;
+    provider.counts().returned += 1;
     if let Some(error) = said.get("error") {
         return Err(match error.as_str() {
             "access_denied" => Why::Cancelled,
-            error => Why::failed("answer", code(error)),
+            error => provider.failed("answer", code(error)),
         });
     }
     // Not all say it. Who does means it.
     if said.get("iss").is_some_and(|issuer| *issuer != provider.issuer()) {
-        return Err(Why::failed("answer", "wrong_issuer"));
+        return Err(provider.failed("answer", "wrong_issuer"));
     }
-    let given = said.remove("code").ok_or_else(|| Why::failed("answer", "no_code"))?;
+    let given = said.remove("code").ok_or_else(|| provider.failed("answer", "no_code"))?;
     let now = server.clock.now();
     let client = provider.client(provider.known(now).await?, site)?;
     let answer = client
         .exchange_code(AuthorizationCode::new(given))
-        .map_err(|_| Why::failed("discovery", "no_token_endpoint"))?
+        .map_err(|_| provider.failed("discovery", "no_token_endpoint"))?
         .set_pkce_verifier(verifier)
         .request_async(&provider.http)
         .await
         .map_err(|e| match e {
-            RequestTokenError::Request(e) => Why::unreachable("token", no_answer(&e)),
-            RequestTokenError::ServerResponse(e) => Why::failed("token", code(e.error().as_ref())),
+            RequestTokenError::Request(e) => provider.unreachable("token", no_answer(&e), None),
+            RequestTokenError::ServerResponse(e) => provider.failed("token", code(e.error().as_ref())),
             // The words of these can have a part of the answer in them.
-            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => Why::failed("token", "no_answer_of_one"),
+            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => provider.failed("token", "no_answer_of_one"),
         })?;
-    let token = answer.extra_fields().id_token().ok_or_else(|| Why::failed("id_token", "missing"))?;
+    let token = answer.extra_fields().id_token().ok_or_else(|| provider.failed("id_token", "missing"))?;
     let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
     let checks = client.id_token_verifier().set_time_fn(move || at.into());
     let claims = token.claims(&checks, nonce).map_err(|e| {
@@ -439,12 +476,13 @@ async fn check(
         if matches!(e, ClaimsVerificationError::SignatureVerification(_)) {
             provider.forget();
         }
-        Why::failed("id_token", wrong(&e))
+        provider.failed("id_token", wrong(&e))
     })?;
     let subject = claims.subject().to_string();
     if subject.is_empty() || subject.len() > MAX_SUBJECT {
-        return Err(Why::failed("id_token", "wrong_subject"));
+        return Err(provider.failed("id_token", "wrong_subject"));
     }
+    provider.success(server.clock.now());
     let asked_at = claims.auth_time().map(|at| Time(at.timestamp_millis()));
     Ok((Identity { issuer: provider.issuer(), subject }, asked_at))
 }
@@ -562,4 +600,16 @@ async fn sign_in(server: &Server, cx: &Cx, who: Identity, asked_at: Option<Time>
         cx.browser.keep(&session);
     }
     Ok(known.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_machine_that_cannot_build_a_client_reports_tls() {
+        let request = HttpRequest::default();
+        let error = Http(None).send(request).await.unwrap_err();
+        assert_eq!(no_answer(&error), "tls");
+    }
 }

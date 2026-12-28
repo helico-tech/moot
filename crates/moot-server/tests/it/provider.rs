@@ -4,11 +4,14 @@
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, Method};
+use moot_api::Number;
+use moot_server::log;
 use moot_server::provider::Provider;
 use reqwest::Url;
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 
+use crate::numbers;
 use crate::server::{Client, Options, TestServer, nothing};
 use crate::signing_in::{another, come_in, sign_in, with_link};
 use crate::small::{SECRET, Says, Small, key, said};
@@ -48,13 +51,19 @@ fn keep(client: &Client, headers: &HeaderMap) -> Client {
     client.clone().with("cookie", &all.join("; ")).with("sec-fetch-site", "same-origin")
 }
 
-/// Where a `GET` sends this browser, and the browser after it. It comes from another site, as a browser says when it does.
-async fn follow(client: &Client, path: &str) -> (String, Client) {
+/// It comes from another site, as a browser says when it does.
+async fn redirect(client: &Client, path: &str) -> HeaderMap {
     let asks = client.clone().with("sec-fetch-site", "cross-site").request(Method::GET, path).build().unwrap();
     let browser = reqwest::Client::builder().redirect(Policy::none()).build().unwrap();
     let res = browser.execute(asks).await.unwrap();
     assert_eq!((res.status().as_u16(), res.headers()["cache-control"].to_str().unwrap()), (303, "no-store"), "{path}");
-    (res.headers()["location"].to_str().unwrap().to_string(), keep(client, res.headers()))
+    res.headers().clone()
+}
+
+/// Where a `GET` sends this browser, and the browser after it.
+async fn follow(client: &Client, path: &str) -> (String, Client) {
+    let headers = redirect(client, path).await;
+    (headers["location"].to_str().unwrap().to_string(), keep(client, &headers))
 }
 
 /// The first step: `/oidc/start?attempt=…`, and the browser that may go there.
@@ -386,6 +395,107 @@ async fn a_provider_that_is_down_is_in_nobodys_way() {
     s.clock().advance(MINUTE);
     let (start, browser) = begin(&s.nobody(), "auth.use_provider", nothing()).await;
     assert_eq!(come_back(&browser, &start).await.0, "/login?provider=unreachable");
+}
+
+/// The same failure may already have a line from another test. Its problem keeps this request too.
+async fn failure(client: &Client, path: &str, step: &str, reason: &str) {
+    let headers = redirect(client, path).await;
+    let number = Number::read(headers["x-request-id"].to_str().unwrap()).unwrap();
+    let fields = format!("step={step} reason={reason}");
+    let all = log::problems();
+    assert!(
+        all.iter().any(|one| {
+            one.event == "auth.provider_failed" && one.requests.contains(&number) && one.fields.contains(&fields)
+        }),
+        "{number}: {fields}"
+    );
+}
+
+#[tokio::test]
+async fn a_provider_that_refuses_the_secret_or_does_not_answer() {
+    numbers::listen();
+    let small = Small::start().await;
+    let provider = Provider::new(&small.issuer, "moot", "wrong-secret", "Harbour ID").unwrap();
+    let s = TestServer::with(Options { provider: Some(provider), ..Default::default() }).await;
+    let (at, browser) = go(&s.nobody(), "auth.use_provider", nothing()).await;
+    let back = format!("/oidc/callback?state={}&code=nothing", said(&at, "state"));
+    failure(&browser, &back, "token", "invalid_client").await;
+
+    // A listener that never accepts: a connection, but no answer within the ten seconds.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = format!("http://localhost:{}", silent.local_addr().unwrap().port());
+    let silent_provider = Provider::new(&issuer, "moot", SECRET, "Harbour ID").unwrap();
+    for (provider, reason) in [(nowhere(), "connect"), (silent_provider, "timeout")] {
+        let s = TestServer::with(Options { provider: Some(provider), ..Default::default() }).await;
+        let (start, browser) = begin(&s.nobody(), "auth.use_provider", nothing()).await;
+        failure(&browser, &start, "discovery", reason).await;
+        let counts = s.server.provider.as_ref().unwrap().sign_ins();
+        assert_eq!((counts.begun, counts.returned, counts.failed), (0, 0, 1));
+    }
+}
+
+#[tokio::test]
+async fn only_failures_at_the_provider_count_towards_provider_fails() {
+    numbers::listen();
+    let (s, small) = server().await;
+    let provider = s.server.provider.as_ref().unwrap();
+    let start = async || go(&s.nobody(), "auth.use_provider", nothing()).await;
+    let (_, browser) = start().await;
+    assert_eq!(come_back(&browser, "/oidc/callback?error=invalid_client").await.0, "/login?provider=late");
+    for (query, step, reason) in
+        [("error=invalid_client", "answer", "invalid_client"), ("code=nothing", "token", "invalid_grant")]
+    {
+        for _ in 0..3 {
+            let (at, browser) = start().await;
+            let back = format!("/oidc/callback?state={}&{query}", said(&at, "state"));
+            failure(&browser, &back, step, reason).await;
+        }
+        assert!(!provider.sign_ins().provider_fails());
+    }
+    let counts = provider.sign_ins();
+    assert_eq!((counts.begun, counts.returned, counts.done, counts.failed), (7, 6, 0, 6));
+    assert_eq!(counts.last_success, None);
+
+    for n in 1..=4 {
+        let (at, browser) = start().await;
+        let back = small.sign_in_with(&at, "7", |says| {
+            if n == 1 {
+                says.claims["exp"] = json!(says.claims["iat"].as_i64().unwrap() - 1);
+            } else {
+                says.forged = true;
+            }
+        });
+        failure(&browser, &back, "id_token", if n == 1 { "expired" } else { "bad_signature" }).await;
+        assert_eq!(provider.sign_ins().provider_fails(), n >= 3);
+    }
+    // Neither a cancellation nor a bad code ends it.
+    let (at, browser) = start().await;
+    let cancel = format!("/oidc/callback?state={}&error=access_denied", said(&at, "state"));
+    assert_eq!(come_back(&browser, &cancel).await.0, "/login?provider=cancelled");
+    let (at, browser) = start().await;
+    let back = format!("/oidc/callback?state={}&code=nothing", said(&at, "state"));
+    failure(&browser, &back, "token", "invalid_grant").await;
+    assert!(provider.sign_ins().provider_fails());
+
+    // A valid identity, even when nobody here has that account. The second one has no recovery line.
+    let mut requests = Vec::new();
+    for _ in 0..2 {
+        let (at, browser) = start().await;
+        let headers = redirect(&browser, &small.sign_in(&at, "7")).await;
+        assert!(headers["location"].to_str().unwrap().ends_with("/login?provider=unknown"));
+        requests.push(headers["x-request-id"].to_str().unwrap().to_string());
+        assert!(!provider.sign_ins().provider_fails());
+    }
+    let counts = provider.sign_ins();
+    assert_eq!((counts.begun, counts.returned, counts.done, counts.failed), (15, 14, 2, 11));
+    assert_eq!(counts.last_success, Some(s.clock().now()));
+    let lines = numbers::lines(|line| {
+        line["event"] == "auth.provider_works_again" && requests.iter().any(|id| line["request"] == *id)
+    })
+    .await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["request"], requests[0]);
+    assert_eq!(lines[0]["failed"], 4);
 }
 
 /// Whoever comes first after it hears that it did not work, and the next one is in: not after the five minutes.

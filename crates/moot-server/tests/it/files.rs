@@ -13,6 +13,7 @@ use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 
 use crate::hostile::scripts;
+use crate::numbers;
 use crate::ops::types;
 use crate::server::{Client, Options, TestServer, name_query, nothing};
 
@@ -737,6 +738,50 @@ async fn a_file_whose_bytes_are_lost_is_gone() {
     // The same bytes again bring it back.
     ada.upload("hi.txt", "text/plain", b"hi").await;
     assert_eq!(get(&ada, &format!("/test/files/{id}/x"), &[]).await.status(), 200);
+}
+
+#[tokio::test]
+async fn a_download_that_breaks_off_names_the_file_and_the_request() {
+    let s = numbers::server().await;
+    let ada = s.member("ada").await;
+    let id = ada.upload("private.bin", "application/octet-stream", &vec![0; 1_000_000]).await;
+    // Enough to begin the answer, not enough to finish it.
+    let path = s.dir().join("workspaces/1/files").join(&on_disk(&s)[0]);
+    fs::File::options().write(true).open(path).unwrap().set_len(999_999).unwrap();
+    let res = get(&ada, &format!("/test/files/{id}/private.bin"), &[]).await;
+    let number = header(&res, "x-request-id").to_owned();
+    assert_eq!(res.status(), 200);
+    assert!(res.bytes().await.is_err());
+    let lines = numbers::lines_of(&number).await;
+    let line = lines.iter().find(|line| line["event"] == "files.not_read").unwrap();
+    assert_eq!((&line["file"], &line["workspace"]), (&json!(id), &json!(s.app.id)));
+    assert_eq!(line["cause"], std::io::ErrorKind::UnexpectedEof.to_string());
+    assert!(!line.to_string().contains("private.bin"));
+}
+
+#[tokio::test]
+async fn a_failed_inline_read_and_a_failed_upload_each_say_why_once() {
+    let s = numbers::server().await;
+    let ada = s.member("ada").await;
+    let id = ada.upload("private.txt", "text/plain", b"hi").await;
+    // A folder instead of the bytes: the read fails, and so does a new upload of the same bytes.
+    let path = s.dir().join("workspaces/1/files").join(HI);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(path).unwrap();
+    let read = ada.request(Method::POST, "/test/api/v1/file.download").json(&json!({"file_id": id, "inline": true}));
+    let res = ada.raw(read).await;
+    assert_eq!(res.status(), 500);
+    let lines = numbers::lines_of(header(&res, "x-request-id")).await;
+    let errors: Vec<_> = lines.iter().filter(|line| line["level"] == "error").collect();
+    assert_eq!(errors.len(), 1, "{lines:?}");
+    assert_eq!((&errors[0]["event"], &errors[0]["file"]), (&json!("files.not_read"), &json!(id)));
+
+    let res = post(&ada, "?name=private.txt", None, "hi").await;
+    assert_eq!(res.status(), 500);
+    let lines = numbers::lines_of(header(&res, "x-request-id")).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!((&lines[0]["event"], &lines[0]["op"]), (&json!("http.failed"), &json!("file.upload")));
+    assert!(lines[0]["cause"].is_string() && !lines[0].to_string().contains("private.txt"));
 }
 
 /// The data can have come with somebody else's files, and then the names in it are theirs too.

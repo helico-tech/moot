@@ -471,7 +471,7 @@ async fn other_ways(site: &mut Site, data: &Path, provider: &Small) {
     }
     let to_mia = json!({"text": format!("@{MARK}-mia {}", site.mark())}).to_string();
     assert_eq!(site.send(&nobody, post.clone(), &format!("/{at}{hook}"), to_mia).await.0, 200);
-    site.has_lines(&["hook.failed", "push.failed"]).await;
+    site.has_lines(&["hook.failed", "push.failed", "stream.closed"]).await;
 
     // The login provider: Mia connects it and signs in with it, a stranger tries to, and then what comes back is wrong.
     let (person, stranger) = (site.mark(), site.mark());
@@ -676,6 +676,8 @@ async fn nothing_private(format: &str) {
         ("auth.guessing", "ip=127.0.0.1"),
         ("auth.wrong_site", ""),
         ("auth.wrong_address", ""),
+        ("stream.closed", ""),
+        ("hook.refused", ""),
         ("hook.failed", "reason=status"),
         ("hook.failed", "reason=connect"),
         ("push.failed", "reason=not_allowed"),
@@ -687,6 +689,12 @@ async fn nothing_private(format: &str) {
     let missing: Vec<_> =
         known.into_iter().chain(keys).chain(limited).filter(|(event, field)| !line(event, field)).collect();
     assert!(missing.is_empty(), "no line for {missing:?} in {log}");
+
+    // The host can follow a stored event from the request through both kinds of delivery.
+    for event in ["push.failed", "hook.failed"] {
+        let seq = if format == "json" { "\"seq\":" } else { " seq=" };
+        assert!(log.lines().any(|line| line.contains(event) && line.contains(seq)), "no seq on {event}");
+    }
 
     // Who reads what, all day, is nobody's business.
     for line in log.lines() {

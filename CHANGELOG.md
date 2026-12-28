@@ -41,6 +41,9 @@ What changed for people who use or host moot. Newest first.
 - The same problem again and again is one line with a count. Writing the log never holds up the chat.
 - **Log files stay small.** With Homebrew, in a project or with `log_file` in `config.toml`, moot keeps up to five files, 50 MB in all. Set `log_size` to change that. In a project the file is always `.moot/moot.log`.
 - **Search the log** with `moot logs 7k2m9xqd` or `moot logs --level warn --since 2h`, also in older files. `-f` follows it across a restart. [Where to look](docs/design/release.md#find-a-line-in-the-log) with each way to run moot.
+- **See whether a webhook works** in Settings → Webhooks or with `moot webhook list`. Each one shows when it last worked, what went wrong, how many deliveries wait and how many arrived in the last hour.
+- The log says when pushes, webhooks or the login provider fail and when they work again. It warns when the disk is nearly full and tells you if the last run ended unexpectedly.
+- `moot logs server.hour` shows the traffic and the slowest operation for each busy hour. Even a quiet server reports once a day.
 
 ## 0.7.0 (2026-12-28)
 

@@ -17,7 +17,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, 
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, Still};
 use crate::http::{At, Fail};
-use crate::log::{Request, event, via, within};
+use crate::log::{Cause, Request, event, via, within};
 use crate::store::{Frame, Live, events_after, newest_seq};
 use crate::{App, VERSION, auth};
 
@@ -206,8 +206,14 @@ impl App {
     }
 }
 
-/// The client is no longer there, so there is nobody to tell why.
-struct Gone;
+/// Why the stream broke off, separately from what (if anything) the client can hear of it.
+enum Interrupted {
+    Gone(&'static str),
+    Silent,
+    WriteTimeout,
+    Read(Cause),
+    Encode(Cause),
+}
 
 #[derive(Deserialize)]
 pub struct Since {
@@ -251,17 +257,18 @@ pub async fn stream(
     // The library goes on in a task of its own. What goes wrong there is still of this request, which has its answer by then.
     Ok(ws.max_message_size(HEARD).max_frame_size(HEARD).on_upgrade(async move |mut socket| {
         let work = async move {
-            let why = match (me, since) {
-                // The database is busy: not a reason to sign anyone out.
-                (Err(_), _) => Close::RESTARTING,
+            let (why, reason) = match (me, since) {
+                // The failed look-up has its HTTP line. There is no user yet to name in a stream.cut.
+                (Err(_), _) => (Close::RESTARTING, "read_failed"),
                 // The same for a workspace that they are not in and for an address that nobody has.
-                (Ok(Asks { account: Some(_), caller: None }), _) => Close::DEACTIVATED,
-                (Ok(Asks { caller: None, .. }), _) => Close::SIGNED_OUT,
-                (_, Err(why)) => why,
+                (Ok(Asks { account: Some(_), caller: None }), _) => (Close::DEACTIVATED, "deactivated"),
+                (Ok(Asks { caller: None, .. }), _) => (Close::SIGNED_OUT, "signed_out"),
+                (_, Err(why)) => (why, "bad_since"),
                 (Ok(Asks { account, caller: Some(who) }), Ok(since)) => {
                     return follow(app, account, who, since, socket).await;
                 }
             };
+            event::stream::closed { reason, seconds: 0, sent: 0 }.log();
             let write = app.times.write;
             drop(app);
             close(write, &mut socket, why).await;
@@ -273,21 +280,42 @@ pub async fn stream(
 async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<i64>, mut socket: WebSocket) {
     // Held until the client has the close: a stop waits for that.
     let write = app.times.write;
-    let Some(open) = app.streams.open(who.id) else { return close(write, &mut socket, Close::TOO_MANY).await };
+    let cut = |reason, cause| {
+        event::stream::cut { reason, workspace: app.id, user: who.id, cause }.log();
+        reason
+    };
+    let Some(open) = app.streams.open(who.id) else {
+        let reason = cut("too_many", None);
+        event::stream::closed { reason, seconds: 0, sent: 0 }.log();
+        return close(write, &mut socket, Close::TOO_MANY).await;
+    };
+    let began = Instant::now();
     app.active();
     let (account, used_at) = (account.as_ref(), who.used_at);
-    let mut stream = Stream { app: &app, account, who: &who, used_at, socket: &mut socket };
+    let mut stream = Stream { app: &app, account, who: &who, used_at, socket: &mut socket, sent: 0 };
     let why = tokio::select! {
         why = stream.run(since) => why,
         () = app.stopped() => Ok(Close::RESTARTING),
         () = app.closed() => Ok(Close::DEACTIVATED),
     };
+    let (reason, why) = match why {
+        Ok(Close::TOO_SLOW) => (cut("too_slow", None), Some(Close::TOO_SLOW)),
+        Ok(Close::SIGNED_OUT) => ("signed_out", Some(Close::SIGNED_OUT)),
+        Ok(Close::NEW_COOKIE) => ("new_cookie", Some(Close::NEW_COOKIE)),
+        Ok(why) => (why.reason, Some(why)),
+        Err(Interrupted::Gone(reason)) => (reason, None),
+        Err(Interrupted::Silent) => (cut("silent", None), None),
+        Err(Interrupted::WriteTimeout) => (cut("write_timeout", None), None),
+        Err(Interrupted::Read(cause)) => (cut("read_failed", Some(cause)), Some(Close::RESTARTING)),
+        Err(Interrupted::Encode(cause)) => (cut("encode_failed", Some(cause)), None),
+    };
+    event::stream::closed { reason, seconds: began.elapsed().as_secs() as i64, sent: stream.sent }.log();
     if app.is_closed() {
         // Its database closes without waiting for this client.
         drop(app);
         return close(write, &mut socket, Close::DEACTIVATED).await;
     }
-    if let Ok(why) = why {
+    if let Some(why) = why {
         if why == Close::SIGNED_OUT {
             // Before the close, which waits for the client: their pushes go to their other devices from now on.
             app.streams.unsay(&who);
@@ -301,10 +329,11 @@ async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<
 }
 
 /// `most`: how long the client may take.
-async fn put(most: Duration, socket: &mut WebSocket, message: Message) -> Result<(), Gone> {
+async fn put(most: Duration, socket: &mut WebSocket, message: Message) -> Result<(), Interrupted> {
     match timeout(most, socket.send(message)).await {
         Ok(Ok(())) => Ok(()),
-        _ => Err(Gone),
+        Ok(Err(_)) => Err(Interrupted::Gone("write_failed")),
+        Err(_) => Err(Interrupted::WriteTimeout),
     }
 }
 
@@ -324,11 +353,13 @@ struct Stream<'a> {
     /// When their token was last used, as far as this stream knows.
     used_at: Option<Time>,
     socket: &'a mut WebSocket,
+    /// JSON frames sent, not WebSocket control frames.
+    sent: i64,
 }
 
 impl Stream<'_> {
     /// Ends with the reason to close the stream.
-    async fn run(&mut self, since: Option<i64>) -> Result<Close, Gone> {
+    async fn run(&mut self, since: Option<i64>) -> Result<Close, Interrupted> {
         let (app, me) = (self.app, self.who.id);
         // Listen first, then read: an event in between comes twice, and is skipped by its seq.
         let mut live = app.store.subscribe();
@@ -340,10 +371,7 @@ impl Stream<'_> {
         }
         self.note_use().await;
         let mut last = match since {
-            None => match app.store.read(newest_seq).await {
-                Ok(newest) => newest,
-                Err(_) => return Ok(Close::RESTARTING),
-            },
+            None => app.store.read(newest_seq).await.map_err(|e| Interrupted::Read((&e).into()))?,
             Some(since) => {
                 let mut last = since;
                 loop {
@@ -353,7 +381,7 @@ impl Stream<'_> {
                             self.send(None, EventBody::Reset {}).await?;
                             return Ok(Close::RESET);
                         }
-                        Err(_) => return Ok(Close::RESTARTING),
+                        Err(e) => return Err(Interrupted::Read((&e).into())),
                     };
                     for (_, text) in page.frames {
                         self.put(Message::Text(text.into())).await?;
@@ -385,7 +413,7 @@ impl Stream<'_> {
                         Ok(Live::Event(_)) => false,
                         // Theirs can have been among those that it missed.
                         Err(RecvError::Lagged(_)) => true,
-                        Err(RecvError::Closed) => return Ok(Close::RESTARTING),
+                        Err(RecvError::Closed) => return Err(Interrupted::Read("the broadcast ended".into())),
                     };
                     if mine && let Some(why) = self.signed_out().await {
                         return Ok(why);
@@ -407,7 +435,7 @@ impl Stream<'_> {
                     }
                     // It comes back with its last seq and reads the rest from the database.
                     Err(RecvError::Lagged(_)) => return Ok(Close::TOO_SLOW),
-                    Err(RecvError::Closed) => return Ok(Close::RESTARTING),
+                    Err(RecvError::Closed) => return Err(Interrupted::Read("the broadcast ended".into())),
                 },
                 _ = ping.tick() => {
                     if let Some(why) = self.signed_out().await {
@@ -416,7 +444,7 @@ impl Stream<'_> {
                     self.note_use().await;
                     app.active();
                     self.ping(last).await?;
-                    self.put(Message::Ping(Bytes::new())).await?;
+                    put(app.times.write, self.socket, Message::Ping(Bytes::new())).await?;
                     asked = asked.or_else(|| Some(Instant::now()));
                 }
                 // Must be polled: this is what answers a ping of the client and sees it close.
@@ -424,12 +452,15 @@ impl Stream<'_> {
                     Some(Ok(Message::Close(_))) => {
                         // One more read sends the answer to the close, else the client sees a broken connection.
                         let _ = timeout(app.times.write, self.socket.recv()).await;
-                        return Err(Gone);
+                        return Err(Interrupted::Gone("client"));
                     }
                     Some(Ok(_)) => asked = None,
-                    Some(Err(_)) | None => return Err(Gone),
+                    Some(Err(_)) => return Err(Interrupted::Gone("receive_failed")),
+                    None => return Err(Interrupted::Gone("gone")),
                 },
-                () = sleep_until(asked.unwrap_or_else(Instant::now) + app.times.silence), if asked.is_some() => return Err(Gone),
+                () = sleep_until(asked.unwrap_or_else(Instant::now) + app.times.silence), if asked.is_some() => {
+                    return Err(Interrupted::Silent);
+                }
             }
         }
     }
@@ -451,18 +482,20 @@ impl Stream<'_> {
         }
     }
 
-    async fn ping(&mut self, last: i64) -> Result<(), Gone> {
+    async fn ping(&mut self, last: i64) -> Result<(), Interrupted> {
         self.send(Some(last), EventBody::Ping { version: VERSION.into() }).await
     }
 
     /// A frame that is not a stored event.
-    async fn send(&mut self, seq: Option<i64>, body: EventBody) -> Result<(), Gone> {
+    async fn send(&mut self, seq: Option<i64>, body: EventBody) -> Result<(), Interrupted> {
         let event = Event { seq, at: self.app.clock.now(), body };
-        let text = serde_json::to_string(&event).map_err(|_| Gone)?;
+        let text = serde_json::to_string(&event).map_err(|e| Interrupted::Encode((&e).into()))?;
         self.put(Message::Text(text.into())).await
     }
 
-    async fn put(&mut self, message: Message) -> Result<(), Gone> {
-        put(self.app.times.write, self.socket, message).await
+    async fn put(&mut self, message: Message) -> Result<(), Interrupted> {
+        put(self.app.times.write, self.socket, message).await?;
+        self.sent += 1;
+        Ok(())
     }
 }

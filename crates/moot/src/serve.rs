@@ -1,17 +1,18 @@
 //! `moot serve`: opens the data folder and answers until it is told to stop.
 
+mod listener;
+
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::net::SocketAddr;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use axum::serve::ListenerExt;
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use moot_api::ErrorCode;
+use moot_api::{ErrorCode, Time};
 use moot_server::log::{self, Own, event};
 use moot_server::provider::Provider;
 use moot_server::settings::{Config, Format, public_url};
@@ -98,7 +99,7 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
     // Even when the environment names real data and a real log, the demo touches neither.
     let real = found.as_ref().ok().filter(|_| !args.get_flag("demo"));
     // A second start must not trim or turn the running server's log, even with a smaller --log-size.
-    let lock = real.map(|found| Lock::take(&found.place.data));
+    let lock = real.map(|found| Lock::take(&found.place.data).map(Arc::new));
     let file = real.filter(|_| matches!(lock, Some(Ok(_)))).and_then(|found| {
         let path = found.config.log_file.clone()?;
         Some(log::LogFile { path, size: found.config.log_size.0 })
@@ -106,6 +107,10 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
     // Without a log it does not run: nobody would know why anything is wrong.
     log::start(form, file).map_err(|e| failed(format!("Cannot start the log: {e}")))?;
     let data = real.map(|found| Own::folder(&found.place.data));
+    let held = lock.as_ref().and_then(|result| result.as_ref().ok()).cloned();
+    if let Some(started) = held.as_ref().and_then(|lock| lock.unclean) {
+        event::server::unclean_stop { started: Own::moment(started) }.log();
+    }
     let done = match found {
         Ok(found) => with(found, notes, lock, began),
         Err(failure) => {
@@ -127,6 +132,10 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
         }
         None => log::flush(LAST_LINES),
     }
+    // A handled start failure ends the run too. A kill or a panic, even while starting or stopping, skips this.
+    if let Some(lock) = held {
+        lock.file.set_len(0).map_err(|e| failed(format!("Cannot clear {LOCK}: {e}")))?;
+    }
     done
 }
 
@@ -135,7 +144,12 @@ fn tell_of(notes: Notes) {
     notes.into_iter().for_each(|what| event::server::setting { what }.log());
 }
 
-fn with(found: Found, notes: Notes, lock: Option<Result<Lock, NotStarted>>, began: Instant) -> Result<(), NotStarted> {
+fn with(
+    found: Found,
+    notes: Notes,
+    lock: Option<Result<Arc<Lock>, NotStarted>>,
+    began: Instant,
+) -> Result<(), NotStarted> {
     let Found { config, place, file, .. } = found;
     let (addr, url, max_upload) = (place.addr.clone(), place.url.clone(), config.max_upload.0);
     let place = lock.as_ref().map(|_| place);
@@ -151,8 +165,14 @@ fn with(found: Found, notes: Notes, lock: Option<Result<Lock, NotStarted>>, bega
     tell_of(notes);
     let provider = config.provider().map_err(because("settings"))?;
 
-    // Until this function ends, so also while the last write finishes.
-    let lock = lock.transpose()?.map(Arc::new);
+    let lock = lock.transpose()?;
+    if let Some(lock) = &lock {
+        lock.begin().map_err(|e| because("folder")(format!("Cannot write in {LOCK}: {e}")))?;
+    }
+    listener::raise_limit();
+    if let Some(place) = &place {
+        log::disk::check(&place.data);
+    }
     let runtime = tokio::runtime::Runtime::new().map_err(because("other"))?;
     // Each line of the output is one of the log then, and a program reads it.
     let is_quiet = config.log_format == Format::Json;
@@ -249,8 +269,7 @@ async fn serve(
         }
     }
 
-    // A small frame goes out at once and does not wait for the answer to the one before.
-    let listener = listener.tap_io(|tcp| drop(tcp.set_nodelay(true)));
+    let listener = listener::Incoming(listener);
     let router = moot_web::with_file_pages(http::router(server.clone())).fallback(moot_web::asset);
     http::serve(listener, server, router, stop).await;
     Ok(())
@@ -292,6 +311,8 @@ struct Lock {
     file: File,
     /// The first line: new at each start.
     run: String,
+    /// When the previous run started, if it never cleared its mark.
+    unclean: Option<Time>,
 }
 
 impl Lock {
@@ -299,7 +320,8 @@ impl Lock {
     fn take(data: &Path) -> Result<Self, NotStarted> {
         let failed = |e: io::Error| because("folder")(cannot_use(data, &e));
         fs::DirBuilder::new().recursive(true).mode(0o700).create(data).map_err(failed)?;
-        let mut file = File::options().create(true).append(true).mode(0o600).open(data.join(LOCK)).map_err(failed)?;
+        let file =
+            File::options().create(true).read(true).append(true).mode(0o600).open(data.join(LOCK)).map_err(failed)?;
         let since = Instant::now();
         loop {
             match file.try_lock() {
@@ -315,10 +337,31 @@ impl Lock {
             }
         }
         can_write(data).map_err(failed)?;
-        file.set_len(0).map_err(failed)?;
-        let run = auth::secret().map_err(|e| because("other")(e.message))?;
-        file.write_all(format!("{run}\n").as_bytes()).map_err(failed)?;
-        Ok(Self { file, run })
+        // A command must not go to an old address. Keep the first line until the log has heard of it.
+        let mut bytes = [0; 128];
+        let len = file.read_at(&mut bytes, 0).map_err(failed)?;
+        let first = bytes[..len].iter().position(|&b| b == b'\n').map_or(0, |end| end + 1);
+        file.set_len(first as u64).map_err(failed)?;
+        let unclean = Self::started(&bytes[..first]);
+        let id = auth::secret().map_err(|e| because("other")(e.message))?;
+        let run = format!("{id} {}", Clock::default().now().0);
+        Ok(Self { file, run, unclean })
+    }
+
+    /// A first line from an older version has no time and says nothing about how it stopped.
+    fn started(first: &[u8]) -> Option<Time> {
+        let (id, when) = std::str::from_utf8(first).ok()?.strip_suffix('\n')?.split_once(' ')?;
+        if !auth::is_secret(id) {
+            return None;
+        }
+        when.parse().ok().map(Time)
+    }
+
+    /// The first line marks an unfinished run, independently of whether it is listening.
+    fn begin(&self) -> io::Result<()> {
+        self.file.set_len(0)?;
+        (&self.file).write_all(format!("{}\n", self.run).as_bytes())?;
+        self.file.sync_data()
     }
 
     /// Adds the second line: where it listens.

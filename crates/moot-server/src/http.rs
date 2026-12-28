@@ -400,21 +400,35 @@ async fn clean_up(server: &Server) {
 }
 
 async fn all_old(server: &Server) {
+    let began = std::time::Instant::now();
     let now = server.clock.now();
-    if let Err(e) = server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
-        event::server::not_cleaned { what: "accounts", workspace: None, cause: (&e).into() }.log();
+    let mut cleaned = event::server::cleaned { sessions: 0, events: 0, files: 0, bytes: 0, ms: 0.0 };
+    match server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
+        Ok(sessions) => cleaned.sessions = sessions,
+        Err(e) => event::server::not_cleaned { what: "accounts", workspace: None, cause: (&e).into() }.log(),
     }
     server.end_deleted().await;
     push::end_old(server).await;
     for app in server.workspaces() {
-        let done = match app.store.write(move |tx, _| store::clean_up(tx, now)).await {
-            Ok(loose) => app.files.clean_up(&app.store, now, loose).await,
+        let done = match app.store.write(move |tx, out| store::clean_up(tx, out, now)).await {
+            Ok((events, loose)) => {
+                cleaned.events += events;
+                app.files.clean_up(&app.store, now, loose).await
+            }
             Err(e) => Err(e),
         };
-        if let Err(e) = done {
-            event::server::not_cleaned { what: "workspace", workspace: Some(app.id), cause: (&e).into() }.log();
+        match done {
+            Ok((files, bytes)) => {
+                cleaned.files += files;
+                cleaned.bytes += bytes;
+            }
+            Err(e) => {
+                event::server::not_cleaned { what: "workspace", workspace: Some(app.id), cause: (&e).into() }.log()
+            }
         }
     }
+    cleaned.ms = log::ms(began);
+    cleaned.log();
 }
 
 /// A connection that fails when its client takes nothing of an answer for a while. Else one person who asks for files and never
@@ -490,7 +504,12 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     }
     let cleaner = server.clone();
     open.spawn(async move {
-        tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
+        tokio::select! {
+            () = cleaner.stopped() => {},
+            () = crate::supervise("clean_up", || keep_clean(&cleaner)) => {},
+            () = crate::supervise("hour", || crate::hour::run(&cleaner)) => {},
+            () = crate::supervise("disk", || log::disk::watch(&cleaner)) => {},
+        }
     });
     let port = listener.local_addr().ok().map(|at| at.port());
     let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
