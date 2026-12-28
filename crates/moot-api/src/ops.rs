@@ -88,6 +88,7 @@ macro_rules! operations {
                 /// $ moot account revoke-token 3
                 account.revoke_token(token_id): Destructive, Account, manage, refused, RevokeAccountToken => Done;
                 /// List the browsers where you are signed in
+                /// The one that was used last comes first.
                 /// $ moot auth list-sessions
                 auth.list_sessions(): Query, Account, read, same, Nothing => List<Session>;
                 /// Sign one of your browsers out
@@ -99,6 +100,7 @@ macro_rules! operations {
                 /// $ moot auth logout
                 auth.logout(): Edit, Account, read, refused, Nothing => Done;
                 /// List your passkeys
+                /// The one that was used last comes first.
                 /// $ moot passkey list
                 passkey.list(): Query, Account, read, same, Nothing => List<Passkey>;
                 /// Make one more passkey
@@ -262,7 +264,7 @@ macro_rules! operations {
                 /// $ moot user reactivate priya
                 user.reactivate(user): Edit, Admin, manage, same, OneUser => User;
                 /// List the invites that still work
-                /// You see your own. An admin sees those of everyone.
+                /// You see your own. An admin sees those of everyone. The newest comes first.
                 /// $ moot invite list
                 invite.list(): Query, Member, read, same, Nothing => List<Invite>;
                 /// Create a link that lets people in

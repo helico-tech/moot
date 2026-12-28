@@ -1166,6 +1166,9 @@ fn nothing_was_taken_away() {
     let codes = format!("{schemas}/ApiError/properties/code/x-values");
     let kinds = format!("{schemas}/Channel/properties/kind/x-values");
     let limit = format!("{schemas}/SearchMessages/properties/limit");
+    let before = format!("{schemas}/ListMessages/properties/before");
+    let join = "/paths/~1{workspace}~1api~1v1~1channel.join/post/x-moot/again";
+    let ways = "/paths/~1{workspace}~1files~1{id}~1{name}/get/security";
     for (names, broken) in [
         // Gone.
         (&["message.send"][..], without("/paths", "/{workspace}/api/v1/message.send")),
@@ -1195,12 +1198,20 @@ fn nothing_was_taken_away() {
             set(&format!("{schemas}/SendMessage/properties/thread_id/type"), json!("string")),
         ),
         (&["message.search.limit"], set(&format!("{limit}/default"), json!(10))),
+        (&["message.list.before"], changed(&before, &|one| one["default"] = json!(5))),
         (&["ApiError.code.conflict"], set("/x-errors/6/status", json!(400))),
+        (&["channel.join"], set(join, json!("another"))),
+        (&["EventPage.items"], not_one_of(&format!("{schemas}/EventPage/properties/items/items/anyOf"), "OtherEvent")),
         // Asks for more.
         (&["message.send.nonce"], more(&format!("{schemas}/SendMessage/required"), json!("nonce"))),
         (&["message.send.mood"], field(&format!("{schemas}/SendMessage"), "mood", true)),
         (&["message.search.limit"], set(&format!("{limit}/maximum"), json!(99))),
         (&["message.search.limit"], set(&format!("{limit}/minimum"), json!(2))),
+        (
+            &["message.react.emoji", "message.unreact.emoji"],
+            changed(&format!("{schemas}/ReactToMessage/properties/emoji"), &|one| one["enum"] = json!(["🎉"])),
+        ),
+        (&["GET /{workspace}/files/{id}/{name}"], not_one_of(ways, "key")),
         (&["message.send"], set(&format!("{send}/x-moot/right"), json!("manage"))),
         (&["message.search"], set(&format!("{search}/x-moot/who"), json!("admin"))),
         (&["message.send"], set(&format!("{send}/x-moot/asks"), json!("sure"))),
@@ -1233,6 +1244,14 @@ fn nothing_was_taken_away() {
         }),
         set(&format!("{limit}/maximum"), json!(200)),
         set(&format!("{send}/x-moot/right"), json!("read")),
+        set(ways, json!([])),
+        set("/paths/~1{workspace}~1api~1v1~1token.revoke/post/x-moot/again", json!("same")),
+        // Any text, where it was a list. And nobody left out what was needed, so a `default` for it changes nothing.
+        set(&format!("{schemas}/Level"), json!({"type": "string"})),
+        changed(&format!("{schemas}/ReactToMessage"), &|one| {
+            one["required"].as_array_mut().unwrap().retain(|field| field != "emoji");
+            one["properties"]["emoji"]["default"] = json!("👍");
+        }),
         set("/paths/~1{workspace}~1api~1v1~1message.delete/post/x-moot/asks", json!(null)),
         // Nobody promised a step.
         set("/paths/~1{workspace}~1api~1v1~1push.key/post/responses", json!({})),

@@ -571,7 +571,7 @@ up.
 **Test**
 
 - `moot-api`, `every_text_has_the_form`: the outputs and the events too.
-- `contract.rs`, `nothing_was_taken_away`: seen to fail for a field, a value, an event type and a row that are gone, a field that became required, a lower most, another default, a higher right, a new `sure`, and a new field inside an event that is `required`; and to pass for a new row, a new field, a new error code, a new kind of channel and a new event type. `the_routes_are_these`: `ROUTES` against the router.
+- `contract.rs`, `nothing_was_taken_away`: seen to fail for a field, a value, an event type and a row that are gone, a field that became required, a lower most, another default, a higher right, a new `sure`, a way in that is gone, another `again`, an input that takes only the words of a list, and a new field inside an event that is `required`; and to pass for a new row, a new field, a new error code, a new kind of channel and a new event type. `the_routes_are_these`: `ROUTES` against the router.
 - By hand, once, with a client that `datamodel-code-generator` or one like it makes from the document: it reads a page of `event.list` with a type of event that is not in the document, a channel of a kind that is not, and a field that is missing in an old event; and an error with a code that is not.
 - `contract.rs`: the document is read as OpenAPI 3.1 by `openapi-typescript`, which `just gen` runs already; the limits are those of the table in contract 6.
 

@@ -33,6 +33,9 @@ Beside its text, `x-moot` has:
 | `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |
 | `command`, `tool` | what it is called on the command line and in MCP |
 
+The token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where
+`who` is `member`. One thing it may: end itself, with `token.revoke`.
+
 What has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it
 can change with any version.
 
@@ -49,6 +52,7 @@ A program that does not know a code goes by the HTTP status and shows the messag
 
 A list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.
 Messages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.
+`event.list` says how far it came in `seq`: send that back as `since`.
 
 ## What happens
 

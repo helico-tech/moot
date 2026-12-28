@@ -995,7 +995,7 @@ moot user reactivate priya
 
 | Operation | Right | First line | Details |
 |---|---|---|---|
-| `invite.list` | `read` | List the invites that still work | You see your own. An admin sees those of everyone. |
+| `invite.list` | `read` | List the invites that still work | You see your own. An admin sees those of everyone. The newest comes first. |
 | `invite.show` | `read` | Show which workspace an invite link is for |  |
 | `invite.create` | `passkey` | Create a link that lets people in | It is shown only once. Whoever has it can join, and read every public channel. |
 | `invite.join` | `manage` | Join a workspace with an invite link | You join with the account that you have. Without one, open the link in the browser and make it there. |
@@ -1139,7 +1139,7 @@ moot account revoke-token 3
 
 | Operation | Right | First line | Details |
 |---|---|---|---|
-| `passkey.list` | `read` | List your passkeys |  |
+| `passkey.list` | `read` | List your passkeys | The one that was used last comes first. |
 | `passkey.create` | `browser` | Make one more passkey |  |
 | `passkey.update` | `write` | Change the name of a passkey |  |
 | `passkey.delete` | `passkey` | Delete a passkey, and sign out everywhere else | One that works at the address where you say yes always stays. Your access tokens of the server end, also the one that asked. Those of your workspaces go on working. |
@@ -1173,7 +1173,7 @@ moot provider disconnect
 
 | Operation | Right | First line | Details |
 |---|---|---|---|
-| `auth.list_sessions` | `read` | List the browsers where you are signed in |  |
+| `auth.list_sessions` | `read` | List the browsers where you are signed in | The one that was used last comes first. |
 | `auth.revoke_session` | `passkey` | Sign one of your browsers out | It is then signed out of all workspaces. An open sign-in link of yours stops working too. |
 | `auth.logout` | `read` | End what you are signed in with here | A browser is then signed out of all workspaces. A token of the server ends, and those of your workspaces go on working. |
 

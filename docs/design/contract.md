@@ -128,8 +128,11 @@ script writes. It fails when
 
 - an operation, a step, a route, a field, a type of event, an error code or another value is gone, or has another type;
 - a field of an answer can be missing or `null` that never was;
-- an input is needed that was not, a most is lower or a least higher, or a default is another one;
-- something asks for more: a higher role or right, `sure`, a passkey;
+- an input is needed that was not, a most is lower or a least higher, any text was right and only the words of a list are now, or what it is
+  when one leaves it out is another thing;
+- something asks for more: a higher role or right, `sure`, a passkey; or a way in is gone, such as the `key` in the address of a file;
+- the same call does something else the second time (`again`), but for one that was `refused` and is `same` now;
+- an answer can no longer have one of its shapes, such as `OtherEvent` in a page of events;
 - a type that is inside an event has a new field that is `required`. An event that was stored before does not have it. So the
   new field is an `Option` that is left out when it is empty (`skip_serializing_if`), as `Channel.me` is.
 

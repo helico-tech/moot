@@ -290,7 +290,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** List the browsers where you are signed in */
+        /**
+         * List the browsers where you are signed in
+         * @description The one that was used last comes first.
+         */
         post: operations["auth.list_sessions"];
         delete?: never;
         options?: never;
@@ -347,7 +350,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** List your passkeys */
+        /**
+         * List your passkeys
+         * @description The one that was used last comes first.
+         */
         post: operations["passkey.list"];
         delete?: never;
         options?: never;
@@ -1221,7 +1227,7 @@ export interface paths {
         put?: never;
         /**
          * List the invites that still work
-         * @description You see your own. An admin sees those of everyone.
+         * @description You see your own. An admin sees those of everyone. The newest comes first.
          */
         post: operations["invite.list"];
         delete?: never;
@@ -4397,7 +4403,7 @@ export interface components {
             type: "message.created";
             /** @description What happened. */
             data: {
-                /** @description The message, as it is now: one that was edited or deleted since has its new text here too. */
+                /** @description The message as it was sent, or as the last edit or the deletion left it. Reactions and replies come as events of their own. */
                 message: components["schemas"]["Message"];
                 /** @description When it is a reply: what its thread is now. Else `null`. */
                 thread: components["schemas"]["ThreadState"] | null;

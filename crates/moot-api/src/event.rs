@@ -93,7 +93,7 @@ pub enum EventBody {
     /// Somebody wrote a message or a reply.
     #[serde(rename = "message.created")]
     MessageCreated {
-        /// The message, as it is now: one that was edited or deleted since has its new text here too.
+        /// The message as it was sent, or as the last edit or the deletion left it. Reactions and replies come as events of their own.
         message: Message,
         /// When it is a reply: what its thread is now. Else `null`.
         thread: Option<ThreadState>,

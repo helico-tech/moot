@@ -66,6 +66,22 @@ fn values<'a>(parts: &[Part<'a>]) -> Option<BTreeSet<&'a str>> {
     (!all.is_empty()).then_some(all)
 }
 
+/// Whether a program may send any text there, and not only the words of a list. `x-values` closes nothing.
+fn takes_any_text(parts: &[Part]) -> bool {
+    let is_open = |one: &Value| one.get("enum").is_none() && one.get("const").is_none();
+    parts.iter().any(|part| is_open(part.1) && types(&[*part]).contains("string"))
+}
+
+/// What can open a call: each way with all that it needs. One that needs nothing is for everybody.
+fn ways_in(document: &Value, call: &Value) -> Vec<BTreeSet<String>> {
+    let all = call["security"].as_array().or(document["security"].as_array());
+    let names = |way: &Value| way.as_object().into_iter().flatten().map(|(name, _)| name.clone()).collect();
+    match all {
+        Some(all) if !all.is_empty() => all.iter().map(names).collect(),
+        _ => vec![BTreeSet::new()],
+    }
+}
+
 /// `message.created`, for what is an event of that type.
 fn event_type(schema: &Value) -> Option<&str> {
     schema["properties"]["type"]["const"].as_str()
@@ -105,15 +121,14 @@ impl Compare<'_> {
             self.lost(at, format!("was {before:?} and is {after:?}"));
         }
 
-        if let Some(words) = values(&old_parts) {
-            match values(&new_parts) {
-                // An input that takes any text takes these too.
-                None if way == Way::Sent => {}
-                now => {
-                    for word in words.difference(&now.unwrap_or_default()) {
-                        self.lost(format!("{at}.{word}"), "is no value there any more");
-                    }
-                }
+        let takes_any = way == Way::Sent && takes_any_text(&new_parts);
+        if way == Way::Sent && takes_any_text(&old_parts) && !takes_any && after.contains("string") {
+            self.lost(at, "took any text, and takes only the words of a list");
+        } else if let Some(words) = values(&old_parts)
+            && !takes_any
+        {
+            for word in words.difference(&values(&new_parts).unwrap_or_default()) {
+                self.lost(format!("{at}.{word}"), "is no value there any more");
             }
         }
         if way == Way::Sent {
@@ -134,9 +149,6 @@ impl Compare<'_> {
                     self.lost(at, format!("takes less: its {key} is {after}"));
                 }
             }
-            if old.get("default").is_some() && old["default"] != new["default"] {
-                self.lost(at, format!("was {} when it is left out, and is {}", old["default"], new["default"]));
-            }
         }
 
         let lists = |parts: &[Part]| parts.iter().find_map(|(_, one)| one.get("items").cloned());
@@ -144,6 +156,13 @@ impl Compare<'_> {
             self.schema(at, way, &old, &new);
         }
         self.objects(at, way, &old_parts, &new_parts);
+    }
+
+    /// What an input is when a program leaves it out, as it could before. Without a `default` that is `null`.
+    fn left_out(&mut self, name: &str, old: &Value, new: &Value) {
+        if old["default"] != new["default"] {
+            self.lost(name, format!("was {} when it is left out, and is {}", old["default"], new["default"]));
+        }
     }
 
     /// Of all objects that can be at a place each old one still has to be there: an event by its type, and another one by its name or its
@@ -163,8 +182,9 @@ impl Compare<'_> {
         }
         for (i, old) in old_rest.iter().enumerate() {
             let same = new_rest.iter().find(|(name, _)| name.is_some() && *name == old.0);
-            if let Some(new) = same.or(new_rest.get(i)) {
-                self.object(at, way, *old, *new);
+            match same.or(new_rest.get(i)) {
+                Some(new) => self.object(at, way, *old, *new),
+                None => self.lost(at, format!("can be no {} any more", old.0.unwrap_or("object"))),
             }
         }
     }
@@ -186,7 +206,12 @@ impl Compare<'_> {
                 Some(_) if way != Way::Sent && needed.contains(&**field) && !needed_now.contains(&**field) => {
                     self.lost(name, "can be left out now");
                 }
-                Some(now) => self.schema(&name, way, schema, now),
+                Some(now) => {
+                    if way == Way::Sent && !needed.contains(&**field) {
+                        self.left_out(&name, schema, now);
+                    }
+                    self.schema(&name, way, schema, now);
+                }
             }
         }
         for field in needed_now.difference(&needed) {
@@ -207,7 +232,12 @@ impl Compare<'_> {
         for one in &old {
             match new.iter().find(|now| is_same(one, now)) {
                 None => self.lost(name(one), "is gone"),
-                Some(now) => self.schema(&name(one), way, &one["schema"], &now["schema"]),
+                Some(now) => {
+                    if way == Way::Sent && one["required"] != true {
+                        self.left_out(&name(one), &one["schema"], &now["schema"]);
+                    }
+                    self.schema(&name(one), way, &one["schema"], &now["schema"]);
+                }
             }
         }
         for now in new.iter().filter(|now| way == Way::Sent && now["required"] == true) {
@@ -238,6 +268,17 @@ impl Compare<'_> {
         let (before, after) = (&old["x-moot"]["asks"], &new["x-moot"]["asks"]);
         if !after.is_null() && before != after {
             self.lost(name, format!("asks {after} first"));
+        }
+        // Whoever got no answer goes by it: it says whether to call once more.
+        let (before, after) = (&old["x-moot"]["again"], &new["x-moot"]["again"]);
+        if !before.is_null() && before != after && !(before == "refused" && after == "same") {
+            self.lost(name, format!("does something else the second time: again was {before} and is {after}"));
+        }
+        let ways = ways_in(self.new, new);
+        for way in ways_in(self.old, old) {
+            if !ways.iter().any(|now| now.is_subset(&way)) {
+                self.lost(name, format!("does not open with {way:?} any more"));
+            }
         }
         self.parameters(name, Way::Sent, old, new);
         self.bodies(name, Way::Sent, &old["requestBody"], &new["requestBody"]);
