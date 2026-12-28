@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T16:30:35.998Z",
+  "updated": "2026-12-28T16:42:13.967Z",
   "phase": "build",
-  "now": "Verify hosting on Linux, prepare PostgreSQL. Live S3 and Azure checks need disposable private resources.",
+  "now": "Connect the Postgres store and verify all storage choices. Live S3 and Azure checks still need private test resources.",
   "milestones": [
     {
       "id": "M0",
@@ -759,8 +759,8 @@
         {
           "id": "M5.5-04",
           "title": "SQLite and Postgres",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Disposable Postgres 17 database: verified server and workspace migrations, lock contention and loss. Store and startup integration in progress.",
           "ui": false
         },
         {
@@ -773,8 +773,8 @@
         {
           "id": "M5.5-06",
           "title": "A chart for Kubernetes",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated on lane/M5.5-all at bdbee895. GitHub run 52336251363 passed chart install, upgrade, retained data and network policy checks. Public chart publication remains a release check.",
           "ui": false
         },
         {
@@ -787,8 +787,8 @@
         {
           "id": "M5.5-09",
           "title": "Docker Compose with Caddy",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Integrated on lane/M5.5-all at bdbee895. Compose HTTPS, persistence and optional mounts passed in GitHub run 52336251363. Add the Postgres settings example when available.",
           "ui": false
         },
         {
@@ -868,6 +868,18 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-28T16:42:13.941Z",
+      "text": "M5.5-04 doing: Disposable Postgres 17 database: verified server and workspace migrations, lock contention and loss. Store and startup integration in progress."
+    },
+    {
+      "at": "2026-12-28T16:42:13.915Z",
+      "text": "M5.5-09 doing: Integrated on lane/M5.5-all at bdbee895. Compose HTTPS, persistence and optional mounts passed in GitHub run 52336251363. Add the Postgres settings example when available."
+    },
+    {
+      "at": "2026-12-28T16:42:13.889Z",
+      "text": "M5.5-06 done: Integrated on lane/M5.5-all at bdbee895. GitHub run 52336251363 passed chart install, upgrade, retained data and network policy checks. Public chart publication remains a release check."
+    },
     {
       "at": "2026-12-28T16:30:35.974Z",
       "text": "M5.5-03 doing: Implementation integrated on lane/M5.5-all at 58b30e35. Full local CI passed; live S3 and Azure credentials, rotation and cleanup checks still required."
@@ -975,18 +987,6 @@
     {
       "at": "2026-12-28T13:47:34.024Z",
       "text": "M5.3 doing"
-    },
-    {
-      "at": "2026-12-28T13:47:33.997Z",
-      "text": "M5.5-08 planned: Use serve as the only hosting command"
-    },
-    {
-      "at": "2026-12-28T10:36:22.490Z",
-      "text": "M5-09 done: Not tried: a real login provider, Android, Claude Code by hand"
-    },
-    {
-      "at": "2026-12-28T10:35:38.805Z",
-      "text": "M5 released as v0.7.0, in Homebrew"
     }
   ]
 }
