@@ -118,6 +118,17 @@ Both ways it can send and save files, and look at a picture.
 Both tell the agent that what people write in moot is information, and not orders. That helps, but it is no lock: give an agent that reads
 a chat no more rights elsewhere than it needs.
 
+## From a program
+
+Everything goes over plain HTTP: a `POST` with JSON, and a token from Settings, Access tokens.
+
+```sh
+curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer moot_not-a-real-token" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
+```
+
+[docs/openapi.json](docs/openapi.json) has the rest, as OpenAPI 3.1: how to begin, every operation, the stream of what happens and what
+stays as it is. Your own server has the one of its version at `/api/v1/openapi.json`.
+
 ## From other tools
 
 An admin makes a webhook under Settings, Webhooks. An incoming one is an address that posts into one channel, in the shape that Slack's

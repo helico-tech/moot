@@ -111,8 +111,46 @@ nothing has to be.
 **More operations, fields, types of events, codes and other values can come.** So the document closes nothing in an answer: a list of
 values, such as the kinds of a channel or the codes of an error, is a plain `string` there, with the values of today in its text and in
 `x-values`, and every object can get more fields. A client passes over a field and a type of event that it does not know. One that does not
-know a code goes by the HTTP status and shows the message; one that does not know another value shows it as it is. In an input a list
+know a code goes by the HTTP status and shows the message; one that does not know another value shows it as it is. It treats a kind of
+channel that it does not know as `private`, a kind of user as `human`, and a role as `member`. In an input a list
 is an `enum`, and an unknown field is refused: there a program wants to know what it can send. A test, `no_list_is_closed`, holds it.
+
+### What stays
+
+From 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer,
+types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on
+working, and leaves with v2.
+
+The document has the same words. The [steps](#steps) are not in the promise: only the pages of moot call them, and they come with the server.
+
+A test, `nothing_was_taken_away`, compares the document with `docs/openapi-released.json`, that of the last release, which the release
+script writes. It fails when
+
+- an operation, a step, a route, a field, a type of event, an error code or another value is gone, or has another type;
+- a field of an answer can be missing or `null` that never was;
+- an input is needed that was not, a most is lower or a least higher, or a default is another one;
+- something asks for more: a higher role or right, `sure`, a passkey;
+- a type that is inside an event has a new field that is `required`. An event that was stored before does not have it. So the
+  new field is an `Option` that is left out when it is empty (`skip_serializing_if`), as `Channel.me` is.
+
+Until 1.0.0 each of these has to stand in CHANGELOG, under Unreleased and "### Changed for programs", by the name that the test says, between
+backticks: `Channel.topic`, `message.send.nonce`. From then on there is no way around it, but for a step.
+
+### The document
+
+`docs/openapi.json` is OpenAPI 3.1. Each server has its own at `/api/v1/openapi.json`. `moot-api` makes it from the table, and nobody writes
+in it. Beside what OpenAPI has a field for:
+
+| Where | What |
+|---|---|
+| `info.description` | how to begin, for whoever has nothing else: `crates/moot-api/src/start.md`. A test runs its `curl` line, and README has the same one |
+| `x-moot` at an operation | `who`, `right`, `asks` (`sure`, `passkey`, `browser` or `null`), `again`, `limit` with `per`, `size`, `every_ms` and perhaps `on_top`, `command`, `tool` |
+| `x-step-of` at a step | the operation or the page that it belongs to. Its `x-moot` has only `who` and `limit` |
+| the paths without an `operationId` | the ways that are no operation, from `ROUTES` in `moot-api`: files, the stream, incoming webhooks, MCP, the document, `/healthz`. The two of the login provider are left out: only a browser is sent there |
+| `x-close-codes` at the stream | `code`, `reason`, and what the client does `then` |
+| `webhooks` | what an outgoing webhook sends |
+| `x-errors` | each error code: `status`, `exit` of the command line, `is_for_now`, `meaning` |
+| `x-values` at a field | the values of today |
 
 ### Ids, references, times
 
@@ -2636,17 +2674,19 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 
 | What | Counted per | Size | Refill |
 |---|---|---:|---|
-| `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.use_provider`, `passkey.start`, `passkey.finish`, `provider.start`, `provider.again`, `invite.show`, `invite.start`, `invite.finish`, `invite.use_provider`, `invite.join`, `allow.show`, `allow.answer` | address | 120 | 1 a second |
+| `setup.start`, `setup.finish`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.use_provider`, `passkey.start`, `passkey.finish`, `provider.start`, `provider.again`, `invite.show`, `invite.start`, `invite.finish`, `invite.use_provider`, `invite.join`, `allow.show`, `allow.answer` | address | 120 | 1 a second |
 | `message.send` | user of a workspace | 30 | 1 a second |
 | `message.search` | user of a workspace | 20 | 2 a second |
-| uploads: `POST /api/v1/files`, and `file.upload` with `content` on top of its own bucket | user of a workspace | 60 | 1 a second |
-| `/hooks/{token}` | webhook | 30 | 1 a second |
+| `POST /{workspace}/api/v1/files`, and `file.upload` when the bytes come with it, on top of its own bucket | user of a workspace | 60 | 1 a second |
+| `POST /{workspace}/hooks/{token}` | webhook | 30 | 1 a second |
 | `workspace.create` | account | 10 | 1 a minute |
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
-| what destroys: a row with [`sure`](#asking-first) where it was needed, but for `channel.add_member` in the web app, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
-| what makes something for everybody: `channel.create`, `user.create_bot`, and a direct message that is new | user of a workspace | 30 | 1 a minute |
+| what destroys: a row with [`sure`](#asking-first) where it was needed, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
+| what makes something for everybody: `channel.create`, `user.create_bot`, and `dm.open` or `message.send` when the direct message is new | user of a workspace | 30 | 1 a minute |
 
-The last two come on top of the others. What destroys has its bucket at the server too. A question that nobody answered costs nothing, and neither does `dm.open` of one that is there, or a
+This table is `Limit` in `moot-api`: the server counts by it, and the document has it for each operation. A test compares them.
+
+The last two come on top of the others. `channel.add_member` counts as one that destroys too, but not in the web app. What destroys has its bucket at the server too. A question that nobody answered costs nothing, and neither does `dm.open` of one that is there, or a
 name that is taken. **What destroys counts for each key and not for each person.** Else a thief who keeps the bucket empty would keep the owner from
 revoking the stolen token. What makes something counts for the person, whatever keys they have: a channel keeps its name for ever, and a
 loop made 311 of them in 0.6 seconds.

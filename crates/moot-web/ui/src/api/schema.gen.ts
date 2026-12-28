@@ -474,6 +474,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -496,6 +497,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -518,6 +520,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -537,6 +540,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -559,6 +563,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -581,6 +586,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -603,6 +609,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -622,6 +629,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -644,6 +652,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -666,6 +675,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -685,6 +695,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -704,6 +715,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -726,6 +738,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -745,6 +758,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -767,6 +781,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -786,6 +801,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -808,6 +824,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -830,6 +847,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -852,6 +870,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -874,6 +893,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -896,6 +916,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -918,6 +939,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -940,6 +962,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -962,6 +985,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -984,6 +1008,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1006,6 +1031,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1028,6 +1054,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1050,6 +1077,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1069,6 +1097,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1091,6 +1120,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1113,6 +1143,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1135,6 +1166,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1157,6 +1189,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1179,6 +1212,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1201,6 +1235,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1223,6 +1258,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1245,6 +1281,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1267,6 +1304,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1289,6 +1327,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1311,6 +1350,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1333,6 +1373,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1355,6 +1396,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1377,6 +1419,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1399,6 +1442,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1421,6 +1465,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1443,6 +1488,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1465,6 +1511,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1487,6 +1534,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1727,6 +1775,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1746,6 +1795,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1765,6 +1815,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1784,6 +1835,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1803,6 +1855,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1822,6 +1875,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -1836,8 +1890,530 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Follow what happens, as a WebSocket
+         * @description Call `client.boot` first, and send its `seq` as `since`: then nothing falls in between. Each frame is one text with one event in it. What you send is not read. First come the stored events after `since`, then a `presence` and a `ping`, and from there on what happens. A `ping` comes every 15 seconds. Keep the highest `seq` that you have seen, also that of a `ping`. When the connection breaks, or nothing comes for 35 seconds, connect again with it: after 1 second, then 2, 4, 8, 16, and from there on every 30. Start over at 1 once a connection held for 30 seconds. A stream that cannot be opened is opened all the same, and closed with a code that says why: they are in `x-close-codes`. After any other code connect again.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The last `seq` that you have. Without it nothing from before comes. */
+                    since?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The address of the workspace: `harbour-bikes`. */
+                    workspace: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream is open. This is one frame of it */
+                101: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Event"] | components["schemas"]["OtherEvent"];
+                    };
+                };
+                /** @description Not done */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a file, to send it with a message
+         * @description The body is the bytes of the file and not a form: curl --data-binary @plan.pdf. The answer is the file, and `message.send` takes its id in `file_ids`. One that is in no message goes after 24 hours. `Content-Type` says what it is, unless the first bytes say something else. The most bytes are `max_upload` of `client.boot`. At most 10 at the same time. For whoever has an address of `file.upload`: post the bytes there as it stands, once, without a token. Then the name, the type and the size of the picture are those that it was asked with.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description What to call the file, with its ending. It is needed, but at an address of `file.upload`. */
+                    name?: string;
+                    /** @description Of a picture, in pixels, so that it gets its place before it is there. */
+                    width?: number;
+                    /** @description Of a picture, in pixels. Send both, or none. */
+                    height?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The address of the workspace: `harbour-bikes`. */
+                    workspace: string;
+                };
+                cookie?: never;
+            };
+            /** @description The bytes of the file, of any type. */
+            requestBody: {
+                content: {
+                    "*/*": unknown;
+                };
+            };
+            responses: {
+                /** @description The file is there */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["File"];
+                    };
+                };
+                /** @description Not done */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/files/{id}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the bytes of a file
+         * @description This is `File.url`: join it to the address of the server. Whoever can read the message can get it. At most 20 at the same time: the next one waits its turn. A browser that opens an address without the right to it gets the web app and no JSON. An address of `file.download` needs no token.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description One part of it: `bytes=0-499`, `bytes=500-` or `bytes=-500`. More than one part, or another unit, gives all of it. */
+                    Range?: string;
+                    /** @description The `ETag` that you have. `Range` counts only when it is still that one. */
+                    "If-Range"?: string;
+                    /** @description The `ETag` that you have. When it is still that one, the answer is 304. */
+                    "If-None-Match"?: string;
+                };
+                path: {
+                    /** @description The address of the workspace: `harbour-bikes`. */
+                    workspace: string;
+                    /** @description The file: its id. */
+                    id: number;
+                    /** @description For people. Any name gives the file. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All of it */
+                200: {
+                    headers: {
+                        /** @description Of the bytes. It never changes for one file. */
+                        ETag?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": unknown;
+                    };
+                };
+                /** @description The part that `Range` asked for */
+                206: {
+                    headers: {
+                        /** @description Of the bytes. It never changes for one file. */
+                        ETag?: string;
+                        /** @description Which bytes these are, and of how many. */
+                        "Content-Range"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": unknown;
+                    };
+                };
+                /** @description You have it already */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description It has no such part */
+                416: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+                /** @description Not done */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/hooks/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post into the channel of an incoming webhook
+         * @description This is `post_url` of `webhook.create`. Whoever has the address can post, and nobody signs in. It takes what is made for Slack too: other fields are passed over, and links and escapes of Slack become Markdown.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The address of the workspace: `harbour-bikes`. */
+                    workspace: string;
+                    /** @description The secret in the address. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description What it says, in Markdown. After 8,000 characters it is cut. */
+                        text: string;
+                        /** @description A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new. */
+                        nonce?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description It is in the channel */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                /** @description Not done */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use the operations of a workspace over MCP
+         * @description Streamable HTTP, without sessions. Take a client for MCP: this address and a token are all that it needs. Each operation is a tool, whose name is `tool` in `x-moot`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The address of the workspace: `harbour-bikes`. */
+                    workspace: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description The answer, in JSON-RPC */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Not done */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use the operations of the server over MCP
+         * @description Streamable HTTP, without sessions. Take a client for MCP: this address and a token are all that it needs. Each operation is a tool, whose name is `tool` in `x-moot`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description The answer, in JSON-RPC */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+                /** @description Not done */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorBody"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/openapi.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get this document, for the version of this server */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The document */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See whether the server answers */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description It does */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    event: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get what happens in public channels
+         * @description moot posts each stored event to the `url` of an outgoing webhook, one after the other. It has the form of Standard Webhooks, so a library that is there checks the signature. An event that did not arrive comes again, after 5 seconds, 30 seconds, 2 minutes, 10 minutes, and then every 30 minutes; the later ones wait. After 3 days it is left out, and the next one says `missed`. The same event can come twice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The webhook and the `seq`: `4-812`. The same at each try, so one that you had is the same event again. */
+                    "webhook-id": string;
+                    /** @description Unix seconds, new at each try. Refuse one that is more than 5 minutes away. */
+                    "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 of HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<body>`. The key is what stands behind `whsec_` in the secret, in base64. */
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": (components["schemas"]["Event"] | components["schemas"]["OtherEvent"]) & components["schemas"]["Delivered"];
+                };
+            };
+            responses: {
+                /** @description It arrived. moot does not read the rest, and has to have this within 10 seconds */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description It did not arrive, and comes again */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
         /** @description An input without fields. */
@@ -2309,7 +2885,10 @@ export interface components {
             /** @description Who asked and has a link already: the question of that answer */
             question?: string | null;
         };
-        /** @enum {string} */
+        /**
+         * @description What somebody may do in a workspace. An admin runs it, and so does an owner, who also makes other owners.
+         * @enum {string}
+         */
         Role: "owner" | "admin" | "member";
         DeactivateUser: {
             /** @description A person or a bot: the handle, or the id */
@@ -2552,23 +3131,24 @@ export interface components {
         Presence: "active" | "away";
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
+            /** @description What went wrong, and what to do. */
             error: components["schemas"]["ApiError"];
         };
         ApiError: {
-            /** @description What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `needs_person`, `forbidden`, `not_found`, `no_operation`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. */
+            /** @description What went wrong. Today: `invalid`, `unauthorized`, `needs_person`, `forbidden`, `not_found`, `no_operation`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. Go by the HTTP status when you do not know it, and show the message. */
             code: string;
             /** @description One plain sentence that a person can act on. */
             message: string;
-            /** @description The input at fault. */
+            /** @description The input at fault. `null` when it is about none. */
             field: string | null;
             /**
              * Format: uint32
-             * @description Whole seconds to wait.
+             * @description Whole seconds to wait before the next try.
              */
             retry_after: number | null;
             /** @description The page where a person can solve it. */
             open_url: string | null;
-            /** @description What to send back to hear what a person said to it. */
+            /** @description What to send back, with the same input, to hear what a person said to it. */
             question: string | null;
             /**
              * Format: unix-ms
@@ -2593,10 +3173,19 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** @description What a browser asks its push service with. */
-        PushKey: {
-            /** @description In base64url: the `applicationServerKey` */
-            key: string;
+        /** @description The workspace that an outgoing webhook is of. */
+        SentFrom: {
+            /**
+             * Format: int64
+             * @description On the server.
+             */
+            id: number;
+            /** @description What stands behind the server's address: `harbour-bikes`. */
+            address: string;
+            /** @description What people see. */
+            name: string;
+            /** @description The whole address: `https://chat.example.com/harbour-bikes`. That of a file in `data` joins to it. */
+            url: string;
         };
         Workspace: {
             /**
@@ -2606,6 +3195,7 @@ export interface components {
             id: number;
             /** @description What stands behind the server's address: `harbour-bikes`. */
             address: string;
+            /** @description What people see. */
             name: string;
             /**
              * Format: int64
@@ -2620,13 +3210,18 @@ export interface components {
         };
         /** @description A person or a bot, as everyone sees them. */
         User: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description In this workspace.
+             */
             id: number;
-            /** @description Today: `human`, `bot`. More can come. */
+            /** @description A person, or a program. Today: `human`, `bot`. More can come. Treat one that you do not know as `human`. */
             kind: string;
+            /** @description What people type after `@`, without it. */
             handle: string;
+            /** @description What stands above their messages. */
             name: string;
-            /** @description Today: `owner`, `admin`, `member`. More can come. */
+            /** @description What they may do in this workspace. Today: `owner`, `admin`, `member`. More can come. Treat one that you do not know as `member`. */
             role: string;
             /** @description Empty when it is not set. */
             status: string;
@@ -2649,9 +3244,15 @@ export interface components {
              * @description Also the order of messages.
              */
             id: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Where it stands.
+             */
             channel_id: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Who wrote it.
+             */
             user_id: number;
             /** @description Markdown. Empty when it was deleted, or when it is only files. */
             text: string;
@@ -2699,16 +3300,24 @@ export interface components {
             for_user_ids: number[];
         };
         File: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description In this workspace. `message.send` takes it in `file_ids`.
+             */
             id: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Who uploaded it.
+             */
             user_id: number;
             /**
              * Format: int64
              * @description `null` until it is sent.
              */
             message_id: number | null;
+            /** @description With its ending: `plan.pdf`. */
             name: string;
+            /** @description Such as `image/png`. moot looks at the file itself first. */
             type: string;
             /**
              * Format: uint64
@@ -2717,10 +3326,13 @@ export interface components {
             size: number;
             /**
              * Format: uint32
-             * @description Of an image, as it is shown.
+             * @description Of a picture, in pixels, as it is shown. `null` when nobody said it.
              */
             width: number | null;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description Of a picture, in pixels, as it is shown. `null` when nobody said it.
+             */
             height: number | null;
             /** @description A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`. */
             url: string;
@@ -2731,6 +3343,7 @@ export interface components {
             created_at: number;
         };
         Reaction: {
+            /** @description One emoji, as text. */
             emoji: string;
             /** @description In the order they reacted. */
             user_ids: number[];
@@ -2742,7 +3355,10 @@ export interface components {
              * @description The root message.
              */
             id: number;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The replies that are not deleted.
+             */
             reply_count: number;
             /**
              * Format: unix-ms
@@ -2753,14 +3369,21 @@ export interface components {
             reply_user_ids: number[];
         };
         Channel: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description In this workspace. Wherever a channel is asked for you can send it.
+             */
             id: number;
-            /** @description Today: `public`, `private`, `dm`. More can come. */
+            /** @description Who can find and read it: everyone, or only who is in it. Today: `public`, `private`, `dm`. More can come. Treat one that you do not know as `private`. */
             kind: string;
             /** @description Without `#`. `null` for a direct message. */
             name: string | null;
+            /** @description What it is for. Empty when it is not set. */
             topic: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The user who made it.
+             */
             created_by: number;
             /**
              * Format: unix-ms
@@ -2799,11 +3422,17 @@ export interface components {
         };
         /** @description Your own place in a channel. Nobody sees another person's. */
         Membership: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The channel that this is about.
+             */
             channel_id: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The last message that you have read; 0 when there was none.
+             */
             last_read_id: number;
-            /** @description `default`: the level of `Me`. Today: `all`, `mentions`, `none`, `default`. More can come. */
+            /** @description `default`: the level of `Me`. Today: `all`, `mentions`, `none`, `default`. More can come. Show one that you do not know as it is. */
             notify: string;
             /**
              * Format: uint32
@@ -2824,6 +3453,7 @@ export interface components {
             counted_to: number;
         };
         ServerWorkspaceList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["ServerWorkspace"][];
             /**
              * Format: uint32
@@ -2842,9 +3472,14 @@ export interface components {
         };
         /** @description A workspace as whoever runs the server sees it: not what is in it. */
         ServerWorkspace: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description On the server.
+             */
             id: number;
+            /** @description What stands behind the server’s address: `harbour-bikes`. */
             address: string;
+            /** @description What people see. */
             name: string;
             /**
              * Format: uint32
@@ -2871,6 +3506,7 @@ export interface components {
         };
         /** @description What an invite link is for, as whoever has the link sees it. */
         InviteShown: {
+            /** @description What people see. */
             workspace_name: string;
             /** @description The name of the person who made it. */
             invited_by_name: string;
@@ -2879,15 +3515,19 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
-            /** @description Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come. */
+            /** @description Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come. Show one that you do not know as it is. */
             me: string;
         };
         /** @description A workspace that you are in, and whether something is new there. */
         MyWorkspace: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description On the server.
+             */
             id: number;
             /** @description What stands behind the server's address: `harbour-bikes`. */
             address: string;
+            /** @description What people see. */
             name: string;
             /** @description `null` when it was deleted: only the workspace knows. */
             role: string | null;
@@ -2912,6 +3552,7 @@ export interface components {
             deleted_by_handle: string | null;
         };
         ServerAccountList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["ServerAccount"][];
             /**
              * Format: uint32
@@ -2930,11 +3571,16 @@ export interface components {
         };
         /** @description An account as whoever runs the server sees it. */
         ServerAccount: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description On the server.
+             */
             id: number;
             /** @description The same in every workspace. */
             handle: string;
+            /** @description What they are called in a workspace that they come into. */
             name: string;
+            /** @description Whether they look after the server. */
             server_admin: boolean;
             /**
              * Format: unix-ms
@@ -2950,6 +3596,7 @@ export interface components {
             last_used_at: number | null;
         };
         AccountShown: {
+            /** @description Who you are on the server. */
             account: components["schemas"]["Account"];
             /** @description Whether you can sign in with the login provider of this server. */
             connected: boolean;
@@ -2958,11 +3605,16 @@ export interface components {
         };
         /** @description A person on this server. In each workspace that they are in they are a `User`. */
         Account: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description On the server. It is not that of a `User`.
+             */
             id: number;
             /** @description The same in every workspace. */
             handle: string;
+            /** @description What they are called in a workspace that they come into. In each one they can change it. */
             name: string;
+            /** @description Whether they look after the server. */
             server_admin: boolean;
             /**
              * Format: unix-ms
@@ -2983,6 +3635,7 @@ export interface components {
             handle: string;
         };
         AccountTokenList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["AccountToken"][];
             /**
              * Format: uint32
@@ -3001,10 +3654,14 @@ export interface components {
         };
         /** @description What a program signs in with at the server, for your account. It opens no workspace. The secret itself is told once, when it is made. */
         AccountToken: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What `account.revoke_token` takes.
+             */
             id: number;
+            /** @description What it is for. */
             name: string;
-            /** @description What it may do now. Today: `read`, `write`, `manage`. More can come. */
+            /** @description What it may do now. Today: `read`, `write`, `manage`. More can come. Show one that you do not know as it is. */
             may: string;
             /**
              * Format: unix-ms
@@ -3025,6 +3682,7 @@ export interface components {
             current: boolean;
         };
         NewAccountToken: {
+            /** @description What `account.list_tokens` shows of it. */
             token: components["schemas"]["AccountToken"];
             /** @description What the program sends: `Authorization: Bearer moot_server_…`. It is told only here. */
             secret: string;
@@ -3032,6 +3690,7 @@ export interface components {
         /** @description It is done, and there is nothing to say. */
         Done: Record<string, never>;
         SessionList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Session"][];
             /**
              * Format: uint32
@@ -3050,7 +3709,10 @@ export interface components {
         };
         /** @description A browser where you are signed in. */
         Session: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What `auth.revoke_session` takes.
+             */
             id: number;
             /** @description What the browser said it is, its first 300 characters. */
             user_agent: string;
@@ -3073,6 +3735,7 @@ export interface components {
             current: boolean;
         };
         PasskeyList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Passkey"][];
             /**
              * Format: uint32
@@ -3091,8 +3754,12 @@ export interface components {
         };
         /** @description One of your passkeys. moot has only its public half. */
         Passkey: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What `passkey.update` and `passkey.delete` take.
+             */
             id: number;
+            /** @description What you called it. */
             name: string;
             /** @description Whether this session was last opened with it. */
             current: boolean;
@@ -3112,6 +3779,7 @@ export interface components {
             last_used_at: number;
         };
         ServerInfo: {
+            /** @description Of moot, such as `0.7.0`. */
             version: string;
             /** @description Whether nobody has an account yet: the setup link makes the first one. */
             needs_setup: boolean;
@@ -3129,13 +3797,16 @@ export interface components {
              * @description Of their `User` in the oldest of their workspaces, for the colour of the face.
              */
             id: number;
+            /** @description What `auth.demo` takes. */
             handle: string;
+            /** @description What people see. */
             name: string;
-            /** @description Today: `owner`, `admin`, `member`. More can come. */
+            /** @description In the oldest of their workspaces. Today: `owner`, `admin`, `member`. More can come. Treat one that you do not know as `member`. */
             role: string;
         };
         /** @description A part of a conversation, oldest first. */
         MessagePage: {
+            /** @description The messages, or the replies of a thread without its root. */
             items: components["schemas"]["Message"][];
             /**
              * Format: uint32
@@ -3147,12 +3818,15 @@ export interface components {
              * @description The most there could be.
              */
             limit: number;
+            /** @description Whether there are more before the first one. */
             has_older: boolean;
+            /** @description Whether there are more after the last one. */
             has_newer: boolean;
             /** @description The message that a thread hangs on. `null` for a channel. */
             root: components["schemas"]["Message"] | null;
         };
         MessageList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Message"][];
             /**
              * Format: uint32
@@ -3170,6 +3844,7 @@ export interface components {
             next_cursor: string | null;
         };
         ChannelList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Channel"][];
             /**
              * Format: uint32
@@ -3187,6 +3862,7 @@ export interface components {
             next_cursor: string | null;
         };
         MemberList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Member"][];
             /**
              * Format: uint32
@@ -3205,7 +3881,10 @@ export interface components {
         };
         /** @description Somebody in a channel, as the others see it. */
         Member: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Who it is.
+             */
             user_id: number;
             /**
              * Format: unix-ms
@@ -3226,6 +3905,7 @@ export interface components {
             expires_at: number | null;
         };
         FileDownload: {
+            /** @description What moot knows of it. */
             file: components["schemas"]["File"];
             /** @description Gives the bytes of the file, and asks for no key. */
             download_url: string;
@@ -3240,6 +3920,7 @@ export interface components {
             content_is_base64: boolean;
         };
         UserList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["User"][];
             /**
              * Format: uint32
@@ -3257,11 +3938,13 @@ export interface components {
             next_cursor: string | null;
         };
         Me: {
+            /** @description Who you are in this workspace. */
             user: components["schemas"]["User"];
-            /** @description The level for channels without their own. Today: `all`, `mentions`, `none`. More can come. */
+            /** @description The level for channels without their own. Today: `all`, `mentions`, `none`. More can come. Show one that you do not know as it is. */
             notify: string;
         };
         InviteList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Invite"][];
             /**
              * Format: uint32
@@ -3280,9 +3963,15 @@ export interface components {
         };
         /** @description A link that lets people in. The link itself is told only once, to whoever makes it. */
         Invite: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What `invite.revoke` takes.
+             */
             id: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The user who made it.
+             */
             created_by: number;
             /**
              * Format: unix-ms
@@ -3294,7 +3983,10 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description How many can join with it.
+             */
             max_uses: number;
             /**
              * Format: uint32
@@ -3303,11 +3995,13 @@ export interface components {
             uses: number;
         };
         NewInvite: {
+            /** @description What `invite.list` shows of it. */
             invite: components["schemas"]["Invite"];
             /** @description The link to send. It is told only here. */
             url: string;
         };
         TokenList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Token"][];
             /**
              * Format: uint32
@@ -3326,22 +4020,29 @@ export interface components {
         };
         /** @description What a program signs in with, in this workspace only. The secret itself is told once, when it is made. */
         Token: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What `token.revoke` takes.
+             */
             id: number;
             /**
              * Format: int64
              * @description Whom it acts as.
              */
             user_id: number;
+            /** @description What it is for. */
             name: string;
-            /** @description What it may do now. Today: `read`, `write`, `manage`. More can come. */
+            /** @description What it may do now. Today: `read`, `write`, `manage`. More can come. Show one that you do not know as it is. */
             may: string;
             /**
              * Format: unix-ms
              * @description Until then it may manage, and from then on it can write. `null` when it may not.
              */
             manage_until: number | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The user who made it. For a bot that is an admin.
+             */
             created_by: number;
             /**
              * Format: unix-ms
@@ -3357,11 +4058,13 @@ export interface components {
             current: boolean;
         };
         NewToken: {
+            /** @description What `token.list` shows of it. */
             token: components["schemas"]["Token"];
             /** @description What the program sends: `Authorization: Bearer moot_…`. It is told only here. */
             secret: string;
         };
         WebhookList: {
+            /** @description In the order of their ids, unless the operation says another one. */
             items: components["schemas"]["Webhook"][];
             /**
              * Format: uint32
@@ -3380,10 +4083,14 @@ export interface components {
         };
         /** @description Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to. */
         Webhook: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What `webhook.delete` takes.
+             */
             id: number;
-            /** @description Which way the messages go. Today: `incoming`, `outgoing`. More can come. */
+            /** @description Which way the messages go. Today: `incoming`, `outgoing`. More can come. Show one that you do not know as it is. */
             kind: string;
+            /** @description What stands above its messages. An outgoing one is called after its host when nobody named it. */
             name: string;
             /**
              * Format: int64
@@ -3410,6 +4117,7 @@ export interface components {
         };
         /** @description What it is used with is told only here. */
         NewWebhook: {
+            /** @description What `webhook.list` shows of it. */
             webhook: components["schemas"]["Webhook"];
             /** @description Incoming: where the other tool posts `{"text": "…"}`. */
             post_url: string | null;
@@ -3418,7 +4126,9 @@ export interface components {
         };
         /** @description All that a client starts with, as it was at one moment. */
         Boot: {
+            /** @description Who you are here, and what you hear of. */
             me: components["schemas"]["Me"];
+            /** @description Where you are. */
             workspace: components["schemas"]["Workspace"];
             /** @description Everyone, the deactivated too. */
             users: components["schemas"]["User"][];
@@ -3448,9 +4158,15 @@ export interface components {
         EventPage: {
             /** @description Each as it was stored. One from before an upgrade can lack a field that came later. */
             items: (components["schemas"]["Event"] | components["schemas"]["OtherEvent"])[];
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
             count: number;
-            /** Format: uint32 */
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
             limit: number;
             /** @description Whether there are more after `seq`. */
             truncated: boolean;
@@ -3464,14 +4180,19 @@ export interface components {
         };
         /** @description An event of a type that is not in this document: pass over it. */
         OtherEvent: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The place to resume from. Not on what is never stored.
+             */
             seq?: number | null;
+            /** @description One that you do not know. */
             type: string;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
              */
             at: number;
+            /** @description What is in it depends on the type. */
             data: {
                 [key: string]: unknown;
             };
@@ -3486,7 +4207,9 @@ export interface components {
             };
         };
         SetupDone: {
+            /** @description The first one, a server admin. */
             account: components["schemas"]["Account"];
+            /** @description The first one, with you as its owner. */
             workspace: components["schemas"]["MyWorkspace"];
         };
         /** @description Where the browser goes next, to come to the login provider. */
@@ -3502,12 +4225,13 @@ export interface components {
             action: string;
             /** @description The name of the workspace. `null` when it is about the server. */
             workspace_name: string | null;
+            /** @description What stands behind the server’s address: `harbour-bikes`. `null` when it is about the server. */
             workspace_address: string | null;
             /** @description To whom or to what, in names. What others wrote stands between quotes. */
             lines: string[];
             /** @description The token that asked. `null`: it was a browser where you are signed in. */
             asked_with: components["schemas"]["AskedWith"] | null;
-            /** @description Over what a question came: the command line, MCP, HTTP, or a page of the web app. Today: `cli`, `mcp`, `http`, `web`. More can come. */
+            /** @description Over what it came. Today: `cli`, `mcp`, `http`, `web`. More can come. Show one that you do not know as it is. */
             asked_how: string;
             /** @description The address that it came from. */
             asked_from: string;
@@ -3534,8 +4258,12 @@ export interface components {
         };
         /** @description A token that asked for something. */
         AskedWith: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Of the token, in its workspace or at the server.
+             */
             token_id: number;
+            /** @description What the token is called. */
             name: string;
             /**
              * Format: unix-ms
@@ -3547,18 +4275,37 @@ export interface components {
         };
         /** @description What came of a yes or a no. */
         AllowDone: {
-            /** @description What came of a question. `go`: now the page does the thing. Today: `done`, `refused`, `no`, `go`. More can come. */
+            /** @description What came of it. Today: `done`, `refused`, `no`, `go`. More can come. Show one that you do not know as it is. */
             outcome: string;
             /** @description What the operation said, when it was refused. */
             message: string | null;
         };
+        /** @description What a browser asks its push service with. */
+        PushKey: {
+            /** @description In base64url: the `applicationServerKey`. */
+            key: string;
+        };
+        /** @description What an outgoing webhook sends beside the event: where that is from, and who it was. */
+        Delivered: {
+            /** @description Where it happened. */
+            workspace: components["schemas"]["SentFrom"];
+            /** @description Whether something before this event was not delivered. Then a copy that you keep is not whole: read again. */
+            missed: boolean;
+            /** @description The channel that the event is about, as it is now. `null` when it is about none. */
+            channel: components["schemas"]["Channel"] | null;
+            /** @description The person or bot who wrote the message, reacted, joined or left, or made the channel, as they are now. `null` for the rest. */
+            user: components["schemas"]["User"] | null;
+        };
+        /** @description The name of the workspace changed. */
         WorkspaceUpdatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "workspace.updated";
+            /** @description What happened. */
             data: {
+                /** @description What it is now. */
                 workspace: components["schemas"]["Workspace"];
             };
             /**
@@ -3572,13 +4319,16 @@ export interface components {
              */
             at: number;
         };
+        /** @description Somebody joined the workspace, or a bot was made. */
         UserCreatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "user.created";
+            /** @description What happened. */
             data: {
+                /** @description Who it is. */
                 user: components["schemas"]["User"];
             };
             /**
@@ -3592,13 +4342,16 @@ export interface components {
              */
             at: number;
         };
+        /** @description A name, a handle, a picture, a status or a role changed, or somebody is back. */
         UserUpdatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "user.updated";
+            /** @description What happened. */
             data: {
+                /** @description What they are now. */
                 user: components["schemas"]["User"];
             };
             /**
@@ -3615,11 +4368,13 @@ export interface components {
         /** @description They are out of this workspace. What they wrote stays. */
         UserDeactivatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "user.deactivated";
+            /** @description What happened. */
             data: {
+                /** @description What they are now. */
                 user: components["schemas"]["User"];
             };
             /**
@@ -3633,15 +4388,18 @@ export interface components {
              */
             at: number;
         };
-        /** @description `thread` is there when it is a reply: what the thread is now. */
+        /** @description Somebody wrote a message or a reply. */
         MessageCreatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "message.created";
+            /** @description What happened. */
             data: {
+                /** @description The message, as it is now: one that was edited or deleted since has its new text here too. */
                 message: components["schemas"]["Message"];
+                /** @description When it is a reply: what its thread is now. Else `null`. */
                 thread: components["schemas"]["ThreadState"] | null;
             };
             /**
@@ -3655,14 +4413,18 @@ export interface components {
              */
             at: number;
         };
+        /** @description A message was edited, or a file was taken out of it. */
         MessageUpdatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "message.updated";
+            /** @description What happened. */
             data: {
+                /** @description What it is now. */
                 message: components["schemas"]["Message"];
+                /** @description When it is a reply: what its thread is now. Else `null`. */
                 thread: components["schemas"]["ThreadState"] | null;
             };
             /**
@@ -3676,15 +4438,18 @@ export interface components {
              */
             at: number;
         };
-        /** @description `message` is what is left of it. */
+        /** @description A message was deleted. */
         MessageDeletedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "message.deleted";
+            /** @description What happened. */
             data: {
+                /** @description What is left of it: no text and no files. */
                 message: components["schemas"]["Message"];
+                /** @description When it was a reply: what its thread is now. Else `null`. */
                 thread: components["schemas"]["ThreadState"] | null;
             };
             /**
@@ -3698,19 +4463,31 @@ export interface components {
              */
             at: number;
         };
+        /** @description Somebody added an emoji to a message. */
         ReactionAddedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "reaction.added";
+            /** @description What happened. */
             data: {
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Where the message stands.
+                 */
                 channel_id: number;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description The message that it is on.
+                 */
                 message_id: number;
+                /** @description One emoji, as text. */
                 emoji: string;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Who reacted.
+                 */
                 user_id: number;
             };
             /**
@@ -3724,19 +4501,31 @@ export interface components {
              */
             at: number;
         };
+        /** @description Somebody took their emoji off a message. */
         ReactionRemovedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "reaction.removed";
+            /** @description What happened. */
             data: {
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Where the message stands.
+                 */
                 channel_id: number;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description The message that it was on.
+                 */
                 message_id: number;
+                /** @description One emoji, as text. */
                 emoji: string;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Whose it was.
+                 */
                 user_id: number;
             };
             /**
@@ -3750,13 +4539,16 @@ export interface components {
              */
             at: number;
         };
+        /** @description Somebody made a channel, or wrote to somebody for the first time. */
         ChannelCreatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "channel.created";
+            /** @description What happened. */
             data: {
+                /** @description The new one, without `me`. */
                 channel: components["schemas"]["Channel"];
             };
             /**
@@ -3770,13 +4562,16 @@ export interface components {
              */
             at: number;
         };
+        /** @description The name or the topic of a channel changed. */
         ChannelUpdatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "channel.updated";
+            /** @description What happened. */
             data: {
+                /** @description What it is now, without `me`. */
                 channel: components["schemas"]["Channel"];
             };
             /**
@@ -3790,13 +4585,16 @@ export interface components {
              */
             at: number;
         };
+        /** @description Nobody can write in the channel any more. Everyone who could read it still can. */
         ChannelArchivedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "channel.archived";
+            /** @description What happened. */
             data: {
+                /** @description What it is now, without `me`. */
                 channel: components["schemas"]["Channel"];
             };
             /**
@@ -3810,13 +4608,16 @@ export interface components {
              */
             at: number;
         };
+        /** @description People can write in the channel again. */
         ChannelUnarchivedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "channel.unarchived";
+            /** @description What happened. */
             data: {
+                /** @description What it is now, without `me`. */
                 channel: components["schemas"]["Channel"];
             };
             /**
@@ -3830,18 +4631,26 @@ export interface components {
              */
             at: number;
         };
-        /** @description `by_user_id` is who did it: the person who joined, or who added them. */
+        /** @description Somebody is in a channel from now on. */
         MemberJoinedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "member.joined";
+            /** @description What happened. */
             data: {
+                /** @description What it is now, without `me`. */
                 channel: components["schemas"]["Channel"];
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Who is in it.
+                 */
                 user_id: number;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Who did it: the same person, or who added them.
+                 */
                 by_user_id: number;
             };
             /**
@@ -3855,18 +4664,26 @@ export interface components {
              */
             at: number;
         };
-        /** @description `by_user_id` is who did it: the person who left, or who took them out. */
+        /** @description Somebody is not in a channel any more. */
         MemberLeftEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "member.left";
+            /** @description What happened. */
             data: {
+                /** @description What it is now, without `me`. */
                 channel: components["schemas"]["Channel"];
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Who is out.
+                 */
                 user_id: number;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Who did it: the same person, or who took them out.
+                 */
                 by_user_id: number;
             };
             /**
@@ -3880,14 +4697,16 @@ export interface components {
              */
             at: number;
         };
-        /** @description Your own place in a channel. */
+        /** @description You read further in a channel, here or somewhere else. */
         ReadUpdatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "read.updated";
+            /** @description What happened. */
             data: {
+                /** @description Your own place in the channel now. */
                 membership: components["schemas"]["Membership"];
             };
             /**
@@ -3901,16 +4720,18 @@ export interface components {
              */
             at: number;
         };
-        /** @description What you hear of: your own level, and your place in the channel when it was about one. */
+        /** @description You chose what you hear of, for all channels or for one. */
         NotifyUpdatedEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "notify.updated";
+            /** @description What happened. */
             data: {
-                /** @description Which messages somebody hears of. Today: `all`, `mentions`, `none`. More can come. */
+                /** @description The level for channels without their own. Today: `all`, `mentions`, `none`. More can come. Show one that you do not know as it is. */
                 notify: string;
+                /** @description Your place in the channel, when it was about one. Else `null`. */
                 membership: components["schemas"]["Membership"] | null;
             };
             /**
@@ -3927,14 +4748,21 @@ export interface components {
         /** @description Somebody writes in a channel. It goes to the others in it, and holds for 5 seconds. Never stored. */
         TypingEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "typing";
+            /** @description What happened. */
             data: {
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Where they write.
+                 */
                 channel_id: number;
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Who writes.
+                 */
                 user_id: number;
             };
             /**
@@ -3951,11 +4779,13 @@ export interface components {
         /** @description Everybody who is there. It takes the place of the list before it. Never stored. */
         PresenceEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "presence";
+            /** @description What happened. */
             data: {
+                /** @description All of them. Every other person is away. */
                 active_user_ids: number[];
             };
             /**
@@ -3972,11 +4802,13 @@ export interface components {
         /** @description Everything up to `seq` has been sent. Never stored. */
         PingEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "ping";
+            /** @description What happened. */
             data: {
+                /** @description Of the server. Another one than before: it was upgraded. */
                 version: string;
             };
             /**
@@ -3993,10 +4825,11 @@ export interface components {
         /** @description Call `client.boot` again. Never stored. */
         ResetEvent: {
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * @description It says what is in `data`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "reset";
+            /** @description What happened. */
             data: Record<string, never>;
             /**
              * Format: int64
@@ -4817,6 +5650,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -4852,6 +5686,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -4887,6 +5722,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -4922,6 +5758,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -4957,6 +5794,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -4992,6 +5830,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5027,6 +5866,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5062,6 +5902,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5097,6 +5938,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5132,6 +5974,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5167,6 +6010,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5202,6 +6046,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5237,6 +6082,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5272,6 +6118,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5307,6 +6154,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5342,6 +6190,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5377,6 +6226,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5412,6 +6262,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5447,6 +6298,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5482,6 +6334,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5517,6 +6370,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5552,6 +6406,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5587,6 +6442,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5622,6 +6478,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5657,6 +6514,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5692,6 +6550,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5727,6 +6586,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5762,6 +6622,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5797,6 +6658,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5832,6 +6694,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5867,6 +6730,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5902,6 +6766,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5937,6 +6802,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -5972,6 +6838,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6007,6 +6874,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6042,6 +6910,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6077,6 +6946,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6112,6 +6982,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6147,6 +7018,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6182,6 +7054,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6217,6 +7090,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6252,6 +7126,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6287,6 +7162,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6322,6 +7198,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6357,6 +7234,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6392,6 +7270,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6427,6 +7306,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6462,6 +7342,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6926,6 +7807,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6961,6 +7843,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -6996,6 +7879,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7031,6 +7915,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7066,6 +7951,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;
@@ -7101,6 +7987,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The address of the workspace: `harbour-bikes`. */
                 workspace: string;
             };
             cookie?: never;

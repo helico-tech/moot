@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::http::header::CONTENT_TYPE;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
-use moot_api::{ApiError, ChannelRef, ErrorCode, May, Role, SendMessage};
+use moot_api::{ApiError, ChannelRef, Delivered, ErrorCode, May, Role, SendMessage, SentFrom};
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
@@ -234,8 +234,8 @@ async fn send(app: &App, http: &reqwest::Client, to: &Checked, webhook: i64, eve
 fn body(app: &App, event: Delivery) -> String {
     let Delivery { event, workspace, missed, channel, user, .. } = event;
     let url = format!("{}/{}", app.open_url(), workspace.address);
-    let workspace = json!({"id": workspace.id, "address": workspace.address, "name": workspace.name, "url": url});
-    let beside = json!({"workspace": workspace, "missed": missed, "channel": channel, "user": user}).to_string();
+    let workspace = SentFrom { id: workspace.id, address: workspace.address, name: workspace.name, url };
+    let beside = json!(Delivered { workspace, missed, channel, user }).to_string();
     // Two objects become one. The event stays as it was stored.
     format!("{},{}", event.strip_suffix('}').unwrap_or(&event), beside.strip_prefix('{').unwrap_or(&beside))
 }

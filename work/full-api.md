@@ -395,7 +395,7 @@ program that wants it reads the stream, with the same token.
 
 ### Routes
 
-What is no JSON call: the stream of events, the bytes of a file, `/hooks/…`, `/oidc/…`, `/mcp`. A small table, `routes!`, has those that a program uses, and the document has them from there ([section 15](#15-what-stays-and-the-document)). Each belongs to a row: the stream to `event.list`, the bytes to `file.upload` and `file.download`.
+What is no JSON call: the stream of events, the bytes of a file, `/hooks/…`, `/oidc/…`, `/mcp`. A small table, `ROUTES`, has those that a program uses, and the document has them from there ([section 15](#15-what-stays-and-the-document)). Each belongs to a row: the stream to `event.list`, the bytes to `file.upload` and `file.download`.
 
 ### About the program itself
 
@@ -1568,7 +1568,7 @@ Until 1.0.0 what it finds has to stand in CHANGELOG under "Changed for programs"
 
 **The document is whole.** The design of [the API docs](api-docs.md) says how. On top of what is there:
 
-- **The routes are in it,** from a small table `routes!` beside `steps!`: sending bytes (`name`, `width`, `height`, a body of any type), getting them (`Range`, 206, 304, 416), the stream (`since`, 101, the close codes and when to come back), and `/hooks/{token}`. A test compares it with the router. An outside reader could do neither an upload nor the stream with the document alone.
+- **The routes are in it,** from a small table, `ROUTES`, beside `steps!`: sending bytes (`name`, `width`, `height`, a body of any type), getting them (`Range`, 206, 304, 416), the stream (`since`, 101, the close codes and when to come back), and `/hooks/{token}`. A test compares it with the router. An outside reader could do neither an upload nor the stream with the document alone.
 - **`webhooks`,** which OpenAPI 3.1 has for this, says what an outgoing webhook sends.
 - **`info` tells how to begin:** the address, a token, one `curl` line, errors, pages of a list, limits, the stream, the promise. The API page of the site starts with the same text. README gets five lines, "From a program".
 - **Each operation says** its right, role, `sure`, limit and what a second call does, and which errors it can give and an example that ran (M5-22).

@@ -561,17 +561,17 @@ up.
 
 **Done when**
 
-- [ ] The document has for each operation: the details, who may call it, the right of the token, whether it asks first, its limit, what a second call does, its command and its tool. What an outgoing webhook sends is under `webhooks`.
-- [ ] `routes!` has the ways that are no operation: sending and getting bytes, the stream with its close codes, `/hooks/{token}`. They are in the document.
-- [ ] `info` says how to begin, with a `curl` line that a test runs, and it has the licence. README has "From a program", five lines.
-- [ ] The promise of 15 is in contract 1 and in `info`. `docs/openapi-released.json` is written by the release script, and the test compares.
-- [ ] Every field of every input, output and event has a text. That of a list of values says what one does with a value that one does not know.
-- [ ] `Op::limit()` is the one list of limits, and `limits.rs` reads it. `ErrorCode` has what a code means, whether to try again, and the exit code, and the CLI reads that.
+- [x] The document has for each operation: the details, who may call it, the right of the token, whether it asks first, its limit, what a second call does, its command and its tool. What an outgoing webhook sends is under `webhooks`.
+- [x] `ROUTES` in `moot-api` has the ways that are no operation: sending and getting bytes, the stream with its close codes, `/hooks/{token}`. They are in the document.
+- [x] `info` says how to begin, with a `curl` line that a test runs, and it has the licence. README has "From a program", five lines.
+- [x] The promise of 15 is in contract 1 and in `info`. `docs/openapi-released.json` is written by the release script, and the test compares.
+- [x] Every field of every input, output and event has a text. That of a list of values says what one does with a value that one does not know.
+- [x] `Op::limit()` is the one list of limits, and `limits.rs` reads it. `ErrorCode` has what a code means, whether to try again, and the exit code, and the CLI reads that.
 
 **Test**
 
 - `moot-api`, `every_text_has_the_form`: the outputs and the events too.
-- `contract.rs`, `nothing_was_taken_away`: seen to fail for a field, a value, an event type and a row that are gone, a field that became required, a lower most, another default, a higher right, a new `sure`, and a new field inside an event that is `required`; and to pass for a new row, a new field, a new error code, a new kind of channel and a new event type. `the_routes_are_these`: `routes!` against the router.
+- `contract.rs`, `nothing_was_taken_away`: seen to fail for a field, a value, an event type and a row that are gone, a field that became required, a lower most, another default, a higher right, a new `sure`, and a new field inside an event that is `required`; and to pass for a new row, a new field, a new error code, a new kind of channel and a new event type. `the_routes_are_these`: `ROUTES` against the router.
 - By hand, once, with a client that `datamodel-code-generator` or one like it makes from the document: it reads a page of `event.list` with a type of event that is not in the document, a channel of a kind that is not, and a field that is missing in an old event; and an error with a code that is not.
 - `contract.rs`: the document is read as OpenAPI 3.1 by `openapi-typescript`, which `just gen` runs already; the limits are those of the table in contract 6.
 

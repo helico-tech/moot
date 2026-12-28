@@ -3,7 +3,7 @@
 
 use std::pin::Pin;
 
-use moot_api::{About, ApiError, ChannelRef, Right};
+use moot_api::{About, ApiError, ChannelRef, Limit, Right};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -87,9 +87,10 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
             asked = true;
         }
     }
-    // An edit keeps nothing of the old text. And whoever lets a team into a channel destroys nothing; a program that does it can be a thief's.
+    // An edit asks nobody and keeps nothing of the old text. And whoever lets a team into a channel destroys nothing; a program that does it can be a thief's.
     let is_kind = |cx: &Cx| Ok::<_, ApiError>(op.id == "channel.add_member" && cx.caller()?.token().is_none());
-    if shared.limits && (asked && !is_kind(cx)? || op.id == "message.edit") {
+    let destroys = op.on_top == Some(Limit::Destroys) && (asked || op.second.is_none());
+    if shared.limits && destroys && !is_kind(cx)? {
         shared.buckets.check_destroys(cx)?;
     }
     Ok((input, asked))

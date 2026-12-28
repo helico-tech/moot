@@ -443,6 +443,11 @@ impl Client {
         self.server.at(&self.address).store
     }
 
+    /// Of a client that was made `with_token`.
+    pub fn token(&self) -> &str {
+        self.headers["authorization"].to_str().unwrap().strip_prefix("Bearer ").unwrap()
+    }
+
     /// The same person with a token instead of a cookie. It may write.
     pub async fn with_token(&self) -> Self {
         self.with_token_that(May::Write).await
