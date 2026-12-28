@@ -58,7 +58,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | ["Turn off on all my devices" does not hold where one signs in again](issues/off-after-signing-in-again.md) |
 | M5-09 | [In a direct message the bell says "Mentions", and one hears of every message](issues/bell-in-a-direct-message.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
-| M5-09 | [The WebKit tests of 0.7.0 have never run](issues/webkit-first-run-m5.md) |
 | the next change of `webhooks` | [Nobody sees in the app that an outgoing webhook does not arrive](issues/webhook-that-does-not-arrive.md) |
 | M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |

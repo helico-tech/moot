@@ -68,7 +68,7 @@ test("E5-02 roles @webkit", async ({ server }) => {
   await expect(page.getByRole("button", { name: /^More about/ })).toHaveCount(0);
 });
 
-test("E5-03 a deactivated user @webkit", async ({ server, browser }) => {
+test("E5-03 a deactivated user @webkit", async ({ server, page: stranger, expectErrors }) => {
   const mia = await server.setup();
   await mia.api("workspace.create", { name: "Other", address: "other" });
   // He comes in here with a link that others can use too.
@@ -106,10 +106,9 @@ test("E5-03 a deactivated user @webkit", async ({ server, browser }) => {
   await expect(message(here, "Still here")).toBeVisible();
 
   // The link that he has lets nobody in any more.
-  const stranger = await browser.newPage();
+  expectErrors(/401/, /410/); // nobody is signed in there, and the link is over
   await stranger.goto(invite.url);
   await expect(stranger.getByRole("heading", { name: "This invite was cancelled" })).toBeVisible();
-  await stranger.close();
 
   // What he wrote stays, and who he was. Nobody mentions him.
   await page.goto("/c/general");
