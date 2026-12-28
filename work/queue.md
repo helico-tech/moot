@@ -14,7 +14,7 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
 | 8 | [M5.3 Configuration, logging and observability](epics/M5.3-observability.md) | 0.8.0 | configure moot in one file, diagnose failures, inspect server health and admin actions, and collect metrics |
-| 9 | [M5.5 Storage and hosting](epics/M5.5-storage.md) | 0.9.0 | host with serve only, choose SQLite or Postgres and local, AWS S3 or Azure uploads; install moot in Kubernetes |
+| 9 | [M5.5 Storage and hosting](epics/M5.5-storage.md) | 0.9.0 | host with serve only, choose SQLite or Postgres and local, AWS S3 or Azure uploads; deploy with Docker Compose or Kubernetes |
 | 10 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
 
 The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.

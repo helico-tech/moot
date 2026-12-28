@@ -361,7 +361,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: deploy/docker/smoke.sh moot:ci
-      - run: MOOT_HOST=chat.example.com docker compose -f deploy/compose/docker-compose.yml config --quiet   # from M6
+      - run: MOOT_HOST=chat.example.com docker compose -f deploy/compose/docker-compose.yml config --quiet   # from M5.5
 
   # The program to download, when what can break only there has changed: a library, which has to build with musl too, or how
   # it is made. A release changes Cargo.lock as well, so it is tried before each tag.
