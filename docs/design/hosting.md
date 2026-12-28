@@ -1,6 +1,6 @@
 # Hosting
 
-Where moot can run, what each place needs, and the page that tells people. Why it is so: [ADR 0005](../adr/0005-hosts.md).
+Where moot can run, what each place needs, and the page that tells people. Why it is so: [ADR 0005](../adr/0005-hosts.md), revised by [ADR 0011](../adr/0011-configurable-storage.md). The disk requirements below describe the SQLite and local-files default. Reassess hosts without persistent disks after testing the remote backends.
 How to look after a server (backup, HTTPS, upgrades) is [release.md, section 8](release.md#8-running-it-for-real).
 
 The numbers and rules of hosts were read in their documentation on 26 December 2026. "Tried" below means that somebody did it. A place
@@ -26,11 +26,11 @@ Deploy. They have no disk that stays, or only a network share, or start a second
 | For whom | Place | From | Tried by |
 |---|---|---|---|
 | wants to look | `docker run … serve --demo` | 0.1.0 | README |
-| has no server and wants none | Cloudflare: one button | 0.8.0 | M5.5-01 to 05 |
+| has no server and wants none | Cloudflare: one button | deferred | original trial only; not a supported deployment |
 | has a Linux server with a name | the compose file with Caddy | 1.0.0 | M6-03 |
 | has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-06 |
 | has a machine at home or in an office | the same, or Docker, with Tailscale or a Cloudflare Tunnel in front | 1.0.0 | M6-03 |
-| has a Kubernetes cluster | the chart | 0.8.0 | M5.5-06 |
+| has a Kubernetes cluster | the chart | 0.9.0 | M5.5-06 |
 
 Railway, Render, Fly.io, Northflank, Sliplane, Zeabur, Coolify and Dokploy should run the image as it is. Nobody tried,
 so the page does not name them. Add one when somebody with an account there tries it. What is known about the first two is in
@@ -84,6 +84,8 @@ kubectl -n moot logs moot-0        # the setup link
 - Not on a volume that is a network share, such as NFS or EFS. The page and `NOTES.txt` say it.
 
 ## 5. Cloudflare
+
+This section records the old design for the [production Cloudflare follow-up](../../work/epics/M5.5-hosting.md). The storage milestone runs a small native Worker proof, not a production deploy. Recheck the design against ADR 0011 and the proof before resuming the port.
 
 | In the binary | On Cloudflare |
 |---|---|
@@ -140,7 +142,7 @@ follow without another tab.
 | Headline | "Put moot somewhere." · "Pick what you have. Your messages stay in the place that you pick." |
 | Just looking? | the demo command in a copy field: a made-up team, nothing is kept |
 | What do you have? | one link to each place below, with what it asks for: "No server" · "A Linux server and a name" · "A computer that stays on" · "A Kubernetes cluster" |
-| No server | Cloudflare: the button, and what moot does not do there |
+| No server (only after the Cloudflare follow-up ships) | Cloudflare: the button, and what moot does not do there |
 | A Linux server and a name | three lines for the compose file; below it the program with systemd |
 | A computer that stays on | Docker or the program, then Tailscale, or a Cloudflare Tunnel |
 | A Kubernetes cluster | the `helm install` line |

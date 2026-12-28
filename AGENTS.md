@@ -101,10 +101,12 @@ so `just shots` photographs it in every size and theme. 3. An end-to-end step if
 ## Done means
 
 `just ci` is green, the story's end-to-end steps pass, the UX scan says "nothing found" for the
-screens you touched, and you looked at their screenshots. Update `work/progress.json` with
-`node scripts/progress.mjs` (never by hand), then commit.
+screens you touched, and you looked at their screenshots. Commit the work and hand its checks to the coordinator, who updates `work/progress.json` with
+`node scripts/progress.mjs` (never by hand) after integration, naming the integration branch when it is not main.
 
 ## Work
+
+Before claiming a story, starting a parallel session or integrating work, read [work/README.md](work/README.md) for ownership, worktrees and progress updates.
 
 `work/queue.md` is the order. Each milestone is an epic in `work/epics/` with stories: goal,
 acceptance criteria, what to test. Findings outside your story become an issue in `work/issues/`

@@ -1,0 +1,42 @@
+# Working in parallel
+
+Read [queue.md](queue.md) for release order and the epic for dependencies and acceptance criteria. Main holds the shared plan. A milestone integration branch holds unreleased implementation. A story marked done can be integrated there without being released; its progress note must name that branch.
+
+## Claim a story
+
+1. One coordinator owns the milestone integration branch and updates `work/progress.json` using `scripts/progress.mjs`. Workers report progress to that coordinator. The JSON file is not a lock, and copies in separate worktrees are not competing sources of truth.
+2. Before assigning work, inspect `git worktree list`, the relevant branches and each existing worktree's `git status --short`. Check ancestry against the integration branch. Existing work is resumed with its owner's agreement, not rebuilt in another worktree. Reserve story and ADR numbers centrally too.
+3. Assign an owner/session, story, dependencies, expected shared files and an exact integration commit. Run only stories whose dependencies are integrated. Serialize changes to shared interfaces and migrations; separate worktrees do not remove those conflicts.
+4. For a new story, claim and create its worktree with the tracked helper:
+
+   ```sh
+   sh scripts/lane.sh claim M5.5-08 session-alex <integration-commit>
+   ```
+
+   The helper records the claim in the shared Git directory, atomically, and creates `lane/M5.5-08` under `.worktrees/`. Every session in this repository uses the same claim store, including sessions started from linked worktrees. A duplicate claim fails. Use a distinct owner name for each session.
+
+   Existing worktrees remain where they are. The helper does not adopt them. The coordinator must verify ownership before assigning an existing worktree; never run two writers there. Git claims are local to this clone, so separate clones need the same coordinator to assign work.
+
+The claim is complete when the coordinator has the owner, branch, path and base commit, and the worker confirms its working directory. Branch names and claims do not grant permission to publish or release.
+
+## Build and hand back
+
+- Work only in the assigned worktree. Commit the story changes there. Record the base commit, final commit, tests run, unresolved findings and shared files changed in the handback.
+- Keep build outputs and dependencies per worktree. Use temporary data folders and distinct ports for test servers. Never point tests at a real installation. Serialize expensive browser and performance suites when machine resources would skew results.
+- Workers leave the shared queue, progress file and release status to the coordinator. Propose planning changes in the handback. An independent reviewer checks the final diff and connected code before integration.
+- If a session ends, retain its claim until a coordinator checks the branch, uncommitted changes and whether the session still runs. A stale claim is not permission to discard work. Use explicit handoff rather than automatic timeout or takeover.
+
+## Integrate and release
+
+1. The coordinator integrates one reviewed story at a time in the integration worktree, preserving a known base. Resolve conflicts there and rerun affected checks. Avoid rebasing branches another session is using.
+2. Update progress only after verifying the integrated commit. `doing` means work started; `review` means awaiting review or integration; `done` means the acceptance criteria are met and the work is integrated in the named branch. `released` means the milestone release actually happened. Record outstanding checks rather than inventing passed gates.
+3. Test the combined milestone with `just ci` and its release gates. Merge the reviewed milestone into main only when ready; reconcile planning changes that landed on main while the milestone was built. Preserve newer plans for later releases.
+4. Once the worker has stopped and the handback is accepted, release its claim:
+
+   ```sh
+   sh scripts/lane.sh release M5.5-08 session-alex
+   ```
+
+   This releases ownership only. It leaves the branch and worktree intact. Remove them separately only after checking that the worktree is clean and its commits are in the intended integration branch. Keep any uncommitted work, even if its branch is merged.
+
+Shared refs and stashes belong to all worktrees. Use normal commits and explicit merges; no force pushes, shared stash shortcuts or cleanup of another session's work. One coordinator owns the integration worktree for the duration of a handoff, including updates to this procedure.

@@ -3,8 +3,8 @@
 moot is team chat a small team runs for itself. It should feel familiar in the first minute and
 never get in the way after that.
 
-- **Yours.** One binary, one data folder, on a machine you pick. No account anywhere else. One server holds the workspaces
-  of all your teams.
+- **Yours.** One binary on a machine you pick. By default, one data folder and no account anywhere else. If you choose managed
+  storage, it is in your own account. One server holds the workspaces of all your teams.
 - **Just works.** `moot serve` and a browser. Nothing else to install, configure or keep alive. For more people than you: a
   name and HTTPS, because passkeys need them.
 - **Familiar.** Channels, threads, direct messages, reactions, mentions, files, search. A person
@@ -24,8 +24,7 @@ Each of these is a decision. Adding one needs an ADR that says what changed.
 | Not building | Instead |
 |---|---|
 | Channels or direct messages shared between workspaces | a workspace per team, on one server, and one sign-in for all |
-| Postgres, or any other database server | SQLite: one small file for the server, one per workspace |
-| S3 or other object storage | a folder; on Cloudflare its own R2 ([ADR 0005](adr/0005-hosts.md)); revisit when someone asks |
+| A required database or object storage service | SQLite and a folder by default; optional Postgres, AWS S3 and Azure Blob Storage ([ADR 0011](adr/0011-configurable-storage.md)) |
 | More than one process for a workspace, a cluster of moots | one process, also in Kubernetes |
 | Email, and sign-in by email | invite links and sign-in links |
 | Passwords, codes from an app (TOTP) | passkeys |

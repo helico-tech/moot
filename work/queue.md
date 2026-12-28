@@ -1,7 +1,8 @@
 # Queue
 
 The order of the work. One milestone at a time, its stories from top to bottom, each ending with a release. The status is in
-[progress.json](progress.json), written only by `node scripts/progress.mjs`.
+[progress.json](progress.json), written only by `node scripts/progress.mjs`. Before claiming, building or integrating work, read
+[the worktree procedure](README.md). Planning lives on main; unreleased implementation can live on a milestone integration branch.
 
 | | Milestone | Version | When it ships, a person can |
 |---|---|---|---|
@@ -12,8 +13,11 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, find any message they may read, and keep a moot in a project folder |
 | 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
-| 8 | [M5.5 Hosting](epics/M5.5-hosting.md) | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
-| 9 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
+| 8 | [M5.3 Configuration, logging and observability](epics/M5.3-observability.md) | 0.8.0 | configure moot in one file, diagnose failures, inspect server health and admin actions, and collect metrics |
+| 9 | [M5.5 Storage and hosting](epics/M5.5-storage.md) | 0.9.0 | host with serve only, choose SQLite or Postgres and local, AWS S3 or Azure uploads; install moot in Kubernetes |
+| 10 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
+
+The 0.8.0 implementation is on `lane/M5.3-all`, not main. See [the reconciliation record](reconciliation.md) for checked branch state and integration blockers.
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -26,11 +30,20 @@ The epics decide what lands when. The design pages say what it is, and name the 
 
 | When | What |
 |---|---|
-| M5.5-03 | Lend the Cloudflare account again, for the tests that need the real thing |
-| M5.5-05 | Make the public repository `helico-tech/moot-cloudflare` that the button points to |
+| M5.5-03 | Provide AWS S3 and Azure Blob Storage test resources if CI has none |
 | M5.5-07 | Make the chart's package public at GitHub |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
+
+## Follow-ups
+
+These are not gates for M5.5.
+
+| Work | When |
+|---|---|
+| [Production Cloudflare deployment](epics/M5.5-hosting.md), including the Worker, deploy button and a tested way out | After the storage milestone; release not scheduled |
+| [Local backup and restore](epics/M6-release.md#m6-01-backup-and-restore) | M6, for SQLite and local files |
+| Remote backup and recovery: prove database records and uploads restore together before documenting or building a recovery workflow | After the storage milestone; release not scheduled |
 
 ## Issues
 
@@ -38,6 +51,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
+| M5.5-08 | [Use `serve` as the only hosting command; remove folder-local hosting](epics/M5.5-storage.md#m55-08-use-serve-as-the-only-hosting-command) |
+| when notification delivery is revisited | [A test push](issues/test-push.md), recovered with the 0.8.0 logging plan |
 | M2 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
 | M2 | [What the design review of M1 left: minor and polish](issues/M1-design-polish.md). Each goes with the story that touches the file |
 | M2 | [Once, a tab did not go to whoever had signed in since](issues/tab-of-somebody-else.md) |

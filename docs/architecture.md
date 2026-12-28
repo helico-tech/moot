@@ -18,9 +18,10 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 - One data folder: `server.db` (SQLite: accounts, sign-ins, the list of workspaces), and per workspace a folder with
   `moot.db` and `files/` (uploads). `moot backup` makes a whole copy while the server runs; with the server stopped, a copy
   of the folder is one too.
-- No other service: no Postgres, no Redis, no object store, no mail server.
-- From 0.8.0 the same server also runs on Cloudflare, in Durable Objects and without the binary
-  ([ADR 0005](adr/0005-hosts.md), [hosting](design/hosting.md)). This page is about the binary.
+- No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) plans optional Postgres and
+  AWS S3 or Azure Blob Storage for the binary. The storage layout below describes the local default.
+- Native Cloudflare hosting with Durable Objects is a follow-up, not part of the binary storage release
+  ([ADR 0005](adr/0005-hosts.md), [hosting](design/hosting.md#5-cloudflare)).
 
 ## Picture
 

@@ -2,6 +2,7 @@
 
 Status: accepted, 26 December 2026. The trial on Cloudflare itself was that day too, and the owner said go
 ([M5.5-01](../../work/epics/M5.5-hosting.md#m55-01-the-trial-on-cloudflare-itself)).
+[ADR 0011](0011-configurable-storage.md) replaces the storage exclusions, the choice of database interface, and the requirement to ship Cloudflare with M5.5. The original decision and trial are recorded below.
 
 ## Context
 

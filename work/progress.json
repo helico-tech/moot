@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T10:36:22.490Z",
+  "updated": "2026-12-28T13:47:34.320Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -631,7 +631,7 @@
       "id": "M5.3",
       "title": "One configuration, logging and observability",
       "version": "0.8.0",
-      "status": "todo",
+      "status": "doing",
       "gates": {
         "ci": "pending",
         "e2e": "pending",
@@ -642,78 +642,78 @@
         {
           "id": "M5.3-10",
           "title": "One table of settings, and config.toml",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation.",
           "ui": false
         },
         {
           "id": "M5.3-11",
           "title": "The file wherever moot runs",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation.",
           "ui": false
         },
         {
           "id": "M5.3-01",
           "title": "One table of events",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation.",
           "ui": false
         },
         {
           "id": "M5.3-02",
           "title": "Every request has a number",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. CI and 47 Chromium tests passed. UX scan found nothing in 16 pictures.",
           "ui": true
         },
         {
           "id": "M5.3-03",
           "title": "Files that stay small, and `moot logs`",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. CI passed. A temporary server recovered from a read-only folder and reopened a moved log. Linux full-disk and Homebrew upgrade checks remain.",
           "ui": false
         },
         {
           "id": "M5.3-04",
           "title": "What happens in the background",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Report background failures, recoveries and webhook delivery health. CI and Chromium passed.",
           "ui": true
         },
         {
           "id": "M5.3-05",
           "title": "What breaks in the web app",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Session-only browser reports, with no error message or page address. CI and Chromium passed.",
           "ui": false
         },
         {
           "id": "M5.3-08",
           "title": "Who did what",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Keep a year of admin actions and show who made sign-in links. CI and Chromium passed.",
           "ui": true
         },
         {
           "id": "M5.3-06",
           "title": "How the server is",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation.",
           "ui": true
         },
         {
           "id": "M5.3-07",
           "title": "Metrics",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation.",
           "ui": false
         },
         {
           "id": "M5.3-09",
           "title": "Release 0.8.0",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Release work recorded on lane/M5.3-all; not released. Gates must be verified before release.",
           "ui": false,
           "release": true
         }
@@ -721,7 +721,7 @@
     },
     {
       "id": "M5.5",
-      "title": "Hosting",
+      "title": "Storage and hosting",
       "version": "0.9.0",
       "status": "todo",
       "gates": {
@@ -740,28 +740,28 @@
         },
         {
           "id": "M5.5-02",
-          "title": "moot without an operating system",
+          "title": "Prove the storage interfaces in a native Worker",
           "status": "todo",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.5-03",
-          "title": "Workspaces on Cloudflare",
+          "title": "Local files, AWS S3 and Azure Blob Storage",
           "status": "todo",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.5-04",
-          "title": "Files, pushes and webhooks on Cloudflare",
+          "title": "SQLite and Postgres",
           "status": "todo",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.5-05",
-          "title": "The button, and the way out",
+          "title": "Verify the six combinations",
           "status": "todo",
           "note": "",
           "ui": false
@@ -769,6 +769,13 @@
         {
           "id": "M5.5-06",
           "title": "A chart for Kubernetes",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-08",
+          "title": "Use serve as the only hosting command",
           "status": "todo",
           "note": "",
           "ui": false
@@ -851,6 +858,62 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T13:47:34.319Z",
+      "text": "Planning reconciled with lane/M5.3-all at f0aaf4cd. Main has no 0.8.0 implementation; release gates not revalidated."
+    },
+    {
+      "at": "2026-12-28T13:47:34.296Z",
+      "text": "M5.3-09 doing: Release work recorded on lane/M5.3-all; not released. Gates must be verified before release."
+    },
+    {
+      "at": "2026-12-28T13:47:34.272Z",
+      "text": "M5.3-07 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
+    },
+    {
+      "at": "2026-12-28T13:47:34.250Z",
+      "text": "M5.3-06 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
+    },
+    {
+      "at": "2026-12-28T13:47:34.228Z",
+      "text": "M5.3-08 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Keep a year of admin actions and show who made sign-in links. CI and Chromium passed."
+    },
+    {
+      "at": "2026-12-28T13:47:34.206Z",
+      "text": "M5.3-05 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Session-only browser reports, with no error message or page address. CI and Chromium passed."
+    },
+    {
+      "at": "2026-12-28T13:47:34.183Z",
+      "text": "M5.3-04 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Report background failures, recoveries and webhook delivery health. CI and Chromium passed."
+    },
+    {
+      "at": "2026-12-28T13:47:34.161Z",
+      "text": "M5.3-03 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. CI passed. A temporary server recovered from a read-only folder and reopened a moved log. Linux full-disk and Homebrew upgrade checks remain."
+    },
+    {
+      "at": "2026-12-28T13:47:34.139Z",
+      "text": "M5.3-02 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. CI and 47 Chromium tests passed. UX scan found nothing in 16 pictures."
+    },
+    {
+      "at": "2026-12-28T13:47:34.117Z",
+      "text": "M5.3-01 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
+    },
+    {
+      "at": "2026-12-28T13:47:34.094Z",
+      "text": "M5.3-11 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
+    },
+    {
+      "at": "2026-12-28T13:47:34.071Z",
+      "text": "M5.3-10 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
+    },
+    {
+      "at": "2026-12-28T13:47:34.024Z",
+      "text": "M5.3 doing"
+    },
+    {
+      "at": "2026-12-28T13:47:33.997Z",
+      "text": "M5.5-08 planned: Use serve as the only hosting command"
+    },
+    {
       "at": "2026-12-28T10:36:22.490Z",
       "text": "M5-09 done: Not tried: a real login provider, Android, Claude Code by hand"
     },
@@ -913,62 +976,6 @@
     {
       "at": "2026-12-28T08:46:37.848Z",
       "text": "M5-17 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.824Z",
-      "text": "M5-16 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.798Z",
-      "text": "M5-15 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.772Z",
-      "text": "M5-14 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.747Z",
-      "text": "M5-13 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.722Z",
-      "text": "M5-12 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.697Z",
-      "text": "M5-11 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.671Z",
-      "text": "M5-10 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.646Z",
-      "text": "M5-08 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.621Z",
-      "text": "M5-07 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.597Z",
-      "text": "M5-06 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.572Z",
-      "text": "M5-05 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.546Z",
-      "text": "M5-04 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.521Z",
-      "text": "M5-02 done"
-    },
-    {
-      "at": "2026-12-28T08:34:18.230Z",
-      "text": "M4-06 done: Not tried on Android yet"
     }
   ]
 }

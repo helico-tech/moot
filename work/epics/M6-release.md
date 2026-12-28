@@ -26,7 +26,7 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 
 ## M6-01 Backup and restore
 
-**Goal.** One command makes a whole copy of every workspace while people chat. Put back, it is the same server.
+**Goal.** For SQLite and local files, one command makes a whole copy of every workspace while people chat. Put back, it is the same server. Remote backup and recovery stay a separate [follow-up](../queue.md#follow-ups).
 
 **Depends on:** M5.5-07
 
@@ -163,10 +163,10 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 
 - [ ] `site/public/deploy.html` is that of hosting 6: the sections, the same five parts for each place, and the rules. The front page and the
       README link to it.
-- [ ] Each place on it was done by following the page and nothing else, up to a message that a second person got live: Cloudflare,
-      compose, the program with systemd, Tailscale, the tunnel, the chart. The page has the day.
-- [ ] Somebody new to moot, given only the page and a Cloudflare account, has a workspace within 10 minutes. The same for "a Linux server and a
-      name". Where they stopped to think, the page is changed.
+- [ ] Each place on it was done by following the page and nothing else, up to a message that a second person got live: compose, the program
+      with systemd, Tailscale, the tunnel, the chart. The page has the day. The native Cloudflare deploy is not on the page until it ships.
+- [ ] Somebody new to moot, given only the page and "a Linux server and a name", has a workspace within 10 minutes. Where they stopped
+      to think, the page is changed.
 - [ ] `just site` photographs `/deploy` in both sizes and themes, scans it, and finds a command that differs from its file, a dead link and a
       request to another host.
 - [ ] The visual designer read the pictures. No blocker and no major is open.

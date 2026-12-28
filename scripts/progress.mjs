@@ -4,6 +4,8 @@
 //   node scripts/progress.mjs phase design|build|done
 //   node scripts/progress.mjs milestone M1 todo|doing|review|released
 //   node scripts/progress.mjs story M1-03 todo|doing|review|done|blocked ["note"]
+//   node scripts/progress.mjs title M1|M1-03 "new title"
+//   node scripts/progress.mjs add-story M1-12 "new story title"
 //   node scripts/progress.mjs gate M1 ci|e2e|design|security pending|pass|fail
 //   node scripts/progress.mjs release M1 v0.2.0 [brew]
 //   node scripts/progress.mjs log "one line"
@@ -32,6 +34,7 @@ function oneOf(kind, value) {
 const [cmd, ...a] = process.argv.slice(2);
 const p = JSON.parse(readFileSync(FILE, "utf8"));
 const milestone = (id) => p.milestones.find((m) => m.id === id) ?? fail(`no milestone ${id}`);
+const story = (id) => milestone(id.split("-")[0]).stories.find((s) => s.id === id) ?? fail(`no story ${id}`);
 const log = (text) => {
   p.log = [{ at: new Date().toISOString(), text }, ...(p.log ?? [])].slice(0, 30);
 };
@@ -45,10 +48,23 @@ if (cmd === "now") {
   milestone(a[0]).status = oneOf("milestone", a[1]);
   log(`${a[0]} ${a[1]}`);
 } else if (cmd === "story") {
-  const story = milestone(a[0].split("-")[0]).stories.find((s) => s.id === a[0]) ?? fail(`no story ${a[0]}`);
-  story.status = oneOf("story", a[1]);
-  if (a[2] !== undefined) story.note = a[2];
+  const s = story(a[0]);
+  s.status = oneOf("story", a[1]);
+  if (a[2] !== undefined) s.note = a[2];
   log(`${a[0]} ${a[1]}${a[2] ? `: ${a[2]}` : ""}`);
+} else if (cmd === "add-story") {
+  const [id, title] = a;
+  if (!/^M\d+(?:\.\d+)?-\d+$/.test(id ?? "") || !title?.trim()) fail("add-story needs a story id and a title");
+  const m = milestone(id.split("-")[0]);
+  if (m.stories.some((s) => s.id === id)) fail(`story ${id} already exists`);
+  const index = m.stories.findIndex((s) => s.release);
+  m.stories.splice(index < 0 ? m.stories.length : index, 0, { id, title, status: "todo", note: "", ui: false });
+  log(`${id} planned: ${title}`);
+} else if (cmd === "title") {
+  const [id, title] = a;
+  if (!id || !title?.trim()) fail("title needs an id and a title");
+  const item = id.includes("-") ? story(id) : milestone(id);
+  item.title = title;
 } else if (cmd === "gate") {
   if (!GATES.includes(a[1])) fail(`gate must be one of ${GATES.join(", ")}`);
   milestone(a[0]).gates[a[1]] = oneOf("gate", a[2]);
