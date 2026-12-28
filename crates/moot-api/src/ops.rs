@@ -12,14 +12,14 @@ use crate::{
     CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, DeleteWorkspace, Done,
     DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite,
     InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListActions, ListChannels,
-    ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership,
-    Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat,
-    OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
-    ReportFailure, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages,
-    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin,
-    SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush,
-    UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink,
-    User, Webhook, Workspace,
+    ListEvents, ListMembers, ListMessages, ListProblems, ListTokens, ListUsers, LogLevels, MakeSignInLink, MarkRead,
+    Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook,
+    Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey,
+    PickDemoPerson, Problem, PushKey, ReactToMessage, ReportFailure, RestoreWorkspace, RevokeAccountToken,
+    RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerCheck, ServerInfo,
+    ServerWorkspace, Session, SetLog, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow,
+    SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
+    UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -148,6 +148,18 @@ macro_rules! operations {
                 /// ! not_found
                 /// ! conflict
                 provider.disconnect(): Destructive, Account, passkey, same, OnlyQuestion => Done;
+                /// Show how the server is
+                /// Only server admins can. See what takes up disk space, what is slow and what is wrong now. The report has ids and no names, so you can paste it into a bug report.
+                /// $ moot server check
+                server.check(): Query, ServerAdmin, manage, same, Nothing => ServerCheck;
+                /// List the last warnings and errors
+                /// Only server admins can. See what went wrong since moot started, newest first, with a count for repeats. Give the number shown under an error to find what happened.
+                /// $ moot server list-problems --request 7k2m9xqd
+                server.list_problems(): Query, ServerAdmin, manage, same, ListProblems => List<Problem>;
+                /// Log more for a while
+                /// Only server admins can. You can only raise a log level or shorten the time that counts as slow. It goes back after at most a day, on restart or when you give no arguments. With http=debug the log says what is asked and when, and not by whom. No level shows what people write.
+                /// $ moot server set-log push=debug --slow 200ms --for 30m
+                server.set_log(log): Edit, ServerAdmin, manage, another, SetLog => LogLevels, noted;
                 /// List what was done to the server
                 /// Only server admins can. The last year, newest first. Give a user to see only what they did.
                 /// $ moot server list-actions
@@ -867,7 +879,7 @@ pub static NOUNS: &[Noun] = &[
     noun("auth", Title::SigningIn, "See where you are signed in, and sign out there"),
     noun("passkey", Title::SigningIn, "Look after your passkeys"),
     noun("provider", Title::SigningIn, "Sign in with the login provider of your organisation"),
-    noun("server", Title::Server, "Ask a server about itself"),
+    noun("server", Title::Server, "Check the server and change how much it logs"),
     noun("client", Title::Programs, "Start a client"),
     noun("event", Title::Programs, "Read what happened, for programs"),
     noun("typing", Title::Programs, "Say that you are writing"),
@@ -883,13 +895,14 @@ mod tests {
     /// What a first line can start with. A new one says what somebody does.
     const VERBS: &[&str] = &[
         "Add", "Archive", "Bring", "Change", "Choose", "Connect", "Create", "Delete", "End", "Find", "Forget", "Get",
-        "Join", "Leave", "Let", "List", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take", "Tell",
-        "Upload",
+        "Join", "Leave", "Let", "List", "Log", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take",
+        "Tell", "Upload",
     ];
     /// What the word after the dot can start with.
     const SECOND: &[&str] = &[
         "add",
         "archive",
+        "check",
         "connect",
         "create",
         "deactivate",

@@ -71,7 +71,7 @@ impl Setting {
 }
 
 /// How a text becomes the value. The error says what to write, and never what stood there.
-trait Value: Sized + PartialEq {
+pub(crate) trait Value: Sized + PartialEq {
     fn read(text: &str) -> Result<Self, String>;
 }
 

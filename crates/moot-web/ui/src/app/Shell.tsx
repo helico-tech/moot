@@ -21,8 +21,7 @@ import { type End, isAdmin, SignOutContext, type Start, toLogin, useBoot, useSta
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
 import { type Ask, useChannelForm, useInvite, useNewMessage, useNewWorkspace } from "./later";
-import { NoWorkspace } from "./Entrance";
-import { NotFound } from "./NotFound";
+import { NotFound, NoWorkspace } from "./NotFound";
 import { Page } from "./Page";
 import { usePageFocus } from "./pageFocus";
 import { Pane } from "./Pane";

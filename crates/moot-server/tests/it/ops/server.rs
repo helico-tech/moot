@@ -31,6 +31,31 @@ mod info {
     }
 }
 
+mod check {
+    use crate::server::{TestServer, nothing};
+    use moot_api::May;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let host = s.outside("host", true).await.with_server_token(May::Manage).await;
+        let check = host.call("server.check", nothing()).await;
+        assert_eq!(check["version"], env!("CARGO_PKG_VERSION"));
+        assert!(check["report"].as_str().unwrap().contains("Server database:"));
+        assert_eq!(check["workspaces"][0]["id"], s.app.id);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let owner = s.owner();
+        for client in [s.member("ada").await, s.admin("ben").await, owner.with_server_token(May::Write).await] {
+            assert_eq!(client.fails("server.check", nothing()).await.status, 403);
+        }
+        assert_eq!(s.nobody().fails("server.check", nothing()).await.status, 401);
+    }
+}
+
 mod list_actions {
     use crate::server::{TestServer, nothing};
     use moot_api::May;
@@ -93,5 +118,105 @@ mod list_actions {
             assert_eq!(s.owner().fails("server.list_actions", input).await.status, 400);
         }
         assert_eq!(s.owner().fails("server.list_actions", json!({"user":"nobody"})).await.status, 404);
+    }
+}
+
+mod list_problems {
+    use axum::http::Method;
+    use moot_api::May;
+    use serde_json::json;
+
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = crate::numbers::server().await;
+        let member = s.member("ada").await;
+        let host = s.outside("host", true).await.with_server_token(May::Manage).await;
+        s.app
+            .store
+            .write(|tx, _| Ok(tx.execute_batch("ALTER TABLE messages RENAME COLUMN text TO lost")?))
+            .await
+            .unwrap();
+        let request = member.request(Method::POST, "/test/api/v1/message.list").json(&json!({"channel":"general"}));
+        let res = member.raw(request).await;
+        assert_eq!(res.status(), 500);
+        let number = res.headers()["x-request-id"].to_str().unwrap();
+        let page = host.call("server.list_problems", json!({"request":number})).await;
+        assert_eq!(page["count"], 1, "{page}");
+        let problem = &page["items"][0];
+        assert_eq!(problem["event"], "http.failed");
+        assert_eq!(problem["level"], "error");
+        assert!(problem["line"].as_str().unwrap().contains("no such column"));
+        assert!(problem["requests"].as_array().unwrap().contains(&json!(number)));
+        assert!(problem["first_at"].as_i64().unwrap() <= problem["last_at"].as_i64().unwrap());
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        for client in [s.member("ada").await, s.admin("ben").await, s.owner().with_server_token(May::Write).await] {
+            assert_eq!(client.fails("server.list_problems", nothing()).await.status, 403);
+        }
+        assert_eq!(s.nobody().fails("server.list_problems", nothing()).await.status, 401);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        for input in [json!({"limit":0}), json!({"cursor":"no"}), json!({"request":"wrong"})] {
+            assert_eq!(s.owner().fails("server.list_problems", input).await.status, 400);
+        }
+    }
+}
+
+mod set_log {
+    use moot_api::May;
+    use serde_json::json;
+
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let host = s.outside("host", true).await.with_server_token(May::Manage).await;
+        let on = host.call("server.set_log", json!({"log":"debug", "slow":"2s", "for":"24h"})).await;
+        assert_eq!(on["expires_at"], s.clock().now().0 + 86_400_000);
+        assert_eq!(on["by_id"], host.account);
+        assert_eq!(on["slow"], "1s");
+        assert_eq!(on["log"], "debug");
+        let off = host.call("server.set_log", nothing()).await;
+        assert!(off["by_id"].is_null() && off["expires_at"].is_null());
+        assert_eq!(host.call("server.list_actions", nothing()).await["count"], 2);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        for client in [s.member("ada").await, s.admin("ben").await, s.owner().with_server_token(May::Write).await] {
+            assert_eq!(client.fails("server.set_log", json!({"log":"debug"})).await.status, 403);
+        }
+        assert_eq!(s.nobody().fails("server.set_log", nothing()).await.status, 401);
+        assert_eq!(s.owner().call("server.list_actions", nothing()).await["count"], 0);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let host = s.owner();
+        for input in [
+            json!({"log":"not_a_part=debug"}),
+            json!({"log":"trace"}),
+            json!({"slow":"0ms"}),
+            json!({"slow":"1h"}),
+            json!({"for":"5m"}),
+            json!({"log":"debug", "for":"0m"}),
+            json!({"log":"debug", "for":"1s"}),
+            json!({"log":"debug", "for":"1441m"}),
+            json!({"log":"debug", "for":"9999999999999999999999h"}),
+        ] {
+            assert_eq!(host.fails("server.set_log", input).await.status, 400);
+        }
+        assert_eq!(host.call("server.list_actions", nothing()).await["count"], 0);
     }
 }

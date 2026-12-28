@@ -14,7 +14,7 @@ import { forgetShifts } from "./scan";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M5";
+export const MILESTONE: `M${number}` = "M5.3";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -156,6 +156,36 @@ const connected = (only = false) => async (page: Page, server: TestServer) => {
   await page.route("**/api/v1/account.show", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()) as object, connected: true } }); });
   if (only) await page.route("**/api/v1/passkey.list", (route) => route.fulfill({ json: { items: [], count: 0, truncated: false, next: null } }));
 };
+/** While the server needs attention, the way to it carries a warning too. */
+const serverWarning = (page: Page) => page.route("**/api/v1/account.show", async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json() as Output<"account.show">, server_wrong: true } });
+});
+
+/** Fixed disk space and times, not those of the machine that takes the picture. */
+const health = (state: "well" | "wrong" | "empty" | "log") => async (page: Page, server: TestServer) => {
+  const wrong = state === "wrong", empty = state === "empty", at = 1_773_324_000_000;
+  if (wrong) await serverWarning(page);
+  if (state === "log") await callerOf(server, MIA)("server.set_log", { log: "http=debug", slow: "200ms" });
+  await page.route("**/api/v1/server.check", async (route) => {
+    const response = await route.fetch(), check = await response.json() as Output<"server.check">;
+    await route.fulfill({ response, json: {
+      ...check, started_at: at - 3_600_000, connected: empty ? 0 : 7,
+      wrong: wrong ? [{ what: "disk_low", message: "The disk is nearly full. Make room before writes fail." }] : [],
+      disk: { free: wrong ? 320_000_000 : 58_000_000_000, server: 136_000, log: 0, copies: 480_000, before: 0, backups: 0 },
+      workspaces: empty ? [] : [{ id: 1, database: 26_000_000, wal: 340_000, files: 108_000_000, slowest_op: "message.search", slowest_ms: 226, longest_wait_ms: 18 }],
+      pushes: empty ? [] : [{ service: "Apple", browsers: 3, sent: 14, failed: 0, skipped: [{ reason: "looking", count: 8 }], last_sent_at: at }],
+      webhooks: empty ? [] : [{ id: 2, workspace_id: 1, sent: 11, failed: 0, waiting: 0 }],
+      settings: { file: "config.toml", settings: [{ name: "url", source: "file" }, { name: "log", source: "option" }] },
+    } satisfies Output<"server.check"> });
+  });
+  const items: Output<"server.list_problems">["items"] = empty ? [] : [{
+    event: "http.slow", level: "warn", count: 2, first_at: at - 90_000, last_at: at,
+    line: "Answered, but slowly. op=message.search workspace=1 ms=226", requests: ["7k2m9xqd", "8kng2t0x"],
+  }];
+  await page.route("**/api/v1/server.list_problems", (route) => route.fulfill({ json: { items, count: items.length, limit: 5, truncated: false, next_cursor: null } }));
+};
+
 /** An item of the menu behind the name of the workspace. */
 const workspaceMenu = async (page: Page) => {
   await page.getByRole("button", { name: /^Harbour Bikes/ }).click();
@@ -467,6 +497,7 @@ export const screens: Screen[] = [
     before: ownServer,
   },
   { id: "home/workspace-menu", path: "/", reach: workspaceMenu },
+  { id: "home/server-warning", path: "/", before: serverWarning, reach: workspaceMenu },
   { id: "home/workspace-menu-member", path: "/", as: PRIYA, reach: workspaceMenu },
   { id: "workspace-new/empty", path: "/", reach: newWorkspace },
   {
@@ -1157,6 +1188,10 @@ export const screens: Screen[] = [
     // As on a server that was set up more than a year ago.
     await page.route("**/api/v1/server.list_actions", (route) => route.fulfill({ json: { items: [], count: 0, limit: 20, truncated: false, next_cursor: null } }));
   } },
+  { id: "server/health", path: "/server/health", at: "server", before: health("well") },
+  { id: "server/health-wrong", path: "/server/health", at: "server", before: health("wrong") },
+  { id: "server/health-empty", path: "/server/health", at: "server", before: health("empty") },
+  { id: "server/health-log", path: "/server/health", at: "server", before: health("log"), reach: (page) => page.getByRole("button", { name: "Log more" }).scrollIntoViewIfNeeded() },
   { id: "server/people", path: "/server/people", at: "server" },
   { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Tom Becker") },
   {

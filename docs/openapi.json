@@ -2323,6 +2323,291 @@
         "description": "It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
+    "/api/v1/server.check": {
+      "post": {
+        "operationId": "server.check",
+        "summary": "Show how the server is",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerCheck"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server check",
+          "tool": "server_check"
+        },
+        "description": "Only server admins can. See what takes up disk space, what is slow and what is wrong now. The report has ids and no names, so you can paste it into a bug report. Needs a token that may manage."
+      }
+    },
+    "/api/v1/server.list_problems": {
+      "post": {
+        "operationId": "server.list_problems",
+        "summary": "List the last warnings and errors",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListProblems"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemList"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server list-problems",
+          "tool": "server_list_problems"
+        },
+        "description": "Only server admins can. See what went wrong since moot started, newest first, with a count for repeats. Give the number shown under an error to find what happened. Needs a token that may manage."
+      }
+    },
+    "/api/v1/server.set_log": {
+      "post": {
+        "operationId": "server.set_log",
+        "summary": "Log more for a while",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLog"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogLevels"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "another",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server set-log",
+          "tool": "server_set_log"
+        },
+        "description": "Only server admins can. You can only raise a log level or shorten the time that counts as slow. It goes back after at most a day, on restart or when you give no arguments. With http=debug the log says what is asked and when, and not by whom. No level shows what people write. Needs a token that may manage."
+      }
+    },
     "/api/v1/server.list_actions": {
       "post": {
         "operationId": "server.list_actions",
@@ -10030,6 +10315,55 @@
           }
         }
       }
+    },
+    "/healthz/full": {
+      "get": {
+        "summary": "See whether the server can write to disk",
+        "tags": [
+          "routes"
+        ],
+        "security": [],
+        "x-moot": {
+          "who": "anyone",
+          "right": null,
+          "limit": null
+        },
+        "description": "For monitoring, not for deciding when to restart. The server checks once a minute.",
+        "responses": {
+          "200": {
+            "description": "It can",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "`ok`"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "503": {
+            "description": "The disk is full or a database cannot be written",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "`not well`"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "webhooks": {
@@ -10497,6 +10831,64 @@
           }
         },
         "description": "The same, for what somebody says yes to in the browser."
+      },
+      "ListProblems": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "request-number",
+            "pattern": "^[0-9a-hjkmnp-tv-z]{8}$",
+            "description": "The number shown under an error, such as 7k2m9xqd"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
+            "default": 200
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to go on: the next_cursor of the answer before"
+          }
+        }
+      },
+      "SetLog": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "log": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A level (error, warn, info or debug) for all parts or for some, as in http=debug,push=debug"
+          },
+          "slow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How long a request has to take to count as slow, as in 200ms or 2s"
+          },
+          "for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How long to log more, in minutes or hours, as in 30m or 2h",
+            "default": "15m"
+          }
+        }
       },
       "ListActions": {
         "type": "object",
@@ -11639,6 +12031,8 @@
               "/server",
               "/server/workspaces",
               "/server/people",
+              "/server/actions",
+              "/server/health",
               "/server/*",
               "/invite",
               "/channels",
@@ -11657,7 +12051,8 @@
               "/settings/invites",
               "/settings/bots",
               "/settings/webhooks",
-              "/settings/workspace"
+              "/settings/workspace",
+              "/settings/actions"
             ]
           },
           "error": {
@@ -13064,6 +13459,13 @@
               "$ref": "#/components/schemas/LinkMade"
             },
             "description": "Sign-in links made for you by others in the last year, newest first."
+          },
+          "server_wrong": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether `server.check` has something in `wrong`. Only for a server admin."
           }
         },
         "required": [
@@ -13459,6 +13861,567 @@
           "last_used_at"
         ],
         "description": "One of your passkeys. moot has only its public half."
+      },
+      "ServerCheck": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "description": "The text of `moot server check`, ready to paste into a bug report."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of moot that is running."
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When this server started."
+          },
+          "connected": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many are connected now."
+          },
+          "disk": {
+            "$ref": "#/components/schemas/DiskCheck",
+            "description": "Free space and what takes up room beside the workspaces, in bytes."
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceCheck"
+            },
+            "description": "Space and time for each workspace, by id."
+          },
+          "pushes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushCheck"
+            },
+            "description": "Pushes since the server started, by service."
+          },
+          "webhooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookCheck"
+            },
+            "description": "Deliveries since the server started, by workspace and webhook."
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sign-ins since the server started. `null` without a login provider."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ServerSettings",
+            "description": "Where the settings came from, without their values."
+          },
+          "wrong": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wrong"
+            },
+            "description": "What is wrong now. Empty when all is well."
+          },
+          "log": {
+            "$ref": "#/components/schemas/LogLevels",
+            "description": "How much the server logs now."
+          }
+        },
+        "required": [
+          "report",
+          "version",
+          "started_at",
+          "connected",
+          "disk",
+          "workspaces",
+          "pushes",
+          "webhooks",
+          "provider",
+          "settings",
+          "wrong",
+          "log"
+        ],
+        "description": "How the server is, without names, addresses or secrets."
+      },
+      "DiskCheck": {
+        "type": "object",
+        "properties": {
+          "free": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes available on the data disk. `null` when not known."
+          },
+          "server": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of the server database."
+          },
+          "log": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of log files."
+          },
+          "copies": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of database copies made before upgrades."
+          },
+          "before": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes set aside in `before-0.4.0`."
+          },
+          "backups": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of backups kept in the data folder."
+          }
+        },
+        "required": [
+          "free",
+          "server",
+          "log",
+          "copies",
+          "before",
+          "backups"
+        ]
+      },
+      "WorkspaceCheck": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The workspace on this server."
+          },
+          "database": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of the workspace database."
+          },
+          "wal": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of its write-ahead log."
+          },
+          "files": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of uploaded files."
+          },
+          "slowest_op": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The slowest operation of the last hour, or `null` when there was none."
+          },
+          "slowest_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took, in milliseconds."
+          },
+          "longest_wait_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The longest wait for this database in the last hour, in milliseconds."
+          }
+        },
+        "required": [
+          "id",
+          "database",
+          "wal",
+          "files",
+          "slowest_op",
+          "slowest_ms",
+          "longest_wait_ms"
+        ]
+      },
+      "PushCheck": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The push service, or `none` when there is no subscription."
+          },
+          "sent": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many pushes the service accepted."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many tries failed."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushSkipped"
+            },
+            "description": "Why moot did not try, and how often."
+          },
+          "last_sent_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When the service last accepted a push, or `null` if none."
+          },
+          "browsers": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many browsers have pushes on."
+          }
+        },
+        "required": [
+          "service",
+          "sent",
+          "failed",
+          "skipped",
+          "last_sent_at",
+          "browsers"
+        ]
+      },
+      "PushSkipped": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the push was skipped, as in the log. Today: `looking`, `resting`, `no_subscription`, `deleted`, `signed_out`, `gone`, `too_many`. More can come. Show one that you do not know as it is.",
+            "x-values": [
+              "looking",
+              "resting",
+              "no_subscription",
+              "deleted",
+              "signed_out",
+              "gone",
+              "too_many"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How often it was skipped for this reason."
+          }
+        },
+        "required": [
+          "reason",
+          "count"
+        ]
+      },
+      "WebhookCheck": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The workspace on this server."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The webhook in that workspace."
+          },
+          "sent": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many deliveries arrived."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many tries failed."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many events still have to go out."
+          }
+        },
+        "required": [
+          "workspace_id",
+          "id",
+          "sent",
+          "failed",
+          "waiting"
+        ]
+      },
+      "ProviderCheck": {
+        "type": "object",
+        "properties": {
+          "begun": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many sign-ins began."
+          },
+          "returned": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How often the browser came back from the login provider."
+          },
+          "done": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many sign-ins worked."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many failed."
+          },
+          "last_done_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When a sign-in last worked, or `null` if none."
+          }
+        },
+        "required": [
+          "begun",
+          "returned",
+          "done",
+          "failed",
+          "last_done_at"
+        ]
+      },
+      "ServerSettings": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which settings file was read, or `null` if none."
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingSource"
+            },
+            "description": "Only settings that did not come from the defaults."
+          }
+        },
+        "required": [
+          "file",
+          "settings"
+        ]
+      },
+      "SettingSource": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The key in `config.toml`."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where it came from, without the value."
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ]
+      },
+      "Wrong": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "description": "What is wrong now. Today: `disk_low`, `disk_full`, `not_writable`, `no_https`, `push_fails`, `webhook_fails`, `webhook_busy`, `provider_fails`, `log_not_written`, `last_stop_unclean`. More can come. Show one that you do not know as it is.",
+            "x-values": [
+              "disk_low",
+              "disk_full",
+              "not_writable",
+              "no_https",
+              "push_fails",
+              "webhook_fails",
+              "webhook_busy",
+              "provider_fails",
+              "log_not_written",
+              "last_stop_unclean"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What to do about it."
+          }
+        },
+        "required": [
+          "what",
+          "message"
+        ]
+      },
+      "LogLevels": {
+        "type": "object",
+        "properties": {
+          "log": {
+            "type": "string",
+            "description": "The levels in effect, as in the `log` setting."
+          },
+          "slow": {
+            "type": "string",
+            "description": "How long a request has to take to count as slow, as in `log_slow`."
+          },
+          "by_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account that asked to log more. `null` without a temporary change."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When the log goes back to its settings. `null` without a temporary change."
+          }
+        },
+        "required": [
+          "log",
+          "slow",
+          "by_id",
+          "expires_at"
+        ]
+      },
+      "ProblemList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "description": "In the order of their ids, unless the operation says another one."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "The name of the event in the log."
+          },
+          "level": {
+            "type": "string",
+            "description": "How serious it is. Today: `warn`, `error`. More can come. Show one that you do not know as it is.",
+            "x-values": [
+              "warn",
+              "error"
+            ]
+          },
+          "first_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When it first happened."
+          },
+          "last_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When it last happened."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How often it happened."
+          },
+          "line": {
+            "type": "string",
+            "description": "The last line for this problem."
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "request-number",
+              "pattern": "^[0-9a-hjkmnp-tv-z]{8}$"
+            },
+            "description": "The last 20 request numbers for this problem, newest last."
+          }
+        },
+        "required": [
+          "event",
+          "level",
+          "first_at",
+          "last_at",
+          "count",
+          "line",
+          "requests"
+        ]
       },
       "ActionList": {
         "type": "object",

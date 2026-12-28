@@ -15,17 +15,18 @@ use std::time::{Duration, Instant};
 
 use clap::{ArgMatches, Command};
 use moot_api::ErrorCode;
-use moot_server::log::{is_line, tell};
+use moot_server::log::{disk, is_line, tell};
 use moot_server::settings::{ALL, Setting};
-use moot_server::{VERSION, auth};
+use moot_server::{VERSION, auth, state};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
+use crate::config::{self, For};
 use crate::help;
 use crate::links;
 use crate::project::{Held, Project, Where, cannot_use, first_line, is_taken};
 use crate::serve::{LISTENING, home};
-use crate::show::plain;
+use crate::show::{plain, report};
 
 /// How long `stop` waits.
 const PATIENCE: Duration = Duration::from_secs(15);
@@ -46,9 +47,11 @@ pub fn commands() -> [Command; 5] {
         ),
         help::page(Command::new("stop").about("Stop the moot of this project"), "", &["moot stop"], false),
         help::page(
-            Command::new("status").about("Show whether the moot of this project runs, and where"),
-            "",
-            &["moot status"],
+            Command::new("status")
+                .about("Show how the server was at its last check")
+                .args(config::options(|setting| setting.name == "data")),
+            "It reads server.state, even when moot has stopped. In a project it also says whether moot runs and where.",
+            &["moot status", "moot status --data /data", "moot status --config /etc/moot/config.toml"],
             false,
         ),
         logs::command(),
@@ -61,7 +64,7 @@ pub fn run(name: &str, args: &ArgMatches) -> Option<ExitCode> {
         "init" => |_| init(),
         "start" => |_| start(),
         "stop" => |_| stop(),
-        "status" => |_| status(),
+        "status" => status,
         "logs" => logs::run,
         _ => return None,
     };
@@ -230,9 +233,51 @@ fn stop() -> Result<(), Failure> {
     Ok(())
 }
 
-fn status() -> Result<(), Failure> {
-    let project = here(" If Homebrew runs your moot: brew services info moot")?;
-    let data = || say(&format!("Its data is in {}", project.data().display()));
+fn status(args: &ArgMatches) -> Result<(), Failure> {
+    let found = config::look(args, For::Status)?;
+    let place = &found.place;
+    // Keep the address, setup note and exit status of a project, even with no report or an older server.
+    let live = place.project.as_ref().map_or(Ok(()), project_status);
+    let saved = state::read(&place.data);
+    match disk::check(&place.data) {
+        Some((0, _)) => say("The disk is full. Make room on the data disk."),
+        Some((bytes, low)) if saved.is_ok() => {
+            let warning = if low { " The disk is nearly full." } else { "" };
+            say(&format!("Disk now: {bytes} bytes free.{warning}"));
+        }
+        None if saved.is_ok() => tell("Cannot check the disk now."),
+        _ => {}
+    }
+    match saved {
+        Ok((at, text)) => {
+            let seconds = at.elapsed().unwrap_or_default().as_secs();
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            say(&format!("Last report ({seconds} {unit} ago):"));
+            let _ = io::stdout().write_all(report(&text).as_bytes());
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if place.project.is_none() {
+                let why = if found.config.data.is_none() && found.file.is_none() {
+                    "There is no .moot here or in a folder above. If Homebrew runs your moot: brew services info moot"
+                } else {
+                    "There is no server.state in that data folder yet."
+                };
+                return Err(Failure::here(ErrorCode::NotFound, why));
+            }
+        }
+        Err(e) => {
+            let why = format!("Cannot read server.state: {e}");
+            if place.project.is_none() {
+                return Err(Failure::here(ErrorCode::Internal, why));
+            }
+            tell(why);
+        }
+    }
+    live
+}
+
+fn project_status(project: &Project) -> Result<(), Failure> {
+    let data = || say(&format!("Its data is in {}", plain(&project.data().to_string_lossy())));
     // Somebody typed another address than one of this machine. A command does not ask there, but this one knows where it runs.
     if let Some(Held { addr: Some(addr), .. }) = project.server()?
         && !addr.ip().is_loopback()

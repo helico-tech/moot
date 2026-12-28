@@ -29,6 +29,10 @@ pub struct Change {
 }
 
 impl Actor {
+    pub(crate) fn on_server(self) -> Change {
+        Change { actor: Some(self), op: self.op, on: "server", id: None, owner: None, channel: None, role: None }
+    }
+
     pub(crate) fn on(self, on: &'static str, id: i64) -> Change {
         Change { actor: Some(self), op: self.op, on, id: Some(id), owner: None, channel: None, role: None }
     }

@@ -224,7 +224,7 @@ It is about a file on this machine, so it stays a command and no operation, as c
 ## 3. How the server is
 
 The log covers requests and background work, with one line for the whole server each active hour. moot already keeps what `server.list_problems` will show.
-The operations below, `server.state` and `/healthz/full` come with M5.3-06, except for who did what (M5.3-08). Metrics come with M5.3-07.
+The admin page, `moot server check` and the offline `moot status` report use the same numbers.
 
 ### Five operations
 
@@ -244,7 +244,7 @@ server.list_problems(): Query, ServerAdmin, manage, same, ListProblems => List<P
 /// Log more for a while
 /// It goes back to the setting by itself, and it can only add. No level shows what people write.
 /// $ moot server set-log push=debug --slow 200ms --for 30m
-server.set_log(log): Edit, ServerAdmin, manage, same, SetLog => LogLevels;
+server.set_log(log): Edit, ServerAdmin, manage, another, SetLog => LogLevels, noted;
 
 /// List what was done to the server
 /// $ moot server list-actions
@@ -255,7 +255,7 @@ server.list_actions(): Query, ServerAdmin, manage, same, ListActions => Page<Act
 workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action>;
 ```
 
-**`server.set_log`** gives each part the louder one of the setting and the wish. So nobody, also not a stolen token, can make the log silent with it. `slow` works in the same way: the smaller one counts. `for` is 15 minutes if not said, at most a day. In memory, so a restart ends it.
+**`server.set_log`** gives each part the louder one of the setting and the wish. So nobody, also not a stolen token, can make the log silent with it. `slow` works in the same way: the smaller one counts. `for` is 15 minutes if not said, at most a day. A second call starts the time again. A restart or `moot server set-log` without arguments ends it. With `http=debug` there is one line per request, including the operation and how long it took, but not who asked.
 **It always works.** It leaves a line and an action, but on a full disk the action cannot be written, and just then one needs it. So here, and only here, the action is written when it can be, and the line says that it is missing.
 
 **`server.list_problems`** has its own memory and does not depend on the level. One entry for the same event with the same key: first time, last time, count, the last line, and the last 20 numbers of requests. At most 50 entries for each event. So a full disk with a thousand failed writes is one entry, and it cannot push out the line that says why.
@@ -272,7 +272,7 @@ workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action
 | `settings` | the file that counts, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste this into a bug report |
 | `wrong` | fixed words with a sentence each on what to do |
 
-`wrong` has: `disk_low`, `disk_full`, `no_https`, `push_fails`, `webhook_fails`, `webhook_busy`, `provider_fails`, `log_not_written`, `last_stop_unclean`.
+`wrong` has: `disk_low`, `disk_full`, `not_writable` (a write failed for another reason), `no_https`, `push_fails`, `webhook_fails`, `webhook_busy`, `provider_fails`, `log_not_written`, `last_stop_unclean`.
 
 **Without an account, or when signing in needs a disk that is full:** `moot status --data /data`. Each minute moot writes the text of `server.check` and the last 20 problems into `server.state` in the data folder, 0600. That file is made at the start with 16 KB and always overwritten in place, never made anew.
 On a full APFS disk that went well 200 times of 200, where a new file got no room. The command also looks at the disk itself and says how old the answer is. So whoever comes in with `docker exec` or `kubectl exec` has it, also after a crash and also when they are nobody in moot, as with `moot sign-in-link`.
@@ -379,7 +379,7 @@ A failed request is not reported: the server knows it already. A lost connection
 
 ## 5. Who did what
 
-Server admins read `/server/actions`. Workspace admins read Settings → “Who did what”. Both lists are kept for one year. Filter by handle or id, or ask `moot server list-actions` or `moot workspace list-actions --user tom`. A token needs `manage` to read either list. `server.set_log` joins the server list in M5.3-06.
+Server admins read `/server/actions`. Workspace admins read Settings → “Who did what”. Both lists are kept for one year. Filter by handle or id, or ask `moot server list-actions` or `moot workspace list-actions --user tom`. A token needs `manage` to read either list. Changing the log level is a server action too.
 
 **Yes, and not in the log.** The log goes when its files turn, and the admins of a workspace cannot read it. A server admin has no rights inside a workspace, so what happened there belongs to those who run it.
 
@@ -478,7 +478,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 | `server.disk_full` | error | The disk is full. Nothing new can be written. | **`what`**, `free` | Make room now. If `free` still shows spare bytes, check quotas and database size limits |  |
 | `server.hour` | info | The last hour, in numbers. | `requests`, `failed`, `slowest_ms`, `slowest_op`, `longest_wait_ms`, `pushes`, `pushes_failed`, `webhooks`, `webhooks_failed`, `webhooks_waiting`, `refused`, `open`, `free`, `memory` | Look here for when a problem began. `open`: event streams. `free`: disk bytes available. `memory`: resident bytes, Linux only |  |
 | `server.few_files` | warn | moot may open few files at once, so few people fit in. | `most` | The limit stayed below 1,024. Raise the service's open file limit and restart moot |  |
-| `server.log_changed` | info | The level of the log was changed for a while. | `account`, `minutes` | Nothing. It goes back by itself | M5.3-06 |
+| `server.log_changed` | info | The level of the log was changed for a while. | `account`, `minutes`, `action` | It goes back by itself. `action=missing` means the disk was too full to record the change |  |
 | `server.library` | warn | A library of moot says that something is wrong. | **`library`**, **`line`** | Report it, with `library`, `line` and the version of moot |  |
 | `server.log_away` | warn | The log could not be written for a while. What was kept of it follows. | `since` | Make room, or give moot the folder of its log | M5.3-03 |
 | `server.panic` | error | A part of moot broke. This is a bug. | **`at`**, `said` | Report it, with `at` and the version of moot. moot goes on |  |

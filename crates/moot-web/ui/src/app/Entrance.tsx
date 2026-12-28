@@ -10,13 +10,13 @@ import { SignedInAs, SignOut } from "@/features/auth/SignOut";
 import { goTo } from "@/lib/address";
 import { date } from "@/lib/format";
 import { inUse } from "@/lib/kept";
-import { hasNews, lastOf, type Mine, type MyWorkspace, openOf, useAccount } from "./account";
+import { hasNews, lastOf, type Mine, type MyWorkspace, openOf, SERVER_WARNING, useAccount } from "./account";
 import { useBackCloses } from "./back";
 import type { Way } from "./boot";
 import { useNewWorkspace } from "./later";
 
 /** What the way from `NoWorkspace` says to `/`. */
-type FromNowhere = { nowhere?: true };
+export type FromNowhere = { nowhere?: true };
 
 /**
  * Where `/` leads. Nowhere when there is something to choose, or when the last one was deleted: the list says what happened to it. `nowhere`: somebody
@@ -30,7 +30,7 @@ function wayOn(mine: Mine, nowhere = false) {
 const goneText = ({ name, deleted_by_handle, gone_at }: MyWorkspace) => `${name} was deleted by @${deleted_by_handle}. A server admin can restore it until ${date(gone_at!)}.`;
 
 /** `/`: on to the workspace that this browser had last, or to the only one. Else the list of yours, or that there is none. */
-export function Entrance() {
+export default function Entrance() {
   const { data, error, isFetching, refetch } = useAccount(), { ask: newWorkspace, dialog, waits } = useNewWorkspace({});
   const all = data?.workspaces ?? [], isOpen = ({ deleted_at }: MyWorkspace) => deleted_at === null;
   // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
@@ -48,7 +48,7 @@ export function Entrance() {
     <div className="flex flex-col gap-2">
       <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" loading={waits} onClick={newWorkspace}>New workspace</Button>
       {/* Where a deleted one can be restored. The other way there is in the menu of a workspace, and there may be none. */}
-      <Button variant="ghost" size="lg" icon="settings" className="w-full" onClick={() => void navigate("/server")}>Server settings</Button>
+      <Button variant="ghost" size="lg" icon={data.server_wrong ? "warning" : "settings"} aria-description={data.server_wrong ? SERVER_WARNING : undefined} className="w-full" onClick={() => void navigate("/server")}>Server settings</Button>
     </div>
   );
   // In the order of the names, those that can be opened first.
@@ -73,11 +73,4 @@ export function Entrance() {
 /** In place of a page of the server, when that did not say who is signed in. */
 export const CantAsk = ({ why, again, loading }: { why: unknown; again: () => void; loading: boolean }) => (
   <Card title="Can’t load your messages" text={whyNone(why, NO_ANSWER)}><Button size="lg" className="w-full" loading={loading} onClick={again}>Try again</Button></Card>
-);
-
-/** In place of a workspace that is not there for you. The server does not say why. */
-export const NoWorkspace = () => (
-  <Card title="There’s no workspace here for you" text="The address may be wrong, you were taken out of it, or it was deleted.">
-    <Button variant="primary" size="lg" className="w-full" onClick={() => goTo("/", { nowhere: true } satisfies FromNowhere)}>Go to your workspaces</Button>
-  </Card>
 );

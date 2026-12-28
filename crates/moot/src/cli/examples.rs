@@ -83,8 +83,9 @@ impl Demo {
         demo.cookie = cookie.split(';').next().unwrap().to_string();
         let manage = json!({"name": "examples", "may": "manage"});
         let token = async |path| demo.answer(path, manage.clone()).await["secret"].as_str().map(str::to_string);
-        let (shop, accounts) =
-            (token("/harbour-bikes/api/v1/token.create").await, token("/api/v1/account.create_token").await);
+        // Leave the workspaces quiet for server.check: even making a token would put a real time in its report.
+        let shop = if noun == "server" { None } else { token("/harbour-bikes/api/v1/token.create").await };
+        let accounts = token("/api/v1/account.create_token").await;
         (demo.shop.token, demo.accounts.token) = (shop, accounts);
         // Only there somebody looks at the list of them.
         if noun == "invite" {
@@ -349,6 +350,10 @@ async fn all_of_them() -> (String, Vec<String>) {
         }
         if noun == "message" {
             wrong.extend(hint(&demo).await.filter(|_| wrong.iter().any(|one| one.starts_with("message."))));
+        }
+        if noun == "server" {
+            // The log belongs to this process. Leave it as it was for the next run of the examples.
+            demo.answer("/api/v1/server.set_log", json!({})).await;
         }
     }
     let mut events = BTreeSet::new();

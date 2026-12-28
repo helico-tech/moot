@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgMatches, Command};
 use moot_api::ErrorCode;
 use moot_server::log::{Own, tell};
-use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Sources, quoted, variable};
+use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Source, Sources, quoted, variable};
 
 use crate::cli::Failure;
 use crate::help;
@@ -43,6 +43,8 @@ pub enum For {
     Link,
     /// Where the log is, without opening any secret.
     Logs,
+    /// Which data folder to read, without opening any secret.
+    Status,
 }
 
 /// The settings that `setup-link` and `sign-in-link` need.
@@ -51,7 +53,7 @@ const OF_A_LINK: [&str; 3] = ["addr", "data", "url"];
 pub fn command() -> Command {
     let command = Command::new("config").about("Show the settings that count, and where each came from");
     let details = "It is about a server that you start from here. It prints a file that says the same, and says what is wrong in yours. \
-                   It starts nothing and writes nothing.";
+                   It starts nothing and writes nothing. For the one that runs: moot server check.";
     let command = command.args(options(|setting| setting.name == "data"));
     help::page(command, details, &["moot config", "moot config --config ~/.config/moot/config.toml"], false)
 }
@@ -82,8 +84,8 @@ pub fn options_of_a_link() -> Vec<Arg> {
 
 /// The one file that is read.
 enum Which {
-    /// Its name as somebody wrote it.
-    File(String),
+    /// Its name as somebody wrote it, and how moot found it.
+    File(String, &'static str),
     Project(Project),
     None,
 }
@@ -94,7 +96,27 @@ pub struct Found {
     pub place: Where,
     /// The file, for people.
     pub file: Option<String>,
+    /// For server.check: how moot found it, never a path that somebody typed.
+    pub config_file: Option<String>,
     shown: Shown,
+}
+
+impl Found {
+    pub fn sources(&self) -> Vec<(String, String)> {
+        let source = |setting: &Setting| {
+            let from = match &self.shown.get(setting.name)?.1 {
+                Source::Default if self.place.project.is_some() && matches!(setting.name, "data" | "log_file") => {
+                    "always in a project".into()
+                }
+                Source::Default => return None,
+                Source::Option => format!("--{}", setting.option()),
+                Source::Variable(name) => name.clone(),
+                Source::Line(n) => format!("line {n}"),
+            };
+            Some((setting.key(), from))
+        };
+        ALL.iter().filter_map(source).collect()
+    }
 }
 
 fn wrong(text: impl Into<String>) -> Failure {
@@ -131,19 +153,22 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
     if what == For::Serve && !matches!(which, Which::Project(_)) {
         nearly_settings(notes);
     }
-    let (file, lines, project) = match which {
-        Which::File(file) => {
+    let (file, config_file, lines, project) = match which {
+        Which::File(file, by) => {
             let lines = read(Path::new(&file), &file, false)?;
             if matches!(what, For::Show | For::Serve) {
                 who_can_write(&file, notes);
             }
-            (Some(file), lines, None)
+            (Some(file), Some(by.into()), lines, None)
         }
+        // What runs here, not what starts next: a broken config.toml must not hide the last report.
+        Which::Project(project) if what == For::Status => (None, None, Lines::new(), Some(project)),
         Which::Project(project) => {
             let (file, lines) = project.settings()?;
-            (Some(file.display().to_string()), lines, Some(project))
+            let by = if file == project.config() { ".moot/config.toml" } else { ".moot/settings" };
+            (Some(file.display().to_string()), Some(by.into()), lines, Some(project))
         }
-        Which::None => (None, Lines::new(), None),
+        Which::None => (None, None, Lines::new(), None),
     };
     if let Some(project) = project.as_ref().filter(|_| matches!(what, For::Show | For::Serve)) {
         passed_over(project, what, notes);
@@ -156,6 +181,7 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
             For::Serve | For::Show => true,
             For::Link => OF_A_LINK.contains(&setting.name),
             For::Logs => setting.name == "log_file",
+            For::Status => setting.name == "data",
         },
         whole: &whole,
         open: &|file, in_file| secret(file, in_file, what, &mut seen.borrow_mut()),
@@ -188,7 +214,7 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
         url: config.url.as_ref().map(|url| url.0.clone()),
         project,
     };
-    Ok(Found { config, place, file, shown })
+    Ok(Found { config, place, file, config_file, shown })
 }
 
 fn home() -> Result<PathBuf, Failure> {
@@ -208,6 +234,9 @@ fn which(config: Option<String>, data: bool, what: For, notes: &mut Notes) -> Re
     }
     let set = |name| variable(&env, name).map_err(wrong);
     if let Some(project) = Project::find()? {
+        if what == For::Status {
+            return Ok(Which::Project(project));
+        }
         // moot does not guess which one somebody means.
         let other = match (set("MOOT_CONFIG")?, set("MOOT_DATA")?) {
             (Some(file), _) => Some(("MOOT_CONFIG", "--config", file)),
@@ -248,7 +277,10 @@ fn which(config: Option<String>, data: bool, what: For, notes: &mut Notes) -> Re
     if matches!(what, For::Show | For::Serve) {
         in_the_other_place(found.as_deref(), notes);
     }
-    Ok(found.map_or(Which::None, |file| Which::File(file.display().to_string())))
+    Ok(found.map_or(Which::None, |file| {
+        let by = if file == of_the_machine() { OF_THE_MACHINE } else { "~/.config/moot/config.toml" };
+        Which::File(file.display().to_string(), by)
+    }))
 }
 
 /// moot keeps its logins below `XDG_CONFIG_HOME`, so somebody may write the settings there too. A service does not have that
@@ -272,14 +304,14 @@ fn who_can_write(file: &str, notes: &mut Notes) {
 }
 
 /// That of a project would bring its port, and leave its data.
-fn named(file: String, by: &str) -> Result<Which, Failure> {
+fn named(file: String, by: &'static str) -> Result<Which, Failure> {
     let whole = path::absolute(&file).unwrap_or_else(|_| file.clone().into());
     // Also by a link, or by a way with `..` in it.
     let real = whole.canonicalize().unwrap_or_else(|_| whole.clone());
     if [whole, real].iter().any(|file| file.parent().is_some_and(Project::is_one)) {
         return Err(wrong(format!("{file} is the file of a project. Go to that folder, and leave {by} out.")));
     }
-    Ok(Which::File(file))
+    Ok(Which::File(file, by))
 }
 
 /// The data folder of a project is not there before the first start, and the folder around it is.
@@ -459,7 +491,9 @@ pub fn run(args: &ArgMatches) -> ExitCode {
         Some(file) => format!("# {}\n", plain(file)),
         None => "# No file\n".into(),
     };
-    page.push_str("# For a moot that is started from this terminal. One that runs can have others.\n");
+    page.push_str(
+        "# For a moot that is started from this terminal. One that runs can have others: moot server check\n",
+    );
     page.push_str(&settings::print(&found.shown, &place.data, place.project.is_some()));
     for name in strangers() {
         let meant = settings::like_variable(&name).map_or_else(String::new, |one| format!(" Did you mean {one}?"));

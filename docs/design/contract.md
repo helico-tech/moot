@@ -21,7 +21,7 @@ One server, one host name, several workspaces. The first part of a path says whi
 
 | Of a workspace | Of the server |
 |---|---|
-| `/<workspace>/api/v1/<noun>.<verb>`, `/<workspace>/api/v1/events` | `/api/v1/<noun>.<verb>`, `/api/v1/openapi.json`, `/mcp`, `/healthz`, `/oidc/start`, `/oidc/callback` |
+| `/<workspace>/api/v1/<noun>.<verb>`, `/<workspace>/api/v1/events` | `/api/v1/<noun>.<verb>`, `/api/v1/openapi.json`, `/mcp`, `/healthz`, `/healthz/full`, `/oidc/start`, `/oidc/callback` |
 | `/<workspace>/files/{id}/{name}`, and `POST /<workspace>/api/v1/files` | |
 | `/<workspace>/hooks/{token}`, `/<workspace>/mcp` | |
 | the app: `/<workspace>/`, `/<workspace>/c/7`, `/<workspace>/invite#…`, … | the app: `/`, `/setup`, `/login`, `/link`, `/server`; its files, such as `/assets/…`, `/sw.js` |
@@ -59,9 +59,8 @@ In the rest of this page a path that belongs to a workspace is written without t
   workspace: else a program would get the page of the web app there, with 200, and save it as the file.
 - Answers carry `Cache-Control: no-store`. Every answer of the server, also a file and a page, carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
-- In an output every field is always there, `null` when it has no value. One exception: `Channel.me`
-  is left out when it does not apply (section 3). In an input, `null` means the same as leaving the
-  field out.
+- In an output every field is always there, `null` when it has no value. Exceptions: `Channel.me`, `Channel.message_count` and
+  `AccountShown.server_wrong` are left out when they do not apply. In an input, `null` means the same as leaving the field out.
 - An operation that finds nothing to change succeeds, returns the current object and writes no event.
   So joining twice, reacting twice or renaming to the same name is safe. A message has its [nonce](#a-second-try) for that.
 
@@ -151,7 +150,7 @@ in it. Beside what OpenAPI has a field for:
 | `x-moot` at an operation | `who`, `right`, `asks` (`sure`, `passkey`, `browser` or `null`), `again`, `limit` with `per`, `size`, `every_ms` and perhaps `on_top`, `errors`, `command`, `tool` |
 | `responses` of an operation | one for each code of `errors`, under its HTTP status. Two codes with one status share it: `needs_person_or_forbidden`. `default` stands for a code of a later version |
 | `x-step-of` at a step | the operation or the page that it belongs to. Its `x-moot` has only `who` and `limit` |
-| the paths without an `operationId` | the ways that are no operation, from `ROUTES` in `moot-api`: files, the stream, incoming webhooks, MCP, the document, `/healthz`. The two of the login provider are left out: only a browser is sent there |
+| the paths without an `operationId` | the ways that are no operation, from `ROUTES` in `moot-api`: files, the stream, incoming webhooks, MCP, the document, `/healthz`, `/healthz/full`. The two of the login provider are left out: only a browser is sent there |
 | `x-close-codes` at the stream | `code`, `reason`, and what the client does `then` |
 | `webhooks` | what an outgoing webhook sends |
 | `x-errors` | each error code: `status`, `exit` of the command line, `is_for_now`, `meaning` |
@@ -690,6 +689,11 @@ For people an answer is a table, or one field per line; ids of people and channe
 `client.boot`), a time as `2026-03-12 14:30Z`. A message has its files below its text, each with the number that `moot download` takes:
 `[file 12: plan.pdf]`, and above them `(edited)` and the reactions, `[👍 2, 🎉 1]`. A list that goes on says on stderr which flag gives the rest.
 
+`moot server check` prints the `report` of [server.check](#server-setup). With `--json` it prints the whole answer.
+On the server's own machine, `moot status` reads `server.state` in the data folder without an account, even after the server stopped.
+It shows the last report and the last 20 problems, says how old they are and checks the disk itself. Give `--data <folder>` or
+`--config <file>`, or neither in a project or where `config.toml` names the folder. See [How the server is](log.md#3-how-the-server-is).
+
 ### Reading the server log
 
 `moot logs` reads the [log](log.md#2-the-settings) on this machine. In a project it reads `.moot/moot.log`. Elsewhere it reads
@@ -725,16 +729,16 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 | `moot init` | makes `.moot` in the working folder and prints the folder and the address. It starts nothing. In a `.moot` that is there already it makes only what is missing, changes nothing, and prints the same | 0 |
 | `moot start` | starts the server in the background, waits until it listens, prints `moot runs at http://localhost:20417`, and `Set up moot: <link>` while nobody has. When it runs already: `moot already runs at …`, and on stderr when that is another version, as `status` does | 0; 1 when it did not start, with what it said |
 | `moot stop` | stops it and waits for that. When none runs it says so | 0; 6 when it still runs after 15 seconds |
-| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask: it prints the two lines without the version | 0; 6 when it does not run, is starting or stopping, or does not answer |
+| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask. It also reads `server.state` when present, as [above](#on-the-command-line) | 0; 6 when it does not run, is starting or stopping, or does not answer |
 | `moot logs` | [reads the server log](#reading-the-server-log), here `moot.log` and the older files | 0; 4 when there is none yet |
 
 When `init` makes the folder it says on stderr: "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and
 network shares, and put .moot in .dockerignore." Two computers with one database damage it, and an image that somebody pushes would
 have every message in it.
 
-Without a `.moot` the commands `start`, `stop` and `status` say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
-`start`, `stop` and `status` add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot"
-(`start`, `info`). They are for the `.moot` only and take no `--data`, `--addr`, `--url` or `--server`: with one they do nothing and exit
+Without a `.moot` the commands `start` and `stop` say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
+They add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot" for `stop`.
+They are for the `.moot` only and take no `--data`, `--addr`, `--url` or `--server`: with one they do nothing and exit
 2. Else `moot stop --server …` would stop another one than was said.
 
 They are not operations, and never become any: they are about a process on this machine. Before `start` there is no server to ask,
@@ -833,7 +837,7 @@ With an older one it is refused, and `start` says why. A server that runs goes o
   |---|---|
   | have no bit of 0077. What git checks out normally has 0755, but so has one's own after an unpacked copy | "Others can look into <folder>/.moot, so moot does not use it. If you made it: chmod -R go= '<folder>/.moot'. If it came with somebody else's files, do not use it: say which server you mean with --server or --data." |
   | be a real folder | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is not a folder, so moot does not use it." |
-  | belong to who runs moot: a file that moot makes in it for a moment gets the same owner (`MetadataExt::uid`) | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
+  | belong to who runs moot: `MetadataExt::uid` matches the effective user id, even when the disk is full | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
   | have only real files and folders in it, at any depth. A link could lead to somebody's own files, which the clean-up would remove, or to the data of another moot; a named pipe would hold whoever opens it | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is no file and no folder, so moot does not use this .moot." |
 
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
@@ -1465,6 +1469,26 @@ struct ServerInfo {
 }
 struct DemoPerson { id: Id, handle: String, name: String, role: Role }  // id: of their User in the oldest of their workspaces
 
+struct ServerCheck {
+  report: String, version: String, started_at: Time, connected: u64,
+  disk: DiskCheck, workspaces: Vec<WorkspaceCheck>, pushes: Vec<PushCheck>, webhooks: Vec<WebhookCheck>,
+  provider: ProviderCheck?, settings: ServerSettings, wrong: Vec<Wrong>, log: LogLevels,
+}
+struct DiskCheck { free: u64?, server: u64, log: u64, copies: u64, before: u64, backups: u64 } // bytes
+struct WorkspaceCheck {
+  id: Id, database: u64, wal: u64, files: u64,  // bytes
+  slowest_op: String?, slowest_ms: u64, longest_wait_ms: u64,  // last hour
+}
+struct PushCheck { service: String, sent: u64, failed: u64, skipped: Vec<PushSkipped>, last_sent_at: Time?, browsers: u64 }
+struct PushSkipped { reason: String, count: u64 }
+struct WebhookCheck { workspace_id: Id, id: Id, sent: u64, failed: u64, waiting: u64 }
+struct ProviderCheck { begun: u64, returned: u64, done: u64, failed: u64, last_done_at: Time? }
+struct ServerSettings { file: String?, settings: Vec<SettingSource> }
+struct SettingSource { name: String, source: String }
+struct Wrong { what: String, message: String }
+struct LogLevels { log: String, slow: String, by_id: Id?, expires_at: Time? }
+struct Problem { event: String, level: String, first_at: Time, last_at: Time, count: u64, line: String, requests: Vec<String> }
+
 struct Account { id: Id, handle: String, name: String, server_admin: bool, created_at: Time }
 
 struct MyWorkspace {
@@ -1691,6 +1715,24 @@ Everything up to `workspace.create` is **of the server**: at `/api/v1/`, about a
 
 **`server.info`** — In: nothing. Out: `ServerInfo`. Who: anyone. It does not say which workspaces there are.
 
+**`server.check`** — In: nothing. Out: `ServerCheck`. Who: server admin. `wrong` has a word and advice for each thing wrong now.
+The report has ids, not names, addresses or secrets. `settings` gives the file and where each non-default setting came from, not its value.
+`disk.before` counts bytes in `before-0.4.0`. In `workspaces`, `wal` counts bytes in the database's write-ahead log.
+See [How the server is](log.md#3-how-the-server-is) for the counts and the words.
+
+**`server.list_problems`** — In: `{request?: string, limit?, cursor?}`. Out: `List<Problem>`, newest first. Who: server admin.
+Warnings and errors since the start, even at a quieter log level. Repeats count as one entry. `request` looks for the number shown under
+an error among the last 20 of each entry.
+
+**`server.set_log`** — In: `{<log>?: string, slow?: string, for?: string = "15m"}`. Out: `LogLevels`. Who: server admin.
+Give `log`, `slow` or both, as in the [settings](log.md#2-the-settings). For each part the louder level counts, and for `slow` the shorter time.
+`for` takes minutes or hours, up to a day. The change ends then, on restart or with an empty call. Repeating a call starts its time again and records another action.
+`by_id` is the account that asked; it and `expires_at` are null when no change is in effect. It works even when the disk is full and the
+server cannot record the action. Events: none.
+
+**Health checks** — Anyone can ask. `GET /healthz` answers `200 ok`. `GET /healthz/full` answers `200 ok` or `503 not well` when
+the disk is full or a database cannot be written. It uses the last check, made once a minute. Do not use it to decide when to restart.
+
 **`client.report`** · Step of `/` — In: `kind`, `page` (route pattern), `error` (name), `version` (`this` or `older`), optional
 `build` (entry script), `location` (file:line:column) and, for an unreadable answer, its `request` number. Out: `{}`. Who: account with a session.
 Only the words and files of this app go into `app.failed`: [log 4](log.md#4-what-breaks-in-the-web-app).
@@ -1782,7 +1824,8 @@ What the page `/account/allow` and its server say to each other ([a person says 
 
 ### account
 
-**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace], sign_in_links: [LinkMade]}`. Workspaces by name. Sign-in links made for you by others in the last year, newest first: `at`, `by_id` and `by_name` (both null for the command line). Who: account.
+**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace], sign_in_links: [LinkMade], server_wrong?: bool}`. Who: account.
+Only a server admin gets `server_wrong`: whether `wrong` of `server.check` has any entries. Workspaces by name. Sign-in links made for you by others in the last year, newest first: `at`, `by_id` and `by_name` (both null for the command line).
 `connected` is whether the account is connected with the login provider that the server has now. It asks each
 workspace of the account's memberships whether the person is active there, and leaves out where not. One that was deleted is in it until it is
 gone or back, with who did it and until when it can come back, and with nothing new in it. The web app asks at the
@@ -3080,6 +3123,7 @@ does what its account may do, when it may do at least what stands there. "no" is
 
 | Operation | Anyone | Account | Server admin | A token | Check on the thing |
 |---|---|---|---|---|---|
+| `server.check`, `server.list_problems`, `server.set_log` | no | no | yes | manage | |
 | `server.list_actions` | no | no | yes | manage | |
 | `server.info` | yes | yes | yes | yes | |
 | `setup.start`, `setup.finish` | yes | yes | yes | no | setup token, no account yet |

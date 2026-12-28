@@ -3,7 +3,7 @@ import { useState } from "react";
 import { call } from "@/api/client";
 import { said } from "@/api/failed";
 import { Page } from "@/app/Page";
-import { ACTIONS, useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
+import { useMine, wayBack } from "@/app/ServerShell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Form } from "@/components/ui/field";
@@ -11,6 +11,7 @@ import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { shortMoment } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
+import { ACTIONS, WORKSPACES } from "@/features/server/pages";
 import { Content } from "./Content";
 
 /** A workspace and its server have separate lists and separate admins. */

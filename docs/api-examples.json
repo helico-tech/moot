@@ -544,7 +544,8 @@
                 "deleted_by_handle": null
               }
             ],
-            "sign_in_links": []
+            "sign_in_links": [],
+            "server_wrong": false
           }
         }
       ],
@@ -1255,6 +1256,124 @@
       ],
       "errors": []
     },
+    "server.check": {
+      "examples": [
+        {
+          "command": "moot server check",
+          "operation": "server.check",
+          "input": {},
+          "output": {
+            "report": "moot 0.7.0, started 2026-03-12 14:30Z. Connected: 0.\nAll is well.\nServer database: 0 bytes. Log: 0 bytes.\nWorkspace 1: database 0 bytes, write-ahead log 0 bytes, files 0 bytes.\nWorkspace 2: database 0 bytes, write-ahead log 0 bytes, files 0 bytes.\nWorkspace 1, webhook 1: 0 sent, 0 failed, 0 waiting.\nWorkspace 1, webhook 2: 0 sent, 0 failed, 0 waiting.\nLogin provider: 0 begun, 0 returned, 0 signed in, 0 failed. Last sign-in: never.\nLog: info. Slow requests: 1s.\nSettings file: none.",
+            "version": "0.7.0",
+            "started_at": 1773325800000,
+            "connected": 0,
+            "disk": {
+              "free": null,
+              "server": 0,
+              "log": 0,
+              "copies": 0,
+              "before": 0,
+              "backups": 0
+            },
+            "workspaces": [
+              {
+                "id": 1,
+                "database": 0,
+                "wal": 0,
+                "files": 0,
+                "slowest_op": null,
+                "slowest_ms": 0,
+                "longest_wait_ms": 0
+              },
+              {
+                "id": 2,
+                "database": 0,
+                "wal": 0,
+                "files": 0,
+                "slowest_op": null,
+                "slowest_ms": 0,
+                "longest_wait_ms": 0
+              }
+            ],
+            "pushes": [],
+            "webhooks": [
+              {
+                "workspace_id": 1,
+                "id": 1,
+                "sent": 0,
+                "failed": 0,
+                "waiting": 0
+              },
+              {
+                "workspace_id": 1,
+                "id": 2,
+                "sent": 0,
+                "failed": 0,
+                "waiting": 0
+              }
+            ],
+            "provider": {
+              "begun": 0,
+              "returned": 0,
+              "done": 0,
+              "failed": 0,
+              "last_done_at": null
+            },
+            "settings": {
+              "file": null,
+              "settings": []
+            },
+            "wrong": [],
+            "log": {
+              "log": "info",
+              "slow": "1s",
+              "by_id": null,
+              "expires_at": null
+            }
+          }
+        }
+      ],
+      "errors": []
+    },
+    "server.list_problems": {
+      "examples": [
+        {
+          "command": "moot server list-problems --request 7k2m9xqd",
+          "operation": "server.list_problems",
+          "input": {
+            "request": "7k2m9xqd"
+          },
+          "output": {
+            "items": [],
+            "count": 0,
+            "limit": 200,
+            "truncated": false,
+            "next_cursor": null
+          }
+        }
+      ],
+      "errors": []
+    },
+    "server.set_log": {
+      "examples": [
+        {
+          "command": "moot server set-log push=debug --slow 200ms --for 30m",
+          "operation": "server.set_log",
+          "input": {
+            "log": "push=debug",
+            "slow": "200ms",
+            "for": "30m"
+          },
+          "output": {
+            "log": "info,push=debug",
+            "slow": "200ms",
+            "by_id": 1,
+            "expires_at": 1773327600000
+          }
+        }
+      ],
+      "errors": []
+    },
     "server.list_actions": {
       "examples": [
         {
@@ -1262,8 +1381,23 @@
           "operation": "server.list_actions",
           "input": {},
           "output": {
-            "items": [],
-            "count": 0,
+            "items": [
+              {
+                "id": 1,
+                "at": 1773325800000,
+                "op": "server.set_log",
+                "by_id": 1,
+                "key": "token",
+                "token_id": 1,
+                "asked_by_token_id": null,
+                "on": "server",
+                "target_id": null,
+                "channel_id": null,
+                "role": null,
+                "sentence": "“Mia Larsen” server.set_log, with the token “examples”."
+              }
+            ],
+            "count": 1,
             "limit": 200,
             "truncated": false,
             "next_cursor": null

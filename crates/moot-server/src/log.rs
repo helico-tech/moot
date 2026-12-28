@@ -17,21 +17,23 @@ pub mod disk;
 mod files;
 mod request;
 mod table;
+mod temporary;
 mod values;
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::{self, Display, Write as _};
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use moot_api::Number;
+use moot_api::{Number, Time};
 
 use crate::time::{DAY, civil};
 use files::Output;
@@ -41,6 +43,9 @@ pub use request::{
     HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,
 };
 pub use table::{PARTS, event};
+use temporary::Control;
+pub(crate) use temporary::change;
+pub use temporary::effective;
 pub use values::{Cause, Host, Own, Value, Who, no_answer};
 
 /// How much it matters: docs/design/log.md, section 1.
@@ -101,11 +106,20 @@ impl Default for Levels {
 impl Levels {
     /// `info,push=debug`. A word alone is for all parts that are not named, wherever it stands. One that moot does not know is an error, and never silence.
     pub fn read(text: &str) -> Result<Self, String> {
+        Self::with_others(text, Level::Info)
+    }
+
+    /// Only the parts asked for should change, even if the setting is quieter than info.
+    pub(crate) fn extra(text: &str) -> Result<Self, String> {
+        Self::with_others(text, Level::Error)
+    }
+
+    fn with_others(text: &str, mut others: Level) -> Result<Self, String> {
         let level = |word: &str| {
             let found = Level::ALL.into_iter().find(|one| one.word().eq_ignore_ascii_case(word));
             found.ok_or_else(|| format!("{} is no level. Write error, warn, info or debug", shown(word)))
         };
-        let (mut others, mut named) = (Level::Info, Vec::new());
+        let mut named = Vec::new();
         for one in text.split(',').map(str::trim) {
             match one.split_once('=').map(|(part, word)| (part.trim(), word.trim())) {
                 None => others = level(one)?,
@@ -184,9 +198,8 @@ pub struct Log {
     journal: bool,
     /// A minute. Shorter in a test.
     minute: Duration,
-    levels: Levels,
-    /// The setting `log_slow`.
-    slow: Option<Duration>,
+    control: Control,
+    not_written: AtomicBool,
     held: Mutex<Held>,
     to: SyncSender<Line>,
     /// How many lines are in the queue, and how many did not get in.
@@ -205,6 +218,7 @@ enum Line {
 /// What is held back. Nothing in it grows with what a stranger sends.
 #[derive(Default)]
 struct Held {
+    newest: i64,
     same: HashMap<String, Same>,
     events: HashMap<&'static str, Event>,
 }
@@ -235,6 +249,8 @@ pub struct Problem {
     pub says: &'static str,
     pub level: Level,
     key: String,
+    /// Its place in the newest-first list, also when the same problem happens again.
+    pub(crate) seq: i64,
     pub first: SystemTime,
     pub last: SystemTime,
     pub count: u64,
@@ -242,6 +258,23 @@ pub struct Problem {
     pub fields: String,
     /// Of the last requests that it happened to, the newest at the end. Somebody may have been told one.
     pub requests: VecDeque<Number>,
+}
+
+impl From<Problem> for moot_api::Problem {
+    fn from(one: Problem) -> Self {
+        let at = |t: SystemTime| {
+            Time(i64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(i64::MAX))
+        };
+        Self {
+            event: one.event.into(),
+            level: one.level.word().into(),
+            first_at: at(one.first),
+            last_at: at(one.last),
+            count: one.count,
+            line: format!("{}{}", one.says, one.fields),
+            requests: one.requests.into(),
+        }
+    }
 }
 
 /// How the log is.
@@ -311,7 +344,12 @@ pub fn flush(most: Duration) {
     }
 }
 
-/// What went wrong since the start, whatever the levels are.
+/// The log file is away. There is no problem if none was requested.
+pub fn not_written() -> bool {
+    LOG.get().is_some_and(|log| log.not_written.load(Relaxed))
+}
+
+/// What went wrong since the start, newest first, whatever the levels are.
 pub fn problems() -> Vec<Problem> {
     LOG.get().map(|log| log.problems()).unwrap_or_default()
 }
@@ -375,8 +413,8 @@ impl Log {
             colour,
             journal,
             minute,
-            levels: settings.levels,
-            slow: settings.slow,
+            control: Control::new(settings),
+            not_written: AtomicBool::new(false),
             held: Mutex::default(),
             to,
             waiting: AtomicUsize::new(0),
@@ -392,11 +430,15 @@ impl Log {
     }
 
     fn problems(&self) -> Vec<Problem> {
-        self.held().events.values().flat_map(|event| event.problems.iter().cloned()).collect()
+        let mut problems: Vec<_> =
+            self.held().events.values().flat_map(|event| event.problems.iter().cloned()).collect();
+        problems.sort_unstable_by_key(|one| Reverse(one.seq));
+        problems
     }
 
     fn is_on(&self, row: &Row) -> bool {
-        row.level <= self.levels.0[row.part]
+        // On a full disk this line can be the only record of the change.
+        row.event == "server.log_changed" || row.level <= self.effective().levels.0[row.part]
     }
 
     /// Whether anybody hears of it: a problem is kept also when it has no line.
@@ -481,11 +523,11 @@ impl Log {
         }
         let now = (Instant::now(), SystemTime::now());
         let mut held = self.held();
-        let Held { same, events } = &mut *held;
-        let event = events.entry(row.event).or_default();
         if row.level <= Level::Warn {
-            event.note(row, &key, now.1, self.all(fields, false), number);
+            held.note(row, &key, now.1, fields, number);
         }
+        let Held { same, events, .. } = &mut *held;
+        let event = events.entry(row.event).or_default();
         if !self.is_on(row) {
             return false;
         }
@@ -519,7 +561,7 @@ impl Log {
     fn due(&self, all: bool) -> Vec<String> {
         let mut lines = Vec::new();
         let mut held = self.held();
-        let Held { same, events } = &mut *held;
+        let Held { same, events, .. } = &mut *held;
         same.retain(|_, one| {
             if !all && one.since.0.elapsed() < one.wait {
                 return true;
@@ -586,7 +628,7 @@ impl Log {
             let end = match next {
                 Ok(Line::Text(line)) => {
                     self.waiting.fetch_sub(1, Relaxed);
-                    out.put(&line);
+                    out.put(self, &line);
                     None
                 }
                 Ok(Line::End(done)) => Some(done),
@@ -595,13 +637,14 @@ impl Log {
             };
             if end.is_some() || looked.elapsed() >= often {
                 looked = Instant::now();
-                self.due(end.is_some()).iter().for_each(|line| out.put(line));
+                self.due(end.is_some()).iter().for_each(|line| out.put(self, line));
                 // Straight out, and taken off the count only then.
                 let lost = self.lost.load(Relaxed);
                 if lost > 0 {
                     let lines = i64::try_from(lost).unwrap_or(i64::MAX);
                     let (row, fields) = event::server::lines_lost { lines }.parts();
-                    out.put(&self.whole(row, &self.all(&fields, self.json)));
+                    self.held().note(row, row.event, SystemTime::now(), &fields, None);
+                    out.put(self, &self.whole(row, &self.all(&fields, self.json)));
                     self.lost.fetch_sub(lost, Relaxed);
                 }
             }
@@ -632,29 +675,44 @@ impl Event {
         }
         self.lines < LINES_A_MINUTE
     }
+}
 
-    fn note(&mut self, row: &Row, key: &str, now: SystemTime, fields: String, number: Option<Number>) {
-        if let Some(one) = self.problems.iter_mut().find(|one| one.key == key) {
-            (one.last, one.count, one.fields) = (now, one.count + 1, fields);
+impl Held {
+    fn note(&mut self, row: &Row, key: &str, now: SystemTime, fields: &[Field], number: Option<Number>) {
+        // Unlike the host's log, these fields go over the web and into bug reports.
+        let mut line = String::new();
+        for (name, value) in fields {
+            if !matches!(value, Value::Local(_) | Value::Ip(_) | Value::Who(Who::Ip(_))) && *name != "said" {
+                put(&mut line, false, name, value);
+            }
+        }
+        self.newest += 1;
+        let problems = &mut self.events.entry(row.event).or_default().problems;
+        if let Some(i) = problems.iter().position(|one| one.key == key)
+            && let Some(mut one) = problems.remove(i)
+        {
+            (one.seq, one.last, one.count, one.fields) = (self.newest, now, one.count + 1, line);
             one.requests.extend(number);
             if one.requests.len() > NUMBERS {
                 one.requests.pop_front();
             }
+            problems.push_back(one);
             return;
         }
-        if self.problems.len() >= PROBLEMS {
-            self.problems.pop_front();
+        if problems.len() >= PROBLEMS {
+            problems.pop_front();
         }
         let Row { event, says, level, .. } = *row;
-        self.problems.push_back(Problem {
+        problems.push_back(Problem {
             event,
             says,
             level,
             key: key.into(),
+            seq: self.newest,
             first: now,
             last: now,
             count: 1,
-            fields,
+            fields: line,
             requests: number.into_iter().collect(),
         });
     }
@@ -671,7 +729,7 @@ fn put(line: &mut String, json: bool, name: &str, value: &Value) {
         // JSON has no other.
         Value::Ms(n) => number(line, name, format_args!("{:.1}", if n.is_finite() { *n } else { 0.0 })),
         Value::Word(text) => word(line, json, name, text),
-        Value::Text(text) => word(line, json, name, text),
+        Value::Text(text) | Value::Local(text) => word(line, json, name, text),
         Value::Ip(ip) => word(line, json, name, &ip.to_string()),
         Value::Who(Who::User(id)) => number(line, "user", format_args!("{id}")),
         Value::Who(Who::Account(id)) => number(line, "account", format_args!("{id}")),

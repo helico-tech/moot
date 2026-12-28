@@ -30,6 +30,8 @@ impl Browser {
 pub fn sample(id: &str) -> Value {
     match id {
         "server.info"
+        | "server.check"
+        | "server.list_problems"
         | "auth.logout"
         | "auth.list_sessions"
         | "account.show"
@@ -44,6 +46,7 @@ pub fn sample(id: &str) -> Value {
         | "passkey.start"
         | "passkey.list"
         | "push.key" => json!({}),
+        "server.set_log" => json!({"log": "push=debug", "slow": "200ms", "for": "30m"}),
         "event.list" => json!({"since": 0}),
         "setup.start" => json!({
             "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga",

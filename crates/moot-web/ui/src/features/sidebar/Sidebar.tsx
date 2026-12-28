@@ -1,6 +1,6 @@
 import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
-import { hasNews, openOf } from "@/app/account";
+import { hasNews, openOf, SERVER_WARNING } from "@/app/account";
 import type { Start } from "@/app/boot";
 import { CantBoot } from "@/app/CantBoot";
 import { ConnectionBar } from "@/app/ConnectionBar";
@@ -31,15 +31,16 @@ const ON_SIDE = "bg-pressed";
 const OPEN = "data-popup-open:bg-pressed";
 
 /** The mark and the workspace's name. Without a name: the server has not said it yet. `news`: another workspace has something new. */
-function Workspace({ name, news, waits, className, ...props }: ButtonProps & { name: string | undefined; news: boolean; /** What was picked in its menu is on its way. */ waits: boolean }) {
+function Workspace({ name, news, warning, waits, className, ...props }: ButtonProps & { name: string | undefined; news: boolean; warning?: string; /** What was picked in its menu is on its way. */ waits: boolean }) {
   const label = name === undefined ? "Loading" : news ? `${name}, something new in another workspace` : undefined;
   return (
     <Tooltip text={name ?? ""} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
-      <Button variant="ghost" aria-label={label} aria-busy={waits || name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
+      <Button variant="ghost" aria-label={label} aria-description={warning} aria-busy={waits || name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
         <img src={logo} alt="" className="size-6" />
         {name === undefined ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
         {waits ? <Spinner className="mx-px" /> : <Icon name="chevron-down" className="text-muted-foreground" />}
+        {warning && <Icon name="warning" className="text-destructive" />}
         {news && <span className="ml-1 size-2 shrink-0 rounded-full border-4 border-brand" />}
       </Button>
     </Tooltip>
@@ -78,6 +79,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
   const toStatus = () => navigate(PROFILE.to, { state: { from: pathname, focus: "status" } });
   const ahead = (open: boolean) => { if (open) fetchSettings(); }; // it is there before the press on it
+  const warning = mine?.account.server_admin && mine.server_wrong ? SERVER_WARNING : undefined;
   const yours = boot && (
     <Menu align={phone ? "end" : "start"} onOpenChange={ahead} trigger={<You user={boot.me.user} faceOnly={phone} />}>
       <MenuItem icon="edit" onClick={toStatus}>{boot.me.user.status || "Set a status"}</MenuItem>
@@ -91,7 +93,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
-        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace.id && hasNews(one))} waits={waits === "newWorkspace"} />}>
+        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace warning={warning} name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace.id && hasNews(one))} waits={waits === "newWorkspace"} />}>
           {all.length > 1 && (
             <>
               <MenuGroup label="Workspaces">
@@ -104,7 +106,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
           {boot && <MenuItem icon="search" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {!onTouch() && <MenuItem icon="keyboard" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>}
-          {mine?.account.server_admin && <><MenuLine /><MenuItem icon="plus" onClick={newWorkspace}>New workspace</MenuItem><MenuLink icon="settings" href="/server">Server settings</MenuLink></>}
+          {mine?.account.server_admin && <><MenuLine /><MenuItem icon="plus" onClick={newWorkspace}>New workspace</MenuItem><MenuLink icon="settings" href="/server" warning={warning}>Server settings</MenuLink></>}
           {boot && <><MenuLine /><MenuNote>{`moot ${boot.version}`}</MenuNote></>}
         </Menu>
         {phone && (yours || (!failed && <Skeleton shape="circle" className={cn("mr-1 size-7", ON_SIDE)} />))}

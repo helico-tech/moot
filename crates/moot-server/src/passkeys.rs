@@ -67,6 +67,13 @@ fn named(url: Option<&str>) -> Option<Site> {
     url.map(Site)
 }
 
+pub(crate) fn needs_https(url: Option<&str>, external: bool) -> bool {
+    match named(url) {
+        Some(site) => external && site.0.scheme() != "https",
+        None => external || url.is_some(),
+    }
+}
+
 /// Where the ways to put HTTPS in front of moot are.
 const HTTPS: &str = "https://github.com/helico-tech/moot/blob/main/docs/design/release.md#https-in-front";
 
@@ -74,17 +81,16 @@ impl Server {
     /// What whoever starts moot has to know before others come, a line each: nobody can sign in where they will open it, or
     /// not with the passkey they have. `at`: where it listens.
     pub async fn warnings(&self, at: SocketAddr) -> store::Result<Vec<Own>> {
-        let named = named(self.url.as_deref());
+        let external = !at.ip().is_loopback();
+        let _ = self.health.external.set(external);
         let mut lines = Vec::new();
-        let https = named.as_ref().is_some_and(|site| site.0.scheme() == "https");
-        let useless = self.url.is_some() && named.is_none();
-        if !https && (useless || !at.ip().is_loopback()) {
+        if needs_https(self.url.as_deref(), external) {
             let what = "Others need HTTPS and a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a tunnel in \
                         front and set MOOT_URL: {}";
             lines.push(Own::says(what, &[HTTPS.into()]));
         }
         // In the demo nobody needs a passkey, and no command can make a link for it.
-        if let Some(site) = named.filter(|_| !self.demo) {
+        if let Some(site) = named(self.url.as_deref()).filter(|_| !self.demo) {
             let hosts = self.accounts.read(store::passkey_hosts).await?;
             if !hosts.is_empty() && !hosts.iter().any(|host| host == site.host()) {
                 let what = "The passkeys on this server are for {} and do not work at {}. Run moot sign-in-link --url {} <your \

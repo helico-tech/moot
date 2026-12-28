@@ -9,6 +9,7 @@ export type MyWorkspace = Schema<"MyWorkspace">;
 
 /** Where the cache keeps the answer of account.show. */
 export const ACCOUNT = ["account.show"] as const;
+export const SERVER_WARNING = "The server needs attention.";
 const MINUTE = 60_000;
 
 /** Who is signed in, and their workspaces with what is new in each. No event tells of other workspaces, so it is asked again when the tab is shown, and once a minute while it is. */
