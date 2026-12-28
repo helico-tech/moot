@@ -378,7 +378,7 @@ A failed request is not reported: the server knows it already. A lost connection
 
 ## 5. Who did what
 
-This is M5.3-08. Until then `action.done` is in the log for what was done to the server, and for each row that a token calls and that destroys something, or that changes something and needs a token that may manage. One that only reads, such as `account.list`, has no line.
+This is M5.3-08. Until then `action.done` is in the log for what was done to the server, and for each row that a token calls and that destroys something, or that changes something and needs a token that may manage. One that only reads, such as `account.list`, has no line. The line has one thing that it was done to: for `channel.add_member` and `channel.remove_member` that is the person, and the channel is not in it.
 
 **Yes, and not in the log.** The log goes when its files turn, and the admins of a workspace cannot read it. A server admin has no rights inside a workspace, so what happened there belongs to those who run it.
 
