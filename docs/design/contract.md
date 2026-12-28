@@ -557,13 +557,15 @@ The help of a command, the text of a tool and the document have the same words, 
 6. **What a command is about has a place, what one may leave out is a flag.** `update` takes every new value as a flag. A flag is its field
    without `_id` or `_ids`: `thread_id` is `--thread`, `file_ids` is `--files`. In `< >` stands the kind of thing.
 7. **An example** for every row, a line with `$`, with the people, the channels and the ids of the demo, as Mia. Each one runs. One that asks for
-   `sure` stands there without `--sure`: the terminal asks.
+   `sure` stands there without `--sure`: the terminal asks. The two of `provider` need a server with a login provider. `moot serve --demo`
+   has none, so the test gives its own demo one. In a demo a deleted workspace cannot come back, so the example of `workspace.restore` is
+   only shown.
 8. **The word after the dot** starts with a verb and means the same everywhere: `update` changes, `archive` can be undone, `revoke` ends a
    key or a link, `remove` takes out of something, `delete` takes away for good, `list_` gives many of what is not the noun itself, `show`
    gives one.
 
 **The errors of its own** stand in the row too, each with a command that causes it in the demo: `! conflict: moot channel create website`. When
-nothing in the demo causes it, the code stands alone: `! gone`. The rest follows from the row, and nobody writes it: `invalid`, `too_large`,
+nothing in the demo of the test causes it, the code stands alone: `! gone`. The rest follows from the row, and nobody writes it: `invalid`, `too_large`,
 `rate_limited`, `internal` and `unavailable` for every one, `unauthorized` where one has to sign in, `not_found` for a workspace that is not
 there, `forbidden` for a role or a token that may not do it, and `needs_person` and `gone` where a person has to say yes. When one of those
 can also be about the thing itself, such as `not_found` for a channel, the row names it as its own.

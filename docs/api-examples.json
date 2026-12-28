@@ -5013,6 +5013,25 @@
             "prove": null,
             "about": null
           }
+        },
+        {
+          "command": "moot file delete 12 --only-unsent",
+          "operation": "file.delete",
+          "input": {
+            "file_id": 12,
+            "only_unsent": true
+          },
+          "error": {
+            "code": "conflict",
+            "message": "This file is on a message now, so it stays.",
+            "field": null,
+            "retry_after": null,
+            "open_url": null,
+            "question": null,
+            "expires_at": null,
+            "prove": null,
+            "about": null
+          }
         }
       ]
     },

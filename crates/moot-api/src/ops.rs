@@ -307,7 +307,7 @@ macro_rules! operations {
                 /// $ moot file delete 12
                 /// ! not_found: moot file delete 99
                 /// ! forbidden
-                /// ! conflict
+                /// ! conflict: moot file delete 12 --only-unsent
                 file.delete(file_id): Destructive, Member, write, refused, DeleteFile => Done;
                 /// List the people and bots of the workspace
                 /// Those who were taken out are in the list too, with the time.
