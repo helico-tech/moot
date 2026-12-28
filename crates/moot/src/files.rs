@@ -238,7 +238,7 @@ impl HttpBody for Pieces {
     }
 }
 
-/// `moot file download 12`: the answer of the operation, and where the file is now. `None`: it was printed.
+/// `moot file download 12 plan.pdf`: the answer of the operation, and where the file is now. `None`: it was printed.
 pub async fn download(client: &Client, op: &Op, input: Value, path: Option<&str>) -> Result<Option<Value>, Failure> {
     if path.is_none() && input["inline"] == true {
         return client.call(op.id, &input).await.map(Some);
@@ -284,6 +284,15 @@ pub async fn download(client: &Client, op: &Op, input: Value, path: Option<&str>
     half.path = None;
     output["path"] = shown.into();
     Ok(Some(output))
+}
+
+/// Nobody looks at the name before it is there: `CLAUDE.md` and `GNUmakefile` do something in the folder of a project.
+pub fn say_where(id: &Value) -> Failure {
+    let text = format!(
+        "Say where to save it: moot download {id} <path>. Its name was given by somebody else, and in this folder a program \
+         could run a file with that name, or obey it."
+    );
+    Failure::here(ErrorCode::Invalid, text).at("path")
 }
 
 fn taken(path: &str) -> Failure {

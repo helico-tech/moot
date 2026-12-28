@@ -178,6 +178,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 | keyboard | `M2.5 3.5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z` · `M4.5 6.5h.01M8 6.5h.01M11.5 6.5h.01` · `M5 9.5h6` |
 | key | `M5 7.5a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 0 1 0-5.6z` · `M7 8.3l5.8-5.8` · `M10 5.3l2.2 2.2` |
 | download | `M8 2.5v7.5` · `M4.5 6.5L8 10l3.5-3.5` · `M3 13.5h10` |
+| ban (Deactivate) | `M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 0 1 0-11z` · `M4.1 4.1l7.8 7.8` |
 | archive | `M2 3h12v3H2z` · `M3.2 6v7.2h9.6V6` · `M6.5 8.8h3` |
 
 ### Changes from the house look
@@ -548,7 +549,7 @@ Priya is typing…                                  Shift+Enter for a new line
 |---|---|
 | Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
 | Header, direct message | avatar 28 with presence, name (opens the profile; "Mia Larsen (you)" for notes to yourself, here, in the sidebar and wherever else a conversation is named), the tag "Bot" for one, status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
-| Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel (a private one asks), Archive channel (admin or creator; asks) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
+| Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel (a private one asks), Archive channel (admin or creator; asks) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Add a bot (while there is one that is not in it), Edit channel, Copy link, and nothing else |
 | Bell menu | "Notify me about", radio: As in my settings (`default`), with what those say behind it, muted, such as "Mentions"; Every message, Mentions, Nothing → `channel.set_notify`. Whatever lets you hear something also turns notifications on for this device when they are off, which asks for the permission, or a toast says why they cannot be. Not when you turned them off here yourself. While this device shows none, the menu says so below a line, with "Turn on notifications", or why they cannot be: the level alone would look as if they came. On a phone the sheet starts with the name of the conversation. It opens at what you chose here; a channel that you chose nothing for is as in your settings. The icon is bell-off when you hear nothing, by this choice or by your settings. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
 | Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary for an admin) and "Edit channel" |
@@ -623,9 +624,9 @@ A few replies stand at the top. There are no day lines: a time from another day 
 
 ### 5.8 People and profile
 
-**People pane** (`channel.list_members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
+**People pane** (`channel.list_members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people", and "Add a bot" below it while there is one that is not in it), then two-line rows: avatar with
 presence (from M4), name, and handle with the status behind it; active first (from M4), then by name. While somebody points at a row, or is on one, nobody changes places; on a touch screen not until the page opens again. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
-(`channel.remove_member`, admin or creator; asks for private channels; not in `#general`, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
+(`channel.remove_member`, admin or creator; asks for private channels; in `#general` only on a bot, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
 read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
 States: loading and failed, both below the filter and the first row, which are there at once; nobody found.
@@ -655,7 +656,7 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 |---|---|---|
 | New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error. Closed before the answer comes: one stays where one is and the channel is in the sidebar; what went wrong is a toast |
 | Edit channel | Name, Topic, "Save" | `channel.update`. Closed before the answer comes: what went wrong is a toast |
-| Add people | combobox of people and bots who are not in it, chips, "Add". For a private channel, under the field: how much they can then read, and with a bot picked "Admins can read what a bot can read." | `channel.show` for the number of messages, `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
+| Add people | combobox of people and bots who are not in it, chips, "Add". For a private channel, under the field: how much they can then read, and with a bot picked "Admins can read what a bot can read." | `channel.show` for the number of messages, `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people". In `#general` it is "Add a bot", with the bots alone |
 | New message | combobox of people and bots, chips; you are in it too, as the last one, "Mia Larsen (you)", for notes to yourself, as long as nobody else is picked: who picks somebody else then writes to them; "Open", which waits for the conversation as the palette does. With a bot picked: "Admins can read what a bot can read." | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough. What one types right behind the keys is for this dialog, also when it is slow to come, and never for the message box |
 | Invite people | "The link works for 7 days" and "For 10 people", each with a field for the number (1 to 30, 1 to 100), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast. With 10 there it says so above the fields |
@@ -732,13 +733,13 @@ Workspace
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." Last, "On all my devices": "Turn off on all my devices", which does it at once and says so in a toast. A device that was off or away hears of it the next time that moot opens there: its switch is off then. Not one where you were signed out in between: there they can come back when you sign in again | `push.key`, `push.keep`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
 | Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8). Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
 | Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
-| People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
+| People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin, Make member (asks, because what it stops does not come back), Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner (asks), and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, what it may do, last used, Revoke), "New token" with Read or Write, ⋯ Edit (Name, Handle, Status, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. Below the cards the group "Deactivated", when there is one: a row for each, with Reactivate. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `user.reactivate`, `webhook.list` | none yet, just made, one that is out |
-| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": all of it whole, in as many lines as it needs, because whose a host is stands at its end. Its name, which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels.", and Name (optional) → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
-| Workspace | Name, "Save changes"; its address as text; version and a link to the docs | `workspace.update` | saved |
+| Webhooks | What the two kinds are. "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": all of it whole, in as many lines as it needs, because whose a host is stands at its end. Its name, which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels.", and Name (optional) → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Workspace | Name, "Save changes"; its address as text; who can delete it, and for a server admin the way there; version and a link to the docs | `workspace.update` | saved |
 
-On a phone a table row keeps its first two facts and puts actions behind ⋯.
+On a phone a table row keeps its first two facts and puts actions behind ⋯. What only brings something back is a button there too: Restore, Reactivate.
 
 `/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Access tokens, People, Invites and, for an admin, Bots, Webhooks and Workspace.
 The arrow leads back to that list, but from Profile to where one pressed "Set a status" or "Edit profile".
@@ -821,14 +822,14 @@ Did you not ask for this? Then say no, and revoke it.
   and comes back, and then says Allow.
 - With an answer that has a secret in it, and asked over MCP, one line more says that the agent will see it.
 - "revoke it" is a link to the access tokens of that workspace, or to those of the server.
-- "Allow" of `passkey.create`, `provider.connect` and `push.subscribe` goes on in the same card, with one button in the place of Allow: it does what the one in Account or Notifications does. No stays, also when this device cannot do it; on a phone the two stand below each other there.
+- "Allow" of `passkey.create`, `provider.connect` and `push.subscribe` goes on in the same card, with one button in the place of Allow: it does what the one in Account or Notifications does. No stays, also when this device cannot do it; on a phone the two stand below each other there, the primary one first. A line above them says that yes was heard.
 
 | State | Shows |
 |---|---|
 | loading | the card with a skeleton |
 | nothing to show a passkey with | Make a passkey first, with the button "Make a passkey". Then the question again |
 | done, refused, no | a title and one sentence, no button |
-| changed | a notice above the lines, which are the new ones. Allow is there again, and No has the focus. The buttons and the notice are both in view; where not both have room, the notice |
+| changed | a notice (warn) above the lines, which are the new ones. Allow is there again, and No has the focus. The buttons and the notice are both in view; where not both have room, the notice |
 | over, or somebody else's | the title "This question is over." and one sentence. In both cases also who is signed in, and the way out: signing in as somebody else comes back to the question |
 | not loaded | says so, with "Try again" |
 
@@ -1014,7 +1015,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Where you are signed in, below the rows | Access tokens go on working. Look at them in each workspace, and at those of the server. (the last four words are a link) |
 | The last passkey | This is your last passkey here. Add another one first. |
 | Handle, in Account | You are @{mia} in all your workspaces. |
-| Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Take server admin away from {Tom Becker}? · Every sign-in link that nobody has used yet stops working. Make new ones. · Take away · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
+| Server admin | Make {Tom Becker} a server admin? · Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here. · Take server admin away from {Tom Becker}? · Every sign-in link that nobody has used yet stops working. Make new ones. · Take away · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
@@ -1028,9 +1029,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
 | Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · That handle is taken. (on Invite also: If it is yours, sign in.) · You changed your handle 5 times this month. Take an old one back, or wait until {10 January}. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at most {300} characters. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) · No channel called “{zzz}” |
-| Webhooks | New webhook · Incoming webhook · Outgoing webhook · In a private channel (one that you are not in) · Can’t load the webhooks |
+| Webhooks | With an incoming webhook another tool posts into a channel. With an outgoing one moot sends what happens in public channels to an address. (above them) · New webhook · Incoming webhook · Outgoing webhook · In a private channel (one that you are not in) · Can’t load the webhooks |
 | New incoming webhook | New incoming webhook · Name · Channel · Create · To try it, run this: `curl …` · Keep this address secret: whoever has it can post. There is no signature to check. |
-| New outgoing webhook | New outgoing webhook · Address · It gets everything that happens in public channels. · Name (optional) · Create · Signing secret · With it, the program at that address checks that an event is from moot. Give a library for Standard Webhooks three things: this secret, the headers `webhook-id`, `webhook-timestamp` and `webhook-signature`, and the body as it came. · What Standard Webhooks is (a link) · Enter an address. · Enter an address that starts with https:// or http://. (the server) · Only an admin of this workspace who is a server admin too can send to an address in the server’s own network. (the server) · moot can’t send to an address that starts with 169.254 or fe80. Use another one. (the server) |
+| New outgoing webhook | New outgoing webhook · Address · It gets everything that happens in public channels. · Name (optional) · Create · Signing secret · With it, the program at that address checks that an event is from moot. Give a library for Standard Webhooks this secret, the body as it came, and three headers: `webhook-id` `webhook-timestamp` `webhook-signature` (on a line of their own) · What Standard Webhooks is (a link) · Enter an address. · Enter an address that starts with https:// or http://. (the server) · Only an admin of this workspace who is a server admin too can send to an address in the server’s own network. (the server) · moot can’t send to an address that starts with 169.254 or fe80. Use another one. (the server) |
 | Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
 | Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |
@@ -1072,6 +1073,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Files of a message | Open {photo.png} · More about {frame-plan.pdf} · Download · Delete file · Can’t show this file |
 | Image viewer | Picture before · Next picture · {2} of {4} (its tooltips, and on a phone the count) |
 | File refused (the server) | That file is gone. · Only an admin can do this, or the person who uploaded it. · This is somebody’s picture. Change it in their profile. |
+| Add a bot to #general | Add a bot · Bots · Pick at least one bot. · You picked every bot. |
 | Add people to a private channel | They can then read all {1,240} messages in #{money}. (one: They can then read the one message in #{money}. None: They can then read what is written in #{money}.) |
 | Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. |
 | Leave private channel | Leave #{money}? · You can come back only when someone adds you. (the last one in it: Nobody else is in it. Once you leave, nobody can read it any more.) |
@@ -1101,7 +1103,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Profile page | Change picture · Remove · Status: What you are doing, such as “At the workshop”. · Save changes · On this device · Theme · Set a status (your menu) · Edit profile (your own profile) |
 | Picture refused (the page, the server) | That picture can’t be opened. Use a PNG, JPEG, GIF or WebP picture. · Use a PNG, JPEG, GIF or WebP picture. · That picture is too big. The limit is 2 MB. · Give a picture, or take it away. Not both. |
 | Somebody else’s profile (the server) | Only they can change this. |
-| Workspace page | Save changes · moot {1.4.2} · Documentation |
+| Workspace page | Save changes · To delete this workspace, go to Server settings. (a server admin; the last two words are a link) · Only a server admin can delete this workspace. (everybody else) · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push off everywhere | On all my devices · Turn off on all my devices · You get no more notifications from {Harbour Bikes}. (the toast) · Notifications were turned off on all your devices. (the server, to a browser that still had them on) |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. · on an iPhone or iPad: Notifications from moot are turned off on this device. Turn them on in the Settings app, under Notifications, moot. |
@@ -1109,8 +1111,8 @@ archive, access token, incoming webhook, outgoing webhook.
 | Push, a browser without it · failed | This browser can’t show notifications from moot. · Can’t turn on notifications on this device. Try again. |
 | What a token may do | What it may do · Read: Read what a member can read · Write: Also write messages, and change what is yours · Manage: Do everything that you may do. For the big things it still asks you (that of a bot has the first two: Also write messages, and change what is its own) · Manage for {7} days. After that it can still write. (one: 1 day) · Enter a number from 1 to 90. (in the lists) Read · Write · Manage until {3 January} |
 | Token that may not (the server) | This token may not do that. Make one that can: {https://chat.example.com/harbour-bikes/settings/tokens} (at the server: {https://chat.example.com/account/tokens}) · (a bot’s) This token may not do that. An admin makes another one under Settings, Bots. |
-| Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. · (in a terminal) {Delete a message for everyone}? · In {Harbour Bikes}. · Go on? [y/N] · Nothing happened. |
-| Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. (With tokens, above them, and: For {Harbour Bikes} only.) |
+| Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. (on the command line: Add --sure when you mean it.) · (in a terminal) {Delete a message for everyone}? · In {Harbour Bikes}. · Go on? [y/N] · Nothing happened. |
+| Tokens none | No tokens yet · A token lets the command line, a script or an agent act as you. (With tokens, above them, and: For {Harbour Bikes} only.) |
 | Token never used | Not used yet |
 | Tokens of a workspace, at the end | To look after your account and the server from the command line, make an access token of the server. (the last five words are a link) |
 | Tokens of the server | Access tokens of the server (in the navigation: Access tokens) · A token lets the command line or an agent act as you at the server. It opens no workspace. |
@@ -1131,14 +1133,14 @@ archive, access token, incoming webhook, outgoing webhook.
 | Allow, refused · no | That didn’t work. (with what the server said) · Nothing happened. · You can close this page. |
 | Allow, changed · over | This changed since you looked. Look again. · This question is over. Ask again from where you came. · You’re signed in as {Mia Larsen} ({@mia}). Is the question for another account? Sign in with that one. · Not you? Sign out |
 | Allow, no passkey yet | Make a passkey first · You have nothing yet to show that it is you. · Make a passkey |
-| Allow, what only a browser does | Make a passkey · Connect · Show notifications on this device |
+| Allow, what only a browser does | You said yes. One step is left. · Make a passkey · Connect · Show notifications on this device |
 | Allow, not loaded | Can’t load this question · moot didn’t answer. Check your connection and try again. · Try again |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Made by {Tom Becker}, {2 March, 09:20}. Events are no longer sent to {status.example.com}.) |
 | Leaving with changes | Leave without saving? · What you changed here is lost. · Leave · Stay |
-| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet. In that of a webhook’s bot: Posts for a webhook, and has no tokens. See the webhooks) |
-| New bot | New bot · It is in no channel at first. Add it where it should post. · Name · It stands above what the bot writes. · Handle · People use it to mention the bot. · Create · then as a new access token, which is called “First token” · {Stock bot} is there, but it has no token. Make one with “New token”. (when only that failed) |
+| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens. In that of a webhook’s bot: Posts for a webhook, and has no tokens. See the webhooks) |
+| New bot | New bot · It is in no channel at first. Add it where it should post. · Name · It stands above what the bot writes. · Handle · People use it to mention the bot. · Create · then as a new access token, which is called “First token”, and: {Stock bot} is in no channel yet. To add it, open the channel, press ⋯ and choose “Add people”. In #{general} that is “Add a bot”. · {Stock bot} is there, but it has no token. Make one with “New token”. (when only that failed) |
 | New token for a bot | New token for {Stock bot} · then as a new access token |
 | Edit a bot | Edit {Stock bot} · Name, Handle, their hints and the picture as above · Status: What it does, such as “Reports each build”. · Save changes · Saved. |
 | Deactivate a bot | Deactivate {Stock bot}? · Its tokens stop working at once, and it can’t post any more. Its messages stay. You can reactivate it here, and then make a new token. |
@@ -1146,9 +1148,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Webhooks none | No webhooks yet · Let another tool post into a channel, or send moot’s events to an address. |
 | Invites none | No open invites · Create a link and send it to someone. |
 | Invites failed | Can’t load the invites · Check your connection and try again. |
-| Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · What you hear about, and on which device · For the CLI, a script or an agent · Who is in {Harbour Bikes} · Links that let people in · Accounts for programs · Other tools post here, or get moot’s events · {Harbour Bikes} |
-| People in settings | Invite people · Message · Make owner · Make admin · Make member · With a new role, their Manage tokens can only write. (in the menu, below the roles) · Deactivate · Deactivated · Whoever comes back is a member. (below it) · Reactivate |
-| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. (below it) Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. |
+| Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · What you hear about, and on which device · For the command line, a script or an agent · Who is in {Harbour Bikes} · Links that let people in · Accounts for programs · Other tools post here, or get moot’s events · {Harbour Bikes} |
+| People in settings | Invite people · Message · Make owner · Make admin · Make member · With a new role, their Manage tokens can only write. (in the menu, below the roles) · Deactivate · Make {Priya Nair} a member? · They no longer run {Harbour Bikes}. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. · Make {Priya Nair} an owner? · An owner can do everything you can, also change your role or deactivate you. · Deactivated · Whoever comes back is a member. (below it) · Reactivate |
+| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. (below it) Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. (below it) If they are a server admin, they can still get in with a sign-in link. Take that away first, in Server settings, People. (who is no server admin reads: Ask a server admin to take that away first.) |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} (in more than one workspace: {Tom} in #{website} · {Harbour Bikes}) |
 | Saved | Saved. |
@@ -1275,6 +1277,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/updated` | `client.boot` answers version 0.0.1, so the first `ping` differs | M1 |
 | `conversation/crash` | `message.list` answers something that is no list | M1 |
 | `conversation/people` | `#general`, people button (phone: the name) | M1 |
+| `conversation/people-bot` | `#general`, people button, while a bot is not in it | M5 |
 | `conversation/people-menu` | `#website`, people button, ⋯ on a person | M2 |
 | `conversation/notify-menu` | the bell in the header | M2 |
 | `conversation/back-count` | `#website`, while Tom's direct message is unread (phone only) | M2 |
@@ -1325,6 +1328,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `channel-new/taken` | name `website`, submit | M1 |
 | `channel-edit/default` | `#general`, ⋯, Edit channel | M1 |
 | `channel-add-people/picked` | `#money`, which is private, ⋯, Add people, pick two | M2 |
+| `channel-add-people/bot` | `#general`, ⋯, Add a bot | M5 |
 | `channel-add-people/everyone` | the same in `#random` | M2 |
 | `channel-leave/confirm` | `#money`, ⋯, Leave channel | M2 |
 | `channel-leave/undo` | `#random`, the same: the toast | M1 |
@@ -1402,7 +1406,9 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/people` | `/settings/people` | M5 |
 | `settings/people-member` | the same as Priya | M5 |
 | `settings/people-menu` | ⋯ on Tom | M5 |
-| `settings/people-deactivate` | then Deactivate | M5 |
+| `settings/people-make-member` | then Make member | M5 |
+| `settings/people-make-owner` | then Make owner | M5 |
+| `settings/people-deactivate` | ⋯ on Tom, Deactivate | M5 |
 | `settings/people-deactivated` | and yes: scrolled to who is out | M5 |
 | `settings/invites` | `/settings/invites` | M1 |
 | `settings/invites-member` | the same as Priya: only her own | M1 |

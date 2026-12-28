@@ -8,10 +8,11 @@ the command line, in MCP and here, over HTTP. This document is of one version. E
 2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.
    You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.
    A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.
-3. **The first message:**
+3. **The first message.** The first line waits for the token: paste it, and press Enter. So it does not stay in the history of your shell.
 
 ```sh
-curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer moot_not-a-real-token" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
+read -rs MOOT_TOKEN
+curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
 ```
 
 Every operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that

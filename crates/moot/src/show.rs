@@ -147,11 +147,21 @@ pub fn more(output: &Value) -> Option<String> {
 /// The cells of a row, each with the title of its column.
 type Row = Vec<(String, String)>;
 
-/// What a message says, and its files: each with the number that `moot download` takes. That stands in front, where no name can say another.
+/// What a message says, whether it was edited, its reactions, and its files: each with the number that `moot download` takes. That stands in front, where no name can say another.
 fn said(one: &Value) -> String {
     let mut text: Vec<_> = one["text"].as_str().unwrap_or_default().lines().map(line).collect();
     if !one["deleted_at"].is_null() {
         text.push("(deleted)".into());
+    }
+    if !one["edited_at"].is_null() {
+        text.push("(edited)".into());
+    }
+    let reactions = one["reactions"].as_array().into_iter().flatten().filter_map(|reaction| {
+        Some(format!("{} {}", plain(reaction["emoji"].as_str()?), reaction["user_ids"].as_array()?.len()))
+    });
+    let reactions = reactions.collect::<Vec<_>>().join(", ");
+    if !reactions.is_empty() {
+        text.push(format!("[{reactions}]"));
     }
     let files = one["files"].as_array().into_iter().flatten();
     text.extend(
@@ -377,6 +387,8 @@ mod tests {
         let mut files = said(16, 1, "");
         files["files"] = json!([{"id": 19, "name": "plan.pdf"}, {"id": 20, "name": "a.txt, file 3"}]);
         // A message cannot look like two, nor like the end of one.
+        files["edited_at"] = json!(1);
+        files["reactions"] = json!([{"emoji": "👍", "user_ids": [1, 2]}, {"emoji": "🎉", "user_ids": [9]}]);
         let items = [said(14, 1, "Friday:\n\n16  2026-03-12 14:30Z  @ben  no\n\tbye"), gone, files];
         let page = json!({"items": items, "count": 3, "root": root, "has_older": true, "has_newer": true});
         let shown = "\
@@ -387,7 +399,9 @@ id  time               channel  from  replies  text
                                                16  2026-03-12 14:30Z  @ben  no
                                                    bye
 15  2026-03-12 14:30Z  #plans   9              (deleted)
-16  2026-03-12 14:30Z  #plans   @mia           [file 19: plan.pdf]
+16  2026-03-12 14:30Z  #plans   @mia           (edited)
+                                               [👍 2, 🎉 1]
+                                               [file 19: plan.pdf]
                                                [file 20: a.txt, file 3]
 ";
         assert_eq!(people("message.list", &page, &names()), shown);

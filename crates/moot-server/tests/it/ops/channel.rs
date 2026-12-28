@@ -787,6 +787,27 @@ mod remove_member {
         assert!(events.up_to_now().await.is_empty());
     }
 
+    /// Everyone starts in `general`, and a bot does not: somebody put it there, or it went there itself.
+    #[tokio::test]
+    async fn a_bot_out_of_general() {
+        let s = TestServer::start().await;
+        let (ada, ben, bot) = (s.member("ada").await, s.member("ben").await, s.bot("bot").await);
+        let cleo = s.admin("cleo").await;
+        let input = json!({"channel": "general", "user": "bot"});
+        let is_in = async || bot.call("channel.show", json!({"channel": "general"})).await["me"].is_object();
+        for _ in 0..2 {
+            ada.call("channel.add_member", input.clone()).await;
+            assert!(is_in().await);
+            let e = ben.fails("channel.remove_member", input.clone()).await;
+            is(e, 403, "Only an admin can do this, or the person who made #general.");
+            cleo.call("channel.remove_member", input.clone()).await;
+            assert!(!is_in().await);
+            bot.call("channel.join", json!({"channel": "general"})).await;
+            bot.call("channel.leave", json!({"channel": "general"})).await;
+            assert!(!is_in().await);
+        }
+    }
+
     #[tokio::test]
     async fn bad_input() {
         no_such_channel("channel.remove_member", json!({"user": 1})).await;

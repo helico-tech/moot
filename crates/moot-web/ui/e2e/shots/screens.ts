@@ -595,6 +595,12 @@ export const screens: Screen[] = [
   },
   { id: "conversation/thread-news", path: "/c/website", reach: threadNews },
   {
+    id: "conversation/people-bot",
+    path: "/c/general/people",
+    before: stockBot,
+    reach: async (page) => { for (const name of ["Workshop bot", "Add a bot"]) await page.getByRole("complementary", { name: "People in #general" }).getByText(name).waitFor(); },
+  },
+  {
     id: "conversation/people-menu",
     path: "/c/website",
     reach: async (page) => {
@@ -737,6 +743,7 @@ export const screens: Screen[] = [
       }
     },
   },
+  { id: "channel-add-people/bot", path: "/c/general", before: stockBot, reach: inMenu("Add a bot") },
   { id: "channel-add-people/everyone", path: "/c/random", reach: inMenu("Add people") },
   { id: "channel-leave/confirm", path: "/c/money", reach: inMenu("Leave channel") },
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
@@ -831,6 +838,8 @@ export const screens: Screen[] = [
   { id: "settings/people", path: "/settings/people" },
   { id: "settings/people-member", path: "/settings/people", as: PRIYA },
   { id: "settings/people-menu", path: "/settings/people", reach: about("Tom Becker") },
+  { id: "settings/people-make-member", path: "/settings/people", reach: about("Tom Becker", "Make member") },
+  { id: "settings/people-make-owner", path: "/settings/people", reach: about("Tom Becker", "Make owner") },
   { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate") },
   {
     id: "settings/people-deactivated",

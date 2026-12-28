@@ -1056,7 +1056,7 @@ pub struct UpdateUser {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetRole {
-    /// A person or a bot: the handle, or the id
+    /// A person: the handle, or the id
     pub user: UserRef,
     /// What they are from now on
     pub role: Role,
@@ -1186,7 +1186,7 @@ pub struct OneMember {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenDm {
-    /// The people and bots: 1 to 8 handles or ids. Only yourself gives your notes
+    /// The people and bots: handles or ids, up to 7 beside you. Only yourself gives your notes
     pub users: Vec<UserRef>,
 }
 

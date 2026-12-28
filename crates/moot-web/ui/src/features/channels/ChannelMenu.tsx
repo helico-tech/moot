@@ -8,7 +8,7 @@ import { useLeave } from "@/app/Page";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
-import { bringBack, isPrivate, join, people } from "@/features/conversation/channels";
+import { bringBack, isPrivate, join, lacksBot, people } from "@/features/conversation/channels";
 import { base } from "@/lib/address";
 import { copy } from "@/lib/copy";
 import { usePhone } from "@/lib/phone";
@@ -56,6 +56,7 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd, waits }: P
           </>
         )}
         {general && <MenuItem icon="plus" onClick={onInvite}>Invite people</MenuItem>}
+        {general && lacksBot(channel, boot) && <MenuItem icon="bot" onClick={onAdd}>Add a bot</MenuItem>}
         {!general && me && open && <MenuItem icon="plus" onClick={onAdd}>Add people</MenuItem>}
         {me && open && <MenuItem icon="edit" onClick={onEdit}>Edit channel</MenuItem>}
         <MenuItem icon="link" onClick={() => void copyLink(id)}>Copy link</MenuItem>

@@ -26,7 +26,7 @@ import { shortMoment } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
 import { Content } from "./Content";
-import { WebhooksSkeleton } from "./WebhooksSkeleton";
+import { AboutWebhooks, WebhooksSkeleton } from "./WebhooksSkeleton";
 
 type Webhook = Schema<"Webhook">;
 type Kind = Webhook["kind"];
@@ -109,6 +109,7 @@ export function Webhooks() {
     <>
       {data.items.length === 0 ? <EmptyState icon="webhook" title="No webhooks yet" text="Let another tool post into a channel, or send moot’s events to an address." action={button} /> : (
         <Content>
+          <AboutWebhooks />
           {button}
           {group("Incoming", "incoming")}
           {group("Outgoing", "outgoing")}
@@ -148,7 +149,7 @@ function NewIncoming(props: Props) {
       check={() => ({ ...(!name.trim() && { name: "Enter a name." }), ...(channel === null && { channel: "Pick a channel." }) })}
       made={({ post_url: url }) => (
         <>
-          <CopyField label="Address" value={url!} />
+          <CopyField named label="Address" value={url!} />
           <p>Copy it now. You won’t see it again.</p>
           <div className="flex flex-col gap-2 border-t pt-4">
             <p>To try it, run this:</p>
@@ -186,12 +187,12 @@ function NewOutgoing(props: Props) {
       check={() => ({ ...(!url.trim() && { url: "Enter an address." }) })}
       made={({ secret }) => (
         <>
-          <CopyField label="Signing secret" value={secret!} />
+          <CopyField named label="Signing secret" value={secret!} />
           <p>Copy it now. You won’t see it again.</p>
-          <p className="border-t pt-4">
-            With it, the program at that address checks that an event is from moot. Give a library for Standard Webhooks three things: this secret, the headers{" "}
-            <Code>webhook-id</Code>, <Code>webhook-timestamp</Code> and <Code>webhook-signature</Code>, and the body as it came.
-          </p>
+          <div className="flex flex-col gap-2 border-t pt-4">
+            <p>With it, the program at that address checks that an event is from moot. Give a library for Standard Webhooks this secret, the body as it came, and three headers:</p>
+            <p className="flex flex-wrap gap-2"><Code>webhook-id</Code> <Code>webhook-timestamp</Code> <Code>webhook-signature</Code></p>
+          </div>
           <div className="flex text-sm"><OutLink href="https://www.standardwebhooks.com">What Standard Webhooks is</OutLink></div>
         </>
       )}

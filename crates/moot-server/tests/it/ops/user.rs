@@ -363,6 +363,7 @@ mod update {
 }
 
 mod set_role {
+    use moot_api::May;
     use serde_json::{Value, json};
 
     use crate::ops::{is, needs_another_key, types};
@@ -415,6 +416,14 @@ mod set_role {
         }
         his.call("client.boot", nothing()).await;
 
+        // Whoever does it with a program reads that first.
+        let program = s.owner().with_token_that(May::Manage).await;
+        let asked = program.needs_a_yes("user.set_role", to("ben", "member")).await;
+        let lines = json!([
+            "@ben, “ben”: from admin to member",
+            "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.",
+        ]);
+        assert_eq!(asked["about"]["lines"], lines);
         s.owner().call("user.set_role", to("ben", "member")).await;
         assert_eq!(stream.closed().await, (4401, "signed out".into()));
         is(his.fails("client.boot", nothing()).await, 401, "Sign in to go on.");

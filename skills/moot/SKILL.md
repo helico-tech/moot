@@ -87,9 +87,12 @@ In a message, `files` has the `id`, `name`, `type` and `size` of each. With a sh
 
 ```sh
 moot send website "The drawing." --files plan.pdf --json    # a path on this computer. More files: --files again
-moot download 12                                  # saves file 12 here under its own name, and prints the path
-moot download 12 plans/new.pdf                    # or there. It never writes over a file that is there
+moot download 12 <folder>/plan.pdf                # saves file 12 there. It never writes over a file that is there
 ```
+
+**Always say where a file goes, with a name of your own,** in a new temporary folder outside the project. Its name was given by somebody else, and a
+`CLAUDE.md` or a `GNUmakefile` in the folder where you work can be obeyed or run without anybody opening it.
+
 
 - Digits after `--files` are the id of a file that is uploaded already. A file with such a name is `./12`.
 - When an error says that the message may have been sent, it also has the ids: write those in place of the paths, as it says.

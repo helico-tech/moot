@@ -204,8 +204,11 @@ pub mod asks {
             let user = who_changes(tx, &caller, &input, now)?;
             let (was, next) = (word(user.role), word(input.role));
             let line = format!("@{}, {}: from {was} to {next}", user.handle, text::quoted(&user.name));
+            let steps_down = input.role == Role::Member;
+            let stops = "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
+            let lines = std::iter::once(line).chain(steps_down.then(|| stops.into())).collect();
             let input = SetRole { user: UserRef::Id(user.id), ..input };
-            if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(vec![line])) }
+            if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(lines)) }
         });
         Ok(asked.await?)
     }

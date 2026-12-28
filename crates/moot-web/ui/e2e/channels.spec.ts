@@ -770,10 +770,10 @@ test.describe("with the demo team", () => {
     expect(tom.watch.take()).toEqual([]);
     await tom.close();
 
-    // Nobody goes out of #general, where everyone is.
+    // No person goes out of #general, where everyone is. A bot did not start there.
     await page.goto("/c/general/people");
     await expect(page.getByRole("complementary").getByRole("listitem")).toHaveCount(12);
-    await expect(page.getByRole("button", { name: /^More about / }).and(page.getByRole("complementary").getByRole("button"))).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^More about / }).and(page.getByRole("complementary").getByRole("button"))).toHaveAccessibleName("More about Workshop bot");
   });
 
   test("on a phone all of it is in the sheet of ⋯, and leaving leads to the list @webkit", async ({ server }) => {

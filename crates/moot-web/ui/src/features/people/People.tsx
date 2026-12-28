@@ -19,7 +19,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
-import { nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
+import { lacksBot, nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
 import { onTouch, usePhone } from "@/lib/phone";
 import { useMembers } from "./members";
@@ -54,7 +54,9 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
   const people = users.filter(({ id }) => inside.has(id)).sort((a, b) => top(b) - top(a) || a.name.localeCompare(b.name));
   const found = people.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted));
 
-  const runs = !general && !fixed && (isAdmin(boot) || channel.created_by === me.user.id);
+  const runs = !fixed && (isAdmin(boot) || channel.created_by === me.user.id);
+  /** Everyone is in #general, and a bot can go. */
+  const removable = ({ id, kind }: Person) => runs && id !== me.user.id && (!general || kind === "bot");
   const remove = async ({ id }: Person) => {
     await call("channel.remove_member", { channel: channel.id, user: id, sure: true });
     gone.current = true;
@@ -99,12 +101,21 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
         {adds && (
           <ul>
             <ListRow
-              start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground">{inviting || adding ? <Spinner /> : <Icon name="plus" className="max-sm:size-5" />}</span>}
+              start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground">{(general ? inviting : adding) ? <Spinner /> : <Icon name="plus" className="max-sm:size-5" />}</span>}
               title={general ? "Invite people" : "Add people"}
               onClick={general ? invite : add}
-              loading={inviting || adding}
+              loading={general ? inviting : adding}
               className="h-14"
             />
+            {general && lacksBot(channel, boot) && (
+              <ListRow
+                start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground">{adding ? <Spinner /> : <Icon name="bot" className="max-sm:size-5" />}</span>}
+                title="Add a bot"
+                onClick={add}
+                loading={adding}
+                className="h-14"
+              />
+            )}
           </ul>
         )}
         {error && !data ? (
@@ -125,7 +136,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
                 title={user.name}
                 tags={user.kind === "bot" ? <Tag>Bot</Tag> : <span className="sr-only">{presenceOf(user, boot)}</span>}
                 text={[`@${user.handle}`, user.status].filter(Boolean).join(" · ")}
-                actions={runs && user.id !== me.user.id && more(user)}
+                actions={removable(user) && more(user)}
                 lined={adds}
                 className="group/person"
               />

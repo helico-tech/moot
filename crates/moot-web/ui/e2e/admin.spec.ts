@@ -33,17 +33,36 @@ test("E5-02 roles @webkit", async ({ server }) => {
   await expect(his.getByRole("menuitem")).toHaveText(["Make admin", "Deactivate"]);
   await expect(his.getByRole("menu")).toContainText("With a new role, their Manage tokens can only write.");
   await his.keyboard.press("Escape");
+  // He may not run the server, and then he cannot close it for somebody who does.
+  await pick(his, "Cara Diaz", "Deactivate");
+  const out = his.getByRole("alertdialog", { name: "Deactivate Cara Diaz?" });
+  await expect(out).toContainText("If they are a server admin, they can still get in with a sign-in link. Ask a server admin to take that away first.");
+  await out.getByRole("button", { name: "Cancel" }).click();
   await link.click();
   await expect(his.getByRole("textbox", { name: "Name" })).toHaveValue("Test");
 
-  // And it goes while he looks at it.
+  // And it goes while he looks at it. What his bots and webhooks lose does not come back, so that asks first.
+  const less = page.getByRole("alertdialog", { name: "Make Ben Okafor a member?" });
+  await page.getByRole("button", { name: "More about Ben Okafor" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Make owner", "Make member", "Deactivate"]);
+  await page.getByRole("menuitem", { name: "Make member" }).click();
+  await expect(less).toContainText("Bots whose token they made, and webhooks they made, stop until an admin makes new ones.");
+  await expect(less.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(less).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
+  await expect(rowOf(page, "Ben Okafor")).toContainText("Admin");
   await pick(page, "Ben Okafor", "Make member");
+  await less.getByRole("button", { name: "Make member" }).click();
   await expect(nothingHere(his)).toBeVisible();
   await expect(link).toHaveCount(0);
   await expect(nothingHere(hers)).toBeVisible();
 
   await expect(mia.api("user.set_role", { user: "mia", role: "member" })).rejects.toThrow("Make someone else an owner first.");
   await pick(page, "Cara Diaz", "Make owner");
+  const equal = page.getByRole("alertdialog", { name: "Make Cara Diaz an owner?" });
+  await expect(equal).toContainText("An owner can do everything you can, also change your role or deactivate you.");
+  await equal.getByRole("button", { name: "Make owner" }).click();
   await expect(rowOf(page, "Cara Diaz")).toContainText("Owner");
   await cara.api("user.set_role", { user: "mia", role: "member" });
   await expect(page.getByRole("button", { name: /^More about/ })).toHaveCount(0);
@@ -67,6 +86,7 @@ test("E5-03 a deactivated user @webkit", async ({ server, browser }) => {
   await pick(page, "Ben Okafor", "Deactivate");
   const ask = page.getByRole("alertdialog", { name: "Deactivate Ben Okafor?" });
   await expect(ask).toContainText("They can’t open Test until you reactivate them.");
+  await expect(ask).toContainText("If they are a server admin, they can still get in with a sign-in link. Take that away first, in Server settings, People.");
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
   await pick(page, "Ben Okafor", "Deactivate");

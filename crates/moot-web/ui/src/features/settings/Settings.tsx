@@ -1,5 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, call, words } from "@/api/client";
+import { ACCOUNT as MINE, type Mine } from "@/app/account";
 import { isAdmin, useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
 import { Field, Form } from "@/components/ui/field";
@@ -7,6 +9,7 @@ import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { OutLink } from "@/components/ui/out-link";
+import { TextLink } from "@/components/ui/text-link";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { Content } from "./Content";
@@ -32,7 +35,7 @@ export function Settings() {
         <ListRow title={PROFILE.name} text="Your name, picture and status" to={PROFILE.to} onward />
         <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward />
         <ListRow title={NOTIFICATIONS.name} text="What you hear about, and on which device" to={NOTIFICATIONS.to} onward />
-        <ListRow title={TOKENS.name} text="For the CLI, a script or an agent" to={TOKENS.to} onward />
+        <ListRow title={TOKENS.name} text="For the command line, a script or an agent" to={TOKENS.to} onward />
         <ListRow title={PEOPLE.name} text={`Who is in ${boot.workspace.name}`} to={PEOPLE.to} onward />
         <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
         {isAdmin(boot) && <ListRow title={BOTS.name} text="Accounts for programs" to={BOTS.to} onward />}
@@ -45,7 +48,7 @@ export function Settings() {
 
 /** `/settings/workspace`, for admins. */
 export function Workspace() {
-  const { workspace: { name }, version } = useBoot();
+  const { workspace: { name }, version } = useBoot(), mine = useQueryClient().getQueryData<Mine>(MINE);
   const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
   // What stands there is the name again: it changes along when somebody else changes that.
   if (typed === name) setTyped(undefined);
@@ -80,7 +83,10 @@ export function Workspace() {
         <p className="text-sm wrap-anywhere text-muted-foreground"><span className="sr-only">Address: </span>{location.host}{base()}</p>
         <Button type="submit" variant="primary" loading={sending} className="self-start">Save changes</Button>
       </Form>
-      <div className="mt-8 flex flex-wrap items-center gap-x-4 border-t pt-4 text-sm max-sm:pt-2">
+      <p className="mt-8 border-t pt-4 text-sm text-pretty text-muted-foreground">
+        {mine?.account.server_admin ? <>To delete this workspace, go to <TextLink href="/server/workspaces">Server settings</TextLink>.</> : "Only a server admin can delete this workspace."}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 border-t pt-4 text-sm max-sm:pt-2">
         <p className="text-muted-foreground">moot {version}</p>
         <OutLink href={DOCS}>Documentation</OutLink>
       </div>

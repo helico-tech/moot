@@ -998,6 +998,10 @@ async fn an_address_ends() {
     let (hers, his) = (both(&ada).await, both(&agent).await);
     ada.call("token.revoke", json!({"token_id": made["token"]["id"]})).await;
     over(&s, &his, "its token was revoked").await;
+    // It was the newest one. The next token is another one, whoever makes it.
+    let next = s.member("mia").await.with_token().await;
+    over(&s, &his, "somebody made a new token").await;
+    assert_eq!(get(&s.nobody(), &both(&next).await.1, &[]).await.status(), 200);
     // Only what came with that token.
     assert_eq!(get(&s.nobody(), &hers.1, &[]).await.status(), 200);
     let there = both(&ada.with_session().await).await;

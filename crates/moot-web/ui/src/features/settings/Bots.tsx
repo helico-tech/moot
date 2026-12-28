@@ -75,14 +75,14 @@ export function Bots() {
         {phone && <MenuTitle title={name} text={`@${handle}`} />}
         <MenuItem icon="edit" onClick={asks("edit")}>Edit</MenuItem>
         {/* That of a webhook goes with it. */}
-        {!posts.includes(id) && <><MenuLine /><MenuItem icon="leave" danger onClick={asks("out")}>Deactivate</MenuItem></>}
+        {!posts.includes(id) && <><MenuLine /><MenuItem icon="ban" danger onClick={asks("out")}>Deactivate</MenuItem></>}
       </Menu>
     );
     let rest: ReactNode = <p className="px-4 py-3 text-muted-foreground">Posts for a webhook, and has no tokens. <Link to={WEBHOOKS.to} aria-label={`See the webhooks, for ${name}`} className="relative rounded-sm text-link underline underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-1 max-sm:before:-inset-y-3">See the webhooks</Link></p>;
     if (!posts.includes(id)) rest = (
       <>
         {its.length > 0 ? <TokenRows label={`Access tokens of ${name}`} tokens={its} of={name} onRevoke={(one) => { revoked.current = id; revoke.ask(one); }} className="px-2" />
-          : <p className="flex h-14 items-center px-4 text-muted-foreground">No tokens yet</p>}
+          : <p className="flex h-14 items-center px-4 text-muted-foreground">No tokens</p>}
         <Button id={`new-token-${id}`} size="sm" icon="plus" aria-label={`New token for ${name}`} onClick={makeFor(bot)} className="mx-4 mt-2 mb-4">New token</Button>
       </>
     );
@@ -96,12 +96,7 @@ export function Bots() {
       title={bot.name}
       tags={<Tag>Bot</Tag>}
       text={`@${bot.handle}`}
-      actions={phone ? (
-        <Menu align="end" trigger={<IconButton id={`bot-${bot.id}`} icon="more" label={`More about ${bot.name}`} size="sm" loading={busy === bot.id} />}>
-          <MenuTitle title={bot.name} text={`@${bot.handle}`} />
-          <MenuItem icon="bot" onClick={() => void letIn(bot)}>Reactivate</MenuItem>
-        </Menu>
-      ) : <Button id={`bot-${bot.id}`} size="sm" aria-label={`Reactivate ${bot.name}`} loading={busy === bot.id} onClick={() => void letIn(bot)}>Reactivate</Button>}
+      actions={<Button id={`bot-${bot.id}`} size="sm" aria-label={`Reactivate ${bot.name}`} loading={busy === bot.id} onClick={() => void letIn(bot)}>Reactivate</Button>}
     />
   );
 

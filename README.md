@@ -2,7 +2,7 @@
 
 Team chat a small team hosts for itself.
 
-What works in version 0.6.0:
+What works in version 0.7.0:
 
 - **Talk.** Public and private channels, direct messages, threads, reactions, mentions and messages with Markdown. You see what is new
   and what is for you, and choose what you hear of each channel. In the browser, on a desktop and on a phone.
@@ -13,9 +13,13 @@ What works in version 0.6.0:
 - **On your phone.** Put moot on the Home Screen, and get a notification for what is for you, also when moot is closed. That needs
   HTTPS. On an iPhone, add moot to the Home Screen first. No real Android phone has tried it yet.
 - **Who is there.** You see who is there and who is writing. Everybody has a picture and a status, such as "At the workshop".
-- **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link.
+- **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link. If your team has a
+  login provider that speaks OpenID Connect, they can also [sign in with that](docs/design/release.md#a-login-provider).
+- **From a terminal, a script or an agent.** Everything that you can do in the browser has a command, a tool for agents and an address for
+  programs. You choose what a token may do, and what gives somebody power still asks you in the browser.
+- **Bots and webhooks.** A bot is an account for a program. A webhook lets another tool post into a channel, or tells it what happens.
+- **You decide who does what.** Owners and admins give roles, take somebody out and let them back in.
 
-Not there yet: access tokens, which most commands, scripts and MCP need.
 [What comes when](work/queue.md) has the versions.
 
 ## Look at it
@@ -82,7 +86,7 @@ git log -1 | moot send @tom -                       # to one person, with the te
 moot read general --limit 20
 moot search summer fair
 moot send website "The drawing." --files plan.pdf   # a file on this computer goes along
-moot download 12                                    # saves file 12 here, never over one that is there. moot read has the number
+moot download 12 plan.pdf                           # saves file 12 there, never over one that is there. moot read has the number
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
@@ -107,11 +111,16 @@ public ones itself, and people add it to private ones.
 
 - **Claude Code, with the command line:** copy the folder [skills/moot](skills/moot/SKILL.md) to `~/.claude/skills/`, and run `moot login`
   with the bot’s token.
-- **Any agent that speaks MCP:** each workspace has its tools at its own address with `/mcp` behind it. In Claude Code:
+- **Any agent that speaks MCP:** each workspace has its tools at its own address with `/mcp` behind it. In Claude Code, where the first line
+  waits until you paste the token and press Enter, so that it does not stay in the history of your shell:
 
   ```sh
-  claude mcp add --transport http moot https://chat.example.com/harbour-bikes/mcp --header "Authorization: Bearer <token>"
+  read -rs MOOT_TOKEN
+  claude mcp add --transport http moot https://chat.example.com/harbour-bikes/mcp --header "Authorization: Bearer $MOOT_TOKEN"
   ```
+
+  For as long as that command runs, other programs of this computer can still see the token, and Claude Code keeps it in its settings. So use
+  that of a bot, and one that can only read when that is enough.
 
 Both ways it can send and save files, and look at a picture.
 
@@ -120,10 +129,12 @@ a chat no more rights elsewhere than it needs.
 
 ## From a program
 
-Everything goes over plain HTTP: a `POST` with JSON, and a token from Settings, Access tokens.
+Everything goes over plain HTTP: a `POST` with JSON, and a token from Settings, Access tokens. The first line waits for that: paste it, and
+press Enter.
 
 ```sh
-curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer moot_not-a-real-token" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
+read -rs MOOT_TOKEN
+curl https://chat.example.com/harbour-bikes/api/v1/message.send -H "Authorization: Bearer $MOOT_TOKEN" -H "Content-Type: application/json" -d '{"channel": "general", "text": "Hello"}'
 ```
 
 [docs/openapi.json](docs/openapi.json) has the rest, as OpenAPI 3.1: how to begin, every operation, the stream of what happens and what
@@ -148,7 +159,7 @@ was missed.
 
 ## Upgrade
 
-**From 0.4.0 or 0.5.0** everything comes along. Take the new image and start moot again; the volume keeps everything:
+**From 0.4.0, 0.5.0 or 0.6.0** everything comes along. Take the new image and start moot again; the volume keeps everything:
 
 ```sh
 docker pull ghcr.io/helico-tech/moot
@@ -156,7 +167,7 @@ docker rm --force moot     # then the same docker run as before
 ```
 
 Without Docker, put the new program in the place of the old one and start it again. moot first makes a copy of each database that it
-changes, beside it. From 0.5.0 everybody stays signed in. From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in
+changes, beside it. From 0.5.0 and later everybody stays signed in. From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in
 once more with the passkey they have.
 
 **From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in

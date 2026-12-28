@@ -212,7 +212,7 @@ export interface paths {
         put?: never;
         /**
          * Make somebody a server admin, or take that away
-         * @description Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         * @description Only server admins can. One creates and deletes workspaces, and creates sign-in links, with which one can sign in as anybody. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey.
          */
         post: operations["account.set_admin"];
         delete?: never;
@@ -977,7 +977,7 @@ export interface paths {
         put?: never;
         /**
          * Show the name, type, size and address of a file
-         * @description To get the file itself, use file.download.
+         * @description To get the file itself, download it.
          */
         post: operations["file.show"];
         delete?: never;
@@ -1157,8 +1157,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make somebody an owner, an admin or a member
-         * @description Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         * Change somebody’s role
+         * @description An owner, an admin or a member. Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on. Whoever becomes a member also loses the tokens that they made for bots, for good, and their webhooks stop. Needs a token that may manage, and a person who says yes in the browser with a passkey.
          */
         post: operations["user.set_role"];
         delete?: never;
@@ -1181,7 +1181,7 @@ export interface paths {
         put?: never;
         /**
          * Take somebody out of the workspace
-         * @description Only admins can. What they wrote stays. Their tokens stop working, and so does every open invite. Needs a token that may manage.
+         * @description Only admins can. What they wrote stays. Their tokens stop working, also those that they made for bots, and so do their webhooks and every open invite. A server admin stays one, and can still get in with a sign-in link: take that away first. Needs a token that may manage.
          */
         post: operations["user.deactivate"];
         delete?: never;
@@ -1411,7 +1411,7 @@ export interface paths {
         put?: never;
         /**
          * Create a webhook
-         * @description Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. Without a server admin, moot sends to public addresses only. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         * @description Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. One that no server admin made goes to public addresses only. Needs a token that may manage, and a person who says yes in the browser with a passkey.
          */
         post: operations["webhook.create"];
         delete?: never;
@@ -2782,7 +2782,7 @@ export interface components {
             sure?: boolean;
         };
         OpenDm: {
-            /** @description The people and bots: 1 to 8 handles or ids. Only yourself gives your notes */
+            /** @description The people and bots: handles or ids, up to 7 beside you. Only yourself gives your notes */
             users: components["schemas"]["UserRef"][];
         };
         OneFile: {
@@ -2887,7 +2887,7 @@ export interface components {
          */
         Notify: "all" | "mentions" | "none";
         SetRole: {
-            /** @description A person or a bot: the handle, or the id */
+            /** @description A person: the handle, or the id */
             user: components["schemas"]["UserRef"];
             /** @description What they are from now on */
             role: components["schemas"]["Role"];

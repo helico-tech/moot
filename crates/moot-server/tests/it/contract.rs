@@ -359,7 +359,7 @@ async fn the_document_says_how_to_begin() {
     let bea = s.member("bea").await;
     let token = bea.with_token().await;
     let line = line.replace("https://chat.example.com/harbour-bikes", &format!("http://{}/test", s.addr));
-    let line = line.replace("moot_not-a-real-token", token.token());
+    let line = line.replace("$MOOT_TOKEN", token.token());
     let line = line.replacen("curl ", "curl -sS --noproxy '*' ", 1);
     let run = tokio::task::spawn_blocking(|| Command::new("sh").arg("-c").arg(line).output()).await.unwrap().unwrap();
     let said = String::from_utf8_lossy(&run.stdout).into_owned();

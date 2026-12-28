@@ -4825,7 +4825,7 @@
     "file.download": {
       "examples": [
         {
-          "command": "moot file download 12",
+          "command": "moot file download 12 plan.pdf",
           "operation": "file.download",
           "input": {
             "file_id": 12
@@ -4877,7 +4877,7 @@
       ],
       "errors": [
         {
-          "command": "moot file download 99",
+          "command": "moot file download 99 plan.pdf",
           "operation": "file.download",
           "input": {
             "file_id": 99
@@ -5506,7 +5506,7 @@
             "expires_at": 1773326400000,
             "prove": null,
             "about": {
-              "action": "Make somebody an owner, an admin or a member",
+              "action": "Change somebody’s role",
               "workspace": "Harbour Bikes",
               "lines": [
                 "@priya, “Priya Nair”: from member to admin"
