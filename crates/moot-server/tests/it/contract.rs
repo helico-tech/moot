@@ -24,7 +24,7 @@ use tower::ServiceExt;
 
 use crate::samples::sample;
 use crate::server::{Client, Options, TestServer};
-use crate::{events, mcp, provider};
+use crate::{events, mcp, provider, stays};
 
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -1098,5 +1098,145 @@ fn no_list_is_closed() {
         let mut broken = document.clone();
         *broken.pointer_mut(path).unwrap() = value;
         assert_eq!(closed(&broken).len(), 1, "{path}");
+    }
+}
+
+/// `0.7.0` as three numbers.
+fn numbers(version: &str) -> Vec<u32> {
+    version.split('.').map(|part| part.parse().unwrap()).collect()
+}
+
+/// contract.md, section 1, "What stays": the document against `docs/openapi-released.json`, that of the last release.
+#[test]
+fn nothing_was_taken_away() {
+    let docs = crates().parent().unwrap().join("docs");
+    let new: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    match fs::read_to_string(docs.join("openapi-released.json")) {
+        Ok(old) => {
+            let old: Value = serde_json::from_str(&old).unwrap();
+            let is_promised = numbers(old["info"]["version"].as_str().unwrap())[0] >= 1;
+            let changelog = fs::read_to_string(docs.join("../CHANGELOG.md")).unwrap();
+            let news = changelog.split("\n## Unreleased\n").nth(1).unwrap().split("\n## ").next().unwrap();
+            let said = news
+                .split("### Changed for programs\n")
+                .nth(1)
+                .and_then(|s| s.split("\n### ").next())
+                .unwrap_or_default();
+            let mut losses = stays::losses(&old, &new);
+            losses.retain(|loss| is_promised && !loss.is_step || !said.contains(&format!("`{}`", loss.name)));
+            let losses: Vec<_> = losses.iter().map(|loss| format!("`{}` {}", loss.name, loss.what)).collect();
+            let how = match is_promised {
+                true => "A program counts on it, so it has to stay: contract.md, section 1, \"What stays\"",
+                false => "Put it back, or name it in CHANGELOG.md, Unreleased, under \"### Changed for programs\"",
+            };
+            assert!(losses.is_empty(), "{how}:\n{}", losses.join("\n"));
+        }
+        // No program could sign in before 0.7.0, so nobody counts on what was there. The release script writes the first one.
+        Err(e) => {
+            assert!(numbers(VERSION) < vec![0, 7, 0], "docs/openapi-released.json: {e}. The release script writes it")
+        }
+    }
+
+    // It sees each of these, and nothing else in any of them.
+    let schemas = "/components/schemas";
+    let send = "/paths/~1{workspace}~1api~1v1~1message.send/post";
+    let search = "/paths/~1{workspace}~1api~1v1~1message.search/post";
+    let changed = |at: &str, change: &dyn Fn(&mut Value)| {
+        let mut other = new.clone();
+        change(other.pointer_mut(at).unwrap_or_else(|| panic!("there is no {at}")));
+        assert_ne!(other, new, "{at}");
+        other
+    };
+    let without = |at: &str, name: &str| changed(at, &|all| _ = all.as_object_mut().unwrap().remove(name));
+    let not_one_of = |at: &str, word: &str| {
+        changed(at, &|all| {
+            all.as_array_mut().unwrap().retain(|one| one != word && !one.to_string().contains(&format!("{word}\"")))
+        })
+    };
+    let set = |at: &str, value: Value| changed(at, &|one| *one = value.clone());
+    let more = |at: &str, value: Value| changed(at, &|all| all.as_array_mut().unwrap().push(value.clone()));
+    let field = |at: &str, name: &str, is_required: bool| {
+        changed(at, &|one| {
+            one["properties"][name] = json!({"type": "string"});
+            if is_required {
+                one["required"].as_array_mut().unwrap().push(json!(name));
+            }
+        })
+    };
+    let codes = format!("{schemas}/ApiError/properties/code/x-values");
+    let kinds = format!("{schemas}/Channel/properties/kind/x-values");
+    let limit = format!("{schemas}/SearchMessages/properties/limit");
+    for (names, broken) in [
+        // Gone.
+        (&["message.send"][..], without("/paths", "/{workspace}/api/v1/message.send")),
+        (&["push.key"], without("/paths", "/{workspace}/api/v1/push.key")),
+        (&["GET /{workspace}/files/{id}/{name}"], without("/paths", "/{workspace}/files/{id}/{name}")),
+        (&["Channel.topic"], without(&format!("{schemas}/Channel/properties"), "topic")),
+        (&["message.send.nonce"], without(&format!("{schemas}/SendMessage/properties"), "nonce")),
+        (&["reaction.added"], not_one_of(&format!("{schemas}/Event/oneOf"), "ReactionAddedEvent")),
+        (
+            &["reaction.added.data.emoji"],
+            without(&format!("{schemas}/ReactionAddedEvent/properties/data/properties"), "emoji"),
+        ),
+        (&["ApiError.code.gone"], not_one_of(&codes, "gone")),
+        (&["Channel.kind.dm"], not_one_of(&kinds, "dm")),
+        (&["channel.set_notify.notify.none"], not_one_of(&format!("{schemas}/Level/enum"), "none")),
+        (&["Delivered.missed"], without(&format!("{schemas}/Delivered/properties"), "missed")),
+        (
+            &["GET /{workspace}/api/v1/events.4408"],
+            not_one_of("/paths/~1{workspace}~1api~1v1~1events/get/x-close-codes", "too slow"),
+        ),
+        // Another type, or another meaning.
+        (&["Channel.created_at"], set(&format!("{schemas}/Channel/properties/created_at"), json!({"type": "string"}))),
+        (&["Message.text"], set(&format!("{schemas}/Message/properties/text/type"), json!(["string", "null"]))),
+        (&["Message.reply_count"], not_one_of(&format!("{schemas}/Message/required"), "reply_count")),
+        (
+            &["message.send.thread_id"],
+            set(&format!("{schemas}/SendMessage/properties/thread_id/type"), json!("string")),
+        ),
+        (&["message.search.limit"], set(&format!("{limit}/default"), json!(10))),
+        (&["ApiError.code.conflict"], set("/x-errors/6/status", json!(400))),
+        // Asks for more.
+        (&["message.send.nonce"], more(&format!("{schemas}/SendMessage/required"), json!("nonce"))),
+        (&["message.send.mood"], field(&format!("{schemas}/SendMessage"), "mood", true)),
+        (&["message.search.limit"], set(&format!("{limit}/maximum"), json!(99))),
+        (&["message.search.limit"], set(&format!("{limit}/minimum"), json!(2))),
+        (&["message.send"], set(&format!("{send}/x-moot/right"), json!("manage"))),
+        (&["message.search"], set(&format!("{search}/x-moot/who"), json!("admin"))),
+        (&["message.send"], set(&format!("{send}/x-moot/asks"), json!("sure"))),
+        // An event that was stored before does not have it.
+        (&["Message.mood"], field(&format!("{schemas}/Message"), "mood", true)),
+        (&["typing.data.mood"], field(&format!("{schemas}/TypingEvent/properties/data"), "mood", true)),
+    ] {
+        let found = stays::losses(&new, &broken);
+        assert_eq!(found.iter().map(|loss| loss.name.as_str()).collect::<Vec<_>>(), names, "{found:?}");
+        assert_eq!(found.iter().any(|loss| loss.is_step), names == ["push.key"]);
+    }
+
+    // And whatever is only added, or asks for less, is right.
+    for wider in [
+        changed("/paths", &|all| {
+            all["/{workspace}/api/v1/message.pin"] = all["/{workspace}/api/v1/message.send"].clone()
+        }),
+        field(&format!("{schemas}/Message"), "mood", false),
+        field(&format!("{schemas}/SendMessage"), "mood", false),
+        // In no event.
+        field(&format!("{schemas}/Session"), "mood", true),
+        more(&codes, json!("needs_tea")),
+        more(&kinds, json!("call")),
+        more(&format!("{schemas}/Level/enum"), json!("some")),
+        changed(schemas, &|all| {
+            all["CallStartedEvent"] = all["TypingEvent"].clone();
+            all["CallStartedEvent"]["properties"]["type"]["const"] = json!("call.started");
+            let one = json!({"$ref": "#/components/schemas/CallStartedEvent"});
+            all["Event"]["oneOf"].as_array_mut().unwrap().push(one);
+        }),
+        set(&format!("{limit}/maximum"), json!(200)),
+        set(&format!("{send}/x-moot/right"), json!("read")),
+        set("/paths/~1{workspace}~1api~1v1~1message.delete/post/x-moot/asks", json!(null)),
+        // Nobody promised a step.
+        set("/paths/~1{workspace}~1api~1v1~1push.key/post/responses", json!({})),
+    ] {
+        assert_eq!(stays::losses(&new, &wider), BTreeSet::new());
     }
 }
