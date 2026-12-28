@@ -10,23 +10,25 @@ use crate::{
     Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot,
     Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook,
     CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, DeleteWorkspace, Done,
-    DownloadFile, EditMessage, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink,
-    InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers,
-    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
-    MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember,
-    OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RestoreWorkspace,
-    RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount,
-    ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow,
-    SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
-    UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook, Workspace,
+    DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite,
+    InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents,
+    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile,
+    OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
+    RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
+    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
+    ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
+    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook,
+    Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
 ///
 /// A row: a line that says what it does, from its first word, a verb; a line with what else one has to know, when there is something;
-/// a line for each example, with `$` before it; and then `noun.verb(what the CLI takes without a flag, in order)`, the kind, who may call
-/// it, what a token needs for it, what a second call does, the input and the output. Contract.md, section 1, has the rules for the texts
-/// and what the words mean.
+/// a line for each example, with `$` before it; one for each error of its own, `! <code>: <a command that causes it>`; and then
+/// `noun.verb(what the CLI takes without a flag, in order)`, the kind, who may call it, what a token needs for it, what a second call does,
+/// the input and the output. A test runs these commands on the demo. Contract.md, section 1, has the rules for the texts and what the
+/// words mean.
 #[macro_export]
 macro_rules! operations {
     ($with:ident) => {
@@ -39,21 +41,30 @@ macro_rules! operations {
                 /// Create a workspace, with you as its owner
                 /// Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace.
                 /// $ moot workspace create "Paint Shop" paint-shop
+                /// ! conflict: moot workspace create "Harbour Bikes" harbour-bikes
                 workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => ServerWorkspace;
                 /// Delete a workspace, with everything in it
                 /// Only server admins can. It closes for everyone at once, and its people see that you did it. For 14 days it can be restored, and after that nobody can bring it back.
                 /// $ moot workspace delete canal-rowing
+                /// ! not_found: moot workspace delete nowhere
                 workspace.delete(address): Destructive, ServerAdmin, passkey, same, DeleteWorkspace => ServerWorkspace;
                 /// Bring a deleted workspace back
                 /// Only server admins can, within 14 days. Its people, messages, files and tokens are there again.
                 /// $ moot workspace restore canal-rowing
+                /// ! not_found: moot workspace restore nowhere
+                /// ! conflict
                 workspace.restore(address): Edit, ServerAdmin, manage, same, RestoreWorkspace => ServerWorkspace;
                 /// Show which workspace an invite link is for
                 /// $ moot invite show "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+                /// ! not_found: moot invite show https://chat.example.com/harbour-bikes/invite#nobody-made-this
+                /// ! gone
                 invite.show(url): Query, Anyone, read, same, InviteLink => InviteShown;
                 /// Join a workspace with an invite link
                 /// You join with the account that you have. Without one, open the link in the browser and make it there.
                 /// $ moot invite join "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+                /// ! not_found: moot invite join https://chat.example.com/harbour-bikes/invite#nobody-made-this
+                /// ! gone
+                /// ! forbidden
                 invite.join(url): Edit, Account, manage, same, InviteLink => MyWorkspace;
                 /// List everyone with an account on the server
                 /// Only server admins can.
@@ -66,14 +77,19 @@ macro_rules! operations {
                 /// Change your handle, in all your workspaces
                 /// For 30 days nobody else can take the old one, and you can take it back.
                 /// $ moot account update --handle mia-larsen
+                /// ! conflict: moot account update --handle tom
                 account.update(): Edit, Account, write, same, UpdateAccount => Account;
                 /// Create a link that signs one browser in, once
                 /// It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody.
                 /// $ moot account sign-in-link tom
+                /// ! not_found: moot account sign-in-link nobody
+                /// ! forbidden
                 account.sign_in_link(account): Edit, Account, passkey, another, MakeSignInLink => SignInLink;
                 /// Make somebody a server admin, or take that away
                 /// Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
                 /// $ moot account set-admin tom yes
+                /// ! not_found: moot account set-admin nobody yes
+                /// ! conflict: moot account set-admin mia no
                 account.set_admin(account, server_admin): Edit, ServerAdmin, passkey, same, SetServerAdmin => Account;
                 /// List your access tokens of the server
                 /// It says when each was last used, and never shows the token itself.
@@ -82,10 +98,12 @@ macro_rules! operations {
                 /// Create an access token of the server
                 /// A program that has it acts as you at the server, as far as you choose with may. It opens no workspace. It is shown only once. It ends when nobody uses it for 90 days.
                 /// $ moot account create-token laptop --may manage
+                /// ! conflict
                 account.create_token(name): Edit, Account, passkey, another, CreateAccountToken => NewAccountToken;
                 /// Revoke an access token of the server
                 /// Whatever uses it stops working at once.
-                /// $ moot account revoke-token 3
+                /// $ moot account revoke-token 2
+                /// ! not_found: moot account revoke-token 99
                 account.revoke_token(token_id): Destructive, Account, manage, refused, RevokeAccountToken => Done;
                 /// List the browsers where you are signed in
                 /// The one that was used last comes first.
@@ -93,7 +111,8 @@ macro_rules! operations {
                 auth.list_sessions(): Query, Account, read, same, Nothing => List<Session>;
                 /// Sign one of your browsers out
                 /// It is then signed out of all workspaces. An open sign-in link of yours stops working too.
-                /// $ moot auth revoke-session 5
+                /// $ moot auth revoke-session 3
+                /// ! not_found: moot auth revoke-session 99
                 auth.revoke_session(session_id): Destructive, Account, passkey, refused, RevokeSession => Done;
                 /// End what you are signed in with here
                 /// A browser is then signed out of all workspaces. A token of the server ends, and those of your workspaces go on working.
@@ -105,21 +124,29 @@ macro_rules! operations {
                 passkey.list(): Query, Account, read, same, Nothing => List<Passkey>;
                 /// Make one more passkey
                 /// $ moot passkey create
+                /// ! conflict
                 passkey.create(): Edit, Account, browser, another, CreatePasskey => Passkey;
                 /// Change the name of a passkey
-                /// $ moot passkey update 2 --name "Safari on Mac"
+                /// $ moot passkey update 2 --name "Old iPhone"
+                /// ! not_found: moot passkey update 99 --name "Old iPhone"
                 passkey.update(passkey_id): Edit, Account, write, same, UpdatePasskey => Passkey;
                 /// Delete a passkey, and sign out everywhere else
                 /// One that works at the address where you say yes always stays. Your access tokens of the server end, also the one that asked. Those of your workspaces go on working.
                 /// $ moot passkey delete 2
+                /// ! not_found: moot passkey delete 99
+                /// ! conflict: moot passkey delete 1
                 passkey.delete(passkey_id): Destructive, Account, passkey, refused, DeletePasskey => Done;
                 /// Connect your account with the login provider
                 /// Then you can sign in with it too.
                 /// $ moot provider connect
+                /// ! not_found
+                /// ! conflict
                 provider.connect(): Edit, Account, browser, same, OnlyQuestion => Done;
                 /// Forget your account at the login provider
                 /// It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first.
                 /// $ moot provider disconnect
+                /// ! not_found
+                /// ! conflict
                 provider.disconnect(): Destructive, Account, passkey, same, OnlyQuestion => Done;
                 /// Show the version of a server, and whether it is set up
                 /// $ moot server info --server https://chat.example.com
@@ -129,37 +156,54 @@ macro_rules! operations {
                 /// List the messages of a channel, or of one thread
                 /// It gives the newest ones, the oldest of them first. This marks nothing as read. Use at most one of before, after and around.
                 /// $ moot message list website --limit 20
-                /// $ moot message list website --thread 4210
+                /// $ moot message list website --thread 562
+                /// ! not_found: moot message list nowhere
                 message.list(channel): Query, Member, read, same, ListMessages => MessagePage;
                 /// Find messages by their words
                 /// It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes.
-                /// $ moot message search bike rack --channel workshop
-                /// $ moot message search invoice --author tom --from 7d
+                /// $ moot message search front rack --channel general
+                /// $ moot message search tandem --author tom --from 7d
+                /// ! not_found: moot message search rack --channel nowhere
                 message.search(query): Query, Member, read, same, SearchMessages => List<Message>;
                 /// Show one message
-                /// $ moot message show 4210
+                /// $ moot message show 562
+                /// ! not_found: moot message show 99999
                 message.show(message_id): Query, Member, read, same, OneMessage => Message;
                 /// Send a message to a channel or a person
                 /// You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice.
                 /// $ moot message send website "The new rack is in."
-                /// $ moot message send website "It fits." --thread 4210
+                /// $ moot message send website "It fits." --thread 562
                 /// $ moot message send website "The drawing." --files plan.pdf
                 /// $ git log -1 | moot message send @tom -
+                /// ! not_found: moot message send nowhere "Hello"
+                /// ! forbidden: moot message send photography "Hello"
+                /// ! conflict: moot message send summer-fair-2025 "Hello"
                 message.send(channel, text): Edit, Member, write, another, SendMessage => Message;
                 /// Change the text of a message that you wrote
                 /// It then says that it was edited, and the old text is not kept. Nobody hears of it again.
-                /// $ moot message edit 4210 "The new rack is in, and it fits."
+                /// $ moot message edit 562 "The new rack is in, and it fits."
+                /// ! not_found: moot message edit 99999 "Hello"
+                /// ! forbidden: moot message edit 396 "Hello"
+                /// ! conflict: moot message edit 19 "Hello"
                 message.edit(message_id, text): Overwrite, Member, write, same, EditMessage => Message;
                 /// Add an emoji to a message
                 /// If you added it before, nothing changes.
-                /// $ moot message react 4210 🎉
+                /// $ moot message react 562 🎉
+                /// ! not_found: moot message react 99999 🎉
+                /// ! forbidden: moot message react 396 🎉
+                /// ! conflict: moot message react 19 🎉
                 message.react(message_id, emoji): Edit, Member, write, same, ReactToMessage => Message;
                 /// Take your emoji off a message
-                /// $ moot message unreact 4210 🎉
+                /// $ moot message unreact 562 🎉
+                /// ! not_found: moot message unreact 99999 🎉
+                /// ! forbidden: moot message unreact 396 🎉
+                /// ! conflict: moot message unreact 19 🎉
                 message.unreact(message_id, emoji): Edit, Member, write, same, ReactToMessage => Message;
                 /// Delete a message for everyone
                 /// Only who wrote it and admins can. Its files go too, and nobody can bring it back.
-                /// $ moot message delete 4210
+                /// $ moot message delete 562
+                /// ! not_found: moot message delete 99999
+                /// ! forbidden
                 message.delete(message_id): Destructive, Member, write, refused, DeleteMessage => Done;
                 /// List the channels and direct messages that you can open
                 /// These are every public channel, the private ones that you are in, and your direct messages.
@@ -167,59 +211,86 @@ macro_rules! operations {
                 channel.list(): Query, Member, read, same, ListChannels => List<Channel>;
                 /// Show one channel
                 /// $ moot channel show website
+                /// ! not_found: moot channel show nowhere
                 channel.show(channel): Query, Member, read, same, OneChat => Channel;
                 /// Create a channel, with you in it
                 /// $ moot channel create plans --topic "What we build next"
                 /// $ moot channel create contracts --kind private
+                /// ! conflict: moot channel create website
                 channel.create(name): Edit, Member, write, refused, CreateChannel => Channel;
                 /// Change the name or the topic of a channel
                 /// You have to be in it. What you leave out stays as it is.
                 /// $ moot channel update plans --name roadmap
+                /// ! not_found: moot channel update nowhere --name somewhere
+                /// ! forbidden: moot channel update photography --topic "Bikes only"
+                /// ! conflict: moot channel update ideas --name website
                 channel.update(channel): Edit, Member, write, same, UpdateChannel => Channel;
                 /// Join a public channel
                 /// $ moot channel join photography
+                /// ! not_found: moot channel join nowhere
+                /// ! conflict: moot channel join summer-fair-2025
                 channel.join(channel): Edit, Member, write, same, OneChannel => Channel;
                 /// Leave a channel
                 /// You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again.
                 /// $ moot channel leave photography
                 /// $ moot channel leave money
+                /// ! not_found: moot channel leave nowhere
+                /// ! conflict: moot channel leave general
                 channel.leave(channel): Destructive, Member, write, same, LeaveChannel => Done;
                 /// List who is in a channel
                 /// $ moot channel list-members website
+                /// ! not_found: moot channel list-members nowhere
                 channel.list_members(channel): Query, Member, read, same, ListMembers => List<Member>;
                 /// Add somebody to a channel that you are in
                 /// They can then read all of its past. A private one asks for sure, and needs a token that may manage.
                 /// $ moot channel add-member website aiko
                 /// $ moot channel add-member contracts priya
+                /// ! not_found: moot channel add-member nowhere aiko
+                /// ! forbidden: moot channel add-member photography tom
+                /// ! conflict: moot channel add-member summer-fair-2025 aiko
                 channel.add_member(channel, user): Destructive, Member, write, same, OneMember => Member;
                 /// Take somebody out of a channel
                 /// Only who created the channel and admins can.
                 /// $ moot channel remove-member website aiko
+                /// ! not_found: moot channel remove-member nowhere aiko
+                /// ! forbidden
+                /// ! conflict: moot channel remove-member general aiko
                 channel.remove_member(channel, user): Destructive, Member, write, same, OneMember => Done;
                 /// Mark a channel as read
                 /// Up to the newest message, or up to the one that you name. It never goes back.
                 /// $ moot channel mark-read website
+                /// ! not_found: moot channel mark-read nowhere
+                /// ! forbidden: moot channel mark-read photography
                 channel.mark_read(channel): Edit, Member, write, same, MarkRead => Membership;
                 /// Choose what you hear of a channel
                 /// all: every message. mentions: only what is for you. none: nothing. default: the level that you have for all channels.
                 /// $ moot channel set-notify website mentions
+                /// ! not_found: moot channel set-notify nowhere none
+                /// ! forbidden: moot channel set-notify photography none
                 channel.set_notify(channel, notify): Edit, Member, write, same, SetNotify => Membership;
                 /// Archive a channel
                 /// Nobody can write in it any more. Everyone who could read it still can. Only who created it and admins can do this.
                 /// $ moot channel archive ideas
+                /// ! not_found: moot channel archive nowhere
+                /// ! forbidden
+                /// ! conflict: moot channel archive general
                 channel.archive(channel): Destructive, Member, write, same, ArchiveChannel => Channel;
                 /// Open an archived channel again
                 /// Only admins can.
                 /// $ moot channel unarchive ideas
+                /// ! not_found: moot channel unarchive nowhere
                 channel.unarchive(channel): Edit, Admin, manage, same, OneChannel => Channel;
                 /// Open a direct message with one or more people
                 /// The same people always share the same one. It is created when it is new.
                 /// $ moot dm open tom priya
                 /// $ moot dm open mia
+                /// ! not_found: moot dm open nobody
+                /// ! conflict: moot dm open noor tom
                 dm.open(users): Edit, Member, write, same, OpenDm => Channel;
                 /// Show the name, type, size and address of a file
                 /// To get the file itself, use file.download.
                 /// $ moot file show 12
+                /// ! not_found: moot file show 99
                 file.show(file_id): Query, Member, read, same, OneFile => File;
                 /// Upload a file, to send it with a message
                 /// One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes.
@@ -229,10 +300,14 @@ macro_rules! operations {
                 /// The answer has an address that gives the file, for 10 minutes. The id of a file stands with it in its message.
                 /// $ moot file download 12
                 /// $ moot file download 12 plans/new.pdf
+                /// ! not_found: moot file download 99
                 file.download(file_id): Query, Member, read, same, DownloadFile => FileDownload;
                 /// Delete a file for everyone
                 /// Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back.
                 /// $ moot file delete 12
+                /// ! not_found: moot file delete 99
+                /// ! forbidden
+                /// ! conflict
                 file.delete(file_id): Destructive, Member, write, refused, DeleteFile => Done;
                 /// List the people and bots of the workspace
                 /// Those who were taken out are in the list too, with the time.
@@ -240,28 +315,41 @@ macro_rules! operations {
                 user.list(): Query, Member, read, same, ListUsers => List<User>;
                 /// Show one person or bot
                 /// $ moot user show tom
+                /// ! not_found: moot user show nobody
                 user.show(user): Query, Member, read, same, OneUser => User;
                 /// Create a bot: a user for a program
                 /// Only admins can. It is in no channel yet, and it needs a token to sign in.
                 /// $ moot user create-bot stock-bot "Stock bot"
                 /// $ moot token create server --user stock-bot
+                /// ! conflict: moot user create-bot tom "Tom’s bot"
                 user.create_bot(handle, name): Edit, Admin, manage, refused, CreateBot => User;
                 /// Change your name, status, picture or notifications
                 /// What you leave out stays as it is. An admin can also change a bot.
                 /// $ moot user update --status "At the workshop"
                 /// $ moot user update --user stock-bot --name "Stock"
+                /// ! not_found: moot user update --user nobody --name "Nobody"
+                /// ! forbidden: moot user update --user tom --name "Tom"
+                /// ! conflict: moot user update --user workshop-bot --handle tom
                 user.update(): Edit, Member, write, same, UpdateUser => Me;
                 /// Make somebody an owner, an admin or a member
                 /// Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on.
                 /// $ moot user set-role priya admin
+                /// ! not_found: moot user set-role nobody admin
+                /// ! forbidden
+                /// ! conflict: moot user set-role mia member
                 user.set_role(user, role): Edit, Admin, passkey, same, SetRole => User;
                 /// Take somebody out of the workspace
                 /// Only admins can. What they wrote stays. Their tokens stop working, and so does every open invite.
                 /// $ moot user deactivate priya
+                /// ! not_found: moot user deactivate nobody
+                /// ! forbidden
+                /// ! conflict: moot user deactivate mia
                 user.deactivate(user): Destructive, Admin, manage, same, DeactivateUser => User;
                 /// Let somebody back in who was taken out
                 /// Only admins can. They come back as a member, whatever they were before, and their old tokens do not come back.
                 /// $ moot user reactivate priya
+                /// ! not_found: moot user reactivate nobody
+                /// ! forbidden
                 user.reactivate(user): Edit, Admin, manage, same, OneUser => User;
                 /// List the invites that still work
                 /// You see your own. An admin sees those of everyone. The newest comes first.
@@ -271,28 +359,36 @@ macro_rules! operations {
                 /// It is shown only once. Whoever has it can join, and read every public channel.
                 /// $ moot invite create
                 /// $ moot invite create --days 1 --max-uses 1
+                /// ! conflict
                 invite.create(): Edit, Member, passkey, another, CreateInvite => NewInvite;
                 /// Revoke an invite, so that nobody can join with it
                 /// You can revoke your own. An admin can revoke any.
-                /// $ moot invite revoke 12
+                /// $ moot invite revoke 2
+                /// ! not_found: moot invite revoke 99
                 invite.revoke(invite_id): Destructive, Member, manage, same, RevokeInvite => Done;
                 /// Change the name of the workspace
                 /// Only admins of the workspace can. The address stays.
-                /// $ moot workspace update --name "Harbour Bikes"
+                /// $ moot workspace update --name "Harbour Cycles"
                 workspace.update(): Edit, Admin, manage, same, UpdateWorkspace => Workspace;
                 /// List your access tokens
                 /// It says when each was last used, and never shows the token itself.
                 /// $ moot token list
+                /// ! not_found: moot token list --user nobody
+                /// ! forbidden: moot token list --user tom
                 token.list(): Query, Member, read, same, ListTokens => List<Token>;
                 /// Create an access token
                 /// A program that has it acts as you in this workspace, as far as you choose with may. A bot’s can read or write. It is shown only once. Yours ends when nobody uses it for 90 days.
                 /// $ moot token create laptop
                 /// $ moot token create clean-up --may manage --manage-days 1
-                /// $ moot token create deploys --user workshop-bot --may write
+                /// $ moot token create stock-count --may read
+                /// ! not_found: moot token create laptop --user nobody
+                /// ! forbidden: moot token create laptop --user tom
+                /// ! conflict
                 token.create(name): Edit, Member, passkey, another, CreateToken => NewToken;
                 /// Revoke an access token
                 /// Whatever uses it stops working at once.
                 /// $ moot token revoke 3
+                /// ! not_found: moot token revoke 99
                 token.revoke(token_id): Destructive, Member, manage, refused, RevokeToken => Done;
                 /// List the webhooks
                 /// Only admins can. Their secrets are not shown, and of an address only the host.
@@ -302,10 +398,14 @@ macro_rules! operations {
                 /// Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. Without a server admin, moot sends to public addresses only.
                 /// $ moot webhook create incoming --name Deploys --channel deploys
                 /// $ moot webhook create outgoing --url https://status.example.com/moot
+                /// ! not_found: moot webhook create incoming --name Deploys --channel nowhere
+                /// ! forbidden: moot webhook create incoming --name Deploys --channel photography
+                /// ! conflict: moot webhook create incoming --name Deploys --channel summer-fair-2025
                 webhook.create(kind): Edit, Admin, passkey, another, CreateWebhook => NewWebhook;
                 /// Delete a webhook
                 /// Only admins can. It stops at once. What it wrote stays.
                 /// $ moot webhook delete 3
+                /// ! not_found: moot webhook delete 99
                 webhook.delete(webhook_id): Destructive, Admin, manage, refused, DeleteWebhook => Done;
                 /// Show who you are, everyone, and your channels, at one moment
                 /// A program calls this first. The seq in it is where the events go on.
@@ -314,11 +414,14 @@ macro_rules! operations {
                 /// List what happened since an earlier answer
                 /// For programs that cannot stay connected. Without since there are no events, only the seq to start from.
                 /// $ moot event list
-                /// $ moot event list --since 812
+                /// $ moot event list --since 715
                 event.list(): Query, Member, read, same, ListEvents => EventPage;
                 /// Tell a channel that you are writing, for 5 seconds
                 /// A bot can use it while it works on an answer.
                 /// $ moot typing start website
+                /// ! not_found: moot typing start nowhere
+                /// ! forbidden: moot typing start photography
+                /// ! conflict: moot typing start summer-fair-2025
                 typing.start(channel): Edit, Member, write, same, OneChat => Done;
                 /// Send notifications to a browser
                 /// They come for as long as you are signed in there.
@@ -497,7 +600,7 @@ impl Op {
 
     /// What else one has to know, in whole sentences. Empty when there is nothing.
     pub fn details(&self) -> String {
-        let own = self.lines().skip(1).filter(|line| !line.starts_with("$ "));
+        let own = self.lines().skip(1).filter(|line| !line.starts_with(['$', '!']));
         own.chain(self.right.sentence()).collect::<Vec<_>>().join(" ")
     }
 
@@ -509,6 +612,38 @@ impl Op {
     /// How to run it on a command line. The first is of this operation, and one after it can be what comes next.
     pub fn examples(&self) -> impl Iterator<Item = &'static str> {
         self.lines().filter_map(|line| line.strip_prefix("$ "))
+    }
+
+    /// The errors of its own: the code, and the command that causes it in the demo. `None`: nothing there does.
+    pub fn own_errors(&self) -> impl Iterator<Item = (ErrorCode, Option<&'static str>)> {
+        self.lines().filter_map(|line| {
+            let line = line.strip_prefix("! ")?;
+            let (code, command) = line.split_once(": ").map_or((line, None), |(code, command)| (code, Some(command)));
+            Some((ErrorCode::named(code)?, command))
+        })
+    }
+
+    /// Every code that it can answer with: those of its own, and those that follow from the rest of the row.
+    pub fn errors(&self) -> Vec<ErrorCode> {
+        let is_admins = matches!(self.who, Who::Admin | Who::ServerAdmin);
+        let asks_a_person = matches!(self.right, Right::Passkey | Right::Browser);
+        let follows = |code| match code {
+            ErrorCode::Invalid
+            | ErrorCode::TooLarge
+            | ErrorCode::RateLimited
+            | ErrorCode::Internal
+            | ErrorCode::Unavailable => true,
+            ErrorCode::Unauthorized => self.who != Who::Anyone,
+            // There is no such workspace, or they are not in it.
+            ErrorCode::NotFound => matches!(self.who, Who::Member | Who::Admin),
+            // Too low a role, a token that may not do it, or somebody who said no.
+            ErrorCode::Forbidden => self.who != Who::Anyone && (is_admins || self.right != Right::Read),
+            // And a question can be over.
+            ErrorCode::NeedsPerson | ErrorCode::Gone => asks_a_person,
+            ErrorCode::NoOperation | ErrorCode::Conflict => false,
+        };
+        let is_own = |code| self.own_errors().any(|(own, _)| own == code);
+        ErrorCode::ALL.into_iter().filter(|code| follows(*code) || is_own(*code)).collect()
     }
 
     /// The input as one JSON Schema object without references: what MCP and the CLI read.
@@ -843,6 +978,13 @@ mod tests {
             assert!(details.is_empty() || details.ends_with('.'), "{id}: whole sentences: {details}");
             let example = op.examples().next().unwrap_or_else(|| panic!("{id} has no example"));
             assert!(example.starts_with(&op.command()), "{id}: the first example is of this operation: {example}");
+            let wrong: Vec<_> = op.lines().filter(|text| text.starts_with('!')).collect();
+            assert_eq!(
+                op.own_errors().count(),
+                wrong.len(),
+                "{id}: `! <code>: moot …`, or `! <code>` alone: {wrong:?}"
+            );
+            assert!(op.own_errors().all(|(_, command)| command.is_none_or(|it| it.starts_with("moot "))), "{id}");
             check_fields(id, &op.input_schema());
         }
         for step in STEPS {

@@ -284,8 +284,12 @@ impl Compare<'_> {
         self.bodies(name, Way::Sent, &old["requestBody"], &new["requestBody"]);
         for (status, answer) in old["responses"].as_object().into_iter().flatten() {
             match new["responses"].get(status) {
+                // One kind of error less, and the rest is what it was.
+                None if status.starts_with(['4', '5']) && new["responses"]["default"].is_object() => {}
                 None => self.lost(name, format!("never answers {status} any more")),
-                Some(now) => self.bodies(name, Way::Got, answer, now),
+                Some(now) => {
+                    self.bodies(name, Way::Got, answer_of(self.old, answer), answer_of(self.new, now));
+                }
             }
         }
         let codes = |one: &Value| one["x-close-codes"].as_array().cloned().unwrap_or_default();
@@ -295,6 +299,12 @@ impl Compare<'_> {
             }
         }
     }
+}
+
+/// An answer, also when it stands under its name in `components`.
+fn answer_of<'a>(document: &'a Value, answer: &'a Value) -> &'a Value {
+    let name = answer["$ref"].as_str().and_then(|to| to.strip_prefix("#/components/responses/"));
+    name.map_or(answer, |name| &document["components"]["responses"][name])
 }
 
 /// All that `new` takes away from whoever goes by `old`, and all that it asks more.

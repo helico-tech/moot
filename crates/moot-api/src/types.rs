@@ -340,6 +340,7 @@ pub struct ServerAccount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SignInLink {
     /// The link itself. It is told only here.
+    #[schemars(extend("format" = "secret"))]
     pub url: String,
     pub expires_at: Time,
     /// Whom it signs in.
@@ -545,6 +546,7 @@ pub struct NewInvite {
     /// What `invite.list` shows of it.
     pub invite: Invite,
     /// The link to send. It is told only here.
+    #[schemars(extend("format" = "secret"))]
     pub url: String,
 }
 
@@ -604,6 +606,7 @@ pub struct NewToken {
     /// What `token.list` shows of it.
     pub token: Token,
     /// What the program sends: `Authorization: Bearer moot_…`. It is told only here.
+    #[schemars(extend("format" = "secret"))]
     pub secret: String,
 }
 
@@ -612,6 +615,7 @@ pub struct NewAccountToken {
     /// What `account.list_tokens` shows of it.
     pub token: AccountToken,
     /// What the program sends: `Authorization: Bearer moot_server_…`. It is told only here.
+    #[schemars(extend("format" = "secret"))]
     pub secret: String,
 }
 
@@ -649,8 +653,10 @@ pub struct NewWebhook {
     /// What `webhook.list` shows of it.
     pub webhook: Webhook,
     /// Incoming: where the other tool posts `{"text": "…"}`.
+    #[schemars(extend("format" = "secret"))]
     pub post_url: Option<String>,
     /// Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot.
+    #[schemars(extend("format" = "secret"))]
     pub secret: Option<String>,
 }
 
@@ -1232,6 +1238,7 @@ pub struct FileUpload {
     /// When it was in the call.
     pub file: Option<File>,
     /// Else: takes the bytes of the file as the body of a `POST`, once, and asks for no key. It answers with the `File`.
+    #[schemars(extend("format" = "secret"))]
     pub upload_url: Option<String>,
     /// When `upload_url` ends.
     pub expires_at: Option<Time>,
@@ -1252,6 +1259,7 @@ pub struct FileDownload {
     /// What moot knows of it.
     pub file: File,
     /// Gives the bytes of the file, and asks for no key.
+    #[schemars(extend("format" = "secret"))]
     pub download_url: String,
     /// When `download_url` ends.
     pub expires_at: Time,

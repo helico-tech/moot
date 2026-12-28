@@ -583,13 +583,13 @@ up.
 
 **Done when**
 
-- [ ] Each `$` line of each row runs on the demo, as Mia, with ids that the demo has.
-- [ ] `docs/api-examples.json` has the answer of each `$` and `!` line, the events that it wrote, and no secret. `just gen` writes it, and the release script puts it back when a release fails.
-- [ ] A row that asks first has two answers there: the question, with `about`, and what came after yes. That holds for `sure` and for a passkey. A `sure` is added by the test, so the example is what a person types.
-- [ ] A row names its own errors with `!`, each with a command that causes it. One that the demo cannot cause has none. The document has one response for each code of a row.
-- [ ] Only `workspace.restore` has no answer, and the three `browser` rows have the one with the link. The test names these four and no more.
-- [ ] Every stored type of event is in the file at least once.
-- [ ] AGENTS.md says it in the recipe "Add an operation": a `$` line that runs, and a `!` line for each error of its own.
+- [x] Each `$` line of each row runs on the demo, as Mia, with ids that the demo has.
+- [x] `docs/api-examples.json` has the answer of each `$` and `!` line, the events that it wrote, and no secret. `just gen` writes it, and the release script puts it back when a release fails.
+- [x] A row that asks first has two answers there: the question, with `about`, and what came after yes. That holds for `sure` and for a passkey. A `sure` is added by the test, so the example is what a person types.
+- [x] A row names its own errors with `!`, each with a command that causes it. One that the demo cannot cause has none. The document has one response for each code of a row.
+- [x] Only `workspace.restore` has no answer, and the three `browser` rows have the one with the link. The test names these four and no more.
+- [x] Every stored type of event is in the file at least once.
+- [x] AGENTS.md says it in the recipe "Add an operation": a `$` line that runs, and a `!` line for each error of its own.
 
 **Test**
 

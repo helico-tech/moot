@@ -85,7 +85,7 @@ gate() { # its name, then the recipes that decide it
 # Whatever stops the script between a changed version and its commit: the next run has to find a clean tree.
 undo() {
   git reset --quiet
-  git restore -- Cargo.toml Cargo.lock CHANGELOG.md README.md docs/openapi.json crates/moot-web/ui/src/api/schema.gen.ts
+  git restore -- Cargo.toml Cargo.lock CHANGELOG.md README.md docs/openapi.json docs/api-examples.json crates/moot-web/ui/src/api/schema.gen.ts
   rm -f Cargo.toml.bak CHANGELOG.md.bak README.md.bak
   # Before the first one was released git does not know this file.
   git restore -- docs/openapi-released.json 2> /dev/null || rm -f docs/openapi-released.json

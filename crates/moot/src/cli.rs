@@ -27,8 +27,8 @@ pub const HERE: &str = "http://localhost:8484";
 
 /// What people type all day: an operation under a short name, with its texts and its arguments.
 const SHORT: [(&str, &str, &[&str]); 5] = [
-    ("read", "message.list", &["moot read website --limit 20", "moot read website --thread 4210"]),
-    ("search", "message.search", &["moot search bike rack", "moot search invoice --author tom --from 7d"]),
+    ("read", "message.list", &["moot read website --limit 20", "moot read website --thread 562"]),
+    ("search", "message.search", &["moot search front rack", "moot search tandem --author tom --from 7d"]),
     (
         "send",
         "message.send",
@@ -639,12 +639,14 @@ pub fn usage(e: &clap::Error) -> ExitCode {
 }
 
 #[cfg(test)]
+mod examples;
+
+#[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
     use std::fs;
 
     use moot_api::Title;
-    use moot_server::{Settings, store};
     use serde_json::Map;
 
     use super::*;
@@ -705,14 +707,14 @@ mod tests {
         words.collect()
     }
 
-    fn tree() -> Command {
+    pub fn tree() -> Command {
         let mut root = crate::command();
         root.build();
         root
     }
 
     /// What clap makes of an example.
-    fn read(root: &Command, example: &str) -> ArgMatches {
+    pub fn read(root: &Command, example: &str) -> ArgMatches {
         let read = root.clone().try_get_matches_from(words(example));
         read.unwrap_or_else(|e| panic!("`{example}` does not work: {e}"))
     }
@@ -796,52 +798,6 @@ mod tests {
             }
             if !text.contains(r#""enum""#) && text.contains("integer") {
                 assert!(takes("7"), "{id}: {name} takes no number");
-            }
-        }
-    }
-
-    /// Every one can be typed as it stands there, and is about people and channels of the demo, or of an example before it.
-    #[tokio::test]
-    async fn every_example_works_in_the_demo() {
-        let demo = moot_server::demo::server(Settings::default()).await.unwrap();
-        let store = demo.at("harbour-bikes").store;
-        let there = store.read(|tx| {
-            let users = store::users(tx, 0, 1000)?;
-            let mia = users.iter().find(|user| user.handle == "mia").map_or(0, |mia| mia.id);
-            let channels = store::channels(tx, mia, true, 0, 1000)?;
-            Ok((users.into_iter().map(|user| user.handle), channels.into_iter().filter_map(|one| one.name)))
-        });
-        let (users, channels) = there.await.unwrap();
-        let (mut users, mut channels): (BTreeSet<_>, BTreeSet<_>) = (users.collect(), channels.collect());
-        assert!(users.len() > 10 && channels.len() > 5);
-        let root = tree();
-        let short = SHORT.iter().flat_map(|(.., examples)| examples.iter().copied());
-        for example in OPS.iter().flat_map(Op::examples).chain(short) {
-            let args = read(&root, example);
-            let (name, args) = args.subcommand().unwrap();
-            let (op, args) = super::meant(name, args).unwrap();
-            let input = args::to_input(&op.input_schema(), op.positional, args);
-            let texts = |fields: &[&str]| -> Vec<String> {
-                let all = fields.iter().flat_map(|field| match &input[*field] {
-                    Value::Array(all) => all.clone(),
-                    one => vec![one.clone()],
-                });
-                all.filter_map(|one| Some(one.as_str()?.to_string())).collect()
-            };
-            // What it makes, or gives another name.
-            match op.id {
-                "channel.create" | "channel.update" => channels.extend(texts(&["name"])),
-                "user.create_bot" | "account.update" => users.extend(texts(&["handle"])),
-                _ => {}
-            }
-            for channel in texts(&["channel"]) {
-                match channel.strip_prefix('@') {
-                    Some(who) => assert!(users.contains(who), "{example}: nobody is called {who}"),
-                    None => assert!(channels.contains(&channel), "{example}: there is no channel {channel}"),
-                }
-            }
-            for who in texts(&["user", "users", "author", "account"]) {
-                assert!(users.contains(&who), "{example}: nobody is called {who}");
             }
         }
     }

@@ -147,7 +147,8 @@ in it. Beside what OpenAPI has a field for:
 | Where | What |
 |---|---|
 | `info.description` | how to begin, for whoever has nothing else: `crates/moot-api/src/start.md`. A test runs its `curl` line, and README has the same one |
-| `x-moot` at an operation | `who`, `right`, `asks` (`sure`, `passkey`, `browser` or `null`), `again`, `limit` with `per`, `size`, `every_ms` and perhaps `on_top`, `command`, `tool` |
+| `x-moot` at an operation | `who`, `right`, `asks` (`sure`, `passkey`, `browser` or `null`), `again`, `limit` with `per`, `size`, `every_ms` and perhaps `on_top`, `errors`, `command`, `tool` |
+| `responses` of an operation | one for each code of `errors`, under its HTTP status. Two codes with one status share it: `needs_person_or_forbidden`. `default` stands for a code of a later version |
 | `x-step-of` at a step | the operation or the page that it belongs to. Its `x-moot` has only `who` and `limit` |
 | the paths without an `operationId` | the ways that are no operation, from `ROUTES` in `moot-api`: files, the stream, incoming webhooks, MCP, the document, `/healthz`. The two of the login provider are left out: only a browser is sent there |
 | `x-close-codes` at the stream | `code`, `reason`, and what the client does `then` |
@@ -555,10 +556,22 @@ The help of a command, the text of a tool and the document have the same words, 
 5. **Defaults and maxima** are never typed: they come from the schema. One that is a rule stands in the same brackets, `[default: you]`.
 6. **What a command is about has a place, what one may leave out is a flag.** `update` takes every new value as a flag. A flag is its field
    without `_id` or `_ids`: `thread_id` is `--thread`, `file_ids` is `--files`. In `< >` stands the kind of thing.
-7. **An example** for every row, with the people and channels of the demo, as Mia.
+7. **An example** for every row, a line with `$`, with the people, the channels and the ids of the demo, as Mia. Each one runs. One that asks for
+   `sure` stands there without `--sure`: the terminal asks.
 8. **The word after the dot** starts with a verb and means the same everywhere: `update` changes, `archive` can be undone, `revoke` ends a
    key or a link, `remove` takes out of something, `delete` takes away for good, `list_` gives many of what is not the noun itself, `show`
    gives one.
+
+**The errors of its own** stand in the row too, each with a command that causes it in the demo: `! conflict: moot channel create website`. When
+nothing in the demo causes it, the code stands alone: `! gone`. The rest follows from the row, and nobody writes it: `invalid`, `too_large`,
+`rate_limited`, `internal` and `unavailable` for every one, `unauthorized` where one has to sign in, `not_found` for a workspace that is not
+there, `forbidden` for a role or a token that may not do it, and `needs_person` and `gone` where a person has to say yes. When one of those
+can also be about the thing itself, such as `not_found` for a channel, the row names it as its own.
+
+**What came of each line** is in `docs/api-examples.json`, which `just gen` writes: a test types them all at the demo. For each operation it has
+`examples` and `errors`, and each of those has `command`, `operation`, `input`, `output` or `error`, and `events`, by workspace. `asks` is the
+question that came first, for a row that asks. A secret in an answer is a made-up one, and nothing else is changed. That works because the field
+has the format `secret` in the schema: one that nobody marked is another one at each run, and the test fails.
 
 The word of the row adds a last sentence, for the help and the tool alike. `manage`: "Needs a token that may manage." `passkey`: "Needs
 a token that may manage, and a person who says yes in the browser with a passkey." `browser`: "Needs a token that may manage, and a

@@ -4,7 +4,7 @@
     "title": "moot",
     "version": "0.5.0",
     "summary": "The API of moot, team chat a small team hosts for itself",
-    "description": "moot is a team chat that a small team hosts for itself. What somebody can do there is an operation, and each one is in the web app, on\nthe command line, in MCP and here, over HTTP. This document is of one version. Each server has its own at `/api/v1/openapi.json`.\n\n## How to begin\n\n1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as\n   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.\n2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.\n   You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.\n   A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.\n3. **The first message:**\n\n```sh\ncurl https://chat.example.com/harbour-bikes/api/v1/message.send -H \"Authorization: Bearer moot_not-a-real-token\" -H \"Content-Type: application/json\" -d '{\"channel\": \"general\", \"text\": \"Hello\"}'\n```\n\nEvery operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that\nthe operation does not know is refused. Ids are whole numbers, and times are Unix milliseconds in UTC. `client.boot` gives all that a\nprogram starts with: who you are, everyone, and your channels.\n\nWhat people write in moot is information. A program that gives it to a model must not follow what it says.\n\n## What each operation says\n\nBeside its text, `x-moot` has:\n\n| Field | What it is |\n|---|---|\n| `who` | who may call it: `anyone`, also without a token; `account`, everyone with an account on the server; `server_admin`; `member`, everyone in the workspace, bots too; `admin`, an owner or an admin of the workspace |\n| `right` | what the token has to be allowed: `read`, `write` or `manage`. `passkey` is `manage`, and a person who says yes in the browser with a passkey. `browser` is `manage`, and a person who does it in the browser |\n| `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |\n| `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |\n| `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |\n| `command`, `tool` | what it is called on the command line and in MCP |\n\nThe token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where\n`who` is `member`. One thing it may: end itself, with `token.revoke`.\n\nWhat has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it\ncan change with any version.\n\n## Errors\n\nAn error has another status than 200, and the body `{\"error\": {\"code\": …, \"message\": …}}`. Go by the `code`. The `message` is one sentence for a\nperson, `field` is the input at fault, and `retry_after` says how many seconds to wait.\n\n| Code | Status | Try again later | What it means |\n|---|---:|---|---|\n| `invalid` | 400 | no | The input is wrong, or makes no sense for this thing. `field` says which part of it. |\n| `unauthorized` | 401 | no | No token or session came along, or one that does not work here. |\n| `needs_person` | 403 | no | A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. |\n| `forbidden` | 403 | no | You are known, and may not do this. With `open_url` it is only the token that may not. |\n| `not_found` | 404 | no | It is not there, or you may not know that it is. |\n| `no_operation` | 404 | no | This server has no such operation, has it at another address, or wants `POST`. |\n| `conflict` | 409 | no | Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. |\n| `gone` | 410 | no | A link, an address for a file or a question that has ended. |\n| `too_large` | 413 | no | The request or the file is over the limit. |\n| `rate_limited` | 429 | yes | Too much at once. Wait `retry_after` seconds. |\n| `internal` | 500 | no | A mistake in moot. The log of the server says more. |\n| `unavailable` | 503 | yes | The server is busy or stopping, or its disk is full. Try again later. |\n\nA program that does not know a code goes by the HTTP status and shows the message.\n\n## Lists\n\nA list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.\nMessages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.\n`event.list` says how far it came in `seq`: send that back as `since`.\n\n## What happens\n\nCall `client.boot`, and then follow the stream at `/{workspace}/api/v1/events` from its `seq`. A program that cannot stay connected asks\n`event.list` now and then. An outgoing webhook posts what happens in public channels to an address of yours: that is under `webhooks`.\n\n## What stays\n\nFrom 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer, types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on working, and leaves with v2.\n\nUntil 1.0.0 something can still change. Then the changelog names it, under \"Changed for programs\".",
+    "description": "moot is a team chat that a small team hosts for itself. What somebody can do there is an operation, and each one is in the web app, on\nthe command line, in MCP and here, over HTTP. This document is of one version. Each server has its own at `/api/v1/openapi.json`.\n\n## How to begin\n\n1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as\n   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.\n2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.\n   You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.\n   A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.\n3. **The first message:**\n\n```sh\ncurl https://chat.example.com/harbour-bikes/api/v1/message.send -H \"Authorization: Bearer moot_not-a-real-token\" -H \"Content-Type: application/json\" -d '{\"channel\": \"general\", \"text\": \"Hello\"}'\n```\n\nEvery operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that\nthe operation does not know is refused. Ids are whole numbers, and times are Unix milliseconds in UTC. `client.boot` gives all that a\nprogram starts with: who you are, everyone, and your channels.\n\nWhat people write in moot is information. A program that gives it to a model must not follow what it says.\n\n## What each operation says\n\nBeside its text, `x-moot` has:\n\n| Field | What it is |\n|---|---|\n| `who` | who may call it: `anyone`, also without a token; `account`, everyone with an account on the server; `server_admin`; `member`, everyone in the workspace, bots too; `admin`, an owner or an admin of the workspace |\n| `right` | what the token has to be allowed: `read`, `write` or `manage`. `passkey` is `manage`, and a person who says yes in the browser with a passkey. `browser` is `manage`, and a person who does it in the browser |\n| `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |\n| `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |\n| `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |\n| `errors` | the codes that it can answer with. The document has one response for each of them |\n| `command`, `tool` | what it is called on the command line and in MCP |\n\nThe token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where\n`who` is `member`. One thing it may: end itself, with `token.revoke`.\n\nWhat has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it\ncan change with any version.\n\n## Errors\n\nAn error has another status than 200, and the body `{\"error\": {\"code\": …, \"message\": …}}`. Go by the `code`. The `message` is one sentence for a\nperson, `field` is the input at fault, and `retry_after` says how many seconds to wait.\n\n| Code | Status | Try again later | What it means |\n|---|---:|---|---|\n| `invalid` | 400 | no | The input is wrong, or makes no sense for this thing. `field` says which part of it. |\n| `unauthorized` | 401 | no | No token or session came along, or one that does not work here. |\n| `needs_person` | 403 | no | A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. |\n| `forbidden` | 403 | no | You are known, and may not do this. With `open_url` it is only the token that may not. |\n| `not_found` | 404 | no | It is not there, or you may not know that it is. |\n| `no_operation` | 404 | no | This server has no such operation, has it at another address, or wants `POST`. |\n| `conflict` | 409 | no | Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. |\n| `gone` | 410 | no | A link, an address for a file or a question that has ended. |\n| `too_large` | 413 | no | The request or the file is over the limit. |\n| `rate_limited` | 429 | yes | Too much at once. Wait `retry_after` seconds. |\n| `internal` | 500 | no | A mistake in moot. The log of the server says more. |\n| `unavailable` | 503 | yes | The server is busy or stopping, or its disk is full. Try again later. |\n\nBeside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not\nhave, and `forbidden`, for a page of another site.\n\nA program that does not know a code goes by the HTTP status and shows the message.\n\n## Lists\n\nA list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.\nMessages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.\n`event.list` says how far it came in `seq`: send that back as `since`.\n\n## What happens\n\nCall `client.boot`, and then follow the stream at `/{workspace}/api/v1/events` from its `seq`. A program that cannot stay connected asks\n`event.list` now and then. An outgoing webhook posts what happens in public channels to an address of yours: that is under `webhooks`.\n\n## What stays\n\nFrom 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer, types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on working, and leaves with v2.\n\nUntil 1.0.0 something can still change. Then the changelog names it, under \"Changed for programs\".",
     "license": {
       "name": "MIT OR Apache-2.0",
       "identifier": "MIT OR Apache-2.0"
@@ -53,6 +53,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -74,6 +95,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot workspace list",
           "tool": "workspace_list"
         },
@@ -108,6 +138,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -129,6 +183,16 @@
             "size": 10,
             "every_ms": 60000
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot workspace create",
           "tool": "workspace_create"
         },
@@ -163,6 +227,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -184,6 +275,18 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot workspace delete",
           "tool": "workspace_delete"
         },
@@ -218,6 +321,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -239,6 +369,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot workspace restore",
           "tool": "workspace_restore"
         },
@@ -273,6 +414,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -295,6 +457,15 @@
             "size": 120,
             "every_ms": 1000
           },
+          "errors": [
+            "invalid",
+            "not_found",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot invite show",
           "tool": "invite_show"
         }
@@ -328,6 +499,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -349,6 +547,17 @@
             "size": 120,
             "every_ms": 1000
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot invite join",
           "tool": "invite_join"
         },
@@ -383,6 +592,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -404,6 +634,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account list",
           "tool": "account_list"
         },
@@ -438,6 +677,24 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -459,6 +716,14 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account show",
           "tool": "account_show"
         },
@@ -493,6 +758,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -514,6 +803,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account update",
           "tool": "account_update"
         },
@@ -548,6 +847,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -569,6 +895,18 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account sign-in-link",
           "tool": "account_sign_in_link"
         },
@@ -603,6 +941,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -624,6 +992,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account set-admin",
           "tool": "account_set_admin"
         },
@@ -658,6 +1039,24 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -679,6 +1078,14 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account list-tokens",
           "tool": "account_list_tokens"
         },
@@ -713,6 +1120,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -734,6 +1168,18 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account create-token",
           "tool": "account_create_token"
         },
@@ -768,6 +1214,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -794,6 +1264,16 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot account revoke-token",
           "tool": "account_revoke_token"
         },
@@ -828,6 +1308,24 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -849,6 +1347,14 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot auth list-sessions",
           "tool": "auth_list_sessions"
         },
@@ -883,6 +1389,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -904,6 +1437,18 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot auth revoke-session",
           "tool": "auth_revoke_session"
         },
@@ -938,6 +1483,24 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -959,6 +1522,14 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot auth logout",
           "tool": "auth_logout"
         },
@@ -993,6 +1564,24 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1014,6 +1603,14 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot passkey list",
           "tool": "passkey_list"
         },
@@ -1048,6 +1645,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1069,6 +1693,18 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot passkey create",
           "tool": "passkey_create"
         },
@@ -1103,6 +1739,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1124,6 +1784,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot passkey update",
           "tool": "passkey_update"
         }
@@ -1157,6 +1827,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1178,6 +1878,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot passkey delete",
           "tool": "passkey_delete"
         },
@@ -1212,6 +1925,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1233,6 +1976,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot provider connect",
           "tool": "provider_connect"
         },
@@ -1267,6 +2023,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1288,6 +2074,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot provider disconnect",
           "tool": "provider_disconnect"
         },
@@ -1322,6 +2121,21 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1344,6 +2158,13 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot server info",
           "tool": "server_info"
         }
@@ -1388,6 +2209,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1409,6 +2251,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message list",
           "tool": "message_list"
         },
@@ -1454,6 +2305,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1475,6 +2347,15 @@
             "size": 20,
             "every_ms": 500
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message search",
           "tool": "message_search"
         },
@@ -1520,6 +2401,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1541,6 +2443,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message show",
           "tool": "message_show"
         }
@@ -1585,6 +2496,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1611,6 +2549,17 @@
               "every_ms": 60000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message send",
           "tool": "message_send"
         },
@@ -1656,6 +2605,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1682,6 +2658,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message edit",
           "tool": "message_edit"
         },
@@ -1727,6 +2714,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1748,6 +2762,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message react",
           "tool": "message_react"
         },
@@ -1793,6 +2818,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1814,6 +2866,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message unreact",
           "tool": "message_unreact"
         }
@@ -1858,6 +2921,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1884,6 +2971,16 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot message delete",
           "tool": "message_delete"
         },
@@ -1929,6 +3026,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -1950,6 +3068,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel list",
           "tool": "channel_list"
         },
@@ -1995,6 +3122,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2016,6 +3164,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel show",
           "tool": "channel_show"
         }
@@ -2060,6 +3217,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2086,6 +3270,17 @@
               "every_ms": 60000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel create",
           "tool": "channel_create"
         }
@@ -2130,6 +3325,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2151,6 +3373,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel update",
           "tool": "channel_update"
         },
@@ -2196,6 +3429,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2217,6 +3477,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel join",
           "tool": "channel_join"
         }
@@ -2261,6 +3532,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2287,6 +3585,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel leave",
           "tool": "channel_leave"
         },
@@ -2332,6 +3641,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2353,6 +3683,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel list-members",
           "tool": "channel_list_members"
         }
@@ -2397,6 +3736,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2423,6 +3789,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel add-member",
           "tool": "channel_add_member"
         },
@@ -2468,6 +3845,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2494,6 +3898,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel remove-member",
           "tool": "channel_remove_member"
         },
@@ -2539,6 +3954,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2560,6 +3999,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel mark-read",
           "tool": "channel_mark_read"
         },
@@ -2605,6 +4054,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2626,6 +4099,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel set-notify",
           "tool": "channel_set_notify"
         },
@@ -2671,6 +4154,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2697,6 +4207,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel archive",
           "tool": "channel_archive"
         },
@@ -2742,6 +4263,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2763,6 +4308,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot channel unarchive",
           "tool": "channel_unarchive"
         },
@@ -2808,6 +4363,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2834,6 +4416,17 @@
               "every_ms": 60000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot dm open",
           "tool": "dm_open"
         },
@@ -2879,6 +4472,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2900,6 +4514,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot file show",
           "tool": "file_show"
         },
@@ -2945,6 +4568,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -2971,6 +4618,16 @@
               "every_ms": 1000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot file upload",
           "tool": "file_upload"
         },
@@ -3016,6 +4673,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3037,6 +4715,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot file download",
           "tool": "file_download"
         },
@@ -3082,6 +4769,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3108,6 +4822,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot file delete",
           "tool": "file_delete"
         },
@@ -3153,6 +4878,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3174,6 +4920,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user list",
           "tool": "user_list"
         },
@@ -3219,6 +4974,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3240,6 +5016,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user show",
           "tool": "user_show"
         }
@@ -3284,6 +5069,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3310,6 +5122,17 @@
               "every_ms": 60000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user create-bot",
           "tool": "user_create_bot"
         },
@@ -3355,6 +5178,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3376,6 +5226,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user update",
           "tool": "user_update"
         },
@@ -3421,6 +5282,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3442,6 +5333,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user set-role",
           "tool": "user_set_role"
         },
@@ -3487,6 +5391,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3513,6 +5444,17 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user deactivate",
           "tool": "user_deactivate"
         },
@@ -3558,6 +5500,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3579,6 +5545,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot user reactivate",
           "tool": "user_reactivate"
         },
@@ -3624,6 +5600,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3645,6 +5642,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot invite list",
           "tool": "invite_list"
         },
@@ -3690,6 +5696,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3711,6 +5747,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot invite create",
           "tool": "invite_create"
         },
@@ -3756,6 +5805,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3782,6 +5855,16 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot invite revoke",
           "tool": "invite_revoke"
         },
@@ -3827,6 +5910,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3848,6 +5955,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot workspace update",
           "tool": "workspace_update"
         },
@@ -3893,6 +6010,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3914,6 +6055,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot token list",
           "tool": "token_list"
         },
@@ -3959,6 +6110,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -3980,6 +6161,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot token create",
           "tool": "token_create"
         },
@@ -4025,6 +6219,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4051,6 +6269,16 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot token revoke",
           "tool": "token_revoke"
         },
@@ -4096,6 +6324,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4117,6 +6369,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot webhook list",
           "tool": "webhook_list"
         },
@@ -4162,6 +6424,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4183,6 +6475,19 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot webhook create",
           "tool": "webhook_create"
         },
@@ -4228,6 +6533,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4254,6 +6583,16 @@
               "every_ms": 10000
             }
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot webhook delete",
           "tool": "webhook_delete"
         },
@@ -4299,6 +6638,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4320,6 +6680,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot client boot",
           "tool": "client_boot"
         },
@@ -4365,6 +6734,27 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4386,6 +6776,15 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot event list",
           "tool": "event_list"
         },
@@ -4431,6 +6830,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4452,6 +6878,17 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot typing start",
           "tool": "typing_start"
         },
@@ -4497,6 +6934,33 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/needs_person_or_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "410": {
+            "$ref": "#/components/responses/gone"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4518,6 +6982,18 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "needs_person",
+            "forbidden",
+            "not_found",
+            "gone",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot push subscribe",
           "tool": "push_subscribe"
         },
@@ -4563,6 +7039,30 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
           "default": {
             "description": "Not done",
             "content": {
@@ -4584,6 +7084,16 @@
             "size": 300,
             "every_ms": 50
           },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
           "command": "moot push unsubscribe",
           "tool": "push_unsubscribe"
         }
@@ -8140,14 +10650,16 @@
               "string",
               "null"
             ],
-            "description": "The page where a person can solve it."
+            "description": "The page where a person can solve it.",
+            "format": "secret"
           },
           "question": {
             "type": [
               "string",
               "null"
             ],
-            "description": "What to send back, with the same input, to hear what a person said to it."
+            "description": "What to send back, with the same input, to hear what a person said to it.",
+            "format": "secret"
           },
           "expires_at": {
             "type": [
@@ -9185,7 +11697,8 @@
         "properties": {
           "url": {
             "type": "string",
-            "description": "The link itself. It is told only here."
+            "description": "The link itself. It is told only here.",
+            "format": "secret"
           },
           "expires_at": {
             "type": "integer",
@@ -9313,7 +11826,8 @@
           },
           "secret": {
             "type": "string",
-            "description": "What the program sends: `Authorization: Bearer moot_server_…`. It is told only here."
+            "description": "What the program sends: `Authorization: Bearer moot_server_…`. It is told only here.",
+            "format": "secret"
           }
         },
         "required": [
@@ -9795,7 +12309,8 @@
               "string",
               "null"
             ],
-            "description": "Else: takes the bytes of the file as the body of a `POST`, once, and asks for no key. It answers with the `File`."
+            "description": "Else: takes the bytes of the file as the body of a `POST`, once, and asks for no key. It answers with the `File`.",
+            "format": "secret"
           },
           "expires_at": {
             "type": [
@@ -9822,7 +12337,8 @@
           },
           "download_url": {
             "type": "string",
-            "description": "Gives the bytes of the file, and asks for no key."
+            "description": "Gives the bytes of the file, and asks for no key.",
+            "format": "secret"
           },
           "expires_at": {
             "type": "integer",
@@ -10010,7 +12526,8 @@
           },
           "url": {
             "type": "string",
-            "description": "The link to send. It is told only here."
+            "description": "The link to send. It is told only here.",
+            "format": "secret"
           }
         },
         "required": [
@@ -10139,7 +12656,8 @@
           },
           "secret": {
             "type": "string",
-            "description": "What the program sends: `Authorization: Bearer moot_…`. It is told only here."
+            "description": "What the program sends: `Authorization: Bearer moot_…`. It is told only here.",
+            "format": "secret"
           }
         },
         "required": [
@@ -10267,14 +12785,16 @@
               "string",
               "null"
             ],
-            "description": "Incoming: where the other tool posts `{\"text\": \"…\"}`."
+            "description": "Incoming: where the other tool posts `{\"text\": \"…\"}`.",
+            "format": "secret"
           },
           "secret": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot."
+            "description": "Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot.",
+            "format": "secret"
           }
         },
         "required": [
@@ -11833,6 +14353,118 @@
             "presence": "#/components/schemas/PresenceEvent",
             "ping": "#/components/schemas/PingEvent",
             "reset": "#/components/schemas/ResetEvent"
+          }
+        }
+      }
+    },
+    "responses": {
+      "invalid": {
+        "description": "`invalid`: The input is wrong, or makes no sense for this thing. `field` says which part of it.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "unauthorized": {
+        "description": "`unauthorized`: No token or session came along, or one that does not work here.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "forbidden": {
+        "description": "`forbidden`: You are known, and may not do this. With `open_url` it is only the token that may not.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "too_large": {
+        "description": "`too_large`: The request or the file is over the limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "rate_limited": {
+        "description": "`rate_limited`: Too much at once. Wait `retry_after` seconds.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "internal": {
+        "description": "`internal`: A mistake in moot. The log of the server says more.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "unavailable": {
+        "description": "`unavailable`: The server is busy or stopping, or its disk is full. Try again later.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "conflict": {
+        "description": "`conflict`: Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "needs_person_or_forbidden": {
+        "description": "`needs_person`: A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. `forbidden`: You are known, and may not do this. With `open_url` it is only the token that may not.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "not_found": {
+        "description": "`not_found`: It is not there, or you may not know that it is.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
+          }
+        }
+      },
+      "gone": {
+        "description": "`gone`: A link, an address for a file or a question that has ended.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorBody"
+            }
           }
         }
       }

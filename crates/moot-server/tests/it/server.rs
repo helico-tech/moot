@@ -12,7 +12,7 @@ use std::time::Duration;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use axum::serve::Listener;
 use futures_util::{SinkExt, StreamExt};
-use moot_api::{ChannelKind, May, OPS, Role, STEPS, Scope, Time};
+use moot_api::{ChannelKind, ErrorCode, May, OPS, Role, STEPS, Scope, Time, Who};
 use moot_server::events::Times;
 use moot_server::provider::Provider;
 use moot_server::store::{self, NewAccount, NewToken, NewUser, Store, Uid};
@@ -397,6 +397,38 @@ pub fn sure(id: &str, mut input: Value) -> Value {
     input
 }
 
+/// Whether an operation may answer this: its row names the code with `!`, or it follows from the rest of the row. Two codes that follow can
+/// also be of its own, so there the words tell.
+fn is_named(id: &str, code: &str, message: &str) -> bool {
+    let Some(op) = OPS.iter().find(|op| op.id == id) else { return true };
+    // It is about the address, and not about this row.
+    if code == "no_operation" {
+        return true;
+    }
+    let Some(code) = ErrorCode::named(code) else { return false };
+    let is_own = op.own_errors().any(|(own, _)| own == code);
+    is_own
+        || op.errors().contains(&code)
+            && match code {
+                ErrorCode::NotFound => message == "There is no workspace here, or you are not in it.",
+                ErrorCode::Forbidden => {
+                    matches!(
+                        (op.who, message),
+                        (Who::Admin, "Only an admin can do this.") | (Who::ServerAdmin, "Only a server admin can do this.")
+                    ) || ["This token may not do that. ", "A bot cannot do this.", "Somebody said no to this", NO_WAY_IN, OTHER_SITE]
+                        .iter()
+                        .any(|start| message.starts_with(start))
+                }
+                ErrorCode::Gone => message.starts_with("This question is over."),
+                _ => true,
+            }
+        // Of a browser with a page of somebody else in it: `start.md` says it once for all.
+        || message == OTHER_SITE
+}
+const OTHER_SITE: &str = "This request came from another site.";
+/// Of whoever has nothing to show for a row that asks for a passkey.
+const NO_WAY_IN: &str = "Ask a server admin for a sign-in link to do this.";
+
 /// Someone who talks to the server over HTTP.
 #[derive(Clone)]
 pub struct Client {
@@ -576,6 +608,12 @@ impl Client {
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
         let maybe = |name: &str| body["error"][name].as_str().map(str::to_string);
         let (field, prove) = (maybe("field"), maybe("prove"));
+        assert!(
+            is_named(id, &text("code"), &text("message")),
+            "{id} answers {}, and its row does not name it. Give it a line: `! {}: <a command that causes it in the demo>`",
+            body["error"],
+            text("code")
+        );
         ApiError { status, code: text("code"), message: text("message"), field, retry_after, prove }
     }
 

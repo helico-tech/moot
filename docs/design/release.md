@@ -145,9 +145,10 @@ speed: _npm _browser
     cargo build --release --locked -p moot
     MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} node scripts/speed.mjs
 
-# Rewrite docs/openapi.json and schema.gen.ts
+# Rewrite docs/openapi.json, docs/api-examples.json and schema.gen.ts
 gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
+    UPDATE_EXAMPLES=1 cargo test --quiet -p moot --bin moot every_example_works
     cd {{ui}} && npm run gen
 
 # The product site: take its pictures (desktop at 2x), copy them, then photograph and scan the site itself
@@ -769,7 +770,7 @@ back, so the next run finds a clean tree.
    ```sh
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
    cargo update --workspace --offline          # moot's own crates in Cargo.lock
-   just gen                                    # the OpenAPI document carries the version
+   just gen                                    # the OpenAPI document and the examples carry the version
    cp docs/openapi.json docs/openapi-released.json   # what the next version may not take away: contract.md, "What stays"
    sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak   # what it says to download
    UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.4.0/

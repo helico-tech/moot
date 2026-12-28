@@ -161,9 +161,26 @@ fn about(op: &Op) -> Value {
             Again::Another => "another",
         },
         "limit": limit,
+        "errors": op.errors(),
         "command": op.command(),
         "tool": op.tool,
     })
+}
+
+/// The answers with an error: one for each HTTP status, which can stand for two codes. Each is written once, in `components`.
+fn refusals(codes: &[ErrorCode], error: &Schema, all: &mut Map<String, Value>) -> Map<String, Value> {
+    let mut answers = Map::new();
+    for same in codes.chunk_by(|a, b| a.status() == b.status()) {
+        let names: Vec<_> = same.iter().filter_map(|code| Some(json!(code).as_str()?.to_string())).collect();
+        let texts: Vec<_> =
+            names.iter().zip(same).map(|(name, code)| format!("`{name}`: {}", code.meaning())).collect();
+        let name = names.join("_or_");
+        let status = same.first().map_or(0, |code| code.status()).to_string();
+        answers.insert(status, json!({"$ref": format!("#/components/responses/{name}")}));
+        let one = json!({"description": texts.join(" "), "content": {"application/json": {"schema": error}}});
+        all.entry(name).or_insert(one);
+    }
+    answers
 }
 
 /// How to begin, for whoever has nothing but this document.
@@ -247,45 +264,50 @@ fn build() -> (Value, Vec<String>) {
     let error = output.subschema_for::<ErrorBody>();
     // The web app needs its type by name.
     output.subschema_for::<Event>();
-    let mut paths = Map::new();
-    let mut call = |id: &str, summary: &str, scope, who, (takes, gives): (Shape, Shape), more: Value| {
-        let mut post = json!({
-            "operationId": id,
-            "summary": summary,
-            "tags": [id.split('.').next()],
-            "requestBody": {"required": true, "content": {"application/json": {"schema": takes(&mut input)}}},
-            "responses": {
-                "200": {"description": "Done", "content": {"application/json": {"schema": gives(&mut output)}}},
-                "default": {"description": "Not done", "content": {"application/json": {"schema": error}}},
-            },
-        });
-        if who == Who::Anyone {
-            post["security"] = json!([]);
-        } else if scope == Scope::Server && more.get("x-step-of").is_some() {
-            post["security"] = json!([{"session": []}]);
-        }
-        if let (Some(post), Value::Object(more)) = (post.as_object_mut(), more) {
-            post.extend(more);
-        }
-        let (path, item) = match scope {
-            Scope::Server => (format!("/api/v1/{id}"), json!({"post": post})),
-            Scope::Workspace => {
-                (format!("/{{workspace}}/api/v1/{id}"), json!({"parameters": [at_a_workspace()], "post": post}))
+    let (mut paths, mut responses) = (Map::new(), Map::new());
+    let mut call =
+        |id: &str, summary: &str, scope, who, (takes, gives): (Shape, Shape), more: Value, codes: &[ErrorCode]| {
+            let mut answers = Map::new();
+            let done = json!({"description": "Done", "content": {"application/json": {"schema": gives(&mut output)}}});
+            answers.insert("200".into(), done);
+            answers.extend(refusals(codes, &error, &mut responses));
+            // For a code that a later version has.
+            let other = json!({"description": "Not done", "content": {"application/json": {"schema": error}}});
+            answers.insert("default".into(), other);
+            let mut post = json!({
+                "operationId": id,
+                "summary": summary,
+                "tags": [id.split('.').next()],
+                "requestBody": {"required": true, "content": {"application/json": {"schema": takes(&mut input)}}},
+                "responses": answers,
+            });
+            if who == Who::Anyone {
+                post["security"] = json!([]);
+            } else if scope == Scope::Server && more.get("x-step-of").is_some() {
+                post["security"] = json!([{"session": []}]);
             }
+            if let (Some(post), Value::Object(more)) = (post.as_object_mut(), more) {
+                post.extend(more);
+            }
+            let (path, item) = match scope {
+                Scope::Server => (format!("/api/v1/{id}"), json!({"post": post})),
+                Scope::Workspace => {
+                    (format!("/{{workspace}}/api/v1/{id}"), json!({"parameters": [at_a_workspace()], "post": post}))
+                }
+            };
+            paths.insert(path, item);
         };
-        paths.insert(path, item);
-    };
     for op in OPS {
         let (details, mut more) = (op.details(), json!({"x-moot": about(op)}));
         if !details.is_empty() {
             more["description"] = details.into();
         }
-        call(op.id, op.summary(), op.scope, op.who, (op.input, op.output), more);
+        call(op.id, op.summary(), op.scope, op.who, (op.input, op.output), more, &op.errors());
     }
     for step in STEPS {
         // No program needs one: they are here for the pages of moot, whose types come from this document.
         let more = json!({"x-step-of": step.of, "x-moot": {"who": who(step.who), "limit": step.limit().shown()}});
-        call(step.id, step.summary(), step.scope, step.who, (step.input, step.output), more);
+        call(step.id, step.summary(), step.scope, step.who, (step.input, step.output), more, &[]);
     }
     add_routes(&mut paths, &mut output);
     let webhook = webhook(&mut output);
@@ -318,6 +340,7 @@ fn build() -> (Value, Vec<String>) {
         "x-errors": codes,
         "components": {
             "schemas": schemas,
+            "responses": responses,
             "securitySchemes": {
                 "token": {
                     "type": "http", "scheme": "bearer",

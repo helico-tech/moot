@@ -58,6 +58,11 @@ impl ErrorCode {
         }
     }
 
+    /// The one that is called so: `not_found`.
+    pub fn named(name: &str) -> Option<Self> {
+        serde_json::from_value(name.into()).ok()
+    }
+
     pub fn status(self) -> u16 {
         self.about().0
     }
@@ -88,8 +93,10 @@ pub struct ApiError {
     /// Whole seconds to wait before the next try.
     pub retry_after: Option<u32>,
     /// The page where a person can solve it.
+    #[schemars(extend("format" = "secret"))]
     pub open_url: Option<Box<str>>,
     /// What to send back, with the same input, to hear what a person said to it.
+    #[schemars(extend("format" = "secret"))]
     pub question: Option<Box<str>>,
     /// When the question is over.
     pub expires_at: Option<Time>,

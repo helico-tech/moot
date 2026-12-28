@@ -31,6 +31,7 @@ Beside its text, `x-moot` has:
 | `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |
 | `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |
 | `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |
+| `errors` | the codes that it can answer with. The document has one response for each of them |
 | `command`, `tool` | what it is called on the command line and in MCP |
 
 The token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where
@@ -45,6 +46,9 @@ An error has another status than 200, and the body `{"error": {"code": …, "mes
 person, `field` is the input at fault, and `retry_after` says how many seconds to wait.
 
 {errors}
+
+Beside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not
+have, and `forbidden`, for a page of another site.
 
 A program that does not know a code goes by the HTTP status and shows the message.
 

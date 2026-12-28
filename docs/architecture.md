@@ -47,6 +47,7 @@ in the table in `moot-api`, which also says whether it belongs to the **server**
 |---|---|
 | HTTP | `POST /<workspace>/api/v1/message.send`; one of the server is `POST /api/v1/passkey.list`. JSON body in, JSON out |
 | OpenAPI | one path per operation in `docs/openapi.json` (3.1, checked in), and what else a program needs: [contract, The document](design/contract.md#the-document) |
+| Examples | `docs/api-examples.json` (checked in): what came of each example of the table, typed at the demo: [contract, The texts](design/contract.md#the-texts) |
 | MCP | tool `message_send`, input schema from the same type, hints from the kind |
 | CLI | `moot message send general "hi"` |
 | Web UI | `call("message.send", input)`, typed from `openapi.json`; it knows the workspace from the page's address |
