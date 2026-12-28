@@ -12,10 +12,10 @@ What changed for people who use or host moot. Newest first.
 
 ### What is new
 
-- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever used that workspace in the last 2 minutes gets none, on any of their devices.
+- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever has moot open in front of them and used that workspace in the last 2 minutes gets none, on any of their devices.
 - While a device shows no notifications the bell says so, with a button to turn them on, or why they cannot be.
 - For that moot needs HTTPS, or localhost, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
-- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install". No real Android phone has tried it yet.
+- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install". It is not tried on Android yet.
 - On a phone pages slide in and out, the box for a message stays on the keyboard, and nothing is under the notch or the home bar.
 - Sign out, and the notifications that the device still shows go too, and so do the pictures and files that the browser had kept. When you end the sign-in of a device from another one, its notifications go once moot is open there. A Firefox before 138 and a Safari before 17 keep those files until you clear their data.
 - See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there, and have their status beside their name.

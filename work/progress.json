@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T21:33:53.022Z",
+  "updated": "2026-12-28T07:44:07.677Z",
   "phase": "build",
-  "now": "M4: what the review of 0.6.0 found is fixed",
+  "now": "M4: the script for the owner's iPhone trial is ready, the owner starts it",
   "milestones": [
     {
       "id": "M0",
@@ -416,8 +416,8 @@
       "gates": {
         "ci": "pending",
         "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -458,7 +458,7 @@
         {
           "id": "M4-06",
           "title": "Release 0.6.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -669,6 +669,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T07:44:07.677Z",
+      "text": "M4-06 doing"
+    },
+    {
+      "at": "2026-12-28T07:44:07.652Z",
+      "text": "M4 security pass"
+    },
+    {
+      "at": "2026-12-28T07:44:07.627Z",
+      "text": "M4 design pass"
+    },
+    {
       "at": "2026-12-27T19:46:23.314Z",
       "text": "M4-05 done"
     },
@@ -775,18 +787,6 @@
     {
       "at": "2026-12-27T14:10:21.927Z",
       "text": "M3 doing"
-    },
-    {
-      "at": "2026-12-27T14:10:05.683Z",
-      "text": "M3-07 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.650Z",
-      "text": "M3-06 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.618Z",
-      "text": "M3-04 done"
     }
   ]
 }

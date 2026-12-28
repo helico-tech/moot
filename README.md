@@ -11,7 +11,7 @@ What works in version 0.6.0:
 - **Files.** Paste, drop or pick pictures and documents, up to 50 MB each. Pictures, films and sound show in the conversation.
 - **Search.** Find any message that you may read, by its words, channel, person and time.
 - **On your phone.** Put moot on the Home Screen, and get a notification for what is for you, also when moot is closed. That needs
-  HTTPS. On an iPhone, add moot to the Home Screen first. No real Android phone has tried it yet.
+  HTTPS. On an iPhone, add moot to the Home Screen first. It is not tried on Android yet.
 - **Who is there.** You see who is there and who is writing. Everybody has a picture and a status, such as "At the workshop".
 - **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link.
 

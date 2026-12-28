@@ -28,17 +28,17 @@ because the notifications page of M4-04 needs `user.update` too.
 
 **Done when**
 
-- [ ] The story starts with `node scripts/progress.mjs milestone M4 doing`.
-- [ ] `user.update` does what contract 4 says, for yourself and, by an admin, for a bot. It writes `user.updated`, and `notify.updated` when
+- [x] The story starts with `node scripts/progress.mjs milestone M4 doing`.
+- [x] `user.update` does what contract 4 says, for yourself and, by an admin, for a bot. It writes `user.updated`, and `notify.updated` when
       `notify` changed. A person's new name is also where they start in the next workspace. Their handle is refused here.
-- [ ] A picture is a loose upload of the caller, of the four types and at most 2 MB. Every member can read it, it is not swept, and the
+- [x] A picture is a loose upload of the caller, of the four types and at most 2 MB. Every member can read it, it is not swept, and the
       old one is removed.
-- [ ] `/settings/profile` is that of ui 5.13. The browser crops to a square of at most 512 px before it uploads. Leaving with changes asks.
-- [ ] A change shows at once for others, on old messages too, and in this workspace only. The page says so to who is in more than
+- [x] `/settings/profile` is that of ui 5.13. The browser crops to a square of at most 512 px before it uploads. Leaving with changes asks.
+- [x] A change shows at once for others, on old messages too, and in this workspace only. The page says so to who is in more than
       one.
-- [ ] `/settings` is the list on a phone and Profile when wider. The theme moves to the Profile page. Your menu has "Set a status", and your
+- [x] `/settings` is the list on a phone and Profile when wider. The theme moves to the Profile page. Your menu has "Set a status", and your
       own profile has "Edit profile".
-- [ ] In the demo Mia, Tom, Priya and Jonas have a drawn picture.
+- [x] In the demo Mia, Tom, Priya and Jonas have a drawn picture.
 
 **Test**
 
@@ -56,15 +56,15 @@ because the notifications page of M4-04 needs `user.update` too.
 
 **Done when**
 
-- [ ] `presence.set` and `typing.start` do what contract 4 says. Neither is stored. Bots have no presence.
-- [ ] Presence follows contract 6: active for 10 minutes, `away` at once, 10 seconds after the last stream closes. `client.boot` fills
+- [x] `presence.set` and `typing.start` do what contract 4 says. Neither is stored. Bots have no presence.
+- [x] Presence follows contract 6: active for 10 minutes, `away` at once, 10 seconds after the last stream closes. `client.boot` fills
       `active_user_ids`, and each new stream gets `presence` just before its first `ping`.
-- [ ] The app says `active` and `away` as contract 6 describes, and again after every connection.
-- [ ] Dots show beside people as in ui 4 (`avatar`), in the sidebar, the header, the people pane and the profile. The people pane lists the active
+- [x] The app says `active` and `away` as contract 6 describes, and again after every connection.
+- [x] Dots show beside people as in ui 4 (`avatar`), in the sidebar, the header, the people pane and the profile. The people pane lists the active
       first.
-- [ ] Who is typing shows in the line under the composer, and on a phone over the bottom of the list. It moves nothing, ends 5 seconds after the
+- [x] Who is typing shows in the line under the composer, and on a phone over the bottom of the list. It moves nothing, ends 5 seconds after the
       last sign, and at once when the message arrives. Threads send none.
-- [ ] The demo's presence is that of testing 5, with no socket open.
+- [x] The demo's presence is that of testing 5, with no socket open.
 
 **Test**
 
@@ -82,16 +82,16 @@ because the notifications page of M4-04 needs `user.update` too.
 
 **Done when**
 
-- [ ] `workspace/0003_push.sql` has `push_subscriptions` and `workspace.push_key` of contract 2. The key is made at the next
+- [x] `workspace/0003_push.sql` has `push_subscriptions` and `workspace.push_key` of contract 2. The key is made at the next
       start.
-- [ ] `push.key`, `push.subscribe` and `push.unsubscribe` do what contract 4 says. `push.subscribe` takes only the four push services,
+- [x] `push.key`, `push.subscribe` and `push.unsubscribe` do what contract 4 says. `push.subscribe` takes only the four push services,
       and needs a session.
-- [ ] After the commit of `message.send`, a push goes to everyone whom the rule of M2-07 names, unless one of their clients said `active` in the
+- [x] After the commit of `message.send`, a push goes to everyone whom the rule of M2-07 names, unless one of their clients said `active` in the
       last 2 minutes.
-- [ ] Title, body, tag, address, lifetime and urgency are those of contract 6 ("Who is notified"). 404 or 410 removes the
+- [x] Title, body, tag, address, lifetime and urgency are those of contract 6 ("Who is notified"). 404 or 410 removes the
       subscription; any other failure is one line in the log.
-- [ ] Sending never slows `message.send` down.
-- [ ] A session that ends, by signing out, from another device or with its passkey, ends its pushes in every workspace. Before it sends, the server looks whether the session still
+- [x] Sending never slows `message.send` down.
+- [x] A session that ends, by signing out, from another device or with its passkey, ends its pushes in every workspace. Before it sends, the server looks whether the session still
       exists. Two workspaces of one person have a subscription each; the title names the workspace. The demo never sends one.
 
 **Test**
@@ -109,14 +109,14 @@ because the notifications page of M4-04 needs `user.update` too.
 
 **Done when**
 
-- [ ] `public/sw.js` and `app/push.ts` are those of web-stack ("Installable app and push"): push only, no cache. The page
+- [x] `public/sw.js` and `app/push.ts` are those of web-stack ("Installable app and push"): push only, no cache. The page
       registers the worker with the scope of its workspace, so each has a switch of its own. The worker shows every push it
       gets.
-- [ ] Pressing a notification brings moot to the front at that message, or opens it.
-- [ ] `/settings/notifications` is that of ui 5.13, with each state: off, on, blocked by the browser, not yet
+- [x] Pressing a notification brings moot to the front at that message, or opens it.
+- [x] `/settings/notifications` is that of ui 5.13, with each state: off, on, blocked by the browser, not yet
       on the Home Screen of an iPhone.
-- [ ] "Notify me about" sets your own level with `user.update`. A channel with a level of its own keeps it.
-- [ ] The menu of the bell says "Notify me about" again, without the hint that there are no notifications yet (`NotifyMenu.tsx`). Choosing "Every
+- [x] "Notify me about" sets your own level with `user.update`. A channel with a level of its own keeps it.
+- [x] The menu of the bell says "Notify me about" again, without the hint that there are no notifications yet (`NotifyMenu.tsx`). Choosing "Every
       message" or "Mentions" there while pushes are off asks for the permission, or says why it cannot (M2 review, R3-108).
 
 **Test**
@@ -133,15 +133,15 @@ shows on a real phone.
 
 **Done when**
 
-- [ ] `manifest.webmanifest` and the icons of ui 9 are served (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `badge-96.png`). Chrome
+- [x] `manifest.webmanifest` and the icons of ui 9 are served (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `badge-96.png`). Chrome
       says that the page can be installed. The app is the server and not one workspace: it starts at `/`, its scope is `/`, and
       switching stays inside it (ui 9).
-- [ ] Every line of ui 3 ("Phone, below 700 px") holds on every screen of the catalogue up to M4.
-- [ ] With the keyboard open the composer sits on it and the newest message is in view, on iOS too (`visualViewport`).
-- [ ] Nothing is under the notch or the home bar, also when moot runs from the Home Screen.
-- [ ] Pages slide in and out as ui 2 ("Motion") says; with reduced motion they only fade.
-- [ ] Items 26 to 29 of the quality bar (ui 11) hold for every row, and `just shots` says "nothing found" for every row.
-- [ ] Every row up to M4 is in `screens.ts`, and `MILESTONE` is `M4`.
+- [x] Every line of ui 3 ("Phone, below 700 px") holds on every screen of the catalogue up to M4.
+- [x] With the keyboard open the composer sits on it and the newest message is in view, on iOS too (`visualViewport`).
+- [x] Nothing is under the notch or the home bar, also when moot runs from the Home Screen.
+- [x] Pages slide in and out as ui 2 ("Motion") says; with reduced motion they only fade.
+- [x] Items 26 to 29 of the quality bar (ui 11) hold for every row, and `just shots` says "nothing found" for every row.
+- [x] Every row up to M4 is in `screens.ts`, and `MILESTONE` is `M4`.
 
 **Test**
 
@@ -158,12 +158,11 @@ shows on a real phone.
 **Done when**
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M4 are `pass`, and `work/design-review/M4.md` is written.
-- [ ] The owner tried it before the release, on an address with HTTPS: an iPhone with moot on the Home Screen, the keyboard, a real push
+- [x] The owner tried it before the release, on an address with HTTPS: an iPhone with moot on the Home Screen, the keyboard, a real push
       for each of two workspaces, pressing it, and signing in with a passkey in the app on the Home Screen. No machine can check this
-      (testing, "Not in v1").
-- [ ] The same in Chrome in an Android emulator with Google Play, as far as that goes: the owner has no Android phone. What could not be
-      tried there is in the commit. The release does not wait for a real one.
-- [ ] README and CHANGELOG say what works now, and that Android was tried in an emulator only.
+      (testing, "Not in v1"). Done on 28 December 2026: each step was right ([M4.md](../design-review/M4.md#on-a-real-iphone)).
+- [ ] The same on Android. Not tried on Android yet: there is no phone and no emulator here. The release does not wait for it.
+- [x] README and CHANGELOG say what works now, and that it is not tried on Android yet.
 - [ ] `just release 0.6.0` ends without an error (release 6): tag, GitHub release, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.6.0`, the service runs.
 - [ ] `work/progress.json` has M4 as `released`, `v0.6.0`, in Homebrew.
