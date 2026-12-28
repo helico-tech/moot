@@ -2,14 +2,18 @@
 #
 #   install -m 755 moot /usr/local/bin/
 #   install -m 644 moot.service /etc/systemd/system/
-#   echo MOOT_URL=https://chat.example.com > /etc/moot.env      # the address people will open
+#   install -d /etc/moot
+#   printf '%s\n' 'data = "/var/lib/moot"' 'url = "https://chat.example.com"' > /etc/moot/config.toml
 #   systemctl enable --now moot
-#   journalctl -u moot                                          # the setup link
+#   moot setup-link                                             # when it runs: the link to set it up with
 #
-# A new link:  moot setup-link --data /var/lib/moot --url https://chat.example.com
-# Upgrade:     the first line again, with the new program, and systemctl restart moot
+# url is the address that people will open. The other settings go into that file too:
+#                  https://github.com/helico-tech/moot/blob/main/docs/design/settings.md
+# After a change:  moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot
+# Does it start?   journalctl -u moot
+# Upgrade:         the first line again, with the new program, and systemctl restart moot
 #
-# Other settings go into /etc/moot.env too, one on a line. This file then stays as it is.
+# Or as variables: one NAME=value on a line of /etc/moot.env. They beat the file, and only the service sees them.
 
 [Unit]
 Description=moot, team chat
@@ -28,9 +32,14 @@ StateDirectoryMode=0700
 UMask=0077
 ProtectHome=yes
 
-# After a crash. It never gives up: the reason may go away.
+# The secret of a login provider. Take the # away, and only root needs to read /etc/moot/oidc-secret. In config.toml:
+# oidc_client_secret_file = "/run/credentials/moot.service/oidc"
+#LoadCredential=oidc:/etc/moot/oidc-secret
+
+# After a crash. It never gives up: the reason may go away. But not when a setting is wrong, which is exit code 2.
 Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=2
 
 # Each open tab is one open file. The usual limit is 1024.
 LimitNOFILE=65536

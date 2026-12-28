@@ -28,6 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v4
       - run: just rust
+      - run: sudo deploy/systemd/smoke.sh target/debug/moot   # the one that the tests ran
 
   web:
     runs-on: ubuntu-latest
