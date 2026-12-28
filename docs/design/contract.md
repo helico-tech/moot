@@ -782,7 +782,7 @@ does `start`. moot never takes another one by itself.
 `MOOT_CONFIG` and the variables of the settings, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
 Rust, and enough for Ctrl+C and a closed terminal not to reach it. stdout is a pipe. `serve` writes `Listening on …` there when
 every database is open and the port is its own: then `start` is done. When the pipe ends without that line, the process has ended,
-and `start` prints what it added to `moot.log`. There is no time limit, because a new version may have much to change in the data;
+and `start` prints what it said to a person, without the lines of the log in front of it. There is no time limit, because a new version may have much to change in the data;
 Ctrl+C ends only the waiting. When another server holds the lock and has no address yet, `start` waits until it has one, or until the
 lock is free and it can start its own. `start` then makes the setup link itself, as `setup-link` does, so none is in the log. Before the
 first start `setup-link` says to run `moot start`. The server does not come back after a restart of the machine.
@@ -795,7 +795,7 @@ one; then it removes the file. After 15 seconds it gives up and leaves the file,
 never stops a server that was started after it. The server also stops when `data/moot.lock` is not there or has another first line:
 somebody removed or moved the project, and perhaps made a new one there at once. When it cannot read the file for another reason it
 goes on. Who only looks takes the lock as a shared one and lets go of it at once; so `serve` tries for a second before it says that
-another moot has the folder. The first line of the log has the number of the process, for a person whose server hangs.
+another moot has the folder. The first line of the log, `server.starting`, has the number of the process, for a person whose server hangs.
 
 **The log.** `start` renames `moot.log` to `moot.log.1` when it is over 1 MB. `shortcut: only at a start, upgrade when a server
 that nobody restarts fills a disk`.
@@ -1352,8 +1352,8 @@ webhooks are removed.
   a month, or a server that was off for three weeks, does not take away what somebody came back for. The 24 hours are time that the server
   ran, and not the time of day. When the time of day moves a day or more by itself, they start again.
   `shortcut: a server that never runs for 24 hours keeps them, upgrade when somebody misses the space.` Restoring works meanwhile.
-- **At each start** the log says which ones go, and when: "/canal-rowing was deleted on 1 January. It goes on 15 January, unless a server admin
-  restores it." When that is within a day: "It goes in 24 hours, …".
+- **At each start** the log says which ones go, and when: `server.workspace_goes`, with the number of the workspace and the moment.
+  No address and no name: [log.md](log.md#6-privacy).
 - **Whoever needs the disk today** removes `workspaces/<id>/` by hand after deleting. That is no error, at the start or later. The row goes
   when its time is over.
 - **Half a request holds nothing open.** What is sent as JSON, to an operation, a webhook or `/mcp`, is for the workspace that is at the address when
@@ -2588,7 +2588,7 @@ HTTP.
 - **Every address that moot prints for this machine says `localhost`**, whatever loopback address it listens on.
 - **A page asked for at `http://127.0.0.1:<port>` or `http://[::1]:<port>`** is answered with 307 to the same path at
   `http://localhost:<port>`. The browser keeps what is behind `#`. The API there answers as ever, for programs.
-- **`moot serve` says it at the start**, on stderr, when others may reach it and it knows no https address: "Others need HTTPS and
+- **`moot serve` says it at the start**, in its log, when others may reach it and it knows no https address: "Others need HTTPS and
   a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a tunnel in front and set MOOT_URL: <address of the
   page in release 8>." That is when it listens on more than loopback, or `MOOT_URL` is neither https nor localhost. The app says
   the same where somebody opens it ([ui.md, 5.1](ui.md#51-signed-out-pages)). It starts all the same.
@@ -2684,7 +2684,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 | Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour, without waiting for the disk: a power cut can take that back, and the next request notes it again. When that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed; a person's also 90 days after its last use. It [may do](#what-a-token-may-do) as much as was chosen when it was made, in its workspace; in another one it is unknown. Use moves `last_used_at` at most once an hour: a call, a download, and a stream at its start and with each ping |
 | Token of the server | `moot_server_` + 43 characters, `Authorization: Bearer` | removed; 90 days after its last use; or until its person removes a passkey or disconnects the login provider. It [works at the server only](#a-token-of-the-server) |
-| Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
+| Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot setup-link` makes one. So does `moot start`, and `moot serve` in a terminal, at each start while there is no account. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
 | Sign-in link | `<url>/link#<token>` | 1 hour, or 10 minutes when a token asked for it; one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |

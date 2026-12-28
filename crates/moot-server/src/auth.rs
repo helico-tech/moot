@@ -9,11 +9,12 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Role, Time};
 use sha2::{Digest, Sha256};
 
+use crate::log::{self, event};
 use crate::ops::Cx;
 use crate::passkeys::{self, New, Site};
 use crate::provider::Identity;
 use crate::store::{NewAccount, Out, Transaction, Uid};
-use crate::{App, Shared, log, store};
+use crate::{App, Shared, store};
 
 /// How often `last_used_at` moves at most.
 const HOUR: i64 = 3_600_000;
@@ -201,8 +202,8 @@ pub struct Browser {
     pub bearer: Option<[u8; 32]>,
     /// Over what it came. At `/mcp` that says so.
     pub how: AskedHow,
-    /// Whether a person says yes here to what a program asked for: then the answer goes to that.
-    pub for_program: bool,
+    /// A person says yes here to what a program asked for, with this token: then the answer goes to that.
+    pub for_token: Option<i64>,
     /// With the session cookie.
     sent: OnceLock<HeaderMap>,
     tie: OnceLock<HeaderValue>,
@@ -210,8 +211,8 @@ pub struct Browser {
 
 impl Browser {
     /// The same one, while its person says yes to what somebody else asked for.
-    pub fn saying_yes_for(&self, for_program: bool) -> Self {
-        Self { for_program, ..self.clone() }
+    pub fn saying_yes_for(&self, for_token: Option<i64>) -> Self {
+        Self { for_token, ..self.clone() }
     }
 
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
@@ -237,7 +238,7 @@ impl Browser {
             user_agent,
             bearer,
             how,
-            for_program: false,
+            for_token: None,
             sent: OnceLock::new(),
             tie: OnceLock::new(),
         }
@@ -305,7 +306,7 @@ pub const SIGNING_KEY: &str = "whsec_";
 
 fn random<const N: usize>() -> Result<[u8; N], ApiError> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|e| store::Error::Other(format!("no random bytes: {e}")))?;
+    getrandom::fill(&mut bytes).map_err(|_| store::Error::Other("no random bytes".into()))?;
     Ok(bytes)
 }
 
@@ -426,7 +427,6 @@ pub async fn still(app: &App, account: Option<&SignedIn>, who: &Caller) -> Resul
 pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
     let now = server.clock.now();
     let before = Time(now.0 - HOUR);
-    let failed = |e| log(format_args!("Cannot note that a session or a token was used: {e}"));
     match (&cx.asks, app) {
         (Asks { account: Some(me), .. }, _) if me.used_at.is_none_or(|at| at <= before) => {
             let (session, hash) = (me.session_id(), me.hash);
@@ -442,7 +442,10 @@ pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
                 }
                 // Another call was first, or it has just ended. Or it is a token, whose program keeps it by itself.
                 Ok(false) => {}
-                Err(e) => failed(e),
+                Err(e) => {
+                    let what = if session.is_some() { "session" } else { "server_token" };
+                    event::db::not_noted { what, workspace: None, cause: (&e).into() }.log();
+                }
             }
         }
         (Asks { caller: Some(caller), .. }, Some(app)) => drop(use_token(app, caller, caller.used_at).await),
@@ -457,7 +460,7 @@ pub async fn use_token(app: &App, caller: &Caller, used_at: Option<Time>) -> boo
     let before = Time(now.0 - HOUR);
     let Some(id) = caller.token().filter(|_| used_at.is_none_or(|at| at <= before)) else { return false };
     if let Err(e) = app.store.note(move |tx, _| store::use_token(tx, id, now, before)).await {
-        log(format_args!("Cannot note that a token was used: {e}"));
+        event::db::not_noted { what: "token", workspace: Some(app.id), cause: (&e).into() }.log();
     }
     true
 }
@@ -632,7 +635,7 @@ pub fn still_there(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<
 pub async fn to_the_end<T: Send + 'static>(
     work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
 ) -> Result<T, ApiError> {
-    tokio::spawn(work).await.map_err(|e| store::Error::Other(e.to_string()))?
+    log::spawn(work).await.map_err(store::Error::from)?
 }
 
 /// Where a request comes from, for the limits: a whole /64 counts as one, because that is what one person gets. It is the

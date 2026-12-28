@@ -63,6 +63,24 @@ impl ErrorCode {
         serde_json::from_value(name.into()).ok()
     }
 
+    /// What it is called: `not_found`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Unauthorized => "unauthorized",
+            Self::NeedsPerson => "needs_person",
+            Self::Forbidden => "forbidden",
+            Self::NotFound => "not_found",
+            Self::NoOperation => "no_operation",
+            Self::Conflict => "conflict",
+            Self::Gone => "gone",
+            Self::TooLarge => "too_large",
+            Self::RateLimited => "rate_limited",
+            Self::Internal => "internal",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
     pub fn status(self) -> u16 {
         self.about().0
     }

@@ -7,8 +7,8 @@ use moot_api::{
 };
 use serde_json::{Map, Value};
 
-use super::question::{Asked, about, what_it_hit};
-use super::{Cx, Place, Row, admit, auth as signing_in, run};
+use super::question::{Asked, Hit, about};
+use super::{Cx, Place, Row, admit, auth as signing_in, request, run};
 use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn, With};
 use crate::passkeys::{self, Site, What, Whose};
 use crate::questions::{self, By, Question, Seen, State};
@@ -177,7 +177,10 @@ async fn at_the_page(server: &Server, cx: &Cx, me: &SignedIn, question: &Questio
         }
     };
     let asks = Asks { account: Some(me.clone()), caller };
-    let browser = cx.browser.saying_yes_for(!matches!(question.by, By::Session(_)));
+    let browser = cx.browser.saying_yes_for(match question.by {
+        By::Session(_) => None,
+        By::Token { id, .. } | By::AccountToken { id, .. } => Some(id),
+    });
     Ok((place, Cx { asks, address: cx.address, browser }))
 }
 
@@ -190,7 +193,7 @@ async fn look(place: &Place, cx: &Cx, question: &Question) -> Result<Asked, ApiE
 
 /// The table does not compile without one.
 fn no_second() -> ApiError {
-    store::Error::Other("Nothing says what this row would do.".into()).into()
+    store::Error::Other("nothing says what this row would do".into()).into()
 }
 
 /// What Allow asks somebody to show.
@@ -370,7 +373,11 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
                 return Err(changed());
             }
             Ok(_) if is_going => return Ok((AllowDone { outcome: AllowOutcome::Go, message: None }, inner.browser)),
-            Ok(found) => run(&place, &inner, &question.op, found.input).await,
+            // It is that row that runs, whoever called this one.
+            Ok(found) => {
+                let own = request(&place, &inner, &question.op);
+                log::within(own, run(&place, &inner, &question.op, found.input)).await
+            }
             Err(e) => Err(e),
         };
         let told = told(&answer);
@@ -385,15 +392,12 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
 /// Keeps an answer for who asked, and writes in the log what was allowed.
 async fn done(place: &Place, cx: &Cx, question: &Question, answer: Result<Value, ApiError>) {
     let (server, _) = place.parts();
-    if answer.is_ok() {
-        let what = what_it_hit(place, cx, &question.op, &question.input).await;
-        let asker = match question.by {
-            By::Session(id) => format!("session {id}"),
-            By::Token { id, user, .. } => format!("token {id} of user {user}"),
-            By::AccountToken { id, .. } => format!("token {id} of the server"),
-        };
-        let account = cx.asks.account.as_ref().map(|me| me.id).unwrap_or_default();
-        log(format_args!("{what}, asked by {asker}, allowed by account {account}"));
+    if let Ok(answer) = &answer
+        && !question.op.logs_itself()
+    {
+        let hit = Hit::of(place, cx, &question.op, &question.input).await;
+        // Of that row too, so the line says of which workspace the numbers are.
+        log::within(request(place, cx, &question.op), async { hit.log(cx, answer) }).await;
     }
     server.questions.done(&question.link, State::Done(answer), server.clock.now());
 }

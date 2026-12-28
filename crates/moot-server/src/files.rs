@@ -20,17 +20,18 @@ use hyper::body::{Frame, SizeHint};
 use moot_api::{ApiError, ErrorCode, File, Limit, May, Time};
 use sha2::{Digest, Sha256};
 use tokio::sync::OwnedSemaphorePermit;
-use tokio::task::{JoinHandle, spawn_blocking};
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use crate::addresses::{self, Addresses, Claim, Coming};
 use crate::auth::{self, Browser};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
+use crate::log::{self, event};
 use crate::ops::file::{find, gone};
 use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
-use crate::{App, limits, log, text};
+use crate::{App, limits, text};
 
 /// How much goes to or from the disk at once.
 const PIECE: usize = 256 * 1024;
@@ -43,6 +44,8 @@ const KEPT: i64 = 3_600_000;
 /// coming in.
 #[derive(Debug, Default)]
 pub struct Files {
+    /// Whose they are, for the log.
+    workspace: i64,
     /// `None`: they are in `memory`, as for the made-up team.
     folder: Option<PathBuf>,
     memory: Mutex<HashMap<String, Bytes>>,
@@ -89,7 +92,7 @@ impl Part {
         if self.file.is_none() || self.waiting.len() < PIECE {
             return Ok(self);
         }
-        on_disk(move || self.write().map(|()| self)).await
+        Ok(on_disk(move || self.write().map(|()| self)).await?)
     }
 
     fn write(&mut self) -> io::Result<()> {
@@ -103,7 +106,7 @@ impl Part {
 
     /// All of it is there: on disk, and with its sha256.
     async fn end(mut self) -> Result<(Self, String), ApiError> {
-        on_disk(move || {
+        let written = on_disk(move || {
             self.write()?;
             if let Some(Temp { file, .. }) = &self.file {
                 file.sync_all()?;
@@ -111,14 +114,14 @@ impl Part {
             self.hash.update(&self.waiting);
             let sha256 = self.hash.finalize_reset().iter().map(|b| format!("{b:02x}")).collect();
             Ok((self, sha256))
-        })
-        .await
+        });
+        Ok(written.await?)
     }
 }
 
 impl Files {
-    pub fn new(folder: Option<PathBuf>) -> Self {
-        Self { folder, ..Self::default() }
+    pub fn new(workspace: i64, folder: Option<PathBuf>) -> Self {
+        Self { workspace, folder, ..Self::default() }
     }
 
     fn memory(&self) -> MutexGuard<'_, HashMap<String, Bytes>> {
@@ -180,7 +183,10 @@ impl Files {
             }
             Ok(unnamed)
         });
-        let failed = |e: &dyn std::fmt::Display| log(format_args!("Cannot remove what is left of a file: {e}"));
+        let workspace = self.workspace;
+        let failed = |e: &store::Error| {
+            event::server::not_cleaned { what: "files", workspace: Some(workspace), cause: e.into() }.log();
+        };
         let unnamed = match unnamed.await {
             Ok(unnamed) => unnamed,
             Err(e) => return failed(&e),
@@ -191,10 +197,7 @@ impl Files {
         let removed = on_disk(move || {
             for sha256 in unnamed {
                 let Some(path) = path(&folder, &sha256) else {
-                    let name: String = sha256.chars().take(200).collect();
-                    log(format_args!(
-                        "Nothing is removed for a file that the database calls {name:?}: moot gives no such name."
-                    ));
+                    event::files::strange_name { workspace }.log();
                     continue;
                 };
                 match fs::remove_file(path) {
@@ -205,12 +208,12 @@ impl Files {
             Ok(())
         });
         if let Err(e) = removed.await {
-            failed(&e.message);
+            failed(&e);
         }
     }
 
     /// Removes what a crash left: parts of uploads, and bytes without a row. `loose`: the clean-up has just removed their rows.
-    pub async fn clean_up(&self, store: &Arc<Store>, now: Time, loose: Vec<String>) -> Result<(), ApiError> {
+    pub async fn clean_up(&self, store: &Arc<Store>, now: Time, loose: Vec<String>) -> store::Result<()> {
         self.remove(store, loose).await;
         let Some(folder) = self.folder.clone() else { return Ok(()) };
         let old = on_disk(move || old_bytes(&folder, now.0 - KEPT)).await?;
@@ -222,11 +225,16 @@ impl Files {
 
     /// All of a file, in memory. For one that is known to be small.
     pub async fn whole(&self, sha256: &str, size: u64) -> Result<Bytes, ApiError> {
-        let body = self.read(sha256, 0, size, None).await.map_err(|e| {
-            log(format_args!("Cannot read a file: {e}"));
-            if e.kind() == io::ErrorKind::NotFound { gone() } else { failed(e) }
-        })?;
-        axum::body::to_bytes(body, size as usize).await.map_err(|e| failed(io::Error::other(e)))
+        let body = self.read(sha256, 0, size, None).await.map_err(|e| self.not_read(None, e))?;
+        let broke_off = |_| self.not_read(None, io::ErrorKind::UnexpectedEof.into());
+        axum::body::to_bytes(body, size as usize).await.map_err(broke_off)
+    }
+
+    /// For the log, and for whoever asked for it.
+    fn not_read(&self, file: Option<i64>, e: io::Error) -> ApiError {
+        event::files::not_read { workspace: self.workspace, file, cause: (&e).into() }.log();
+        // Nothing brings it back, and trying again does not help.
+        if e.kind() == io::ErrorKind::NotFound { gone() } else { store::Error::from(e).answer() }
     }
 
     /// So many bytes of a file, from this one on. `place`: held until the last one is out.
@@ -247,8 +255,13 @@ impl Files {
             file.seek(SeekFrom::Start(start))?;
             Ok::<_, io::Error>(file)
         };
-        let file = spawn_blocking(open).await??;
-        Ok(Body::new(Pieces { left: count, next: Some(next_piece(file, count)), _place: place }))
+        let file = log::on_a_thread(open).await??;
+        Ok(Body::new(Pieces {
+            workspace: self.workspace,
+            left: count,
+            next: Some(next_piece(file, count)),
+            _place: place,
+        }))
     }
 }
 
@@ -308,21 +321,14 @@ fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
     Ok(old)
 }
 
-/// Runs something that waits for the disk. What went wrong goes to the log, and the caller gets a sentence.
-async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> Result<T, ApiError> {
-    spawn_blocking(work).await.unwrap_or_else(|e| Err(e.into())).map_err(failed)
-}
-
-fn failed(e: io::Error) -> ApiError {
-    if !matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) {
-        return store::Error::from(e).into();
-    }
-    log(format_args!("Error: {e}"));
-    store::disk_full()
+/// Runs something that waits for the disk.
+async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> store::Result<T> {
+    Ok(log::on_a_thread(work).await??)
 }
 
 /// A part of a file on its way out. It reads one piece ahead, and no thread waits for a client that is slow.
 struct Pieces {
+    workspace: i64,
     left: u64,
     next: Option<Reading>,
     /// One of those that this person can have at once.
@@ -332,7 +338,7 @@ struct Pieces {
 type Reading = JoinHandle<io::Result<(fs::File, Bytes)>>;
 
 fn next_piece(mut file: fs::File, left: u64) -> Reading {
-    spawn_blocking(move || {
+    log::on_a_thread(move || {
         let mut piece = vec![0; left.min(PIECE as u64) as usize];
         file.read_exact(&mut piece)?;
         Ok((file, piece.into()))
@@ -347,6 +353,10 @@ impl HttpBody for Pieces {
         let Some(next) = &mut self.next else { return Poll::Ready(None) };
         let read = ready!(Pin::new(next).poll(cx)).unwrap_or_else(|e| Err(e.into()));
         self.next = None;
+        if let Err(e) = &read {
+            // It is shorter than its row says. The answer has begun, so nobody else hears why it broke off.
+            event::files::not_read { workspace: self.workspace, file: None, cause: e.into() }.log();
+        }
         Poll::Ready(Some(read.map(|(file, piece)| {
             self.left -= piece.len() as u64;
             self.next = (self.left > 0).then(|| next_piece(file, self.left));
@@ -654,11 +664,7 @@ pub async fn download(
         }),
         false => None,
     };
-    let body = app.files.read(&sha256, start, count, place).await.map_err(|e| {
-        log(format_args!("Cannot read file {id} of /{}: {e}", app.address));
-        // Nothing brings it back, and trying again does not help.
-        if e.kind() == io::ErrorKind::NotFound { gone() } else { failed(e) }
-    })?;
+    let body = app.files.read(&sha256, start, count, place).await.map_err(|e| app.files.not_read(Some(id), e))?;
     let mut res = (status, body).into_response();
     describe(res.headers_mut(), &file, &tag);
     put(res.headers_mut(), header::CONTENT_LENGTH, &count.to_string());
@@ -809,8 +815,9 @@ mod tests {
     /// The disk cannot be filled in a test. The sentence is that of a full database.
     #[test]
     fn a_full_disk_says_so() {
-        let e = failed(io::ErrorKind::StorageFull.into());
+        let failed = |kind: io::ErrorKind| store::Error::from(io::Error::from(kind)).answer();
+        let e = failed(io::ErrorKind::StorageFull);
         assert_eq!((e.code, e.message.contains("disk is full")), (ErrorCode::Unavailable, true));
-        assert_eq!(failed(io::ErrorKind::PermissionDenied.into()).code, ErrorCode::Internal);
+        assert_eq!(failed(io::ErrorKind::PermissionDenied).code, ErrorCode::Internal);
     }
 }

@@ -36,7 +36,7 @@ export class Server {
   readonly workspace: string;
   #child?: ChildProcess;
   #ended?: Promise<string>;
-  #link = Promise.withResolvers<string>();
+  #link?: Promise<string>;
   #log = "";
   #follow: ChildProcess[] = [];
 
@@ -70,8 +70,14 @@ export class Server {
   /** The same server as another machine on the network sees it. Only Chromium knows this name (playwright.config.ts). */
   get lanUrl() { return this.url.replace("localhost", "moot.test"); }
 
-  /** The link that this start printed, on a server that is not set up. */
-  get setupLink() { return this.#link.promise; }
+  /** The link to set it up with, on a server that is not. One for each start: a second one would end the first. */
+  get setupLink() { return this.#link ??= this.#setup(); }
+
+  async #setup() {
+    const { code, stdout, stderr } = await this.#run(["setup-link", "--data", this.dir, "--url", this.url]);
+    if (code !== 0) throw new Error(stderr);
+    return stdout.trim();
+  }
 
   /** A link that signs this person in once, as whoever runs the server makes it. */
   async link(handle: string) {
@@ -92,7 +98,7 @@ export class Server {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.#child = child;
-    this.#link = Promise.withResolvers();
+    this.#link = undefined;
     this.#ended = new Promise((resolve) => {
       child.on("error", (e) => resolve(e.message));
       child.on("close", (code, signal) => resolve(code === 0 ? "" : `it ended with ${signal ?? `exit ${code}`}`));
@@ -100,8 +106,6 @@ export class Server {
     const listening = new Promise<string>((resolve) => {
       for (const stream of [child.stdout!, child.stderr!]) createInterface({ input: stream }).on("line", (line) => {
         this.#log += `${line}\n`;
-        const link = stream === child.stdout && /^Set up moot: (\S+)$/.exec(line)?.[1];
-        if (link) this.#link.resolve(link);
         const port = stream === child.stdout && /^Listening on http:\/\/localhost:(\d+)$/.exec(line)?.[1];
         if (port) resolve(port);
       });
@@ -136,7 +140,7 @@ export class Server {
     const why = await this.#ended;
     clearTimeout(late);
     // It gives up in time and ends well, whatever held it up. In a test nothing may.
-    const hung = this.#log.slice(before).includes("the databases were not closed");
+    const hung = this.#log.slice(before).includes(" server.cut_off ");
     if (hung) throw new Error(`moot could not stop in time\n${this.#log}`);
     if (alone || why) throw new Error(`moot ended ${alone ? "by itself" : "badly"}: ${why || "exit 0"}\n${this.#log}`);
   }

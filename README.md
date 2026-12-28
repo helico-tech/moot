@@ -56,9 +56,8 @@ at the name where it was made.
    `/var/lib/moot`, and starts empty there. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
    `aarch64-macos`, and `shasum -a 256 -c` checks it; use `curl`, because macOS stops what a browser downloaded.
 
-3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker it is
-   in the terminal where moot started, and `moot-0.5.0-x86_64-linux/moot setup-link` makes a new one. With systemd
-   `moot setup-link`, as root, makes one.
+3. **Make the setup link** with `docker exec moot moot setup-link`, and open it. With systemd it is `moot setup-link`, as root.
+   Whoever starts `moot serve` in a terminal sees the link there. It is never in a log: whoever has it can set up your moot.
 
 **The other settings** go into that file too: how large a file can be, a login provider. [All of them](docs/design/settings.md#2-the-table),
 and [where the file is](docs/design/settings.md#3-the-order) with each way to install moot. `moot config` shows what counts, and says what

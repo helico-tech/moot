@@ -79,7 +79,7 @@ For a folder that is still to be made it says "Make the folder and give it to th
 ```sh
 helm install moot oci://ghcr.io/helico-tech/charts/moot --namespace moot --create-namespace \
   --set host=chat.example.com --set gateway.name=public --set gateway.namespace=gateway
-kubectl -n moot logs moot-0        # the setup link
+kubectl -n moot exec moot-0 -- moot setup-link        # open the link that it prints
 ```
 
 - A StatefulSet with one replica. There is no value for more, and no value `replicas`.

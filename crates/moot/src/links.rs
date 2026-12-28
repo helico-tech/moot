@@ -34,7 +34,7 @@ pub fn sign_in_command() -> Command {
 /// The link goes to stdout, on a line of its own.
 pub fn setup(args: &ArgMatches) -> ExitCode {
     let done = || Failure::here(ErrorCode::Conflict, "moot is already set up.");
-    print(config::find(args, For::Link).and_then(|found| new_setup_link(&found.place)?.ok_or_else(done)))
+    print(config::look(args, For::Link).and_then(|found| new_setup_link(&found.place)?.ok_or_else(done)))
 }
 
 /// `None` when there is nothing to set up.
@@ -59,7 +59,7 @@ pub fn sign_in(args: &ArgMatches) -> ExitCode {
         made.await.map_err(failed)?.ok_or(nobody)?;
         Ok(format!("{home}/link#{token}"))
     };
-    print(config::find(args, For::Link).and_then(|found| make(&found.place, link)))
+    print(config::look(args, For::Link).and_then(|found| make(&found.place, link)))
 }
 
 /// Works beside a running server: a new link changes nothing that a stream tells of.

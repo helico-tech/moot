@@ -2043,6 +2043,7 @@ dependencies = [
  "tokio-tungstenite",
  "toml",
  "tower",
+ "tracing",
  "web-push-native",
  "webauthn-rs",
  "webauthn-rs-proto",

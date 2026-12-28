@@ -17,6 +17,8 @@ What changed for people who use or host moot. Newest first.
 
 - An empty `MOOT_URL` or `MOOT_MAX_UPLOAD` was an error, and is now the same as none. An empty `MOOT_DATA` is an error: moot would open another folder than you mean. So is a path for the data that is not UTF-8.
 - A wrong setting ends `moot serve` with exit code 2, and all that is wrong is said at once. The new `moot.service` then does not start moot again and again. Take that file too, or add `RestartPreventExitStatus=2` to yours.
+- **The setup link is not in the log any more.** `moot setup-link` makes it, with Docker `docker exec moot moot setup-link`. A terminal in which you type `moot serve` still shows it, and so does `moot start`.
+- The log has other lines. A program that searches it needs the new words: [all of them](docs/design/log.md#11-the-events).
 - Going back to 0.7.0 with a project that this version made needs one more file: [Upgrades](docs/design/release.md#upgrades) has it.
 
 ### What is new
@@ -27,6 +29,9 @@ What changed for people who use or host moot. Newest first.
 - At the start moot names the file that it read. It says when a variable beats a line in it, when `MOOT_ADRR` may be a typing mistake, and when everybody on the machine can write that file or read the secret.
 - The secret of a login provider can stand in a file of its own, `oidc_client_secret_file`. That is how Docker, Kubernetes and systemd give it to a program. `MOOT_OIDC_CLIENT_SECRET` still works.
 - `moot serve` has an option for every setting, but for that secret.
+- **A log that you can read, search and trust.** Each line has a time, a level, a name that stays the same, and numbers instead of names: `WARN hook.failed A webhook did not arrive. moot goes on trying. workspace=1 webhook=3 reason=status status=502`. No text of a message, no key, no address and no name of anybody is ever in it. [Every event](docs/design/log.md#11-the-events) says what to do about it.
+- `log = "info,push=debug"` sets how much is in it, for each part of moot. `log_format = "json"` makes every line an object, for a program that collects logs.
+- The same problem again and again is one line with a count, so a log does not fill a disk, and nobody who writes to it holds up the chat.
 
 ## 0.7.0 (not released yet)
 

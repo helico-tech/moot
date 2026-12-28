@@ -1,4 +1,6 @@
 //! The moot server: the store, the operations, the event stream and the router.
+// A test speaks as a library does. The build without tests has the lint.
+#![cfg_attr(test, allow(clippy::disallowed_macros))]
 
 mod addresses;
 pub mod auth;
@@ -10,6 +12,7 @@ pub mod folder;
 mod hooks;
 pub mod http;
 mod limits;
+pub mod log;
 mod mcp;
 mod mentions;
 mod ops;
@@ -24,8 +27,6 @@ pub mod time;
 mod turns;
 
 use std::collections::{BTreeMap, HashMap};
-use std::fmt::Display;
-use std::io::Write;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -271,7 +272,7 @@ impl Server {
             address: address.into(),
             store,
             streams: Default::default(),
-            files: Arc::new(Files::new(folder)),
+            files: Arc::new(Files::new(id, folder)),
             look_ups: Default::default(),
             closed: watch::Sender::new(false),
             shared: self.shared.clone(),
@@ -335,11 +336,4 @@ impl App {
     fn may_make(&self, user: i64) -> Result<(), ApiError> {
         if self.limits { self.buckets.check_makes(self.id, user) } else { Ok(()) }
     }
-}
-
-/// The server's log is stderr. It never has a token, a cookie, what a passkey answered, message text, the path of `/hooks/` or the key of an
-/// address for a file.
-pub fn log(line: impl Display) {
-    // Not `eprintln!`, which panics when nobody reads the log any more.
-    let _ = writeln!(std::io::stderr(), "{line}");
 }

@@ -3,13 +3,12 @@
 
 use std::pin::Pin;
 
-use moot_api::{About, ApiError, ChannelRef, Limit, Right};
+use moot_api::{About, ApiError, ChannelRef, Limit, UserRef};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{Cx, Place, Row, elsewhere, invalid};
-use crate::auth::Asks;
-use crate::{App, Server, store, time};
+use crate::{App, Server, store};
 
 /// What a call would do, looked up before it does it.
 pub struct Asked {
@@ -113,41 +112,56 @@ fn sure_first(about: About) -> ApiError {
     ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") }
 }
 
-/// For the log, once a token did what destroys something, or what only one that may manage can: when, who, with which token, and what it
-/// hit. Ids and handles, and never a text or a name.
-pub async fn line(place: &Place, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
-    let by = match &cx.asks {
-        Asks { account: Some(me), .. } => format!("account {} with token {} of the server", me.id, me.token()?.id),
-        Asks { caller, .. } => {
-            let caller = caller.as_ref()?;
-            format!("user {} with token {}", caller.id, caller.token()?)
-        }
-    };
-    if !asked && op.right != Some(Right::Manage) {
-        return None;
-    }
-    Some(format!("{}, by {by}", what_it_hit(place, cx, op, input).await))
+/// What a row was about, for the log: a word and a number, and never a name.
+pub struct Hit {
+    op: &'static str,
+    on: &'static str,
+    id: Option<i64>,
 }
 
-/// When, where, what, and to whom or to what.
-pub async fn what_it_hit(place: &Place, cx: &Cx, op: &Row, input: &Value) -> String {
-    let (shared, app) = place.parts();
-    let is_id =
-        |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle" | "account" | "address");
-    let mut hit = input.as_object().cloned().unwrap_or_default();
-    if let (Some(app), Some(caller), Some(channel)) = (app, &cx.asks.caller, hit.get_mut("channel"))
-        && let Some(name) = channel.as_str().map(String::from)
-    {
-        // The name of a private one is a secret. Without an id the call fails, and has no line.
-        let me = caller.id;
-        let id = app.store.read(move |tx| store::readable(tx, &ChannelRef::Name(name), me)).await;
-        *channel = id.map_or(Value::Null, Value::from);
+/// The fields that say it, the closest first.
+const HITS: [(&str, &str); 11] = [
+    ("message_id", "message"),
+    ("file_id", "file"),
+    ("webhook_id", "webhook"),
+    ("invite_id", "invite"),
+    ("token_id", "token"),
+    ("passkey_id", "passkey"),
+    ("session_id", "session"),
+    ("channel", "channel"),
+    ("channel_id", "channel"),
+    ("user", "user"),
+    ("user_id", "user"),
+];
+
+impl Hit {
+    pub async fn of(place: &Place, cx: &Cx, op: &Row, input: &Value) -> Self {
+        let named = HITS.into_iter().find_map(|(field, on)| Some((on, input.get(field).filter(|one| !one.is_null())?)));
+        // `channel` of `channel.create`: its number is in the answer.
+        let Some((on, typed)) = named else {
+            return Self { op: op.id, on: op.id.split('.').next().unwrap_or_default(), id: None };
+        };
+        let id = match (typed.as_i64(), typed.as_str(), place, &cx.asks.caller) {
+            (Some(id), ..) => Some(id),
+            // Without an id the call fails, and has no line.
+            (None, Some(name), Place::Workspace(app), Some(me)) => {
+                let (name, me) = (name.to_string(), me.id);
+                let found = app.store.read(move |tx| match on {
+                    "channel" => store::readable(tx, &ChannelRef::Name(name), me),
+                    "user" => Ok(store::user(tx, &UserRef::Handle(name))?.id),
+                    // A number that came as a text.
+                    _ => Ok(name.parse().unwrap_or_default()),
+                });
+                found.await.ok().filter(|id| *id != 0)
+            }
+            _ => None,
+        };
+        Self { op: op.id, on, id }
     }
-    let hit = hit.iter().filter(|(name, value)| is_id(name) && !value.is_null());
-    // As JSON, so nothing that was typed ends the line.
-    let hit: String = hit.map(|(name, value)| format!(" {name}={value}")).collect();
-    let place = app.map(|app| format!(" /{}", app.address)).unwrap_or_default();
-    format!("{}{place}: {}{hit}", time::show(shared.clock.now().0), op.id)
+
+    pub fn log(self, cx: &Cx, answer: &Value) {
+        cx.did(self.op, self.on, self.id.or_else(|| answer["id"].as_i64()));
+    }
 }
 
 /// `1,240`

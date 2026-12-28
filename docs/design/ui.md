@@ -971,7 +971,7 @@ archive, access token, incoming webhook, outgoing webhook.
 |---|---|
 | **Buttons** | Sign in with a passkey · Make a passkey · Sign in with {Harbour ID} · Connect · Disconnect · Go to {Harbour ID} · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
 | Setup title, line | Set up moot · Name your first workspace and make your account. The address can’t be changed later. |
-| Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
+| Setup, no token | Open the setup link · Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
 | Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. · With a login provider: With a passkey you sign in with your finger, your face or a PIN. There is no password. |
@@ -1018,7 +1018,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
-| Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link` |
+| Not set up | This server isn’t set up yet · Run `moot setup-link` on the server, and open the link that it prints. |
 | Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |

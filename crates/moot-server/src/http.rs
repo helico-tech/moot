@@ -30,8 +30,9 @@ use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
 
 use crate::auth::{Asks, Browser};
+use crate::log::event;
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, files, hooks, log, mcp, passkeys, provider, push, store};
+use crate::{App, Server, auth, events, files, hooks, mcp, passkeys, provider, push, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -330,17 +331,17 @@ async fn keep_clean(server: &Server) {
 async fn clean_up(server: &Server) {
     let now = server.clock.now();
     if let Err(e) = server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
-        log(format_args!("The clean-up failed: {e}"));
+        event::server::not_cleaned { what: "accounts", workspace: None, cause: (&e).into() }.log();
     }
     server.end_deleted().await;
     push::end_old(server).await;
     for app in server.workspaces() {
         let done = match app.store.write(move |tx, _| store::clean_up(tx, now)).await {
             Ok(loose) => app.files.clean_up(&app.store, now, loose).await,
-            Err(e) => Err(e.into()),
+            Err(e) => Err(e),
         };
         if let Err(e) = done {
-            log(format_args!("The clean-up of /{} failed: {}", app.address, e.message));
+            event::server::not_cleaned { what: "workspace", workspace: Some(app.id), cause: (&e).into() }.log();
         }
     }
 }
@@ -462,5 +463,9 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
         }
     };
     // Somebody who never finishes a request, or never answers the close of a stream, does not hold up the stop.
-    let _ = timeout(server.times.stop, finished).await;
+    if timeout(server.times.stop, finished).await.is_err() {
+        let streams = server.workspaces().iter().map(|app| app.streams.count() as i64).sum();
+        let (connections, streams) = (Some(open.len() as i64), Some(streams));
+        event::server::cut_off { what: "clients", connections, streams }.log();
+    }
 }

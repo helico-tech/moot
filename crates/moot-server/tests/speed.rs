@@ -1,6 +1,7 @@
 //! The budgets of docs/design/testing.md, section 10, that need no browser, on the release binary: `just speed`. All rows are
 //! measured before any can fail, so the table is always whole. Times are for an Apple silicon laptop.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // clippy.toml covers `#[test]` functions, not their helpers
+#![allow(clippy::disallowed_macros)] // It prints a table.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};

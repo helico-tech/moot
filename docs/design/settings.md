@@ -66,17 +66,21 @@ one can copy: take the `#` away before a line and change it. Never by hand: `jus
 
 # What stands on the button, after "Sign in with".
 #oidc_name = "Harbour ID"
+
+# How much the log says: error, warn, info or debug, for all of it or for a part. Without it info. A project can have it.
+#log = "info,push=debug"
+
+# How a line of the log looks: text for people, json for a program that reads it. Without it text. A project can have it.
+#log_format = "json"
 ```
 <!-- end -->
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
 
-Six more come with [the log](../../work/logging.md#2-the-settings). The story that builds one adds its row and takes it out of this list:
+`log` and `log_format`: what each value does is in [log.md](log.md#2-the-settings). Four more come with the log. The story that builds one adds its row and takes it out of this list:
 
 | Key | Default | In a project | From |
 |---|---|---|---|
-| `log` | `info` | yes | M5.3-01 |
-| `log_format` | `text` | yes | M5.3-01 |
 | `log_slow` | `1s` | yes | M5.3-02 |
 | `log_file` | none | no: `.moot/moot.log` | M5.3-03 |
 | `log_size` | `50MB` | yes | M5.3-03 |
@@ -197,7 +201,7 @@ new.toml, line 4: "datta" is no setting. Did you mean data?
 - **The nearest name:** one typing mistake or two, then a name that is a part of the other (`log_level`, `upload`), then one that begins alike (`adress`). When none is near, it lists all. What it repeats out of a file has no control characters.
 - A `MOOT_…` variable that is no setting is listed at the end. `serve` warns when it has a typing mistake (`MOOT_ADRR`, and `MOOT_CONFG` too), and only then, because of Kubernetes: `MOOT_PORT_8484_TCP_ADDR` contains `addr`. It is never an error.
 - It is about files on this machine, before there is a server. So it is a command and no operation, one more in the closed list of contract 1.
-- **What the server that runs has:** [`server.check`](../../work/logging.md#five-operations) (M5.3-06) gets `settings`: the file, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste that text into a bug report. So the web app, the command line and MCP show it alike.
+- **What the server that runs has:** [`server.check`](log.md#five-operations) (M5.3-06) gets `settings`: the file, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste that text into a bug report. So the web app, the command line and MCP show it alike.
 
 **While moot runs nothing changes.** The file is read once, at the start. A new value needs a restart; the chart does it by itself. Only the log can be louder for a while, with `moot server set-log` (M5.3-06).
 

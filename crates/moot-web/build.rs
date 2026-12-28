@@ -24,6 +24,7 @@ fn content_type(file: &Path) -> &'static str {
     }
 }
 
+#[allow(clippy::disallowed_macros)] // So a build script speaks to Cargo.
 fn main() {
     let dist = Path::new(&env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("ui/dist");
     // Cargo takes a folder that is missing for a change, and would build again every time.

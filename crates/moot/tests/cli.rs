@@ -4,7 +4,9 @@
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -14,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use moot_api::{May, OPS, Role, STEPS, Scope};
+use moot_server::log::is_line;
 use moot_server::store::{self, Kind, NewToken, NewUser, Store};
 use moot_server::{Clock, auth};
 use serde_json::{Value, json};
@@ -37,23 +40,31 @@ struct Server {
     child: Child,
     stdout: BufReader<ChildStdout>,
     addr: String,
-    /// What it printed to be set up with: only a server that nobody has set up does.
+    /// Only of a server that nobody has set up.
     setup_link: Option<String>,
     log: PathBuf,
 }
 
 impl Server {
-    /// One that nobody has set up. Waits for its lines on stdout, which are there although stdout is no terminal.
+    /// One that nobody has set up. It says so in its log and has no link in any output, so a command makes that.
     fn start(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
         let mut server = Self::start_ready(home, args, env);
-        let line = server.line();
-        let link = line.strip_prefix("Set up moot: ").and_then(|l| l.strip_suffix('\n'));
-        server.setup_link = Some(link.unwrap_or_else(|| panic!("{line:?}")).to_string());
+        let mut command = moot(home);
+        let command = command.arg("setup-link").args(args).envs(env.iter().copied()).env("MOOT_ADDR", &server.addr);
+        let out = command.output().unwrap();
+        assert!(out.status.success(), "{}", text(out.stderr));
+        server.setup_link = Some(text(out.stdout).trim_end().to_string());
         server
     }
 
     /// One that has somebody in it.
     fn start_ready(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
+        let log = File::create(home.join("log")).unwrap();
+        Self::start_with(home, args, env, log)
+    }
+
+    /// The same with its log going there.
+    fn start_with(home: &Path, args: &[&str], env: &[(&str, &str)], stderr: impl Into<Stdio>) -> Self {
         let log = home.join("log");
         let mut child = moot(home)
             .arg("serve")
@@ -61,14 +72,14 @@ impl Server {
             .env("MOOT_ADDR", "127.0.0.1:0")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
-            .stderr(fs::File::create(&log).unwrap())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut server = Self { child, stdout, addr: String::new(), setup_link: None, log };
         let line = server.line();
         let port = line.strip_prefix("Listening on http://localhost:").and_then(|l| l.strip_suffix('\n'));
-        let log = || fs::read_to_string(&server.log).unwrap();
+        let log = || fs::read_to_string(&server.log).unwrap_or_default();
         let port = port.unwrap_or_else(|| panic!("{line:?}, log: {}", log()));
         // What it listens on. The name can stand for more than that.
         server.addr = format!("127.0.0.1:{port}");
@@ -94,7 +105,7 @@ impl Server {
         };
         let mut rest = String::new();
         self.stdout.read_to_string(&mut rest).unwrap();
-        (status, rest, fs::read_to_string(&self.log).unwrap())
+        (status, rest, fs::read_to_string(&self.log).unwrap_or_default())
     }
 
     async fn healthz(&self) -> String {
@@ -145,9 +156,51 @@ fn must_end(serve: &mut Command) -> Output {
     child.wait_with_output().unwrap()
 }
 
+/// What a `moot serve` that did not start says to whoever started it. That stands behind the lines of its log.
+fn said_at_last(stderr: &str) -> String {
+    let (lines, said): (Vec<_>, Vec<_>) = stderr.split_inclusive('\n').partition(|line| is_line(line.trim_end()));
+    let said = said.concat();
+    if let Some(last) = lines.last() {
+        assert!(last.contains(" ERROR server.not_started moot could not start. reason="), "{stderr}");
+        assert!(stderr.ends_with(&said), "{stderr}");
+    }
+    said
+}
+
+/// As the log writes a folder in this home.
+fn home_folder(folder: &Path, home: &Path) -> String {
+    let own = format!("~/{}", folder.strip_prefix(home).unwrap().display());
+    if own.contains(' ') { format!("{own:?}") } else { own }
+}
+
 /// It must fail with exit 1, nothing on stdout and this on stderr.
 fn refused(out: Output, why: &str) {
-    assert_eq!((out.status.code(), text(out.stdout).as_str(), text(out.stderr).as_str()), (Some(1), "", why));
+    let stderr = said_at_last(&text(out.stderr));
+    assert_eq!((out.status.code(), text(out.stdout).as_str(), stderr.as_str()), (Some(1), "", why));
+}
+
+/// What the log says, without the times: of `server.setting` only what may be wrong, and nothing of the lines at each start and stop.
+fn told(log: &str) -> Vec<String> {
+    let usual = ["starting", "waits_for_setup", "ready", "stopping", "stopped"].map(|name| format!("server.{name}"));
+    let told = log.lines().filter_map(|line| {
+        assert!(is_line(line), "{line:?} in {log}");
+        let (event, rest) = line[31..].split_once(' ').unwrap();
+        if usual.iter().any(|one| one == event) {
+            return None;
+        }
+        let what =
+            rest.trim_start().strip_prefix("A setting may be wrong. what=\"").and_then(|what| what.strip_suffix('"'));
+        Some(what.map_or_else(|| format!("{event} {}", rest.trim_start()), str::to_string))
+    });
+    told.collect()
+}
+
+/// The first line of `actions` of every server that somebody set up.
+const SET_UP: &str = "op=setup.finish by=1 on=workspace id=1 via=web";
+
+/// What was done, of what the log says.
+fn actions(log: &str) -> Vec<String> {
+    told(log).iter().filter_map(|line| Some(line.strip_prefix("action.done Done. ")?.to_string())).collect()
 }
 
 #[test]
@@ -203,6 +256,9 @@ async fn sigterm() {
         assert_eq!(stdout, "");
         let setup = server_link.split_once('#').unwrap().1;
         assert!(!log.contains(&token) && !log.contains(setup), "{log}");
+        // The end waits for its lines.
+        let last: Vec<_> = log.lines().rev().take(2).map(|line| line[31..].split(" ms=").next().unwrap()).collect();
+        assert_eq!(last, ["server.stopped   moot has stopped.", "server.stopping  moot stops. reason=signal"]);
         for db in ["server.db-wal", "workspaces/1/moot.db-wal"] {
             assert!(!data.join(db).exists(), "a database was not closed: {db}");
         }
@@ -222,6 +278,8 @@ async fn one_server_per_folder() {
     assert_eq!(fs::metadata(&data).unwrap().permissions().mode() & 0o777, 0o700);
 
     let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0"]));
+    let folder = home_folder(&data, home.path());
+    assert!(text(out.stderr.clone()).contains(&format!(" reason=in_use folder={folder}\n")), "{out:?}");
     refused(out, &format!("Another moot is already using {}.\n", data.display()));
     assert_eq!(first.healthz().await, "ok");
 
@@ -233,7 +291,7 @@ async fn one_server_per_folder() {
     let other = home.path().join("other");
     let out = must_end(moot(home.path()).args(["serve", "--addr", &first.addr, "--data"]).arg(&other));
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(out.stderr).starts_with(&format!("Cannot listen on {}: ", first.addr)));
+    assert!(said_at_last(&text(out.stderr)).starts_with(&format!("Cannot listen on {}: ", first.addr)));
     drop(first);
     assert_eq!(Server::start(home.path(), &[], &[]).healthz().await, "ok");
 }
@@ -276,7 +334,7 @@ async fn a_newer_database_is_refused() {
     let before = fs::read(&file).unwrap();
 
     let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0", "--data"]).arg(home.path()));
-    let error = text(out.stderr.clone());
+    let error = said_at_last(&text(out.stderr.clone()));
     assert!(error.starts_with("This data is from a newer moot (database version 1000, this moot knows "), "{error}");
     refused(out, &error);
     assert!(fs::read(&file).unwrap() == before, "the file changed");
@@ -298,6 +356,10 @@ fn a_folder_that_cannot_be_written() {
             id("-un"),
             id("-u")
         );
+        // The log goes to other people than the sentence, so it does not say who runs it.
+        let folder = home_folder(data, home.path());
+        let log = text(out.stderr.clone()).replace(&why, "");
+        assert!(log.ends_with(&format!(" reason=folder folder={folder}\n")) && !log.contains(&id("-un")), "{log}");
         refused(out, &why);
     };
     fs::create_dir(&data).unwrap();
@@ -365,13 +427,180 @@ async fn a_folder_from_before_0_4_0() {
     let link = server.setup_link.clone().unwrap();
     assert_eq!(set_up(&server, &link).await.0, 200);
     let aside = data.join("before-0.4.0");
-    let line =
-        format!("Data from before 0.4.0 is now in {}. This moot starts new and does not use it.\n", aside.display());
+    let old_data = "server.old_data Data from before 0.4.0 was put aside. This moot starts new and does not use it. \
+                folder=~/data/before-0.4.0";
     let log = server.end("-TERM").await.2;
-    assert_eq!(log.matches(&line).count(), 1, "{log}");
+    assert_eq!(told(&log), [old_data, &format!("action.done Done. {SET_UP}")]);
     assert!(fs::read(aside.join("moot.db")).unwrap() == fs::read(old).unwrap());
     let (_, _, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
     assert!(!log.contains("before 0.4.0"), "it did something at the second start: {log}");
+}
+
+/// docs/design/log.md, sections 2 to 5: what each value of `log` and `log_format` does, and where they can stand.
+#[tokio::test]
+async fn settings_of_the_log() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let data = home.join("data");
+    let folder = ["--data", data.to_str().unwrap()];
+    // A name without HTTPS, for one warning.
+    let wrong_url = ["--url", "http://chat.example.com"];
+    let events = async |more: &[&str], env: &[(&str, &str)]| {
+        let args = [&folder[..], &wrong_url, more].concat();
+        let server = Server::start_ready(home, &args, env);
+        server.healthz().await;
+        let log = server.end("-TERM").await.2;
+        let event = |line: &str| line[24..].split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        log.lines().map(event).collect::<Vec<_>>()
+    };
+    let usual = [
+        "INFO server.starting",
+        "INFO server.waits_for_setup",
+        "WARN server.setting",
+        "INFO server.ready",
+        "INFO server.stopping",
+        "INFO server.stopped",
+    ];
+    assert_eq!(events(&[], &[]).await, usual);
+    assert_eq!(events(&["--log", "info"], &[("MOOT_LOG", "error")]).await, usual);
+    assert_eq!(events(&["--log", "warn"], &[]).await, ["WARN server.setting"]);
+    assert_eq!(events(&[], &[("MOOT_LOG", "warn")]).await, ["WARN server.setting"]);
+    assert_eq!(events(&["--log", "error"], &[]).await, [""; 0]);
+    assert_eq!(events(&["--log", "error, server=info"], &[]).await, usual);
+    let debug = events(&["--log", "debug"], &[]).await;
+    assert!(usual.iter().all(|one| debug.iter().any(|event| event == one)), "{debug:?}");
+
+    // For a machine: every line of all it says is an object, and stdout is empty.
+    let args = [&folder[..], &wrong_url, &["--log-format", "json", "--max-upload", "1MB"]].concat();
+    let mut serve = moot(home);
+    serve.arg("serve").args(&args).env("MOOT_ADDR", "127.0.0.1:0").stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = serve.spawn().unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines().map(Result::unwrap);
+    let of = |line: String| serde_json::from_str::<Value>(&line).unwrap_or_else(|e| panic!("{line}: {e}"));
+    let start: Vec<_> = lines.by_ref().take(4).map(of).collect();
+    assert_eq!(start[0]["event"], "server.starting");
+    assert_eq!((&start[2]["level"], &start[2]["message"]), (&json!("warn"), &json!("A setting may be wrong.")));
+    assert!(start[3]["address"].as_str().unwrap().starts_with("127.0.0.1:"), "{start:?}");
+    assert!(signal(&child.id().to_string(), "-TERM"));
+    let end: Vec<_> = lines.map(of).map(|line| line["event"].clone()).collect();
+    assert_eq!(end, ["server.stopping", "server.stopped"]);
+    let out = child.wait_with_output().unwrap();
+    assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(0), ""));
+
+    // In the file of a project too, and `moot start` still finds where it runs.
+    let shop = Project::with_moot(home, "shop");
+    let settings = format!("{}log = \"warn\"\nlog_format = \"json\"\n", shop.read("config.toml"));
+    shop.write("config.toml", &settings);
+    let (_, link) = shop.start();
+    assert!(link.is_some());
+    assert_eq!(shop.read("moot.log"), "");
+    shop.says(&["stop"], "moot stopped.");
+    shop.write("config.toml", &settings.replace("warn", "info"));
+    shop.start();
+    assert!(shop.read("moot.log").lines().all(|line| of(line.into())["event"].is_string()));
+    shop.says(&["stop"], "moot stopped.");
+
+    let levels = "Write error, warn, info or debug";
+    for (args, why) in [
+        (["--log", "loud"], levels),
+        (["--log", "info,http=loud"], levels),
+        (["--log", "info,mail=debug"], "There are server, http, auth, db, files, stream, push, hook, app, action"),
+        (["--log-format", "xml"], "text or json"),
+    ] {
+        let (code, stdout, stderr) = run_in(moot(home).arg("serve").args(folder).args(args), &[]);
+        assert_eq!((code, stdout.as_str(), stderr.lines().count()), (Some(2), "", 1), "{stderr}");
+        assert!(stderr.starts_with(&format!("{}: ", args[0])) && stderr.contains(why), "{stderr}");
+    }
+}
+
+/// Somebody who stops to read their log, or a full disk behind it, does not hold up the chat.
+#[tokio::test]
+async fn a_log_that_nobody_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    // Nothing more goes into it, from the first line on.
+    let (mut full, _nobody) = UnixStream::pair().unwrap();
+    full.set_nonblocking(true).unwrap();
+    while full.write(&[b'x'; 1024]).is_ok() {}
+    while full.write(b"x").is_ok() {}
+    full.set_nonblocking(false).unwrap();
+    let folder = ["--data", data.to_str().unwrap()];
+    let server = Server::start_with(home.path(), &folder, &[("MOOT_LOG", "debug")], OwnedFd::from(full));
+    let link = run(home.path(), &["setup-link", folder[0], folder[1]]).1;
+    let res = open_setup_link(&server, link.trim_end()).await;
+    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let since = Instant::now();
+    for n in 0..20 {
+        say(&server, &cookie, &format!("hello {n}")).await;
+    }
+    assert!(since.elapsed() < Duration::from_secs(3), "{:?}", since.elapsed());
+    // It waits a second for the last lines, and no longer.
+    let since = Instant::now();
+    assert_eq!(server.end("-TERM").await.0.code(), Some(0));
+    assert!(since.elapsed() < Duration::from_secs(4), "{:?}", since.elapsed());
+}
+
+/// The journal of systemd takes the level from the front of a line. A program inherits the variable that says so, also when its
+/// stderr goes to a file.
+#[test]
+fn the_journal() {
+    let home = tempfile::tempdir().unwrap();
+    let lines = |of: &dyn Fn(&File) -> String, more: &[&str]| {
+        let file = home.path().join("log");
+        let log = File::create(&file).unwrap();
+        let mut serve = moot(home.path());
+        serve.args(["serve", "--demo", "--addr", "127.0.0.1:0"]).args(more).env("JOURNAL_STREAM", of(&log));
+        let mut child = serve.stdout(Stdio::null()).stderr(log).spawn().unwrap();
+        until("it is ready", || fs::read_to_string(&file).unwrap().contains("server.ready"));
+        assert!(signal(&child.id().to_string(), "-TERM"));
+        child.wait().unwrap();
+        fs::read_to_string(&file).unwrap()
+    };
+    let fits = |log: &File| {
+        let about = log.metadata().unwrap();
+        format!("{}:{}", about.dev(), about.ino())
+    };
+    for more in
+        [&["--url", "http://chat.example.com"][..], &["--url", "http://chat.example.com", "--log-format", "json"]]
+    {
+        let log = lines(&fits, more);
+        for line in log.lines() {
+            let (level, line) = line.split_at(3);
+            assert_eq!(level, if line.contains("server.setting") { "<4>" } else { "<6>" }, "{log}");
+            // The journal has the time of each line.
+            assert!(
+                ["{\"time\"", "INFO  server.", "WARN  server."].iter().any(|start| line.starts_with(start)),
+                "{log}"
+            );
+        }
+        assert!(log.contains("<4>"), "{log}");
+        let log = lines(&|_| "1:2".into(), more);
+        assert!(log.lines().all(is_line), "{log}");
+    }
+}
+
+/// The setup link makes whoever has it the first server admin, so it stands where somebody looks and in no file. So do colours.
+#[test]
+fn at_a_terminal_only() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data").display().to_string();
+    let folder = ["--data", data.as_str()];
+    let shown = serve_at_a_terminal(home.path(), &folder, &[], "/setup#");
+    assert!(shown.contains("\nSet up moot: http://localhost:"), "{shown}");
+    assert!(shown.contains("\x1b[") && !shown.contains("waits_for_setup"), "{shown:?}");
+    let shown = serve_at_a_terminal(home.path(), &folder, &[("NO_COLOR", "1")], "/setup#");
+    assert!(!shown.contains("\x1b[") && shown.contains(" INFO  server.ready     moot is ready. "), "{shown:?}");
+    let shown = serve_at_a_terminal(home.path(), &[&folder[..], &["--log-format", "json"]].concat(), &[], "/setup#");
+    assert!(!shown.contains("\x1b[") && shown.contains("\"event\":\"server.ready\""), "{shown:?}");
+    let out = File::create(home.path().join("out")).unwrap();
+    let mut serve = moot(home.path());
+    serve.arg("serve").args(folder).args(["--addr", "127.0.0.1:0"]).stdout(out).stderr(Stdio::null());
+    let mut server = serve.spawn().unwrap();
+    let said = || fs::read_to_string(home.path().join("out")).unwrap();
+    until("it listens", || said().ends_with('\n'));
+    assert!(signal(&server.id().to_string(), "-TERM"));
+    assert_eq!(server.wait().unwrap().code(), Some(0));
+    assert!(said().starts_with("Listening on http://localhost:") && said().lines().count() == 1, "{}", said());
 }
 
 /// Browsers have no passkeys at an address of numbers, and a cookie of `localhost` is not one of `127.0.0.1`.
@@ -402,9 +631,7 @@ async fn says_localhost() {
 
 /// What the log says beside the start and the stop.
 async fn said(server: Server) -> Vec<String> {
-    let log = server.end("-TERM").await.2;
-    let lines = log.lines().filter(|line| !line.starts_with("moot ") && *line != "Stopping");
-    lines.map(str::to_string).collect()
+    told(&server.end("-TERM").await.2)
 }
 
 /// contract.md, section 6, "Where passkeys work": each line at the times it names, and at no other.
@@ -481,7 +708,7 @@ fn a_wrong_setting_is_a_usage_error() {
         let mut serve = moot(home.path());
         let out = must_end(serve.args(["serve", "--addr", "127.0.0.1:0"]).env("MOOT_MAX_UPLOAD", most));
         let why = "MOOT_MAX_UPLOAD: write it like 50MB, 2GB, or as a number of bytes\n";
-        assert_eq!((out.status.code(), text(out.stderr).as_str()), (Some(2), why), "{most:?}");
+        assert_eq!((out.status.code(), said_at_last(&text(out.stderr)).as_str()), (Some(2), why), "{most:?}");
     }
     let out = must_end(moot(home.path()).args(["serve", "--demo", "--config", "x.toml"]));
     assert_eq!(out.status.code(), Some(2), "the demo reads no file");
@@ -494,8 +721,17 @@ fn a_wrong_setting_is_a_usage_error() {
 
 /// Runs a command to its end: the exit code, stdout and stderr.
 fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
-    let out = moot(home).args(args).output().unwrap();
-    (out.status.code(), text(out.stdout), text(out.stderr))
+    run_in(moot(home).args(args), &[])
+}
+
+/// The same with these variables. Of `serve`, which has to end by itself, what it says to whoever started it.
+fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
+    let out = moot.envs(env.iter().copied()).output().unwrap();
+    let mut stderr = text(out.stderr);
+    if moot.get_args().any(|arg| arg == "serve") {
+        stderr = said_at_last(&stderr);
+    }
+    (out.status.code(), text(out.stdout), stderr)
 }
 
 #[tokio::test]
@@ -748,7 +984,7 @@ async fn no_secret_is_written_down() {
     // Something for the log: databases that lost a column.
     let workspace = Store::open(&data.join("workspaces/1/moot.db"), Kind::Workspace, Clock::default()).unwrap();
     let start = Instant::now();
-    while !fs::read_to_string(&server.log).unwrap().contains("did not arrive") {
+    while !fs::read_to_string(&server.log).unwrap().contains("WARN  hook.failed ") {
         assert!(start.elapsed() < Duration::from_secs(10), "the log says nothing of the outgoing webhook");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -795,7 +1031,7 @@ async fn no_secret_is_written_down() {
     all.extend(dbs.map(|db| (db.to_string(), fs::read(data.join(db)).unwrap())));
     // Each with something that must be in it.
     let all = all.into_iter().map(|(name, bytes)| (name, bytes, "Mia Larsen"));
-    for (name, bytes, known) in all.chain([("the log".to_string(), log.into(), "server_admin")]) {
+    for (name, bytes, known) in all.chain([("the log".to_string(), log.into(), "cause=\"no such column\"")]) {
         let has = |what: &str| bytes.windows(what.len()).any(|part| part == what.as_bytes());
         assert!(has(known), "{name} has no {known:?}");
         for secret in secrets.iter().chain(&cookies) {
@@ -826,10 +1062,29 @@ fn at_a_terminal_while(home: &Path, args: &[&str], answer: &str, meanwhile: impl
     at_a_terminal_when(home, args, "[y/N] ", answer, |_| meanwhile())
 }
 
+/// Runs `moot serve` at a terminal until it says this, and then somebody presses Ctrl+C.
+fn serve_at_a_terminal(home: &Path, args: &[&str], env: &[(&str, &str)], until: &str) -> String {
+    let args = [&["serve", "--addr", "127.0.0.1:0"], args].concat();
+    let (code, shown) = in_a_terminal(home, &args, env, until, "\x03", |_| ());
+    assert_eq!(code, Some(0), "{shown}");
+    shown
+}
+
 /// The same for another question, which ends with this. What stands there goes along.
 fn at_a_terminal_when(
     home: &Path,
     args: &[&str],
+    question: &str,
+    answer: &str,
+    meanwhile: impl Fn(&str),
+) -> (Option<i32>, String) {
+    in_a_terminal(home, args, &[], question, answer, meanwhile)
+}
+
+fn in_a_terminal(
+    home: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
     question: &str,
     answer: &str,
     meanwhile: impl Fn(&str),
@@ -843,6 +1098,7 @@ fn at_a_terminal_when(
         script.args(["-qec", &quoted.join(" "), "/dev/null"]);
     }
     script.env_clear().env("HOME", home).env("XDG_CONFIG_HOME", home.join(".config")).current_dir(home);
+    script.envs(env.iter().copied());
     let mut child = script.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
     let (mut shown, mut byte) = (Vec::new(), [0]);
@@ -1314,20 +1570,18 @@ async fn asks_first() {
     assert_eq!(run(home, &["user", "create-bot", "stock-bot", "Stock Bot"]).0, Some(0));
     assert_eq!(run(home, &["webhook", "list"]).0, Some(0));
     let log = fs::read_to_string(&server.log).unwrap();
-    let lines: Vec<_> = log.lines().filter_map(|line| line.split_once(" /harbour-bikes: ")).collect();
-    let did: Vec<_> = lines.iter().map(|(_, did)| *did).collect();
-    let deleted = |id: &str| format!("message.delete message_id={id}, by user 1 with token 1");
+    let did = |op: &str, token: i64, on: &str| format!("op={op} by=1 token={token} on={on} workspace=1 via=cli");
     let all = [
-        &deleted("1"),
-        &deleted("2"),
-        "channel.archive channel=3, by user 1 with token 1",
-        "channel.archive channel=2, by user 1 with token 2",
-        "channel.unarchive channel=2, by user 1 with token 2",
-        "user.create_bot handle=\"stock-bot\", by user 1 with token 2",
-        "webhook.list, by user 1 with token 2",
+        SET_UP.into(),
+        did("message.delete", 1, "message id=1"),
+        did("message.delete", 1, "message id=2"),
+        did("channel.archive", 1, "channel id=3"),
+        did("channel.archive", 2, "channel id=2"),
+        did("channel.unarchive", 2, "channel id=2"),
+        did("user.create_bot", 2, "user id=2"),
+        did("webhook.list", 2, "webhook"),
     ];
-    assert_eq!(did, all);
-    assert!(lines.iter().all(|(at, _)| at.len() == 17 && at.ends_with('Z')), "{lines:?}");
+    assert_eq!(actions(&log), all);
     assert!(
         !log.contains("rack") && !log.contains("Stock Bot") && !log.contains("money") && !log.contains("moot_"),
         "{log}"
@@ -1426,9 +1680,10 @@ async fn asks_a_person() {
 
     // The log says who allowed what to which token, and none of the secrets.
     let log = fs::read_to_string(&server.log).unwrap();
-    let did: Vec<_> = log.lines().filter_map(|line| Some(line.split_once(" /harbour-bikes: ")?.1)).collect();
-    let by = "asked by token 2 of user 1, allowed by account 1";
-    assert_eq!(did, [format!("token.create user=1, {by}"), format!("invite.create, {by}")]);
+    let by = |on: &str| format!("by=1 token=2 on={on} workspace=1 via=web");
+    let did =
+        [SET_UP.into(), format!("op=token.create {}", by("user id=1")), format!("op=invite.create {}", by("invite"))];
+    assert_eq!(actions(&log), did);
     for secret in [secret, question, link, token] {
         assert!(!log.contains(secret), "{log}");
     }
@@ -1489,14 +1744,14 @@ async fn deletes_a_workspace() {
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(run(home, &["channels", "--server", &there]).0, Some(0));
     let log = fs::read_to_string(&server.log).unwrap();
-    let asked = "workspace.delete address=\"harbour-bikes\", asked by token 1 of the server, allowed by account 1";
-    for line in [
-        "@mia deleted /harbour-bikes. It can come back until 20",
-        asked,
-        "@mia restored /harbour-bikes with token 1 of the server",
-    ] {
-        assert!(log.contains(line), "{log}");
-    }
+    // Without a workspace the token and who has it are of the server.
+    let did = [
+        SET_UP,
+        "op=workspace.delete by=1 token=1 on=workspace id=1 via=web",
+        "op=workspace.list by=1 token=1 on=workspace via=cli",
+        "op=workspace.restore by=1 token=1 on=workspace id=1 via=cli",
+    ];
+    assert_eq!(actions(&log), did);
 }
 
 #[tokio::test]
@@ -1779,11 +2034,13 @@ async fn setup_link() {
     assert_eq!(run(home.path(), &["setup-link", folder[0], folder[1]]), (Some(4), String::new(), no_moot));
     assert!(!data.exists(), "it made something");
 
-    // Each start prints another one, and so does the command. Only the latest works.
-    let first = Server::start(home.path(), &folder, &[]).setup_link.clone().unwrap();
-    let server = Server::start(home.path(), &folder, &[]);
-    let second = server.setup_link.clone().unwrap();
-    assert!(second.starts_with(&format!("{}/setup#", server.url())) && second != first, "{second}");
+    // A start prints none where stdout is no terminal: that is most often a log. It says how to make one.
+    let server = Server::start_ready(home.path(), &folder, &[]);
+    let log = fs::read_to_string(&server.log).unwrap();
+    let waits = "Nobody has set up this moot yet. moot setup-link makes the link.\n";
+    assert_eq!(log.matches(waits).count(), 1, "{log}");
+    assert_eq!(server.end("-TERM").await.1, "");
+    let server = Server::start_ready(home.path(), &folder, &[]);
     let made = |env: &[(&str, &str)]| {
         let out = moot(home.path()).args(["setup-link"]).args(folder).envs(env.iter().copied()).output().unwrap();
         assert_eq!((out.status.code(), text(out.stderr).as_str()), (Some(0), ""));
@@ -1799,7 +2056,8 @@ async fn setup_link() {
         let link = made(&[env]);
         assert!(link.starts_with(start), "{link}");
     }
-    let last = made(&[]);
+    // The command makes another one each time. Only the latest works.
+    let (first, second, last) = (made(&[]), made(&[]), made(&[]));
     for link in [&first, &second] {
         let (status, body) = set_up(&server, link).await;
         assert_eq!((status, &body["error"]["message"]), (404, &json!("This setup link doesn’t work.")));
@@ -1811,9 +2069,9 @@ async fn setup_link() {
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
     assert!([first, second, last].iter().all(|link| !log.contains(link.split_once('#').unwrap().1)), "{log}");
-    // Set up, it prints no link any more.
-    let (_, stdout, _) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
-    assert_eq!(stdout, "");
+    // Set up, it says nothing of a link any more.
+    let (_, stdout, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
+    assert!(stdout.is_empty() && !log.contains("setup-link"), "{log}");
 }
 
 /// testing.md, section 2.7: beside a running server, which finds the link in the database.
@@ -1855,7 +2113,7 @@ async fn sign_in_link() {
     let own = own["url"].as_str().unwrap().split_once("/link#").unwrap().1.to_string();
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
-    assert!(log.contains("@mia made a sign-in link for @mia\n"), "{log}");
+    assert_eq!(actions(&log), [SET_UP, "op=account.sign_in_link by=1 on=account id=1 via=web"]);
     assert!([before, link, own].iter().all(|token| !log.contains(token.as_str())), "{log}");
 }
 
@@ -2534,8 +2792,7 @@ impl Project {
         if args == ["init"] {
             moot.current_dir(&self.dir);
         }
-        let out = moot.output().unwrap();
-        (out.status.code(), text(out.stdout), text(out.stderr))
+        run_in(&mut moot, &[])
     }
 
     /// It must work and say this, and nothing on stderr.
@@ -2574,8 +2831,8 @@ impl Project {
     /// The number of the process, from the log.
     fn process(&self) -> String {
         let log = self.read("moot.log");
-        let last = log.lines().rfind(|line| line.contains(", process ")).unwrap();
-        last.split_once(", process ").unwrap().1.split_once(',').unwrap().0.to_string()
+        let last = log.lines().rfind(|line| line.contains(" process=")).unwrap();
+        last.split_once(" process=").unwrap().1.split_once(' ').unwrap().0.to_string()
     }
 
     /// Runs `moot serve` in the project, as in a terminal.
@@ -2685,21 +2942,24 @@ async fn project_folder() {
     // The log goes on over a restart that puts it aside, and has no link in it.
     let mut follow = shop.moot(&["logs", "-f"]).stdout(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(follow.stdout.take().unwrap()).lines().map(Result::unwrap);
+    let log = shop.read("moot.log");
     let first = lines.next().unwrap();
-    assert_eq!(lines.next().unwrap(), "@mia made /harbour-bikes");
-    assert_eq!(format!("{first}\n@mia made /harbour-bikes\n"), shop.read("moot.log"));
-    assert!(first.contains(&format!(", process {}, ", shop.process())), "{first}");
+    assert!(first.contains(&format!(" server.starting  moot starts. version={} process=", env!("CARGO_PKG_VERSION"))));
+    let shown: Vec<_> = lines.by_ref().take(log.lines().count() - 1).collect();
+    assert_eq!(format!("{first}\n{}\n", shown.join("\n")), log);
+    assert_eq!(actions(&log), [SET_UP]);
     shop.says(&["stop"], "moot stopped.");
     shop.says(&["stop"], "moot does not run here.");
     shop.fails(&["status"], 6, NOT_HERE);
     assert!(!shop.file("stop").exists());
-    assert_eq!(lines.next().unwrap(), "Stopping");
+    assert!(lines.next().unwrap().ends_with(" INFO  server.stopping  moot stops. reason=told"));
+    assert!(lines.next().unwrap().contains(" INFO  server.stopped   moot has stopped. ms="));
     let mut long = fs::File::options().append(true).open(shop.file("moot.log")).unwrap();
     writeln!(long, "{}", "x".repeat(1_000_000)).unwrap();
     assert_eq!(shop.start().1, None, "it is set up");
     assert_eq!(lines.next().unwrap().len(), 1_000_000);
     let next = lines.next().unwrap();
-    assert!(next == shop.read("moot.log").trim_end() && next != first, "{next}");
+    assert!(shop.read("moot.log").starts_with(&format!("{next}\n")) && next != first, "{next}");
     assert!(shop.read("moot.log.1").starts_with(&first));
     assert!(signal(&follow.id().to_string(), "-INT"));
     follow.wait().unwrap();
@@ -2966,7 +3226,7 @@ async fn project_folder_with_its_port_taken() {
         assert!(stderr.lines().last().unwrap().starts_with(&why), "{addr}: {stderr}");
         assert!(stderr.contains(shop.file("config.toml").to_str().unwrap()), "{stderr}");
         let out = must_end(&mut shop.moot(&["serve"]));
-        assert!(out.status.code() == Some(1) && text(out.stderr).contains(&why), "{addr}");
+        assert!(out.status.code() == Some(1) && said_at_last(&text(out.stderr)).starts_with(&why), "{addr}");
 
         fs::remove_file(shop.file("config.toml")).unwrap();
         assert_eq!(shop.run(&["init"]).0, Some(0));
@@ -3218,9 +3478,9 @@ async fn a_login_provider_needs_all_its_settings() {
             .env("MOOT_ADDR", "127.0.0.1:0")
             .envs(env.iter().copied());
         let out = serve.output().unwrap();
-        let said = String::from_utf8(out.stderr).unwrap();
+        let said = text(out.stderr);
         assert!(!out.status.success() && out.stdout.is_empty() && !said.contains(SECRET), "{said}");
-        said
+        said_at_last(&said)
     };
     let needs = "A login provider needs oidc_issuer, oidc_client_id, oidc_client_secret_file and oidc_name.";
     let key = |name: &str| match name {
@@ -3257,12 +3517,6 @@ async fn a_login_provider_needs_all_its_settings() {
     assert_eq!(provider(&[], &all).await, "Harbour ID");
     assert_eq!(provider(&[], &[]).await, json!(null));
     assert_eq!(provider(&["--demo"], &all).await, json!(null));
-}
-
-/// Runs it to its end with these variables: the exit code, stdout and stderr.
-fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
-    let out = moot.envs(env.iter().copied()).output().unwrap();
-    (out.status.code(), text(out.stdout), text(out.stderr))
 }
 
 /// settings.md, section 3: the five rows, each against all below it, with a server of its own behind each.
@@ -3379,7 +3633,7 @@ async fn which_file() {
     closed(".config", 0o000);
     let (code, shown, stderr) = run_in(moot(home).arg("config"), &[("MOOT_DATA", &folder("free"))]);
     closed(".config", 0o755);
-    let note = format!("moot may not look for {}, so it goes on without that file.\n", own.display());
+    let note = "moot may not look for ~/.config/moot/config.toml, so it goes on without that file.\n".to_string();
     assert_eq!((code, stderr), (Some(0), note));
     assert!(shown.starts_with("# No file\n"), "{shown}");
     // What is empty leads nowhere, and never to the usual folder.
@@ -3437,7 +3691,7 @@ fn the_two_places() {
     }
     let data = home.join("try");
     let server = Server::start(&home, &["--data", data.to_str().unwrap()], &[etc_is]);
-    assert!(fs::read_to_string(&server.log).unwrap().ends_with(&format!(", data in {}\n", data.display())));
+    assert!(fs::read_to_string(&server.log).unwrap().contains(" place=\"data in ~/try\"\n"));
     drop(server);
     fs::remove_file(&etc).unwrap();
     fs::create_dir(&etc).unwrap();
@@ -3448,10 +3702,8 @@ fn the_two_places() {
     let other = home.join("other/moot/config.toml");
     write(&other, "other");
     let xdg = home.join("other").display().to_string();
-    let note = format!(
-        "moot does not read {}. It looks for ~/.config/moot/config.toml, and then for /etc/moot/config.toml.\n",
-        other.display()
-    );
+    let note = "moot does not read ~/other/moot/config.toml. It looks for ~/.config/moot/config.toml, and then for \
+                /etc/moot/config.toml.\n";
     assert_eq!(counts("No file", &[("XDG_CONFIG_HOME", &xdg)]), note);
     write(&own, "own");
     assert_eq!(counts(own.to_str().unwrap(), &[("XDG_CONFIG_HOME", &xdg)]), note);
@@ -3478,41 +3730,46 @@ fn what_the_start_says_of_the_settings() {
     };
     let start = |args: &[&str], env: &[(&str, &str)]| {
         let server = Server::start(&home, args, env);
-        fs::read_to_string(&server.log).unwrap()
+        let log = fs::read_to_string(&server.log).unwrap();
+        // First which file, then what may be wrong with it.
+        let (first, _) = log.split_once('\n').unwrap();
+        let place = first.split_once(" server.starting  moot starts. ").unwrap().1.split_once(" place=").unwrap().1;
+        (place.to_string(), told(&log))
     };
-    let (shown, data) = (file.display(), home.join("data").display().to_string());
-    let first = format!("moot {}, settings in {shown}, data in {data}\n", env!("CARGO_PKG_VERSION"));
+    let data = home.join("data").display().to_string();
+    // As a shell writes it, so without the name of whoever runs it.
+    let shown = "~/.config/moot/config.toml";
+    let both = "\"settings in ~/.config/moot/config.toml, data in ~/data\"".to_string();
 
     // `Server` sets MOOT_ADDR, as the image does. The unit sets MOOT_DATA, and says what the file says.
     write("# mine\ndata = \"~/data\"\nurl = \"https://chat.example.com\"\n", 0o644);
     let kubernetes = ("MOOT_PORT_8484_TCP_ADDR", "10.0.0.11");
     let usual = [("MOOT_DATA", data.as_str()), ("MOOT_URL", "https://chat.example.com/"), kubernetes];
-    assert_eq!(start(&[], &usual), first);
-    // Who has no file sees what they saw before.
-    let without = first.replace(&format!("settings in {shown}, "), "");
-    assert_eq!(start(&["--data", &data], &[]), without);
+    assert_eq!(start(&[], &usual), (both.clone(), vec![]));
+    assert_eq!(start(&["--data", &data], &[]), ("\"data in ~/data\"".into(), vec![]));
 
     let env = [("MOOT_URL", "https://other.example.com"), ("MOOT_ADRR", "0.0.0.0:80"), ("MOOT_CONFG", "/x.toml")];
-    let near = "MOOT_ADRR is no setting, so it does nothing. Did you mean MOOT_ADDR?\n\
-                MOOT_CONFG is no setting, so it does nothing. Did you mean MOOT_CONFIG?\n";
-    let beats = format!("MOOT_URL counts, and not url in line 3 of {shown}.\n");
-    assert_eq!(start(&[], &env), format!("{near}{beats}{first}"));
+    let near =
+        ["ADRR", "CONFG"].map(|name| format!("MOOT_{name} is no setting, so it does nothing. Did you mean MOOT_"));
+    let near = [format!("{}ADDR?", near[0]), format!("{}CONFIG?", near[1])];
+    let beats = format!("MOOT_URL counts, and not url in line 3 of {shown}.");
+    assert_eq!(start(&[], &env), (both.clone(), [&near[..], &[beats]].concat()));
     // Whoever types it knows, and what does not count needs no word.
-    assert_eq!(start(&["--url", "https://typed.example.com"], &env[..1]), first);
+    assert_eq!(start(&["--url", "https://typed.example.com"], &env[..1]), (both.clone(), vec![]));
 
     write(&format!("data = \"{data}\"\n"), 0o646);
     let open = format!(
-        "Everybody on this machine can write in {shown}, which has the settings of moot. Type: chmod o-w {shown}\n"
+        "Everybody on this machine can write in {shown}, which has the settings of moot. Type: chmod o-w {shown}"
     );
-    assert_eq!(start(&[], &[]), format!("{open}{first}"));
-    assert_eq!(run(&home, &["config"]).2, open);
+    assert_eq!(start(&[], &[]), (both, vec![open.clone()]));
+    assert_eq!(run(&home, &["config"]).2, open + "\n");
     // The command is for a shell, whatever the folder is called.
     let odd = home.join("bob's $(files)/moot.toml");
     fs::create_dir(odd.parent().unwrap()).unwrap();
     fs::copy(&file, &odd).unwrap();
     let said = run_in(moot(&home).args(["config", "--config"]).arg(&odd), &[]).2;
     let command = said.trim_end().split_once(" Type: ").unwrap().1;
-    assert!(Command::new("sh").args(["-c", command]).status().unwrap().success(), "{command}");
+    assert!(Command::new("sh").args(["-c", command]).env("HOME", &home).status().unwrap().success(), "{command}");
     assert_eq!(fs::metadata(&odd).unwrap().permissions().mode() & 0o777, 0o644, "{command}");
     // A link is one line, for a script too.
     let (code, link, stderr) = run_in(moot(&home).arg("setup-link"), &env);
@@ -3523,9 +3780,8 @@ fn what_the_start_says_of_the_settings() {
     let started = run_in(&mut shop.moot(&["start"]), &env);
     assert_eq!((started.0, started.2.as_str()), (Some(0), ""));
     let log = shop.read("moot.log");
-    let names =
-        format!(", settings in {}, data in {}\n", shop.file("config.toml").display(), shop.file("data").display());
-    assert!(log.lines().count() == 1 && log.ends_with(&names), "{log}");
+    let names = " place=\"settings in ~/shop/.moot/config.toml, data in ~/shop/.moot/data\"\n";
+    assert!(told(&log).is_empty() && log.matches(names).count() == 1, "{log}");
 }
 
 /// settings.md, section 3: no variable counts there, and moot does not guess which server somebody means.
@@ -3618,8 +3874,9 @@ async fn in_a_project() {
     let out = must_end(shop.moot(&["serve", "--addr", "203.0.113.9:1"]).envs(env));
     let log = text(out.stderr);
     let passes = "In a project variables do not count, so moot passes over MOOT_URL, MOOT_MAX_UPLOAD and \
-                  MOOT_OIDC_CLIENT_SECRET. Type them: --url --max-upload --oidc-client-secret-file\n";
-    assert!(log.starts_with(passes) && log.contains("Cannot listen on 203.0.113.9:1"), "{log}");
+                  MOOT_OIDC_CLIENT_SECRET. Type them: --url --max-upload --oidc-client-secret-file";
+    assert!(log.contains(&format!(" what=\"{passes}\"\n")), "{log}");
+    assert!(said_at_last(&log).starts_with("Cannot listen on 203.0.113.9:1"), "{log}");
     assert!(!log.contains("not-a-real-secret"), "{log}");
 }
 
@@ -3732,7 +3989,7 @@ fn the_secret_of_the_login_provider() {
         let server = Server::start(&home, &["--config", file.to_str().unwrap()], env);
         let log = fs::read_to_string(&server.log).unwrap();
         assert!(!log.contains(SECRET), "{log}");
-        log
+        told(&log)
     };
     // It does not start: why.
     let fails = |command: &str, env: &[(&str, &str)]| {
@@ -3746,15 +4003,14 @@ fn the_secret_of_the_login_provider() {
     let (key, shown) = ("oidc_client_secret_file", secret.display());
     let no_file = "there is no such file. Write the path of a file here, and not the secret itself.\n";
     write(format!("{SECRET}\r\n\n").as_bytes(), 0o600);
-    assert_eq!(serve(&[]).lines().count(), 1, "nothing but where its data is");
+    assert_eq!(serve(&[]), [""; 0]);
     write(SECRET.as_bytes(), 0o644);
-    let note =
-        format!("Everybody on this machine can read {shown}, which has a secret in it. Type: chmod 600 {shown}\n");
-    assert!(serve(&[]).starts_with(&note));
+    let note = "Everybody on this machine can read ~/secret, which has a secret in it. Type: chmod 600 ~/secret";
+    assert_eq!(serve(&[]), [note]);
     let odd = home.join("a secret");
     fs::copy(&secret, &odd).unwrap();
     let note = serve(&[("MOOT_OIDC_CLIENT_SECRET_FILE", odd.to_str().unwrap())]);
-    assert!(note.contains(&format!(" Type: chmod 600 '{}'\n", odd.display())), "{note}");
+    assert!(note[0].ends_with(" Type: chmod 600 ~/'a secret'"), "{note:?}");
     // Whoever types that for a folder cannot go into it any more.
     let folder = home.join("open");
     fs::create_dir(&folder).unwrap();
@@ -3780,7 +4036,7 @@ fn the_secret_of_the_login_provider() {
     let look = |env: &[(&str, &str)]| run_in(moot(&home).args(["config", "--config"]).arg(&file), env);
     let (code, page, note) = look(&[]);
     assert!(code == Some(0) && page.contains("\noidc_client_secret_file = \"~/secret\""), "{page}");
-    assert_eq!(note, format!("Only whoever runs moot can read {shown}, so nobody looked at what is in it.\n"));
+    assert_eq!(note, "Only whoever runs moot can read ~/secret, so nobody looked at what is in it.\n");
     // And a link needs none.
     let link = run_in(moot(&home).args(["setup-link", "--config"]).arg(&file), &[]);
     assert_eq!((link.0, link.2.as_str()), (Some(0), ""));

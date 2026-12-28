@@ -23,7 +23,7 @@ export function Setup() {
   };
 
   if (needsSetup === false) return <Card title="moot is already set up"><Button variant="primary" size="lg" className="w-full" onClick={() => navigate("/")}>Sign in</Button></Card>;
-  if (!token) return <Card title="Open the setup link" text={<>The server printed it when it started. {newLink}</>} />;
+  if (!token) return <Card title="Open the setup link" text={newLink} />;
   if (refused === token) return <Card title="This setup link doesn’t work" text={newLink} />;
   return (
     <Card title="Set up moot" text="Name your first workspace and make your account. The address can’t be changed later.">

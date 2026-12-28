@@ -5,8 +5,9 @@ use moot_api::{
 
 use super::{ADMINS, Cx, Page, file, invalid};
 use crate::auth::Caller;
+use crate::log::event;
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
-use crate::{App, auth, log, text};
+use crate::{App, auth, text};
 
 /// What a picture of somebody can be: every browser shows these.
 const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -81,7 +82,8 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
         if let (Some(name), Some(uid)) = (new_name, uid) {
             // It counts here already, so nothing has failed for whoever asked.
             if let Err(e) = app.accounts.write(move |tx, _| store::set_name(tx, &uid, &name)).await {
-                log(format_args!("The account of @{} still has the old name: {e}", after.user.handle));
+                let (workspace, user) = (app.id, Some(after.user.id));
+                event::db::not_copied { what: "name", workspace, account: None, user, cause: (&e).into() }.log();
             }
         }
         Ok(after)
@@ -280,8 +282,8 @@ async fn move_out_or_in(
             let told = app.accounts.write(move |tx, _| store::set_membership(tx, &uid, workspace, is_in));
             // The next start does it again, so nothing has failed for whoever asked.
             if let Err(e) = told.await {
-                let what = if is_in { "is back in" } else { "is out of" };
-                log(format_args!("The server does not know yet that @{} {what} /{}: {e}", user.handle, app.address));
+                let (what, user) = (if is_in { "is_in" } else { "is_out" }, Some(user.id));
+                event::db::not_copied { what, workspace, account: None, user, cause: (&e).into() }.log();
             }
             app.step().await;
         }

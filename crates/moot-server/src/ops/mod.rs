@@ -27,6 +27,7 @@ mod workspace;
 
 use std::net::IpAddr;
 use std::pin::Pin;
+use std::time::Instant;
 
 use moot_api::{
     Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ApiError, ArchiveChannel, AskProvider,
@@ -46,8 +47,9 @@ use moot_api::{
 use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, SignedIn, browsers_only, sign_in_first, touch};
+use crate::log::{self, Request, via};
 use crate::passkeys::{self, Site};
-use crate::{App, Server, Shared, VERSION, log, store};
+use crate::{App, Server, Shared, VERSION, store};
 pub(crate) use allow::did;
 pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
@@ -79,6 +81,20 @@ impl Cx {
     /// Who they are in this workspace.
     pub fn caller(&self) -> Result<&Caller, ApiError> {
         self.asks.caller()
+    }
+
+    /// With which token they came, or for which one a person says yes.
+    fn token(&self) -> Option<i64> {
+        let Asks { account, caller } = &self.asks;
+        let own = caller.as_ref().and_then(Caller::token);
+        own.or_else(|| Some(account.as_ref()?.token()?.id)).or(self.browser.for_token)
+    }
+
+    /// In the log, that they did this. In a workspace `by` is a user, and at the server an account.
+    pub fn did(&self, op: &'static str, on: &'static str, id: Option<i64>) {
+        let Asks { account, caller } = &self.asks;
+        let by = caller.as_ref().map(|user| user.id).or(account.as_ref().map(|account| account.id));
+        log::event::action::done { op, by, token: self.token(), on, id }.log();
     }
 }
 
@@ -211,6 +227,13 @@ impl Row {
     fn needs_a_person(&self) -> bool {
         matches!(self.right, Some(Right::Passkey | Right::Browser))
     }
+
+    /// Whether its handler writes in the log that it was done: those of the server are there whoever did it.
+    fn logs_itself(&self) -> bool {
+        let handlers =
+            ["account.set_admin", "account.sign_in_link", "workspace.create", "workspace.delete", "workspace.restore"];
+        handlers.contains(&self.id)
+    }
 }
 
 pub fn find(id: &str) -> Option<Row> {
@@ -233,8 +256,25 @@ pub fn find(id: &str) -> Option<Row> {
     })
 }
 
+/// What the lines of the log say of it.
+fn request(place: &Place, cx: &Cx, op: &Row) -> Request {
+    let (Asks { account, caller }, app) = (&cx.asks, place.parts().1);
+    Request {
+        op: op.id,
+        via: via(cx.browser.how),
+        workspace: app.map(|app| app.id),
+        user: caller.as_ref().map(|user| user.id),
+        account: account.as_ref().filter(|_| app.is_none()).map(|account| account.id),
+        began: Instant::now(),
+    }
+}
+
 /// Runs an operation or a step for whoever asks. HTTP and MCP both go through here.
 pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError>) -> Result<Value, ApiError> {
+    log::within(request(place, cx, &op), checked(place, cx, op, input)).await
+}
+
+async fn checked(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError>) -> Result<Value, ApiError> {
     let (shared, app) = place.parts();
     if (op.scope == Scope::Workspace) != app.is_some() {
         return Err(elsewhere(&op));
@@ -274,10 +314,12 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
             crate::auth::fresh(shared, cx).await?;
         }
         let (input, asked) = question::meant(place, cx, &op, fields).await?;
-        let line = question::line(place, cx, &op, asked, &input).await;
+        // Before it runs: what it is about may be gone after it.
+        let is_told = cx.token().is_some() && (asked || op.right == Some(Right::Manage)) && !op.logs_itself();
+        let hit = if is_told { Some(question::Hit::of(place, cx, &op, &input).await) } else { None };
         let output = run(place, cx, &op, input).await;
-        if let (Ok(_), Some(line)) = (&output, line) {
-            log(line);
+        if let (Ok(output), Some(hit)) = (&output, hit) {
+            hit.log(cx, output);
         }
         output
     }

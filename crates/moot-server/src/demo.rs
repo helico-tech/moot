@@ -512,7 +512,8 @@ async fn uploaded(app: &App, ago: i64, handle: &str, file: &str) -> Result<i64> 
     let (app, _, user) = back_then(app, ago, handle).await?;
     let (which, name) = file.split_once(' ').unwrap_or_default();
     let found = FILES.iter().find(|(one, ..)| *one == which);
-    let (_, bytes, kind, shown) = found.ok_or_else(|| store::Error::Other(format!("there is no file {which:?}")))?;
+    let (_, bytes, kind, shown) =
+        found.ok_or_else(|| store::Error::Other("a file of the made-up team is missing".into()))?;
     Ok(files::add(&app, user.id, name, bytes, Some(kind), *shown).await?.id)
 }
 
@@ -523,6 +524,6 @@ async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Resul
     browser.address = Some("http://localhost".into());
     let caller = Some(Caller::new(user.id, app.id, user.role, Key::Session(0), May::Manage, Some(then)));
     let cx = Cx { asks: Asks { account: None, caller }, address: Ipv4Addr::LOCALHOST.into(), browser };
-    let row = ops::find(op).ok_or_else(|| store::Error::Other(format!("there is no {op}")))?;
+    let row = ops::find(op).ok_or_else(|| store::Error::Other("there is no such operation".into()))?;
     Ok(ops::call(&Place::Workspace(app), &cx, row, Ok(input)).await?)
 }

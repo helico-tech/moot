@@ -220,7 +220,8 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `sent_once_with_a_file` (M5) | the line breaks twice at a send with a path: the command that the error names gives one message with one file, and the one with the path again `conflict` with the id of the message |
 | `a_slow_file` (M5) | a server that takes and gives a file a bit at a time, longer in all than the clock: it arrives. One that stops in the middle: exit 6, and nothing half is left. A debug build reads the clock from `MOOT_TEST_STALL`, in milliseconds |
 | `closed_pipe` | `moot read \| head -1` exits 0 and prints no error |
-| `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
+| `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up. `serve` prints none where stdout is no terminal, and its log says how to make one |
+| `at_a_terminal_only` (M5.3) | `serve` at a terminal shows the setup link and has colours, with `NO_COLOR` and with JSON none. With stdout in a file there is no link |
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
 | `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
 | `says_who_cannot_sign_in` (M2.5) | on `0.0.0.0` without an https `MOOT_URL`, and with a `MOOT_URL` where no passkey can work, it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on; at no other time it says either |
@@ -232,6 +233,9 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `what_the_start_says_of_the_settings` (M5.3) | a usual start names its file and says no more; a variable that beats a line, one with the same value, one with a typing mistake and one of Kubernetes; a file that everybody can write. `setup-link` says none of it. In a project the log names its file |
 | `in_a_project` (M5.3) | `MOOT_DATA` with another folder, the same one and empty, `MOOT_CONFIG`, `--config` with the project's own file: `status`, `setup-link` and `serve` never mean two servers. What `serve` and `config` say about the other variables |
 | `a_wrong_file` (M5.3) | four mistakes are four lines, with `config`, `serve`, `start` and `setup-link`, and nothing is made |
+| `settings_of_the_log` (M5.3) | each value of `log` and `log_format`, as an option, a variable and in the file of a project: which lines there are. With JSON every line is an object and stdout is empty. A wrong one ends `serve` with exit 2 and names what is allowed |
+| `a_log_that_nobody_reads` (M5.3) | stderr is full from the first line on: messages go on being sent, and the end takes a second longer and no more |
+| `the_journal` (M5.3) | `JOURNAL_STREAM` that is stderr: the level stands in front of each line in both forms, and the time is left to the journal. One that is another file: a usual line |
 | `settings_of_0_5_0` (M5.3) | only `.moot/settings`; both files; a `config.toml` without `addr` beside it; and `settings` is the same to the byte after each command |
 | `the_secret_of_the_login_provider` (M5.3) | from a file with a line end, an empty one, one with two lines, one that is not there, that moot cannot read, that everybody can read; both variables; as an option and as a line. It is in no output |
 | `another_version` (M3) | the test holds the lock itself, with the address of a small server of its own that says another version, beside a `server.db` whose `user_version` it sets one back: `status` and `start` say to stop and start, `sign-in-link` too, and nothing changes the database |
@@ -1018,7 +1022,7 @@ some browsers leave that header out. A bearer token needs neither.
 | two hundred sign-in links that do not exist | the limit of contract.md answers 429; the right person can still get in after it |
 | the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 121st is a 429 |
 | read the answers of `auth.start`, `auth.finish` and `invite.show` | nothing in them says whether an account, a handle or a workspace exists |
-| read the bytes of `server.db`, each `moot.db`, their `-wal` and the server's log after all this | no token, cookie, link or answer of a passkey in clear text, apart from the setup link in the log and the signing key of an outgoing webhook |
+| read the bytes of `server.db`, each `moot.db`, their `-wal` and the server's log after all this | no token, cookie, link or answer of a passkey in clear text, apart from the signing key of an outgoing webhook |
 
 ### 9.6 Workspaces and passkeys
 

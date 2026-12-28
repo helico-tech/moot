@@ -3,6 +3,7 @@
 
 mod account_tokens;
 mod accounts;
+mod cause;
 mod channels;
 mod events;
 mod files;
@@ -25,14 +26,16 @@ use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
     atomic::{AtomicUsize, Ordering},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use moot_api::{ApiError, ErrorCode, EventBody, Time};
 pub use rusqlite::Transaction;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
+use tokio::task::JoinError;
 
-use crate::{Clock, log};
+use crate::Clock;
+use crate::log::{self, Cause, Own, event};
 pub use account_tokens::{
     NewAccountToken, account_of_token, account_token, account_tokens, add_account_token, forget_account_manage,
     remove_account_token, remove_account_tokens, use_account_token,
@@ -133,7 +136,11 @@ pub enum Error {
     Sql(rusqlite::Error),
     /// The data is from an older moot than this program, which leaves it so.
     Older,
-    Other(String),
+    /// A sentence for whoever starts moot, or runs a command beside it. It has paths in it, so it never goes into a line of the log.
+    Start(String),
+    /// Nothing new can be written.
+    Full(Cause),
+    Other(Cause),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -152,13 +159,24 @@ impl From<rusqlite::Error> for Error {
 
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
-        Self::Other(e.to_string())
+        Self::Other((&e).into())
     }
 }
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Self::Other(e.to_string())
+        let cause = Cause::from(&e);
+        match e.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::Full(cause),
+            _ => Self::Other(cause),
+        }
+    }
+}
+
+/// A thread or a task that did not come to its end.
+impl From<JoinError> for Error {
+    fn from(e: JoinError) -> Self {
+        Self::Other((&e).into())
     }
 }
 
@@ -166,33 +184,48 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Api(e) => f.write_str(&e.message),
-            Self::Sql(e) => e.fmt(f),
+            // The words of rusqlite have the whole statement in them.
+            Self::Sql(e) => Cause::from(e).fmt(f),
             Self::Older => f.write_str("This data is from an older moot. Start the server with this version first."),
-            Self::Other(e) => f.write_str(e),
+            Self::Start(text) => f.write_str(text),
+            Self::Full(cause) | Self::Other(cause) => cause.fmt(f),
         }
     }
 }
 
-pub fn disk_full() -> ApiError {
-    let text = "The server’s disk is full. Ask the person who runs it to make room.";
-    ApiError::new(ErrorCode::Unavailable, text)
-}
-
-/// The details go to the log; the caller gets a sentence.
-impl From<Error> for ApiError {
-    fn from(e: Error) -> Self {
-        let code = match e {
-            Error::Api(e) => return e,
-            Error::Sql(ref sql) => sql.sqlite_error_code(),
-            Error::Older | Error::Other(_) => None,
+impl Error {
+    /// The sentence for the caller, and no line in the log: for who has written one that says more.
+    pub fn answer(self) -> ApiError {
+        let code = match self {
+            Self::Api(e) => return e,
+            Self::Full(_) => Some(rusqlite::ErrorCode::DiskFull),
+            Self::Sql(sql) => sql.sqlite_error_code(),
+            Self::Older | Self::Start(_) | Self::Other(_) => None,
         };
-        log(format_args!("Error: {e}"));
         let (code, text) = match code {
-            Some(rusqlite::ErrorCode::DiskFull) => return disk_full(),
+            Some(rusqlite::ErrorCode::DiskFull) => {
+                (ErrorCode::Unavailable, "The server’s disk is full. Ask the person who runs it to make room.")
+            }
             Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, "That didn’t work. Try again."),
             _ => (ErrorCode::Internal, "That didn’t work. Try again."),
         };
-        Self::new(code, text)
+        ApiError::new(code, text)
+    }
+}
+
+/// Why it failed goes to the log; the caller gets a sentence.
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        if let Error::Api(e) = e {
+            return e;
+        }
+        let (cause, ms) = (Cause::from(&e), log::so_far());
+        let answer = e.answer();
+        match answer.code {
+            ErrorCode::Unavailable => event::http::unavailable { ms, waited_ms: None, cause }.log(),
+            _ => event::http::failed { ms, cause }.log(),
+        }
+        answer
     }
 }
 
@@ -214,10 +247,21 @@ impl Store {
 
     /// `files`: those that bring it to this version.
     fn open_to(path: &Path, kind: Kind, files: &[&str], clock: Clock) -> Result<Arc<Self>> {
+        let began = Instant::now();
         refuse_newer(path, kind)?;
-        copy_older(path, kind, files.len())?;
+        let older = copy_older(path, kind, files.len())?;
         make_private(path)?;
-        Self::connect(path, files, OpenFlags::empty(), clock)
+        let store = Self::connect(path, files, OpenFlags::empty(), clock)?;
+        if let Some((from, copy)) = older {
+            // Its folder has the number of the workspace.
+            let workspace = path
+                .parent()
+                .filter(|_| kind == Kind::Workspace)
+                .and_then(|folder| id_in(folder.file_name()?.to_str()?));
+            let (from, to, ms) = (from as i64, files.len() as i64, log::ms(began));
+            event::server::upgraded { workspace, from, to, ms, copy: Own::folder(&copy) }.log();
+        }
+        Ok(store)
     }
 
     /// Opens the database of a server that may be running, and that this program leaves in its version.
@@ -318,7 +362,7 @@ impl Store {
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
+    log::on_a_thread(f).await?
 }
 
 /// Goes on after a panic: the open transaction was rolled back when it was dropped.
@@ -333,7 +377,7 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     let journal: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
     // In memory it is `memory`.
     if journal != "wal" && !mode.contains(OpenFlags::SQLITE_OPEN_URI) {
-        return Err(Error::Other(format!("SQLite cannot use WAL here (it chose {journal}). Use a local disk.")));
+        return Err(Error::Start(format!("SQLite cannot use WAL here (it chose {journal}). Use a local disk.")));
     }
     conn.pragma_update(None, "synchronous", "FULL")?;
     // macOS: `fsync` alone leaves the data in the disk's own cache. Does nothing elsewhere.
@@ -396,7 +440,7 @@ pub fn refuse_newer(path: &Path, kind: Kind) -> Result<usize> {
     let have = version(&look_into(path)?)?;
     let known = kind.migrations().len();
     if have > known {
-        return Err(Error::Other(format!(
+        return Err(Error::Start(format!(
             "This data is from a newer moot (database version {have}, this moot knows {known}). \
              Install the newer version, or restore a backup."
         )));
@@ -410,17 +454,17 @@ fn make_private(path: &Path) -> Result<()> {
     // Never opens one that is there: closing it again would drop the locks SQLite holds on it in this process.
     match File::options().write(true).create_new(true).mode(0o600).open(path) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
-            Err(Error::Other(format!("Cannot make {}: {e}", path.display())))
+            Err(Error::Start(format!("Cannot make {}: {e}", path.display())))
         }
         _ => Ok(()),
     }
 }
 
 /// Before a database gets a new version: the one beside it that ends with `.v<number>` is the one from before, to go back to.
-/// When it cannot be made nothing changes.
-fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<()> {
+/// When it cannot be made nothing changes. Gives the version of before, and the copy.
+fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<Option<(usize, PathBuf)>> {
     if !path.exists() {
-        return Ok(());
+        return Ok(None);
     }
     // Can only read, so that a copy that fails leaves the file as it is.
     let old = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -428,7 +472,7 @@ fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<()> {
     let have = version(&old)?;
     let has_tables: bool = old.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema)", [], |r| r.get(0))?;
     if have >= new || !has_tables {
-        return Ok(());
+        return Ok(None);
     }
     let beside = |ending: String| {
         let mut name = path.as_os_str().to_owned();
@@ -442,10 +486,9 @@ fn copy_older(path: &Path, kind: Kind, new: usize) -> Result<()> {
     });
     if let Err(e) = made {
         let _ = fs::remove_file(&part);
-        return Err(Error::Other(format!("Cannot copy the database before the upgrade, so nothing was changed: {e}")));
+        return Err(Error::Start(format!("Cannot copy the database before the upgrade, so nothing was changed: {e}")));
     }
-    log(format_args!("The data gets a new version. As it was before: {}", copy.display()));
-    Ok(())
+    Ok(Some((have, copy)))
 }
 
 /// A whole database at one moment. Its events start over, so that a tab that is open meanwhile never takes a place in one
@@ -456,7 +499,7 @@ fn write_copy(from: &Connection, to: &Path, kind: Kind) -> Result<()> {
         _ => {} // what a crash left
     }
     make_private(to)?;
-    let name = to.to_str().ok_or_else(|| Error::Other("the folder’s name is not UTF-8".into()))?;
+    let name = to.to_str().ok_or_else(|| Error::Start("the folder’s name is not UTF-8".into()))?;
     from.execute("VACUUM INTO ?1", [name])?;
     if kind == Kind::Workspace {
         let mut copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE)?;

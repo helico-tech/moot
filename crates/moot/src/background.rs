@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::ErrorCode;
+use moot_server::log::{is_line, tell};
 use moot_server::settings::{ALL, Setting};
-use moot_server::{VERSION, auth, log};
+use moot_server::{VERSION, auth};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
@@ -97,7 +98,7 @@ fn init() -> Result<(), Failure> {
     say(&format!("The moot of this project is in {}", project.folder.display()));
     say(&format!("moot start runs it at {}", home(None, &addr)));
     if is_new {
-        log(
+        tell(
             "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and network shares, and put .moot in \
              .dockerignore.",
         );
@@ -200,12 +201,10 @@ fn launch(project: &Project) -> Result<Option<String>, Failure> {
     let mut why = Vec::new();
     log.seek(SeekFrom::Start(before)).and_then(|_| log.read_to_end(&mut why)).map_err(failed)?;
     let why = String::from_utf8_lossy(&why);
-    let mut why: Vec<_> = why.lines().collect();
-    let last = why.pop().map_or_else(|| format!("moot did not start ({ended})."), str::to_string);
-    for line in why {
-        moot_server::log(plain(line));
-    }
-    Err(Failure::here(ErrorCode::Internal, last))
+    // What it says to a person stands behind the lines of its log.
+    let mut why: Vec<_> = why.lines().filter(|line| !is_line(line)).map(str::to_string).collect();
+    let last = why.pop().unwrap_or_else(|| format!("moot did not start ({ended})."));
+    Err(Failure::here(ErrorCode::Internal, last).after(why))
 }
 
 fn stop() -> Result<(), Failure> {
@@ -260,7 +259,7 @@ fn status() -> Result<(), Failure> {
     say(&format!("moot {version} runs at {}", home(None, &addr.to_string())));
     data();
     if info["needs_setup"] == true {
-        log("Nobody has set it up yet. moot setup-link makes the link.");
+        tell("Nobody has set it up yet. moot setup-link makes the link.");
     }
     other_version(&info);
     Ok(())
@@ -274,7 +273,7 @@ fn ask(addr: SocketAddr) -> Result<Value, Failure> {
 
 fn other_version(info: &Value) {
     if info["version"] != VERSION {
-        log(format_args!("This program is moot {VERSION}. To run that one: moot stop, then moot start."));
+        tell(format_args!("This program is moot {VERSION}. To run that one: moot stop, then moot start."));
     }
 }
 

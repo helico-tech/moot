@@ -10,7 +10,8 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgMatches, Command};
 use moot_api::ErrorCode;
-use moot_server::{auth, log};
+use moot_server::auth;
+use moot_server::log::tell;
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
@@ -54,7 +55,7 @@ pub fn logout_command() -> Command {
 pub fn run(args: &ArgMatches, work: fn(&ArgMatches) -> Result<String, Failure>) -> ExitCode {
     match work(args) {
         Ok(done) => {
-            log(done);
+            tell(done);
             ExitCode::SUCCESS
         }
         Err(failure) => failure.print(false),
@@ -122,7 +123,7 @@ pub fn login(args: &ArgMatches) -> Result<String, Failure> {
     let of_server = is_server(&url);
     let mut logins = Logins::load()?;
     let for_bots = if of_server { String::new() } else { format!(", and for a bot at {url}/settings/bots") };
-    log(format_args!("Make an access token at {}{for_bots}. Paste it here.", page(&url)));
+    tell(format_args!("Make an access token at {}{for_bots}. Paste it here.", page(&url)));
     let token = ask().map_err(|e| Failure::here(ErrorCode::Invalid, format!("Cannot read the token: {e}")))?;
     let token = token.trim();
     right_kind(token, &url)?;

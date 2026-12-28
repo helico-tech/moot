@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use http::Uri;
 use toml::de::{DeTable, DeValue};
 
+use crate::log::Levels;
 use crate::provider::{self, Provider};
 use crate::unseen;
 
@@ -119,6 +120,10 @@ settings! {
     oidc_client_secret: Option<Secret>, "file", "", "~/.config/moot/oidc-secret", No, secret;
     /// What stands on the button, after "Sign in with"
     oidc_name: Option<Name>, "text", "", "Harbour ID", No;
+    /// How much the log says: error, warn, info or debug, for all of it or for a part
+    log: Levels, "level", "info", "info,push=debug", Yes;
+    /// How a line of the log looks: text for people, json for a program that reads it
+    log_format: Format, "text|json", "text", "json", Yes;
 }
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
@@ -136,6 +141,11 @@ pub struct Issuer(pub String);
 pub struct Name(pub String);
 #[derive(PartialEq)]
 pub struct Text(pub String);
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Format {
+    Text,
+    Json,
+}
 /// Not `Debug`.
 #[derive(PartialEq)]
 pub struct Secret(String);
@@ -211,6 +221,22 @@ impl Value for Text {
         match text.trim().is_empty() || text.contains(char::is_control) {
             true => Err("write it on one line".into()),
             false => Ok(Self(text.into())),
+        }
+    }
+}
+
+impl Value for Levels {
+    fn read(text: &str) -> Result<Self, String> {
+        Self::read(text)
+    }
+}
+
+impl Value for Format {
+    fn read(text: &str) -> Result<Self, String> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "text" => Ok(Self::Text),
+            "json" => Ok(Self::Json),
+            _ => Err("write text or json".into()),
         }
     }
 }
@@ -666,6 +692,9 @@ mod tests {
                 "size" => ["1MB", "2MB", "3MB"],
                 "folder" | "file" => ["/a", "/b", "/c"],
                 "url" => ["https://a.example", "https://b.example", "https://c.example"],
+                "level" => ["error", "warn", "debug"],
+                // It has only two.
+                "text|json" => ["json", "text", "json"],
                 _ => ["a", "b", "c"],
             };
             let from = |says: Says| says.with_the_rest(one).shown()[one.name].clone();
@@ -684,6 +713,7 @@ mod tests {
         let (config, _) = Says::default().choose().ok().unwrap();
         assert_eq!((config.addr.0.as_str(), config.max_upload.0), ("127.0.0.1:8484", 50_000_000));
         assert_eq!(config.max_upload.0, crate::Settings::default().max_upload);
+        assert_eq!((config.log, config.log_format), (Levels::default(), Format::Text));
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
     }
 
@@ -764,6 +794,16 @@ mod tests {
                 "write it like https://id.example.com",
             ),
             ("oidc_client_id", &["a\nb", "\u{1b}"], "write it on one line"),
+            ("log", &["loud", "info,push=loud"], "\"loud\" is no level. Write error, warn, info or debug"),
+            (
+                "log",
+                &["pish=debug", "warn, pish = debug,push=info"],
+                "\"pish\" is no part. There are server, http, auth, db, files, stream, push, hook, app, action",
+            ),
+            ("log", &[",", "info,", "info,,push=debug"], "\"\" is no level. Write error, warn, info or debug"),
+            // What a terminal would obey does not come back to it.
+            ("log", &["\u{1b}[2J\u{202e}"], "\"\\u{1b}[2J\\u{202e}\" is no level. Write error, warn, info or debug"),
+            ("log_format", &["yaml", "text json"], "write text or json"),
             ("oidc_name", &["a\nb", "ééééééééééééééééééééééééééééééééééééééééé"], "use 1 to 40 characters"),
         ] {
             let one = setting(key);
@@ -792,6 +832,10 @@ mod tests {
             assert!(Addr::read(addr).is_ok(), "{addr}");
         }
         assert_eq!(public_url("https://chat.example.com/").unwrap(), "https://chat.example.com");
+        assert!(["JSON", " json "].iter().all(|text| Format::read(text) == Ok(Format::Json)));
+        // The word alone is for all others, wherever it stands.
+        let same = ["warn,push=debug", " push = DEBUG , Warn", "push=debug,warn"].map(Levels::read);
+        assert!(same.iter().all(|one| *one == same[0] && one.is_ok()) && same[0] != Levels::read("warn"));
         assert_eq!(parse(b"max_upload = 1000000", false).unwrap()["max_upload"].0, "1000000");
         // Only in the file ~/ is the home folder: a shell has put it in its place already.
         let data = setting("data");
@@ -925,8 +969,8 @@ mod tests {
 
     #[test]
     fn did_you_mean() {
-        // With those that come with the log: they must not get in the way of each other.
-        let log = ["log", "log_format", "log_file", "log_size", "log_slow", "metrics"].map(String::from);
+        // With those that are still to come: they must not get in the way of each other.
+        let log = ["log_file", "log_size", "log_slow", "metrics"].map(String::from);
         let all: Vec<_> = ALL.iter().map(Setting::key).chain(log).collect();
         let of = |name| near(name, &all).or_else(|| akin(name, &all)).map_or("", String::as_str);
         for (typed, meant) in [
@@ -950,10 +994,13 @@ mod tests {
         ] {
             assert_eq!(of(typed), meant, "{typed}");
         }
-        let all =
-            "There are addr, data, url, max_upload, oidc_issuer, oidc_client_id, oidc_client_secret_file, oidc_name";
+        let all = "There are addr, data, url, max_upload, oidc_issuer, oidc_client_id, oidc_client_secret_file, oidc_name, \
+                   log, log_format";
         assert_eq!(mistakes("port = 1", false), [format!(", line 1: \"port\" is no setting. {all}")]);
-        assert_eq!(mistakes("port = 1", true), [", line 1: \"port\" is no setting. There are addr, max_upload"]);
+        assert_eq!(
+            mistakes("port = 1", true),
+            [", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format"]
+        );
     }
 
     #[test]
@@ -1014,7 +1061,11 @@ mod tests {
             }
         }
         let may: Vec<_> = ALL.iter().filter(|one| one.project != No).map(|one| one.name).collect();
-        assert_eq!(may, ["addr", "max_upload"], "one more: does it let such a file reach out of this machine?");
+        assert_eq!(
+            may,
+            ["addr", "max_upload", "log", "log_format"],
+            "one more: does it let such a file reach out of this machine?"
+        );
         assert!(parse(b"addr = \"[::1]:20417\"", true).is_ok());
         for addr in [
             "0.0.0.0:80",

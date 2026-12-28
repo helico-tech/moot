@@ -23,7 +23,7 @@ export function Login() {
   const { needsSetup, demo } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
   const [saves, setSaves] = useState(false);
   useLayoutEffect(() => { hidePushes().catch(() => {}); }, []); // a browser that keeps nothing: then there are none
-  if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Command>setup-link</Command></>} />;
+  if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Run{"\u00a0"}<Command>setup-link</Command> on the server, and open the link that it prints.</>} />;
 
   // Only seen when the browser saves the file: one that it shows takes the place of this page.
   if (saves) return <Card title="You’re signed in" text="Your file is on its way."><Button variant="primary" size="lg" className="w-full" onClick={() => goTo("/")}>Go to your messages</Button></Card>;

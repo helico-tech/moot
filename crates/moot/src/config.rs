@@ -1,5 +1,6 @@
 //! Which file has the settings, what counts of it, and `moot config`, which shows that. docs/design/settings.md, sections 3 to 6.
 
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -8,10 +9,10 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgMatches, Command};
 use moot_api::ErrorCode;
-use moot_server::log;
+use moot_server::log::{Own, tell};
 use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Sources, quoted, variable};
 
-use crate::cli::{Failure, for_a_shell};
+use crate::cli::Failure;
 use crate::help;
 use crate::project::{Project, Where, server_in};
 use crate::show::plain;
@@ -98,32 +99,41 @@ fn wrong(text: impl Into<String>) -> Failure {
     Failure::here(ErrorCode::Invalid, text)
 }
 
-/// Says all of it but the last, which the failure has.
-pub fn all_wrong(mut all: Vec<String>) -> Failure {
+fn all_wrong(mut all: Vec<String>) -> Failure {
     let last = all.pop().unwrap_or_default();
-    all.iter().for_each(|line| log(plain(line)));
-    wrong(last)
+    wrong(last).after(all)
 }
 
 fn env(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name)
 }
 
+/// What may be wrong and does not stop moot: `serve` writes it in its log, and other commands say it.
+pub type Notes = Vec<Own>;
+
+/// [`find`] for a command, which has no log.
+pub fn look(args: &ArgMatches, what: For) -> Result<Found, Failure> {
+    let mut notes = Notes::new();
+    let found = find(args, what, &mut notes);
+    notes.iter().for_each(|note| tell(plain(&note.to_string())));
+    found
+}
+
 /// First which file, and then for each setting: option, variable, file, default.
-pub fn find(args: &ArgMatches, what: For) -> Result<Found, Failure> {
+pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Failure> {
     let typed = |name: &str| args.try_get_one::<String>(name).ok().flatten().cloned();
     let is_demo = what == For::Serve && args.get_flag("demo");
     // It reads no file, and never touches the data of anybody.
-    let which = if is_demo { Which::None } else { which(typed("config"), typed("data").is_some(), what)? };
+    let which = if is_demo { Which::None } else { which(typed("config"), typed("data").is_some(), what, notes)? };
     // In a project no variable counts, whatever its name is.
     if what == For::Serve && !matches!(which, Which::Project(_)) {
-        nearly_settings();
+        nearly_settings(notes);
     }
     let (file, lines, project) = match which {
         Which::File(file) => {
             let lines = read(Path::new(&file), &file, false)?;
             if what != For::Link {
-                who_can_write(&file);
+                who_can_write(&file, notes);
             }
             (Some(file), lines, None)
         }
@@ -134,19 +144,22 @@ pub fn find(args: &ArgMatches, what: For) -> Result<Found, Failure> {
         Which::None => (None, Lines::new(), None),
     };
     if let Some(project) = project.as_ref().filter(|_| what != For::Link) {
-        passed_over(project, what);
+        passed_over(project, what, notes);
     }
+    let seen = RefCell::new(notes);
     let from = Sources {
         typed: &|setting| typed(&setting.key()),
         env: &|name| env(name).filter(|_| project.is_none()),
         wants: &|setting| what != For::Link || OF_A_LINK.contains(&setting.name),
         whole: &whole,
-        open: &|file, in_file| secret(file, in_file, what),
+        open: &|file, in_file| secret(file, in_file, what, &mut seen.borrow_mut()),
     };
     let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    let notes = seen.into_inner();
     if let Some(file) = file.as_ref().filter(|_| what == For::Serve) {
         for (variable, key, line) in settings::beaten(&lines, &shown, whole) {
-            log(plain(&format!("{variable} counts, and not {key} in line {line} of {file}.")));
+            let parts = [Own::name(&variable), Own::name(&key), line.into(), Own::folder(Path::new(file))];
+            notes.push(Own::says("{} counts, and not {} in line {} of {}.", &parts));
         }
     }
     let data = match (&project, &config.data) {
@@ -170,7 +183,7 @@ fn home() -> Result<PathBuf, Failure> {
 }
 
 /// The table of settings.md, section 3. `data`: whether that is typed.
-fn which(config: Option<String>, data: bool, what: For) -> Result<Which, Failure> {
+fn which(config: Option<String>, data: bool, what: For, notes: &mut Notes) -> Result<Which, Failure> {
     if let Some(file) = config {
         if file.is_empty() {
             return Err(wrong("--config is empty."));
@@ -203,11 +216,12 @@ fn which(config: Option<String>, data: bool, what: For) -> Result<Which, Failure
     let mut all = own.into_iter().chain([of_the_machine()]);
     // One that cannot be looked at is there, and stops moot when it is read. But not when even its folder cannot be seen, as with
     // `ProtectHome=yes` in a unit: nobody knows of a file there, and whoever has only variables has none.
+    let mut hidden = None;
     let is_there = |file: &PathBuf| match fs::symlink_metadata(file) {
         Err(e) if e.kind() == ErrorKind::PermissionDenied => {
             let is_there = file.parent().is_some_and(|folder| fs::symlink_metadata(folder).is_ok());
             if !is_there {
-                log(plain(&format!("moot may not look for {}, so it goes on without that file.", file.display())));
+                hidden = Some(Own::folder(file));
             }
             is_there
         }
@@ -215,32 +229,32 @@ fn which(config: Option<String>, data: bool, what: For) -> Result<Which, Failure
         Ok(_) => true,
     };
     let found = all.find(is_there);
+    if let Some(file) = hidden {
+        notes.push(Own::says("moot may not look for {}, so it goes on without that file.", &[file]));
+    }
     if what != For::Link {
-        in_the_other_place(found.as_deref());
+        in_the_other_place(found.as_deref(), notes);
     }
     Ok(found.map_or(Which::None, |file| Which::File(file.display().to_string())))
 }
 
 /// moot keeps its logins below `XDG_CONFIG_HOME`, so somebody may write the settings there too. A service does not have that
 /// variable, and would read another file than a terminal.
-fn in_the_other_place(found: Option<&Path>) {
+fn in_the_other_place(found: Option<&Path>, notes: &mut Notes) {
     let other = env("XDG_CONFIG_HOME").map(|folder| Path::new(&folder).join("moot/config.toml"));
     let is_read = |other: &Path| found.is_some_and(|found| is_same(found, other));
     if let Some(other) = other.filter(|file| file.is_absolute() && file.exists() && !is_read(file)) {
-        log(plain(&format!(
-            "moot does not read {}. It looks for ~/{OWN}, and then for {OF_THE_MACHINE}.",
-            other.display()
-        )));
+        let parts = [Own::folder(&other), OWN.into(), OF_THE_MACHINE.into()];
+        notes.push(Own::says("moot does not read {}. It looks for ~/{}, and then for {}.", &parts));
     }
 }
 
 /// Whoever can write there says where moot sends people to sign in.
-fn who_can_write(file: &str) {
+fn who_can_write(file: &str, notes: &mut Notes) {
     if fs::metadata(file).is_ok_and(|about| about.permissions().mode() & 0o002 != 0) {
-        log(plain(&format!(
-            "Everybody on this machine can write in {file}, which has the settings of moot. Type: chmod o-w {}",
-            for_a_shell(file)
-        )));
+        let what = "Everybody on this machine can write in {}, which has the settings of moot. Type: chmod o-w {}";
+        let file = Path::new(file);
+        notes.push(Own::says(what, &[Own::folder(file), Own::in_a_shell(file)]));
     }
 }
 
@@ -278,16 +292,17 @@ fn strangers() -> Vec<String> {
 }
 
 /// Says which of them may be a typing mistake. Not the others: Kubernetes sets some for each Service called `moot`.
-fn nearly_settings() {
+fn nearly_settings(notes: &mut Notes) {
     for name in strangers() {
         if let Some(meant) = settings::like_variable(&name) {
-            log(plain(&format!("{name} is no setting, so it does nothing. Did you mean {meant}?")));
+            let parts = [Own::name(&name), Own::name(&meant)];
+            notes.push(Own::says("{} is no setting, so it does nothing. Did you mean {}?", &parts));
         }
     }
 }
 
 /// In a project no variable counts. Whoever has some set may wonder.
-fn passed_over(project: &Project, what: For) {
+fn passed_over(project: &Project, what: For, notes: &mut Notes) {
     let mut names = Vec::new();
     let mut options = Vec::new();
     for setting in ALL {
@@ -303,16 +318,19 @@ fn passed_over(project: &Project, what: For) {
     if names.is_empty() {
         return;
     }
-    let what_to_do = match (what, options.len()) {
-        (For::Serve, 1) => format!(" Type it: {}", options.concat()),
-        (For::Serve, _) => {
-            options.dedup();
-            format!(" Type them: {}", options.join(" "))
+    let count = options.len();
+    options.dedup();
+    let options: Vec<_> = options.iter().map(|one| Own::name(one)).collect();
+    let mut parts = vec![Own::list(&names.iter().map(|one| Own::name(one)).collect::<Vec<_>>())];
+    let sentence = match what {
+        For::Serve => {
+            parts.push(if count == 1 { "it".into() } else { "them".into() });
+            parts.push(Own::words(&options));
+            "In a project variables do not count, so moot passes over {}. Type {}: {}"
         }
-        _ => String::new(),
+        _ => "In a project variables do not count, so moot passes over {}.",
     };
-    let names = settings::list(&names);
-    log(format_args!("In a project variables do not count, so moot passes over {names}.{what_to_do}"));
+    notes.push(Own::says(sentence, &parts));
 }
 
 /// What a file says. `shown`: its name, for people. All that is wrong with it is told.
@@ -376,29 +394,32 @@ fn is_everybodys(file: &str, mode: u32) -> bool {
 }
 
 /// The secret in this file. Nothing here says what stands in it. `in_file`: `config.toml` names it, where only a path can stand.
-fn secret(file: &str, in_file: bool, what: For) -> settings::Opened {
+fn secret(file: &str, in_file: bool, what: For, notes: &mut Notes) -> settings::Opened {
     let is_of_systemd = Path::new(file).starts_with("/run/credentials");
     // Somebody may have written the secret itself here, and then this is no file. In `config.toml` too: it can begin with `/`.
     let is_there = is_of_systemd || fs::symlink_metadata(file).is_ok();
     let shown = if in_file || is_there { file } else { "that file" };
-    let read = || {
+    let mut is_open = false;
+    let mut read = || {
         let open = File::open(file)?;
         let about = open.metadata()?;
         // Not a folder that somebody named by mistake: its owner could not go into it any more.
-        if about.is_file() && is_everybodys(file, about.permissions().mode()) {
-            log(plain(&format!(
-                "Everybody on this machine can read {file}, which has a secret in it. Type: chmod 600 {}",
-                for_a_shell(file)
-            )));
-        }
+        is_open = about.is_file() && is_everybodys(file, about.permissions().mode());
         let mut text = Vec::new();
         open.take(settings::LONGEST as u64).read_to_end(&mut text).map(|_| text)
     };
-    let text = match read() {
+    let text = read();
+    if is_open {
+        let what = "Everybody on this machine can read {}, which has a secret in it. Type: chmod 600 {}";
+        let file = Path::new(file);
+        notes.push(Own::says(what, &[Own::folder(file), Own::in_a_shell(file)]));
+    }
+    let text = match text {
         Ok(text) => text,
         // Whoever only looks need not be who runs moot, and that folder is there only while the service runs.
         Err(e) if what == For::Show && (e.kind() == ErrorKind::PermissionDenied || is_of_systemd) => {
-            log(plain(&format!("Only whoever runs moot can read {shown}, so nobody looked at what is in it.")));
+            let shown = if in_file || is_there { Own::folder(Path::new(file)) } else { "that file".into() };
+            notes.push(Own::says("Only whoever runs moot can read {}, so nobody looked at what is in it.", &[shown]));
             return Ok(None);
         }
         Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(cannot_read(shown)),
@@ -416,7 +437,7 @@ fn secret(file: &str, in_file: bool, what: For) -> settings::Opened {
 
 /// `moot config`.
 pub fn run(args: &ArgMatches) -> ExitCode {
-    let found = match find(args, For::Show) {
+    let found = match look(args, For::Show) {
         Ok(found) => found,
         Err(failure) => return failure.print(false),
     };
@@ -434,7 +455,7 @@ pub fn run(args: &ArgMatches) -> ExitCode {
     let _ = io::stdout().write_all(page.as_bytes());
     // Not when it cannot be looked at: that is not what somebody asked.
     if server_in(&place.data).is_ok_and(|held| held.is_some()) {
-        log("A moot runs there. It can have other settings.");
+        tell("A moot runs there. It can have other settings.");
     }
     ExitCode::SUCCESS
 }

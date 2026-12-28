@@ -660,11 +660,11 @@ How it works:
 |---|---|
 | `moot --version` | prints `moot 0.2.0` |
 | `moot serve` | makes the data folder when it is missing, with mode 0700, and its files with 0600. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
-| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is) and, before setup, `Set up moot: http://…/setup#<token>`; flushed at once, because stdout is a file here. The rest of the log goes to stderr |
+| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is), flushed at once, because stdout is a file here. In a terminal also `Set up moot: http://…/setup#<token>` before setup: anywhere else that would be a link in a log. With `log_format = "json"` stdout stays empty where nobody looks. [The log](log.md) goes to stderr |
 | The file | without `--config`, `--data` and `MOOT_CONFIG`: `~/.config/moot/config.toml`, else `/etc/moot/config.toml` ([settings.md](settings.md#3-the-order)). What the image and the unit set beats it |
 | A wrong setting | `serve` ends with exit code 2 before it opens anything, and says all that is wrong |
-| The setup link | starts with `url`; without it with `http://localhost:` and the port |
-| stderr of `serve` | names the file with the settings and the data folder. Says so when others will need HTTPS, when the passkeys are of another host name than `url`, when something [looks wrong with the settings](settings.md#4-moot-config), and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
+| `setup-link` | the link starts with `url`; without it with `http://localhost:` and the port |
+| stderr of `serve` | [the log](log.md). Its first line names the file with the settings and the data folder. It says so when others will need HTTPS, when the passkeys are of another host name than `url`, when something [looks wrong with the settings](settings.md#4-moot-config), and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
 | `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url`, their variables and a `.moot` like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
@@ -946,8 +946,8 @@ rust-toolchain.toml
 | User 10001, `/data` with mode 0700 | the server never runs as root. A folder of the host mounted on `/data` must belong to 10001 |
 | `/data` is the only place it writes | so `--read-only --tmpfs /tmp` works, and the smoke test runs it that way |
 
-Try it: `docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open the
-setup link that it prints.
+Try it: `docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open
+the link of `docker exec <the container> moot setup-link`.
 
 `deploy/docker/smoke.sh`, used by both workflows:
 
@@ -1167,7 +1167,7 @@ max_upload = "100MB"
 reads no file, and the link is for `localhost`.
 
 [Which file counts](settings.md#3-the-order) and [all that can be in it](settings.md#2-the-table). The first half of each line says what is
-wrong in the file, and then nothing is restarted. At the start the log has a line that names the file: "moot 0.8.0, settings in …, data in …".
+wrong in the file, and then nothing is restarted. At the start the log has a line that names the file: `server.starting` with "settings in …, data in …".
 The lines just before it say what looks wrong with the settings: a variable that beats a line, a name with a typing mistake, a secret that
 others can read.
 

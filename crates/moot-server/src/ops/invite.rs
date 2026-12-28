@@ -9,10 +9,11 @@ use serde_json::Value;
 use super::{Cx, account, channel, invalid};
 use crate::auth::{Opening, Way, add_person};
 use crate::folder::settle;
+use crate::log::event;
 use crate::passkeys::{self, Person, What, Whose};
 use crate::provider::{self, Aim};
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Uid};
-use crate::{App, Server, auth, log, text};
+use crate::{App, Server, auth, text};
 
 /// How many can be open at the same time.
 const MOST: u32 = 100;
@@ -240,8 +241,8 @@ pub async fn join(server: &Server, cx: &Cx, input: InviteLink) -> Result<MyWorks
 /// Makes the user of this account in the workspace, and lets the server know. Whoever calls it holds the `turn`. For somebody who
 /// is in it already nothing changes, but that the server hears of it again.
 async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handles: Handles) -> Result<(), ApiError> {
-    let Account { id, handle, name, .. } = account;
-    let (now, own) = (app.clock.now(), handle.clone());
+    let Account { id, handle: own, name, .. } = account;
+    let now = app.clock.now();
     let written = app.store.write(move |tx, out| {
         let (invite, standing, known) = invite_for(tx, &token, now, Some(&uid))?;
         if standing == Standing::Out {
@@ -264,7 +265,8 @@ async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handle
     let workspace = app.id;
     // The next start does it again, so nothing has failed for whoever asked.
     if let Err(e) = app.accounts.write(move |tx, _| store::add_membership(tx, id, workspace)).await {
-        log(format_args!("The server does not know yet that @{handle} is in /{}: {e}", app.address));
+        let (what, account) = ("is_in", Some(id));
+        event::db::not_copied { what, workspace, account, user: None, cause: (&e).into() }.log();
     }
     app.step().await;
     Ok(())

@@ -2,9 +2,10 @@ use moot_api::{ApiError, ErrorCode, FinishPasskey, SetupDone, Start, StartSetup}
 
 use super::{Cx, account, workspace};
 use crate::auth::{Opening, Way, add_person};
+use crate::log::event;
 use crate::passkeys::{self, New, Person, What, Whose};
 use crate::store::{self, Transaction, Uid};
-use crate::{Server, auth, log, text};
+use crate::{Server, auth, text};
 
 pub async fn start(server: &Server, cx: &Cx, input: StartSetup) -> Result<Start, ApiError> {
     let site = cx.site(server)?;
@@ -75,7 +76,8 @@ async fn set_up(
     cx.browser.keep(&session);
     server.step().await;
     let app = workspace::make(server, (account.id, uid), workspace_name, address, |_| Ok(())).await?;
-    log(format_args!("@{} made /{}", account.handle, app.address));
+    let (op, by, on, id) = ("setup.finish", Some(account.id), "workspace", Some(app.id));
+    event::action::done { op, by, token: None, on, id }.log();
     let workspace = account::mine(&app, uid).await?;
     let workspace = workspace.ok_or_else(|| store::Error::Other("a new workspace has no owner".into()))?;
     Ok(SetupDone { account, workspace })

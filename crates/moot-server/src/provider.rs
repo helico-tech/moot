@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -20,10 +20,11 @@ use openidconnect::{
 use reqwest::redirect::Policy;
 
 use crate::auth::{self, FRESH, Opening, Way, still_there};
+use crate::log::{self, event};
 use crate::ops::{Cx, Place, did, invalid, let_in};
 use crate::passkeys::{Site, What, Whose};
 use crate::questions::Question;
-use crate::{Server, Shared, VERSION, log, store};
+use crate::{Server, Shared, VERSION, store};
 
 /// How long the provider has for one answer.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -108,9 +109,15 @@ impl Provider {
         }
         let known =
             CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http).await.map_err(|e| match e {
-                DiscoveryError::Validation(why) => Why::unreachable(why.escape_debug()),
-                DiscoveryError::Response(status, ..) => Why::unreachable(format_args!("it answered {status}")),
-                e => Why::unreachable(in_full(&e)),
+                DiscoveryError::Request(e) => Why::unreachable("discovery", no_answer(&e)),
+                DiscoveryError::Response(status, ..) => {
+                    let (step, reason, status) = ("discovery", "status", Some(status.as_u16().into()));
+                    event::auth::provider_failed { step, reason, status, cause: None }.log();
+                    Why::Unreachable
+                }
+                // Such as when it calls itself something else than the setting does.
+                DiscoveryError::Validation(_) => Why::unreachable("discovery", "wrong_issuer"),
+                _ => Why::unreachable("discovery", "no_answer_of_one"),
             })?;
         *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, known.clone()));
         Ok(known)
@@ -127,8 +134,8 @@ impl Provider {
             !all.contains(&CoreClientAuthMethod::ClientSecretBasic)
                 && all.contains(&CoreClientAuthMethod::ClientSecretPost)
         });
-        let back =
-            RedirectUrl::new(format!("{}/oidc/callback", site.address())).map_err(|e| Why::failed(in_full(&e)))?;
+        let back = RedirectUrl::new(format!("{}/oidc/callback", site.address()))
+            .map_err(|_| Why::failed("discovery", "own_address"))?;
         let client = CoreClient::from_provider_metadata(known, self.id.clone(), Some(self.secret.clone()));
         let how = if by_post { AuthType::RequestBody } else { AuthType::BasicAuth };
         Ok(client.set_auth_type(how).set_redirect_uri(back))
@@ -141,14 +148,22 @@ struct Http(reqwest::Client);
 
 impl Http {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, io::Error> {
-        let failed = |e: reqwest::Error| io::Error::other(in_full(&e.without_url()));
+        // Only the kind counts: the words of a library can have an address in them.
+        let failed = |e: reqwest::Error| {
+            io::Error::from(match log::no_answer(&e) {
+                "timeout" => ErrorKind::TimedOut,
+                "tls" => ErrorKind::InvalidData,
+                "connect" => ErrorKind::NotConnected,
+                _ => ErrorKind::Other,
+            })
+        };
         let mut res = self.0.execute(request.try_into().map_err(failed)?).await.map_err(failed)?;
         let mut answer = HttpResponse::default();
         *answer.status_mut() = res.status();
         *answer.headers_mut() = std::mem::take(res.headers_mut());
         while let Some(more) = res.chunk().await.map_err(failed)? {
             if answer.body().len() + more.len() > MOST {
-                return Err(io::Error::other("it answered with more than 1 MB"));
+                return Err(ErrorKind::FileTooLarge.into());
             }
             answer.body_mut().extend_from_slice(&more);
         }
@@ -162,6 +177,17 @@ impl<'a> AsyncHttpClient<'a> for Http {
 
     fn call(&'a self, request: HttpRequest) -> Self::Future {
         Box::pin(self.send(request))
+    }
+}
+
+/// Why it did not answer.
+fn no_answer(e: &io::Error) -> &'static str {
+    match e.kind() {
+        ErrorKind::TimedOut => "timeout",
+        ErrorKind::InvalidData => "tls",
+        ErrorKind::NotConnected => "connect",
+        ErrorKind::FileTooLarge => "too_large",
+        _ => "other",
     }
 }
 
@@ -243,14 +269,14 @@ enum Why {
 }
 
 impl Why {
-    /// `why` is for the log: nothing in it says who somebody is, or lets anybody in.
-    fn failed(why: impl std::fmt::Display) -> Self {
-        log(format_args!("Signing in with the login provider failed: {why}"));
+    /// `step` and `reason`: words for the log, which docs/design/log.md explains.
+    fn failed(step: &'static str, reason: &'static str) -> Self {
+        event::auth::provider_failed { step, reason, status: None, cause: None }.log();
         Self::Failed
     }
 
-    fn unreachable(why: impl std::fmt::Display) -> Self {
-        log(format_args!("Cannot ask the login provider: {why}"));
+    fn unreachable(step: &'static str, reason: &'static str) -> Self {
+        let _ = Self::failed(step, reason);
         Self::Unreachable
     }
 
@@ -268,9 +294,13 @@ impl Why {
     }
 }
 
+/// moot itself does not let them in. When it broke, that has a line already.
 impl From<ApiError> for Why {
     fn from(e: ApiError) -> Self {
-        Self::failed(e.message)
+        if e.code.status() < 500 {
+            event::auth::not_signed_in { with: "provider", reason: e.code.word() }.log();
+        }
+        Self::Failed
     }
 }
 
@@ -376,33 +406,29 @@ async fn check(
     if let Some(error) = said.get("error") {
         return Err(match error.as_str() {
             "access_denied" => Why::Cancelled,
-            error => Why::failed(format_args!("it answered {}", code(error))),
+            error => Why::failed("answer", code(error)),
         });
     }
     // Not all say it. Who does means it.
     if said.get("iss").is_some_and(|issuer| *issuer != provider.issuer()) {
-        return Err(Why::failed("another provider answered"));
+        return Err(Why::failed("answer", "wrong_issuer"));
     }
-    let given = said.remove("code").ok_or_else(|| Why::failed("it gave no code"))?;
+    let given = said.remove("code").ok_or_else(|| Why::failed("answer", "no_code"))?;
     let now = server.clock.now();
     let client = provider.client(provider.known(now).await?, site)?;
     let answer = client
         .exchange_code(AuthorizationCode::new(given))
-        .map_err(|_| Why::failed("it does not say where to exchange a code"))?
+        .map_err(|_| Why::failed("discovery", "no_token_endpoint"))?
         .set_pkce_verifier(verifier)
         .request_async(&provider.http)
         .await
         .map_err(|e| match e {
-            RequestTokenError::Request(e) => Why::unreachable(e),
-            RequestTokenError::ServerResponse(e) => {
-                Why::failed(format_args!("it answered {}", code(e.error().as_ref())))
-            }
+            RequestTokenError::Request(e) => Why::unreachable("token", no_answer(&e)),
+            RequestTokenError::ServerResponse(e) => Why::failed("token", code(e.error().as_ref())),
             // The words of these can have a part of the answer in them.
-            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
-                Why::failed("its answer to the code makes no sense")
-            }
+            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => Why::failed("token", "no_answer_of_one"),
         })?;
-    let token = answer.extra_fields().id_token().ok_or_else(|| Why::failed("it gave no ID token"))?;
+    let token = answer.extra_fields().id_token().ok_or_else(|| Why::failed("id_token", "missing"))?;
     let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
     let checks = client.id_token_verifier().set_time_fn(move || at.into());
     let claims = token.claims(&checks, nonce).map_err(|e| {
@@ -410,31 +436,51 @@ async fn check(
         if matches!(e, ClaimsVerificationError::SignatureVerification(_)) {
             provider.forget();
         }
-        Why::failed(wrong(&e))
+        Why::failed("id_token", wrong(&e))
     })?;
     let subject = claims.subject().to_string();
     if subject.is_empty() || subject.len() > MAX_SUBJECT {
-        return Err(Why::failed("its name for them is empty or too long"));
+        return Err(Why::failed("id_token", "wrong_subject"));
     }
     let asked_at = claims.auth_time().map(|at| Time(at.timestamp_millis()));
     Ok((Identity { issuer: provider.issuer(), subject }, asked_at))
 }
 
-/// What the provider calls an error, when it looks like one: such as `invalid_client`.
-fn code(error: &str) -> &str {
-    let is_one = error.len() <= 60 && error.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    if is_one { error } else { "an error" }
+/// The errors of RFC 6749 and of OpenID Connect that a provider can answer with.
+const CODES: [&str; 17] = [
+    "invalid_request",
+    "invalid_client",
+    "invalid_grant",
+    "invalid_scope",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "unsupported_response_type",
+    "server_error",
+    "temporarily_unavailable",
+    "interaction_required",
+    "login_required",
+    "account_selection_required",
+    "consent_required",
+    "invalid_request_uri",
+    "invalid_request_object",
+    "request_not_supported",
+    "request_uri_not_supported",
+];
+
+/// What the provider calls an error, when it is one that moot knows: a browser brings some of them, and could say anything.
+fn code(error: &str) -> &'static str {
+    CODES.into_iter().find(|one| *one == error).unwrap_or("other")
 }
 
 /// What does not fit in an ID token, without anything out of it.
 fn wrong(e: &ClaimsVerificationError) -> &'static str {
     match e {
-        ClaimsVerificationError::Expired(_) => "the ID token has expired. Are the clocks right?",
-        ClaimsVerificationError::InvalidAudience(_) => "the ID token is for another client",
-        ClaimsVerificationError::InvalidIssuer(_) => "the ID token is of another issuer",
-        ClaimsVerificationError::InvalidNonce(_) => "the ID token has another nonce",
-        ClaimsVerificationError::SignatureVerification(_) => "the signature of the ID token does not fit",
-        _ => "the ID token does not fit",
+        ClaimsVerificationError::Expired(_) => "expired",
+        ClaimsVerificationError::InvalidAudience(_) => "wrong_audience",
+        ClaimsVerificationError::InvalidIssuer(_) => "wrong_issuer",
+        ClaimsVerificationError::InvalidNonce(_) => "wrong_nonce",
+        ClaimsVerificationError::SignatureVerification(_) => "bad_signature",
+        _ => "other",
     }
 }
 

@@ -16,8 +16,9 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, 
 
 use crate::auth::{Asks, Caller, Key, SignedIn, Still};
 use crate::http::{At, Fail};
+use crate::log::event;
 use crate::store::{Frame, Live, events_after, newest_seq};
-use crate::{App, VERSION, auth, log};
+use crate::{App, VERSION, auth};
 
 const PAGE: u32 = 500;
 /// The most a client may say at once; what it says is ignored.
@@ -102,6 +103,10 @@ struct Here {
 }
 
 impl Streams {
+    pub fn count(&self) -> usize {
+        self.lock().users.values().map(|here| here.streams).sum()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.lock().users.values().all(|here| here.streams == 0)
     }
@@ -193,7 +198,7 @@ impl App {
             all.told.clone_from(&active);
             // Before the lock is free again: else two of these could go out in the wrong order.
             if let Err(e) = self.store.pass(EventBody::Presence { active_user_ids: active.clone() }, None) {
-                log(e);
+                event::stream::not_told { workspace: self.id, cause: (&e).into() }.log();
             }
         }
         active
