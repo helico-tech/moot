@@ -88,7 +88,8 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 
 **Done when**
 
-- [ ] `deploy/compose/docker-compose.yml` is that of release 7. `ci.yml` checks it: the last line of the job `docker`.
+- [ ] `deploy/compose/docker-compose.yml` is that of release 7. `ci.yml` checks it: the last line of the job `docker`. The lines with a `#` for `config.toml` and for
+      a secret were tried too, with the `chown`, and so was the line for a change of the settings.
 - [ ] On a machine with a public name, the comment at the top of the file is all it takes to get a certificate, the setup link and a working chat.
       The owner lends the name.
 - [ ] The image is built from `main` on that machine, because the newest released one, 0.9.0, has no `moot backup`:

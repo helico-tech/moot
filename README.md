@@ -33,36 +33,47 @@ at the name where it was made.
 
 1. **Pick the name** that everybody will open, such as `chat.example.com`, and put HTTPS in front of port 8484. Caddy,
    `tailscale serve` or a Cloudflare Tunnel on the same machine does that, with [a few lines for each](docs/design/release.md#https-in-front).
-2. **Start moot, and tell it that address:**
+2. **Write that address into a file, and start moot.** In a folder of your own, where the file stays:
 
    ```sh
+   echo 'url = "https://chat.example.com"' > config.toml
    docker run --detach --name moot --restart unless-stopped -p 127.0.0.1:8484:8484 -v moot-data:/data \
-     -e MOOT_URL=https://chat.example.com ghcr.io/helico-tech/moot
+     -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot
    ```
 
-   Or without Docker: download it, check it, unpack it, start it. It is one file, and runs on any Linux.
+   Or without Docker: download it, check it, unpack it, start it. It is one program, and runs on any Linux.
 
    ```sh
    curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.5.0/{moot-0.5.0-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
    tar -xzf moot-0.5.0-x86_64-linux.tar.gz
-   MOOT_URL=https://chat.example.com moot-0.5.0-x86_64-linux/moot serve
+   mkdir -p ~/.config/moot && echo 'url = "https://chat.example.com"' > ~/.config/moot/config.toml
+   moot-0.5.0-x86_64-linux/moot serve
    ```
 
-   That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the five lines at the
+   That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the lines at the
    top of `moot.service` in the same folder. Do that before you open the setup link: with systemd moot keeps its data in
    `/var/lib/moot`, and starts empty there. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
    `aarch64-macos`, and `shasum -a 256 -c` checks it; use `curl`, because macOS stops what a browser downloaded.
 
 3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker it is
-   in the terminal where moot started, and a new one needs the address:
-   `moot-0.5.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
-   both this command and `moot sign-in-link <handle>` need root and `--data /var/lib/moot`.
+   in the terminal where moot started, and `moot-0.5.0-x86_64-linux/moot setup-link` makes a new one. With systemd
+   `moot setup-link`, as root, makes one.
 
-**When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot
-(`docker rm --force moot`; the volume keeps everything) and start it with the new `MOOT_URL`. Make yourself a link with
-`docker exec moot moot sign-in-link <your handle>`, open it, and make a new passkey. Without Docker, add
-`--url https://chat.example.com`. Then make a link for each of the others, in the server settings.
+**The other settings** go into that file too: how large a file can be, a login provider. [All of them](docs/design/settings.md#2-the-table),
+and [where the file is](docs/design/settings.md#3-the-order) with each way to install moot. `moot config` shows what counts, and says what
+is wrong in the file before you use it. After a change, with Docker:
+
+```sh
+docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot
+```
+
+There is [such a line for each way](docs/design/release.md#the-settings) to install moot. Variables work too, such as
+`-e MOOT_URL=https://chat.example.com`, and they beat the file.
+
+**When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Write the new
+one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
+new passkey. Then make a link for each of the others, in the server settings.
 
 [Running it for real](docs/design/release.md#8-running-it-for-real) has the rest: backups, upgrades and a checklist.
 

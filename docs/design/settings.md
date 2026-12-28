@@ -3,7 +3,7 @@
 What a host can set, where it stands, and which one counts. Why it is so: [ADR 0010](../adr/0010-settings.md), and [the plan](../../work/config.md)
 with what was tried and how others do it. The sections have the numbers that they have there, so 8 and 9 are missing.
 
-M5.3-10 builds the table, the order and `moot config`. What only comes with a later story says so.
+The table, the order, `moot config` and the deployments are built. What comes with a later story says so.
 
 ## 1. The file
 
@@ -132,8 +132,6 @@ Everywhere: an empty `MOOT_URL` or `MOOT_MAX_UPLOAD` was an error and is now "no
 
 ### Where the file is
 
-moot looks in both places from M5.3-10. The deployments, the lines at the start and `XDG_CONFIG_HOME` come with M5.3-11.
-
 | Installed with | File | What we set |
 |---|---|---|
 | Homebrew; by hand on Mac and Linux | `~/.config/moot/config.toml` | the formula: `MOOT_LOG_FILE` (M5.3-03) |
@@ -144,11 +142,12 @@ moot looks in both places from M5.3-10. The deployments, the lines at the start 
 | Cloudflare (M5.5) | none: variables and its own secrets | |
 
 - **The same two places on every system**, so moot does not have to know how it was installed. moot finds them by itself, so `MOOT_CONFIG` stands in no file of ours.
-- **moot does not read `XDG_CONFIG_HOME` here**, though it does for `logins.json`: one that is set in a shell does not reach the service of Homebrew, and the service and your terminal must see one file. When there is a `$XDG_CONFIG_HOME/moot/config.toml` and it is another file than the one that counts, `serve` and `config` say that it is not read, and where moot looks.
+- **moot does not read `XDG_CONFIG_HOME` here**, though it does for `logins.json`: one that is set in a shell does not reach the service of Homebrew, and the service and your terminal must see one file. When there is a `$XDG_CONFIG_HOME/moot/config.toml` and it is another file than the one that counts, `serve` and `config` say that it is not read, and where moot looks. Only in row 5: in the others somebody has said which file, or stands in a project.
 - **`/etc/moot/config.toml` counts for every user of the machine.** Who is not root there and wants to try moot types `moot serve --data <folder>`. The error when that file cannot be read says it, and so does the one when its data folder cannot be written, as today.
 - **The gain for Homebrew:** its service has no options, and today `MOOT_URL` stands in a file that only the service reads, so `moot setup-link` in a terminal needs `--url` or makes a link for `localhost`. With the file both know it. With systemd `moot setup-link` as root needs nothing any more, when the file has `data`.
-- **What our image, unit and formula set beats the file**, like any variable. Whenever a variable beats a line that says something else, the start has one warning: "MOOT_LOG_FILE counts, and not log_file in line 4 of …".
+- **What our image, unit and formula set beats the file**, like any variable. Whenever a variable beats a line that says something else, the start has one line: "MOOT_LOG_FILE counts, and not log_file in line 4 of …". The same value in other words is no reason, such as `50MB` and `50000000`. What is typed beats both, and then moot says nothing.
 - `/etc/moot.env` and `~/.homebrew/services/moot.env` go on working, and the unit of 0.5.0 finds `/etc/moot/config.toml` as it is.
+- **`serve` names the file it read:** "moot 0.8.0, settings in /etc/moot/config.toml, data in /var/lib/moot". Without a file it says only the data. Before that line stands what looks wrong, one line for each: [the names](#4-moot-config), what [others can read or write](#5-secrets), and what this page says above. A usual start has none.
 - **When moot may not even see the folder for it** it says so in one line and goes on: with `ProtectHome=yes` in a unit of one's own nobody can look into the home folder, and who has only variables has no file there.
 - **A file that is there and cannot be read stops moot.** So does one that `--config` or `MOOT_CONFIG` names and that is not there, a folder in its place (Docker makes one when the file is missing on the host), and one over 64 KB.
 
@@ -190,12 +189,13 @@ new.toml, line 4: "datta" is no setting. Did you mean data?
 | Homebrew | `moot config --config ~/.config/moot/config.toml > /dev/null && brew services restart moot` |
 | systemd | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
 | Docker | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
+| Docker without compose | `docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot` |
 
 `--config` is there because in a project folder `moot config` is about the project. With Docker it is a container of its own: it has the same variables and sees the file as it is now. With Homebrew and systemd the check does not see a wrong value in `moot.env`: one reason more to use the file.
 
-- **After a restart with a wrong file** `serve` prints the same lines and ends with exit 2, and `start` too. The unit for systemd gets `RestartPreventExitStatus=2`, so it does not try for ever. With Homebrew launchd tries again every 10 seconds ([`man launchd.plist`](https://www.manpagez.com/man/5/launchd.plist/)) and there is no chat. The reason is in the file where launchd puts stderr, one more time with each try: some 8,600 lines a day for one mistake. Release 5 names that file in its row for reading the log: "When moot does not start, look here". `keep_alive successful_exit: false` does not help, because 2 is no success, and 0 for a wrong file would tell every script that all is well.
+- **After a restart with a wrong file** `serve` prints the same lines and ends with exit 2, and `start` too. The unit for systemd has `RestartPreventExitStatus=2`, so it does not try for ever. With Homebrew launchd tries again every 10 seconds ([`man launchd.plist`](https://www.manpagez.com/man/5/launchd.plist/)) and there is no chat. The reason is in the file where launchd puts stderr, one more time with each try: some 8,600 lines a day for one mistake. Release 5 names that file in its row for reading the log: "When moot does not start, look here". `keep_alive successful_exit: false` does not help, because 2 is no success, and 0 for a wrong file would tell every script that all is well.
 - **The nearest name:** one typing mistake or two, then a name that is a part of the other (`log_level`, `upload`), then one that begins alike (`adress`). When none is near, it lists all. What it repeats out of a file has no control characters.
-- A `MOOT_…` variable that is no setting is listed at the end. `serve` warns when it has a typing mistake (`MOOT_ADRR`; from M5.3-11), and only then, because of Kubernetes: `MOOT_PORT_8484_TCP_ADDR` contains `addr`. It is never an error.
+- A `MOOT_…` variable that is no setting is listed at the end. `serve` warns when it has a typing mistake (`MOOT_ADRR`, and `MOOT_CONFG` too), and only then, because of Kubernetes: `MOOT_PORT_8484_TCP_ADDR` contains `addr`. It is never an error.
 - It is about files on this machine, before there is a server. So it is a command and no operation, one more in the closed list of contract 1.
 - **What the server that runs has:** [`server.check`](../../work/logging.md#five-operations) (M5.3-06) gets `settings`: the file, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste that text into a bug report. So the web app, the command line and MCP show it alike.
 
@@ -211,8 +211,8 @@ There is one, that of the login provider.
 - **When moot cannot read the file it stops** and says as which user it runs, in the words that it has for the data folder: "moot cannot read /run/secrets/oidc. It runs as the user moot (10001). Give the file to that user."
 - **When there is no such file**, moot says so and does not repeat what stands there, wherever it stands: it can be the secret itself. The names of the two variables differ only in `_FILE`, and in `config.toml` a secret can begin with `/` like a path.
 - `MOOT_OIDC_CLIENT_SECRET` of 0.7.0 stays, and Cloudflare needs it. Both variables at once are an error.
-- **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. The same warning when others can write `config.toml`.
-- With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
+- **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. The same warning when others can write `config.toml`, but not in a project, where nobody else can look into `.moot`.
+- With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, where it stands with a `#` in front because systemd starts nothing when that file is missing, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
 - Only `serve` needs it. `moot config` looks whether it can be read. When it cannot, because you are not who runs moot, it says so and that is no error. The same below `/run/credentials`, which is there only while the service runs.
 
 ## 6. A project
@@ -230,7 +230,7 @@ There is one, that of the login provider.
 - `moot init` writes `config.toml` only where neither of the two is.
 - When both are there, `config.toml` counts, and `settings` is not read.
 - Who wants more than the port makes a `config.toml` with the same `addr`. Without `addr` it is an error, and when `settings` is there the error has its line: "addr is missing. settings has it: addr = "127.0.0.1:20417"". So nobody gets another port by accident, which would break the links in messages.
-- **Going back** to 0.7.0 as in release 8 then finds what it knows. Not in a project that 0.8.0 made: 0.7.0 needs a `settings` there with that port, `MOOT_ADDR=127.0.0.1:20417`. Release 8 says so (M5.3-11).
+- **Going back** to 0.7.0 as in release 8 then finds what it knows. Not in a project that 0.8.0 made: 0.7.0 needs a `settings` there with that port, `MOOT_ADDR=127.0.0.1:20417`. [Release 8](release.md#upgrades) says so.
 
 ## 7. File or database
 

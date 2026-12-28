@@ -2697,7 +2697,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 
 - The token is behind `#`, so it is in no log and no `Referer`; the page sends it in the body.
 - `<url>` is `MOOT_URL`, or else the scheme and `Host` of the request; on the command line `--url` or `MOOT_URL`, or else
-  `http://localhost:` and the port. A terminal does not know the `MOOT_URL` of a Homebrew service, so there it is `--url`.
+  `http://localhost:` and the port. With `url` in [`config.toml`](settings.md#3-the-order) they are the same everywhere. A terminal does not know a `MOOT_URL` that only a service has, so there it is `--url`.
 - For the cookie and these links, a request is on HTTPS when `X-Forwarded-Proto` is `https`, or when `MOOT_URL` is an https address and the
   request's `Host` is its host. So `http://localhost:8484` on the machine itself keeps working beside it.
 - `setup-link` and `sign-in-link` write to `server.db` while the server runs. They touch `links` only, so nothing

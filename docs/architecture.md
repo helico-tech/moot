@@ -394,7 +394,9 @@ in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to th
 
 One table in `moot-server/src/settings.rs` has each setting once ([ADR 0010](adr/0010-settings.md)). `max_upload` in `config.toml` is
 `--max-upload` and `MOOT_MAX_UPLOAD`, and the first of these counts: option, variable, file, default. Which file, and all the names, are in
-[settings.md](design/settings.md). `moot config` shows what counts and where it came from.
+[settings.md](design/settings.md). Homebrew, systemd, Docker and a start by hand find the same file, and so do the commands beside the server:
+[section 3](design/settings.md#3-the-order) says where it is. `moot config` shows what counts and where it came from, and `serve` says at the
+start which file it read and what looks wrong.
 
 | Setting | In a project folder | Default |
 |---|---|---|

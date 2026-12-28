@@ -109,7 +109,7 @@ with `MOOT_TEST_LIMITS=off`; the tests of limits switch them on.
 **The stream's times** (a ping each 15 s, gone after a ping has no answer for 45 s, 10 s for one write, 8 s for a stop) are
 fields of `App` ([rust-stack.md](../references/rust-stack.md#the-event-stream)), so a test sets them to milliseconds.
 
-`MOOT_TEST_NOW` and `MOOT_TEST_LIMITS` are read only under `cfg(debug_assertions)`, so a released binary cannot be
+`MOOT_TEST_NOW`, `MOOT_TEST_LIMITS` and the other `MOOT_TEST_…` are read only under `cfg(debug_assertions)`, so a released binary cannot be
 given a wrong time or run without limits.
 
 ### 2.3 What every operation's test covers
@@ -228,6 +228,8 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `project_folder` (M3) | `init`, `start` from a folder below, `status`, `logs -f`, `stop`, each also a second time; two projects and a `serve --data` beside each other, and each command reaches its own; after `kill -9` it starts again with everything there; a `stop` left behind stops nothing, and a `stop` that waits does not stop the next server; the port taken, once by a program on 0.0.0.0 and once by one on [::1] only, for `init` and for `start`; the project removed while it runs, and removed and made again at once: the old server ends both times; `serve --addr` in the folder: `status` and commands find it; after `chmod -R go+rX` it is refused, and after the `chmod` in the message everything is still there; the order of `--data`, `.moot` and `--server` |
 | `a_strange_project_folder` (M3) | each refusal of contract.md, "What moot trusts"; no command sends a byte to a program that listens on the port of the project while no moot runs there, nor while the lock is held and has no address. Each key that the file of a project cannot have, by name: nothing is made, and nobody asks the provider in it |
 | `which_file` (M5.3) | the five rows of settings.md, section 3, with a server of its own behind each: the setup link is of that one. A file that is named and not there, a folder in its place, one that cannot be read; an empty `MOOT_DATA` and `MOOT_CONFIG` |
+| `the_two_places` (M5.3) | the file in the home folder, that of the machine, and both; a folder in the place of each, and one that cannot be read, which says how to try moot all the same; one below another `XDG_CONFIG_HOME` is named and not read. A debug build takes the file of the machine from `MOOT_TEST_ETC` |
+| `what_the_start_says_of_the_settings` (M5.3) | a usual start names its file and says no more; a variable that beats a line, one with the same value, one with a typing mistake and one of Kubernetes; a file that everybody can write. `setup-link` says none of it. In a project the log names its file |
 | `in_a_project` (M5.3) | `MOOT_DATA` with another folder, the same one and empty, `MOOT_CONFIG`, `--config` with the project's own file: `status`, `setup-link` and `serve` never mean two servers. What `serve` and `config` say about the other variables |
 | `a_wrong_file` (M5.3) | four mistakes are four lines, with `config`, `serve`, `start` and `setup-link`, and nothing is made |
 | `settings_of_0_5_0` (M5.3) | only `.moot/settings`; both files; a `config.toml` without `addr` beside it; and `settings` is the same to the byte after each command |
@@ -1145,6 +1147,11 @@ Times are for an Apple silicon laptop. A budget changes only with a line in the 
 The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. A
 pull request waits 5½ minutes (measured at the end of M1; the browser tests take longest). The goal is to stay under 10. That the milestone's gates (`ci`,
 `e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
+
+**Where moot is installed** is tried there and nowhere else, because it needs Linux. `deploy/docker/smoke.sh` starts the image as it is, with a
+file mounted, with that file by its name, with a wrong one, and with a secret that it cannot read and then can. `deploy/systemd/smoke.sh` types
+the lines of the head of `moot.service`, changes a setting, breaks one, gives a secret with `LoadCredential`, and then does it with the unit of
+0.5.0, which is in `deploy/systemd/smoke/`. Both ask the server which address it has, and the command beside it the same.
 
 **Flaky tests.** A test that fails once without a change in the code is a bug, in the product or in the test.
 

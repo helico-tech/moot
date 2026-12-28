@@ -6,6 +6,32 @@ What changed for people who use or host moot. Newest first.
 
 ### When you upgrade
 
+- **Nobody has to change anything.** The variables, `/etc/moot.env`, `~/.homebrew/services/moot.env`, the unit for systemd that you have and `.moot/settings` in a project go on working.
+- **In a project folder the variables of your shell do not count any more.** They are meant for another server:
+
+  | In a project | Before | Now |
+  |---|---|---|
+  | `MOOT_DATA` with `serve`, `setup-link` and `sign-in-link` | counts | they stop and ask which server you mean |
+  | `MOOT_MAX_UPLOAD` | counts, with `start` too | does not. Write `max_upload = "200MB"` into `.moot/config.toml` |
+  | the four `MOOT_OIDC_…` | count with `serve` | do not. For a try with `serve` there are options, such as `--oidc-issuer` |
+
+- An empty `MOOT_URL` or `MOOT_MAX_UPLOAD` was an error, and is now the same as none. An empty `MOOT_DATA` is an error: moot would open another folder than you mean. So is a path for the data that is not UTF-8.
+- A wrong setting ends `moot serve` with exit code 2, and all that is wrong is said at once. The new `moot.service` then does not start moot again and again. Take that file too, or add `RestartPreventExitStatus=2` to yours.
+- Going back to 0.7.0 with a project that this version made needs one more file: [Upgrades](docs/design/release.md#upgrades) has it.
+
+### What is new
+
+- **One file for the settings.** `~/.config/moot/config.toml` with Homebrew and by hand, `/etc/moot/config.toml` with systemd and Docker, `.moot/config.toml` in a project. `url = "https://chat.example.com"` in it is all that most need. Each setting has one name: `max_upload` in the file is `--max-upload` and `MOOT_MAX_UPLOAD`, and a variable beats the file. [All of them](docs/design/settings.md#2-the-table), and [where the file is](docs/design/settings.md#3-the-order).
+- **The commands on the server know the file too.** `moot setup-link` and `moot sign-in-link` no longer need `--url` with Homebrew, nor `--data` and `--url` with systemd.
+- **`moot config` shows the settings that count, and where each came from.** It finds a mistake before you restart: `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot`. A name that it does not know gets the nearest one: "Did you mean addr?"
+- At the start moot names the file that it read. It says when a variable beats a line in it, when `MOOT_ADRR` may be a typing mistake, and when everybody on the machine can write that file or read the secret.
+- The secret of a login provider can stand in a file of its own, `oidc_client_secret_file`. That is how Docker, Kubernetes and systemd give it to a program. `MOOT_OIDC_CLIENT_SECRET` still works.
+- `moot serve` has an option for every setting, but for that secret.
+
+## 0.7.0 (not released yet)
+
+### When you upgrade
+
 - **Many names in the API have changed, so that they can stay from now on.** Who only uses the web app has to load it again, and that is all. A script, an agent or a program of yours needs the new ones: no old name works any more. All of them, old and new, are in [section 12 of the plan](work/full-api.md#12-names-and-shapes), and the rules are in [contract.md](docs/design/contract.md#names). These you meet first:
   - `search.messages` is `message.search`, `channel.members` is `channel.list_members`, `auth.sessions` is `auth.list_sessions`, `passkey.rename` is `passkey.update` and `passkey.remove` is `passkey.delete`.
   - To send or list messages: `thread` is `thread_id`, and `files` is `file_ids`. In a message, `notifies` is `for_user_ids` and `mentions` is `named_user_ids`. On the command line: `--thread`, `--files` and `--include-archived`.
