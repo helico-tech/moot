@@ -144,6 +144,11 @@ impl Value for Addr {
             // `:::8484`: with the brackets everybody who reads it knows it.
             return Ok(Self(SocketAddr::from((ip, port)).to_string()));
         }
+        // `fe80::1%en0:8484`: only the system knows the number of `en0`, so it stays as it is.
+        let zone = parts.and_then(|(host, _)| host.split_once('%'));
+        if zone.is_some_and(|(ip, zone)| ip.parse::<Ipv6Addr>().is_ok() && is_name(zone)) {
+            return Ok(Self(text.into()));
+        }
         match parts.is_some_and(|(host, _)| is_name(host)) || text.parse::<SocketAddr>().is_ok() {
             true => Ok(Self(text.into())),
             false => Err("write it like 127.0.0.1:8484".into()),
@@ -657,7 +662,12 @@ mod tests {
     /// It worked in 0.7.0. With the brackets a link to this machine says `localhost`.
     #[test]
     fn an_ipv6_address_without_brackets() {
-        for (text, is) in [(":::8484", "[::]:8484"), ("::1:80", "[::1]:80"), ("[::1]:80", "[::1]:80")] {
+        for (text, is) in [
+            (":::8484", "[::]:8484"),
+            ("::1:80", "[::1]:80"),
+            ("[::1]:80", "[::1]:80"),
+            ("fe80::1%lo0:80", "fe80::1%lo0:80"),
+        ] {
             let (config, shown) = Says::default().env("MOOT_ADDR", text).choose().ok().unwrap();
             assert_eq!((config.addr.0.as_str(), shown["addr"].0.as_str()), (is, text));
         }
@@ -668,7 +678,18 @@ mod tests {
         for (key, texts, why) in [
             (
                 "addr",
-                &["8484", "127.0.0.1", ":80", "127.0.0.1:x", "127.0.0.1:99999", "::1", ":::x", "a b:80"][..],
+                &[
+                    "8484",
+                    "127.0.0.1",
+                    ":80",
+                    "127.0.0.1:x",
+                    "127.0.0.1:99999",
+                    "::1",
+                    ":::x",
+                    "a b:80",
+                    "fe80::1%:80",
+                    "a:b%lo0:80",
+                ][..],
                 "write it like 127.0.0.1:8484",
             ),
             (

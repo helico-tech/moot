@@ -3610,6 +3610,7 @@ fn the_secret_of_the_login_provider() {
         why
     };
     let (key, shown) = ("oidc_client_secret_file", secret.display());
+    let no_file = "there is no such file. Write the path of a file here, and not the secret itself.\n";
     write(format!("{SECRET}\r\n\n").as_bytes(), 0o600);
     assert_eq!(serve(&[]).lines().count(), 1, "nothing but where its data is");
     write(SECRET.as_bytes(), 0o644);
@@ -3642,7 +3643,12 @@ fn the_secret_of_the_login_provider() {
 
     fs::remove_file(&secret).unwrap();
     for command in ["serve", "config"] {
-        assert!(fails(command, &[]).starts_with(&format!("{key}: cannot read {shown}: No such file")));
+        assert_eq!(fails(command, &[]), format!("{key}: {no_file}"));
+    }
+    // The secret itself, where the path of its file belongs. `fails` looks whether it is said.
+    settings(&format!("/{SECRET}"));
+    for command in ["serve", "config"] {
+        assert_eq!(fails(command, &[]), format!("{key}: {no_file}"));
     }
     // Below this there is nobody else, and there is none here.
     settings("/run/credentials/moot.service/oidc");
@@ -3665,14 +3671,13 @@ fn the_secret_of_the_login_provider() {
     // Somebody writes the secret itself where the path of its file belongs. The long one is too long for a name.
     let (slash, long) = (format!("/{SECRET}"), SECRET.repeat(20));
     for text in [SECRET, &format!("a/{SECRET}"), &slash, &long] {
-        let why = "there is no such file. Write the path of a file here, and not the secret itself.\n";
         for command in ["serve", "config"] {
             let name = "MOOT_OIDC_CLIENT_SECRET_FILE";
-            assert_eq!(fails(command, &[(name, text)]), format!("{name}: {why}"));
+            assert_eq!(fails(command, &[(name, text)]), format!("{name}: {no_file}"));
         }
         let mut moot = moot(&home);
         let out = run_in(moot.args(["serve", "--config"]).arg(&file).args(["--oidc-client-secret-file", text]), &[]);
-        assert_eq!(out, (Some(2), String::new(), format!("--oidc-client-secret-file: {why}")));
+        assert_eq!(out, (Some(2), String::new(), format!("--oidc-client-secret-file: {no_file}")));
     }
 
     // It is no option, and not in the file.

@@ -308,9 +308,9 @@ fn is_everybodys(file: &str, mode: u32) -> bool {
 /// The secret in this file. Nothing here says what stands in it. `in_file`: `config.toml` names it, where only a path can stand.
 fn secret(file: &str, in_file: bool, what: For) -> settings::Opened {
     let is_of_systemd = Path::new(file).starts_with("/run/credentials");
-    // Somebody may have written the secret itself here, and then this is no file.
-    let is_a_path = in_file || is_of_systemd || fs::symlink_metadata(file).is_ok();
-    let shown = if is_a_path { file } else { "that file" };
+    // Somebody may have written the secret itself here, and then this is no file. In `config.toml` too: it can begin with `/`.
+    let is_there = is_of_systemd || fs::symlink_metadata(file).is_ok();
+    let shown = if in_file || is_there { file } else { "that file" };
     let read = || {
         let open = File::open(file)?;
         if is_everybodys(file, open.metadata()?.permissions().mode()) {
@@ -329,7 +329,7 @@ fn secret(file: &str, in_file: bool, what: For) -> settings::Opened {
             return Ok(None);
         }
         Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(cannot_read(shown)),
-        Err(_) if !is_a_path => {
+        Err(_) if !is_there => {
             return Err("there is no such file. Write the path of a file here, and not the secret itself.".into());
         }
         Err(e) => return Err(format!("cannot read {file}: {e}")),
