@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { call, type Schema, words } from "@/api/client";
+import { call, type Schema } from "@/api/client";
+import { sorry, whyNone } from "@/api/failed";
 import { CHANNELS, MEMBERS } from "@/api/events";
 import { readAgain } from "@/api/messages";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -17,7 +18,6 @@ import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tag } from "@/components/ui/tag";
-import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
 import { nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
@@ -79,7 +79,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
         icon="leave"
         onClick={() => {
           // There is no way back into a private one.
-          if (channel.kind === "public") return void remove(user).catch((error) => toast(words(error), { kind: "error" }));
+          if (channel.kind === "public") return void remove(user).catch((error) => sorry(error));
           setAsked(user);
           setAsks(true);
         }}
@@ -112,7 +112,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
             inline
             icon="warning"
             title="Can’t load these people"
-            text="Check your connection and try again."
+            text={whyNone(error)}
             action={<Button onClick={(event) => { event.currentTarget.closest("aside")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : !data ? <ListSkeleton rows={channel.member_count} start="face" /> : found.length > 0 ? (

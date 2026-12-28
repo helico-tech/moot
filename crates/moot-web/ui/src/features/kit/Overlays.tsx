@@ -8,6 +8,7 @@ import { FormNotice } from "@/components/ui/form-notice";
 import { Menu, MenuGroup, MenuItem, MenuLine, MenuLink, MenuNote } from "@/components/ui/menu";
 import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
+import { RequestNumber } from "@/components/ui/request-number";
 import { newToaster, ToastProvider, Toasts } from "@/components/ui/toast";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { OnlyHere } from "@/features/invites/InvitePeople";
@@ -142,6 +143,7 @@ export default function Overlays() {
         <div className="flex max-w-100 flex-col gap-4">
           <FormNotice>You were signed out. Sign in to go on.</FormNotice>
           <FormNotice kind="error">No passkey was used. Try again, or see below.</FormNotice>
+          <FormNotice kind="error">That didn’t work. Try again.<RequestNumber number="7k2m9xqd" /></FormNotice>
           <OnlyHere />
         </div>
       </Section>

@@ -1,7 +1,8 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useEffect, useRef, useState } from "react";
 import { matchPath, useNavigate, useOutletContext } from "react-router";
-import { ApiError, call, onSignedOut, type Schema, words } from "@/api/client";
+import { ApiError, call, onSignedOut, type Schema } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } from "@/api/events";
 import { toast } from "@/components/ui/toast";
 import { base, goTo, within } from "@/lib/address";
@@ -19,7 +20,8 @@ export type Way = { from: string; why: End };
 export type Start = {
   /** What the server said at the start, with every event since then on it. */
   boot: Boot | undefined;
-  failed: boolean;
+  /** Why there is nothing at the start. */
+  failed: Error | null;
   /** Who is signed in, and what is new in their other workspaces: as it was a minute ago at most. */
   mine: Mine | undefined;
   askMine: () => void;
@@ -134,12 +136,12 @@ export function useStart(): Start {
       if (error instanceof ApiError && error.status === 401) return; // it was over already, and `onSignedOut` has heard it
       leaving.current = false;
       stay();
-      toast(words(error), { kind: "error" });
+      sorry(error);
     }
   };
   const nowhere = error instanceof ApiError && error.status === 404;
   const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
-  return { boot, mine, askMine: () => void askMine(), failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => asked(() => void signOut()) };
+  return { boot, mine, askMine: () => void askMine(), failed: boot ? null : error, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => asked(() => void signOut()) };
 }
 
 /** What signs this browser out, for a page inside the shell. */

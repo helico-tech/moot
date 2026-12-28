@@ -1,6 +1,7 @@
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ApiError, call, type Schema, words } from "@/api/client";
+import { ApiError, call, type Schema } from "@/api/client";
+import { said, sorry, whyNone } from "@/api/failed";
 import { ACCOUNT, type Mine } from "@/app/account";
 import { useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,13 @@ type May = Schema<"May">;
 
 /** What it may do, for a list. */
 const mayDo = ({ may, manage_until }: One) => (manage_until === null ? may === "read" ? "Read" : "Write" : `Manage until ${date(manage_until)}`);
+
+/** When it was used last. While a program works with it: how much. */
+function used(one: One) {
+  const calls = "last_hour" in one ? one.last_hour : 0;
+  if (calls > 0) return `${calls.toLocaleString("en-GB")} ${calls === 1 ? "call" : "calls"} in the last hour`;
+  return one.last_used_at === null ? "Not used yet" : lastUsed(one.last_used_at);
+}
 
 /** Every list of tokens begins with it: yours, and those of the bots. */
 export const TOKENS = ["token.list"] as const;
@@ -90,7 +98,7 @@ export function TokenList({ of, children }: { of: Place; children?: ReactNode })
     <EmptyState
       icon="warning"
       title="Can’t load the access tokens"
-      text="Check your connection and try again."
+      text={whyNone(error)}
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
     />
   ) : <TokensSkeleton about={of.about} />;
@@ -127,7 +135,7 @@ export function TokenRows<T extends One>({ label, tokens, of, onRevoke, classNam
   return (
     <ul aria-label={label} className={className}>
       {tokens.map((one) => {
-        const text = `${mayDo(one)} · ${one.last_used_at === null ? "Not used yet" : lastUsed(one.last_used_at)}`, named = `${one.name}${of ? ` of ${of}` : ""}, ${text}`; // two can have the same name
+        const text = `${mayDo(one)} · ${used(one)}`, named = `${one.name}${of ? ` of ${of}` : ""}, ${text}`; // two can have the same name
         return (
           <ListRow
             key={one.id}
@@ -183,7 +191,7 @@ function TokenDialog({ of: { key, short, address, levels, create: createOne }, b
   const isNew = bot === "new", [name, setName] = useState(""), [typed, setTyped] = useState<string>(), handle = typed ?? handleFrom(name); // suggested from the name, until somebody types one
   const [may, setMay] = useState<May>("write"), [days, setDays] = useState("7");
   const [wrong, setWrong] = useState<Wrong>({}), [judged, setJudged] = useState(""); // what is wrong with a handle is about the one that was sent
-  const [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false);
   const [secret, setSecret] = useState<string>(), [seen, setSeen] = useState(false), [was, setWas] = useState(open), waits = useStill(open);
   // It starts anew each time that somebody opens it: not when it comes back with the token in it.
   if (was !== open) {
@@ -217,9 +225,9 @@ function TokenDialog({ of: { key, short, address, levels, create: createOne }, b
       if (isNew && of) { // the bot is there, and the same form would make another one
         if (still()) close();
         toast(`${of.name} is there, but it has no token. Make one with “New token”.`, { kind: "error" });
-      } else if (!still()) toast(words(error), { kind: "error" });
+      } else if (!still()) sorry(error);
       else if (error instanceof ApiError && (error.field === "name" || error.field === "handle")) setWrong({ [error.field]: error.message });
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     if (still()) setSending(false);
     return false; // it can be sent again

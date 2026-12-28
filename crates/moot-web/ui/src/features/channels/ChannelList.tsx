@@ -11,6 +11,7 @@ import { Tag } from "@/components/ui/tag";
 import { byName, type Channel, channelIcon, isPrivate, join, people, useChannels } from "@/features/conversation/channels";
 import { Content } from "@/features/settings/Content";
 import { useFinder } from "@/lib/find";
+import { whyNone } from "@/api/failed";
 
 /** What stands on `/channels`: every channel that you can read, to find one and to join it. */
 export function ChannelList() {
@@ -37,7 +38,7 @@ function List({ wanted, archived, none }: { wanted: string; archived: boolean; n
       inline
       icon="warning"
       title="Can’t load the channels"
-      text="Check your connection and try again."
+      text={whyNone(failed)}
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); again(); }}>Try again</Button>}
     />
   ) : <ListSkeleton rows={4} start="icon" />;

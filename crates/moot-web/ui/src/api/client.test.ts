@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { call, onSignedOut } from "./client";
+import { ApiError, call, numberOf, onSignedOut } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 const answer = (status: number, code: string) =>
@@ -41,4 +41,22 @@ test("what belongs to a workspace is asked for at the one of the page, and what 
   await call("account.show", {});
   await call("auth.logout", {});
   expect(asked).toEqual(["/test/api/v1/client.boot", "/api/v1/account.show", "/api/v1/auth.logout"]);
+});
+
+test("a failure has a number to show, but a refusal, a full disk and no answer have none", async () => {
+  const number = "7k2m9xqd", got = async (status: number, code: string, message = "That didn’t work. Try again.") => {
+    vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ error: { code, message, field: null, retry_after: null, request: number } }, { status })));
+    const error = await call("channel.list", {}).catch((error: unknown) => error);
+    expect((error as ApiError).request).toBe(number);
+    return numberOf(error);
+  };
+  expect(await got(500, "internal")).toBe(number);
+  expect(await got(503, "unavailable")).toBe(number);
+  expect(await got(507, "unavailable", "The server’s disk is full. Ask the person who runs it to make room.")).toBeUndefined();
+  for (const [status, code] of [[400, "invalid"], [403, "forbidden"], [404, "not_found"], [409, "conflict"], [429, "rate_limited"]] as const) expect(await got(status, code), code).toBeUndefined();
+
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  expect(numberOf(await call("channel.list", {}).catch((error: unknown) => error))).toBeUndefined();
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response("<h1>Bad gateway</h1>", { status: 502 }))); // a proxy, and not moot
+  expect(numberOf(await call("channel.list", {}).catch((error: unknown) => error))).toBeUndefined();
 });

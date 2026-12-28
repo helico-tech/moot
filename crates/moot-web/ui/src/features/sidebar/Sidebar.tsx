@@ -127,7 +127,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
             <DirectMessages boot={boot} open={open} waits={waits === "newMessage"} onNew={newMessage} />
             <ul className="mt-2 px-2"><li><NavItem icon="plus" name="Invite people" loading={waits === "invite"} onClick={invite} /></li></ul>
           </NavList>
-        ) : failed ? phone && <CantBoot again={again} /> : (
+        ) : failed ? phone && <CantBoot why={failed} again={again} /> : (
           // The label, and then the rows with their icons.
           <Loading className="px-4 pt-2 *:flex *:h-7 *:items-center *:gap-2.5 max-sm:*:h-11 max-sm:*:gap-2">
             <div><Skeleton className={cn("w-16", ON_SIDE)} /></div>

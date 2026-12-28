@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { call, type Schema, words } from "@/api/client";
+import { call, type Schema } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { applyEvent } from "@/api/events";
 import { ACCOUNT, type Mine } from "@/app/account";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -13,7 +14,6 @@ import { SearchInput } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuLine, MenuNote, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
-import { toast } from "@/components/ui/toast";
 import { nothingOver, usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
 import { useOpenDirect } from "@/features/people/direct";
@@ -50,7 +50,7 @@ export function People() {
   const press = async (what: string, run: () => Promise<unknown>) => {
     if (busy !== undefined) return;
     setBusy(what);
-    try { await run(); } catch (error) { toast(words(error), { kind: "error" }); }
+    try { await run(); } catch (error) { sorry(error); }
     setBusy(undefined);
   };
   const write = ({ id }: Person) => press(`write ${id}`, async () => (await find([id]))?.());

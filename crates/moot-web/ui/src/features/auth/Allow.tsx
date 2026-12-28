@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { ApiError, call, type Input, type Output, words } from "@/api/client";
+import { NO_ANSWER, whyNone } from "@/api/failed";
 import { makePasskey, showPasskey } from "@/api/passkey";
 import { homeOf, type Mine, useAccount } from "@/app/account";
 import type { Way } from "@/app/boot";
@@ -57,7 +58,7 @@ function Question({ secret }: { secret: string }) {
   if (error instanceof ApiError && error.status === 401) return <Navigate to="/login" replace state={{ from: PAGE, why: inUse() ? "signed out" : "nobody" } satisfies Way} />;
   if (isOver && !done) return isPending ? <CardSkeleton /> : <Over mine={mine} />;
   if (!data) return !error ? <CardSkeleton /> : (
-    <Card title="Can’t load this question" text="moot didn’t answer. Check your connection and try again."><Button size="lg" className="w-full" loading={isFetching} onClick={() => void again()}>Try again</Button></Card>
+    <Card title="Can’t load this question" text={whyNone(error, NO_ANSWER)}><Button size="lg" className="w-full" loading={isFetching} onClick={() => void again()}>Try again</Button></Card>
   );
   const { outcome, message } = done ?? data;
   if (outcome === "done") return <Said title="Done.">{data.asked_with && GIVES[data.operation] && <Gets shown={data} by={data.asked_with} />}</Said>;

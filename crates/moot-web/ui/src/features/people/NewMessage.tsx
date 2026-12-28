@@ -1,5 +1,6 @@
-import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, words } from "@/api/client";
+import { said } from "@/api/failed";
 import type { Boot } from "@/api/events";
 import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ function AtOnce({ typed }: { typed: string }) {
 export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
   const users = boot?.users ?? [], me = boot?.me.user.id, [open, setOpen] = useState(false), [typed, setTyped] = useState(""), opener = useRef<Element>(null);
   const find = useOpenDirect(open), { contains } = useFinder(), went = useRef(false);
-  const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false);
   const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me).sort((a, b) => a.name.localeCompare(b.name));
   // Alone, for notes to yourself. With somebody else you are in it anyway.
   const self = users.filter(({ id }) => id === me && picked.every((one) => one === me)).map((user) => ({ ...user, name: `${user.name} (you)` }));
@@ -56,7 +57,7 @@ export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.field) setWrong(words(error));
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     setSending(false);
     return false;

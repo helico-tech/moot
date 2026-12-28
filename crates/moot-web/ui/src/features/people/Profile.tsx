@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { words } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { useBoot } from "@/app/boot";
 import { RightPane } from "@/app/RightPane";
 import { Avatar, PresenceDot } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tag } from "@/components/ui/tag";
-import { toast } from "@/components/ui/toast";
 import { nameOf, type Person, presenceOf, useChannel } from "@/features/conversation/channels";
 import { PROFILE } from "@/features/settings/pages";
 import { useOpenDirect } from "./direct";
@@ -32,7 +31,7 @@ function Shown({ person, mine, presence }: { person: Person; mine: boolean; pres
     try {
       const go = await find([id]);
       if (!document.activeElement?.matches("input, textarea")) go?.(); // who writes somewhere by now is not taken away from it
-    } catch (error) { toast(words(error), { kind: "error" }); }
+    } catch (error) { sorry(error); }
     setSending(false);
   };
   return (

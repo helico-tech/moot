@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
-import { call, type Schema, words } from "@/api/client";
+import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from "react";
+import { call, type Schema } from "@/api/client";
+import { said, sorry } from "@/api/failed";
 import { useBoot } from "@/app/boot";
 import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,6 @@ import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
-import { toast } from "@/components/ui/toast";
 import { isPrivate } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
 import { useStill } from "@/lib/still";
@@ -22,7 +22,7 @@ const all = (n: number) => (n === 0 ? "what is written" : n === 1 ? "the one mes
 /** The dialog that puts people in a channel. `ref` opens it. */
 export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const { id, name, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
-  const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false), waits = useStill(open);
+  const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false), waits = useStill(open);
   // What was pressed to open it: an item of a menu is gone by then. The dialog for a link takes the focus itself.
   const opener = useRef<Element>(null), goesOn = useRef(false);
   const back = () => goesOn.current ? false : opener.current?.isConnected ? opener.current : null;
@@ -60,10 +60,10 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
       }
       if (still()) setOpen(false);
     } catch (error) {
-      if (!still()) toast(words(error), { kind: "error" });
+      if (!still()) sorry(error);
       else {
         setPicked(left); // the others are in it by now
-        setFailure(words(error));
+        setFailure(said(error));
       }
     }
     if (still()) setSending(false);

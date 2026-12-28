@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ApiError, call, words } from "@/api/client";
+import { type ReactNode, useState } from "react";
+import { ApiError, call } from "@/api/client";
+import { said } from "@/api/failed";
 import { isAdmin, useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
 import { Field, Form } from "@/components/ui/field";
@@ -46,7 +47,7 @@ export function Settings() {
 /** `/settings/workspace`, for admins. */
 export function Workspace() {
   const { workspace: { name }, version } = useBoot();
-  const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<ReactNode>(), [sending, setSending] = useState(false);
   // What stands there is the name again: it changes along when somebody else changes that.
   if (typed === name) setTyped(undefined);
   const text = typed ?? name;
@@ -63,7 +64,7 @@ export function Workspace() {
       toast("Saved.");
     } catch (error) {
       if (error instanceof ApiError && error.field) setWrong(error.message);
-      else setFailure(words(error));
+      else setFailure(said(error));
     }
     setSending(false);
     return false; // it can be sent again

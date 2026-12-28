@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { toast } from "@/components/ui/toast";
-import { call, type Input, type Schema, words } from "./client";
+import { call, type Input, type Schema } from "./client";
+import { sorry } from "./failed";
 import { BOOT, type Boot, patchBoot, putLevel } from "./events";
 
 export type Level = Schema<"Notify">;
@@ -21,7 +21,7 @@ async function change<L extends Choice>(of: number | "mine", level: L, there: st
   try {
     for (let want; (want = wanted.get(of) as L) !== known; known = want) await tell(want);
   } catch (error) {
-    toast(words(error), { kind: "error" });
+    sorry(error);
   }
   wanted.delete(of);
   put(known);

@@ -1,9 +1,9 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { call, type Schema, words } from "@/api/client";
+import { call, type Schema } from "@/api/client";
+import { sorry } from "@/api/failed";
 import { BOOT, type Boot, CHANNELS, putChannel } from "@/api/events";
 import type { Choice, Level } from "@/api/notify";
 import { useBoot } from "@/app/boot";
-import { toast } from "@/components/ui/toast";
 import { keep, kept } from "@/lib/kept";
 
 export type Channel = Schema<"Channel">;
@@ -90,7 +90,7 @@ export function useChannelsWith(known: Channel[], enabled: boolean) {
   // Of yours the events know more. Of the others they do not say who comes and goes: there the list does.
   const mine = data ? known.filter(({ me }) => me) : known;
   const others = data?.filter(({ id }) => !mine.some((channel) => channel.id === id)).map((channel) => ({ ...channel, me: null })) ?? [];
-  return { channels: [...mine, ...others], loaded: data !== undefined, loading: isFetching, failed: error !== null, again: () => void refetch() };
+  return { channels: [...mine, ...others], loaded: data !== undefined, loading: isFetching, failed: error, again: () => void refetch() };
 }
 
 /** The channel of an address: yours, or a public one that you look at. */
@@ -114,13 +114,13 @@ export async function join(qc: QueryClient, channel: Channel) {
   } catch (error) {
     place(channel.member_count, null);
     void qc.invalidateQueries({ queryKey: CHANNELS });
-    toast(words(error), { kind: "error" });
+    sorry(error);
   }
 }
 
 /** Opens an archived channel again. */
 export async function bringBack(qc: QueryClient, channel: number) {
-  try { putChannel(qc, await call("channel.unarchive", { channel })); } catch (error) { toast(words(error), { kind: "error" }); }
+  try { putChannel(qc, await call("channel.unarchive", { channel })); } catch (error) { sorry(error); }
 }
 
 export const setLast = (id: number) => keep("last", String(id));

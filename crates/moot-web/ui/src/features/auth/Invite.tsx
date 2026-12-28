@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type MouseEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
+import { said } from "@/api/failed";
 import type { Way } from "@/app/boot";
 import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export function Invite() {
   if (why && !waits) return <Card title={why.replace(/\.$/, "")} text="Ask the person who sent it for a new one." />;
   const failure = here.isLoadingError ? here.error : error;
   if (failure && !waits) return (
-    <Card title="Can’t open this invite" text={words(failure)}>
+    <Card title="Can’t open this invite" text={said(failure)}>
       <Button size="lg" className="w-full" loading={isFetching || here.isFetching} onClick={() => { if (here.isLoadingError) void here.refetch(); if (error) void refetch(); }}>Try again</Button>
     </Card>
   );

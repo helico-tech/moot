@@ -29,6 +29,8 @@ export class ApiError extends Error {
   /** What the server wants to have seen just before it does this. */
   readonly prove: Schema<"ApiError">["prove"] | null;
   readonly retryAfter: number | null;
+  /** The number of the request, for whoever runs the server. */
+  readonly request: string | null;
   constructor(status: number, error?: Schema<"ApiError">) {
     super(error?.message ?? "The server did not answer.");
     this.status = status;
@@ -36,6 +38,7 @@ export class ApiError extends Error {
     this.field = error?.field ?? null;
     this.prove = error?.prove ?? null;
     this.retryAfter = error?.retry_after ?? null;
+    this.request = error?.request ?? null;
   }
 }
 
@@ -44,6 +47,14 @@ export class NoPasskey extends Error {}
 
 /** What to say about a failure that has no words of its own. */
 export const words = (error: unknown) => (error instanceof NoPasskey || (error instanceof ApiError && error.code !== "network") ? error.message : "That didn’t work. Try again.");
+
+/** This sentence says why already: `DISK_FULL` in `moot-api`. */
+const DISK_FULL = "The server’s disk is full. Ask the person who runs it to make room.";
+/** The number to show under a failure: only when the server did something wrong, and nobody can tell from the words what it was. A refusal says why, and without an answer there is none. */
+export function numberOf(error: unknown) {
+  const isUnclear = error instanceof ApiError && (error.code === "internal" || error.code === "unavailable") && error.message !== DISK_FULL;
+  return (isUnclear && error.request) || undefined;
+}
 
 /** How long to wait before the same call goes out again, in ms. Undefined when the server refused it: what it refuses it refuses again, but for "too often". */
 export const againIn = (error: unknown) => {

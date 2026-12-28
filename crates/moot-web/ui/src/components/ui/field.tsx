@@ -6,7 +6,7 @@ type Props = {
   label?: string;
   /** Below the control. An error takes its place. */
   hint?: ReactNode;
-  error?: string;
+  error?: ReactNode;
   disabled?: boolean;
   className?: string;
   /** One control. It takes its name, its description and its error from here. */
@@ -35,9 +35,9 @@ export const SayError = createContext<(error: string) => void>(() => {});
 export function Field({ label, hint, error: given, disabled, className, children }: Props) {
   // In the place of the error that was given: none after a letter, or what the control says. Until the form is sent again: an
   // answer that comes after the letter is about what stood there before. Without a form, until another one is given.
-  const times = use(Times), [own, setOwn] = useState<{ error?: string; given?: string; times: number }>();
+  const times = use(Times), [own, setOwn] = useState<{ error?: ReactNode; given?: ReactNode; times: number }>();
   const error = own?.times === times && (times > 0 || own.given === given) ? own.error : given;
-  const say = (error?: string) => setOwn({ error, given, times });
+  const say = (error?: ReactNode) => setOwn({ error, given, times });
   return (
     <Base.Root
       data-slot="field"
