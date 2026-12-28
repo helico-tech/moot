@@ -51,7 +51,7 @@ For a machine (`json`), one flat object on a line:
 |---|---|---|
 | `error` | something is broken or lost, and a person has to act | none on a good day |
 | `warn` | it went wrong once, or will if this goes on | a few a week |
-| `info`, the default | what a host wants to find later: start, stop, upgrade, sign-in, what an admin did to the server, and one line an hour with numbers | tens a day (a guess: M5.3-09 counts them) |
+| `info`, the default | what a host wants to find later: start, stop, upgrade, sign-in, what an admin did to the server, and one line an hour with numbers | 21 in a simulated day: 13 active hours, three sign-ins, one admin action and four lines for starting and stopping |
 | `debug` | each request, push, webhook and stream | many |
 
 Who reads only `warn` and `error` misses nothing that they have to act on. There is no `trace`: libraries write whole messages there.

@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T13:11:18.314Z",
+  "updated": "2026-12-28T13:14:24.197Z",
   "phase": "build",
   "now": "Checking 0.8.0: server health, metrics and release tests",
   "milestones": [
@@ -636,7 +636,7 @@
         "ci": "pending",
         "e2e": "pending",
         "design": "pending",
-        "security": "pending"
+        "security": "pass"
       },
       "stories": [
         {
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T13:14:24.196Z",
+      "text": "M5.3 security pass"
+    },
+    {
       "at": "2026-12-28T13:11:18.284Z",
       "text": "M5.3-09 doing"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T09:00:15.932Z",
       "text": "M5 doing"
-    },
-    {
-      "at": "2026-12-28T08:46:37.973Z",
-      "text": "M5-22 done"
     }
   ]
 }
