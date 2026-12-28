@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T13:15:37.011Z",
+  "updated": "2026-12-28T13:58:17.521Z",
   "phase": "build",
-  "now": "Checking 0.8.0: server health, metrics and release tests",
+  "now": "0.8.0 verified on lane/M5.3-all; waiting to reconcile the plans on main before release",
   "milestones": [
     {
       "id": "M0",
@@ -633,9 +633,9 @@
       "version": "0.8.0",
       "status": "doing",
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
         "security": "pass"
       },
       "stories": [
@@ -713,7 +713,7 @@
           "id": "M5.3-09",
           "title": "Release 0.8.0",
           "status": "doing",
-          "note": "",
+          "note": "Verified lane/M5.3-all at f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Merge and release pending.",
           "ui": false,
           "release": true
         }
@@ -851,6 +851,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T13:58:17.497Z",
+      "text": "M5.3-09 doing: Verified lane/M5.3-all at f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Merge and release pending."
+    },
+    {
+      "at": "2026-12-28T13:58:17.473Z",
+      "text": "M5.3 design pass"
+    },
+    {
+      "at": "2026-12-28T13:58:17.449Z",
+      "text": "M5.3 e2e pass"
+    },
+    {
+      "at": "2026-12-28T13:58:17.419Z",
+      "text": "M5.3 ci pass"
+    },
+    {
       "at": "2026-12-28T13:15:37.010Z",
       "text": "M5.3-07 done"
     },
@@ -953,22 +969,6 @@
     {
       "at": "2026-12-28T09:19:49.579Z",
       "text": "M5 e2e pass"
-    },
-    {
-      "at": "2026-12-28T09:06:34.292Z",
-      "text": "M5 ci pass"
-    },
-    {
-      "at": "2026-12-28T09:03:07.507Z",
-      "text": "M5 security pass"
-    },
-    {
-      "at": "2026-12-28T09:03:07.472Z",
-      "text": "M5 design pass"
-    },
-    {
-      "at": "2026-12-28T09:00:15.955Z",
-      "text": "M5-09 doing"
     }
   ]
 }
