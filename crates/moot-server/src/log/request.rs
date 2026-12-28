@@ -194,6 +194,13 @@ impl Drop for End {
         crate::hour::request(what.op, ms, waited_ms, failure, refused.is_some());
         let is_slow = slow().is_some_and(|most| took >= most);
         let is_answered = self.is_answered;
+        let code = match (&failed, refused) {
+            (Some((_, code, _)), _) => code.word(),
+            (None, Some((code, _))) => code,
+            _ if is_answered => "ok",
+            _ => "broke_off",
+        };
+        crate::metrics::request(what.op, code, took);
         let line = || match (failed, refused) {
             (Some((_, code, cause)), _) => {
                 write_failed(code, cause, (Some(ms), Some(db_ms), Some(waited_ms), held_by));
@@ -203,10 +210,7 @@ impl Drop for End {
             (None, Some((code, field))) if !["internal", "unavailable"].contains(&code) => {
                 event::http::refused { code, field }.log();
             }
-            (None, refused) => {
-                let code = refused.map_or(if is_answered { "ok" } else { "broke_off" }, |(code, _)| code);
-                event::http::request { code, ms, db_ms, waited_ms, seq }.log();
-            }
+            (None, _) => event::http::request { code, ms, db_ms, waited_ms, seq }.log(),
         };
         inside(Request { what, run: self.run.clone(), is_behind: false }, line);
     }
@@ -296,6 +300,11 @@ fn slow() -> Option<Duration> {
 /// Who had a connection last. It stands beside it, behind the same lock.
 pub type HeldBy = Option<&'static str>;
 
+pub enum Access {
+    Read,
+    Write,
+}
+
 /// One turn at a database: how long it took to get it, and how long it lasted. No generic one, for the same reason as above.
 pub struct Turn {
     asked: Instant,
@@ -326,11 +335,12 @@ impl Turn {
     }
 
     /// Counts it for the request. Gives who had it, for the next one: whoever waited for longer than they worked says for whom.
-    pub fn ends(self) -> HeldBy {
+    pub fn ends(self, access: Access) -> HeldBy {
         let Self { asked, got, began, before, seq } = self;
         let end = Instant::now();
         let (got, began) = (got.unwrap_or(end), began.unwrap_or(end));
         let (waited, db) = (began - asked, end - began);
+        crate::metrics::waited(access, waited);
         let by = if began - got > got - asked { Some("another_program") } else { before };
         let one = now();
         let own = one.as_ref().map(|one| one.what.op);

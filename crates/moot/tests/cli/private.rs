@@ -78,10 +78,11 @@ fn scope(id: &str) -> Scope {
 }
 
 impl Site {
-    async fn start(home: &Path, format: &str, provider: &Small) -> Self {
+    async fn start(home: &Path, format: &str, provider: &Small, metrics: &str) -> Self {
         let data = home.join("data");
         let env = [
             ("MOOT_LOG", "debug"),
+            ("MOOT_METRICS", metrics),
             ("MOOT_LOG_FORMAT", format),
             ("MOOT_TEST_LIMITS", "off"),
             ("MOOT_OIDC_ISSUER", &provider.issuer),
@@ -650,13 +651,31 @@ async fn nothing_private(format: &str) {
     let home = tempfile::Builder::new().prefix(MARK).tempdir().unwrap();
     let provider = Small::start().await;
     *provider.clock.lock().unwrap() = Some(Clock::default());
-    let mut site = Site::start(home.path(), format, &provider).await;
+    let addr = metrics::address();
+    let mut site = Site::start(home.path(), format, &provider, &addr).await;
 
     let good = over_the_table(&mut site).await;
     over_mcp(&mut site).await;
     other_ways(&mut site, &home.path().join("data"), &provider).await;
     wrong_keys(&mut site).await;
 
+    let metrics = site.http.get(format!("http://{addr}/metrics")).send().await.unwrap().text().await.unwrap();
+    has_nothing_private(&metrics, &site.secrets, home.path());
+    let counted = |name: &str| {
+        metrics
+            .lines()
+            .any(|line| line.strip_prefix(name).is_some_and(|n| n.trim().parse::<u64>().is_ok_and(|n| n > 0)))
+    };
+    for name in [
+        r#"moot_requests_total{op="message.send",code="internal"}"#,
+        r#"moot_sign_in_total{with="passkey",result="signed_in"}"#,
+        r#"moot_sign_in_total{with="provider",result="signed_in"}"#,
+        r#"moot_sign_in_total{with="provider",result="not_signed_in"}"#,
+        r#"moot_sign_in_total{with="provider",result="provider_failed"}"#,
+        r#"moot_log_lines_total{level="debug"}"#,
+    ] {
+        assert!(counted(name), "missing {name} in metrics");
+    }
     let Site { server, secrets, .. } = site;
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
@@ -682,6 +701,9 @@ async fn nothing_private(format: &str) {
         })
     };
     let kinds = ["token", "session", "invite", "sign_in_link", "setup_link", "webhook"];
+    for kind in kinds {
+        assert!(counted(&format!(r#"moot_wrong_keys_total{{kind="{kind}"}}"#)), "no {kind} in metrics");
+    }
     let keys = kinds.map(|kind| ("auth.bad_key", format!("kind={kind}")));
     let known = [
         ("server.ready", ""),

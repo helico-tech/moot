@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::serve::Listener;
 use moot_server::log::event;
+use moot_server::metrics::{max_fds, open_fds};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -24,14 +25,10 @@ pub(super) fn raise_limit() {
         }
         next = (current + high).div_ceil(2);
     }
-    let most = most();
+    let most = max_fds();
     if most < 1024 {
         event::server::few_files { most }.log();
     }
-}
-
-fn most() -> i64 {
-    getrlimit(Resource::Nofile).current.and_then(|n| n.try_into().ok()).unwrap_or(i64::MAX)
 }
 
 /// Like axum's listener, but says when nobody can get in, and why.
@@ -66,13 +63,12 @@ impl Listener for Incoming {
                     continue;
                 }
                 Err(e) => {
-                    let most = most();
+                    let most = max_fds();
                     // At the limit we cannot even open the folder to count them.
                     let open = if e.raw_os_error() == Some(rustix::io::Errno::MFILE.raw_os_error()) {
                         most
                     } else {
-                        let folder = if cfg!(target_os = "linux") { "/proc/self/fd" } else { "/dev/fd" };
-                        std::fs::read_dir(folder).map_or(0, |files| files.count().saturating_sub(1) as i64)
+                        open_fds().unwrap_or(0)
                     };
                     event::http::not_accepted { cause: (&e).into(), open, most }.log();
                     tokio::time::sleep(Duration::from_secs(1)).await;

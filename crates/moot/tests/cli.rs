@@ -37,6 +37,8 @@ mod small;
 
 #[path = "cli/logs.rs"]
 mod logs;
+#[path = "cli/metrics.rs"]
+mod metrics;
 #[path = "cli/private.rs"]
 mod private;
 #[path = "cli/system.rs"]
@@ -3664,6 +3666,10 @@ async fn a_strange_project_folder() {
     for (text, why) in [
         (text, why.trim_end().to_string()),
         ("addr = \"203.0.113.9:80\"\n".into(), format!("{config}, line 1: addr: {address}")),
+        (
+            format!("addr = \"127.0.0.1:{port}\"\nmetrics = \"0.0.0.0:9464\"\n"),
+            format!("{config}, line 2: metrics: {address}"),
+        ),
         ("\naddr = \"0.0.0.0:20417\"\n".into(), format!("{config}, line 2: addr: {address}")),
         (
             String::new(),

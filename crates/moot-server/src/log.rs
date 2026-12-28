@@ -38,7 +38,7 @@ use files::Output;
 pub use files::{LogFile, read_file};
 pub(crate) use request::inside;
 pub use request::{
-    HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,
+    Access, HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,
 };
 pub use table::{PARTS, event};
 pub use values::{Cause, Host, Own, Value, Who, no_answer};
@@ -192,6 +192,9 @@ pub struct Log {
     /// How many lines are in the queue, and how many did not get in.
     waiting: AtomicUsize,
     lost: AtomicU64,
+    /// Since the start. Unlike `lost`, these never go back to zero after a report.
+    lost_total: AtomicU64,
+    lines: [AtomicU64; Level::ALL.len()],
 }
 
 enum Line {
@@ -311,6 +314,12 @@ pub fn flush(most: Duration) {
     }
 }
 
+pub(crate) fn line_counts() -> ([(Level, u64); Level::ALL.len()], u64) {
+    let log = LOG.get();
+    let lines = Level::ALL.map(|level| (level, log.map_or(0, |log| log.lines[level as usize].load(Relaxed))));
+    (lines, log.map_or(0, |log| log.lost_total.load(Relaxed)))
+}
+
 /// What went wrong since the start, whatever the levels are.
 pub fn problems() -> Vec<Problem> {
     LOG.get().map(|log| log.problems()).unwrap_or_default()
@@ -381,6 +390,8 @@ impl Log {
             to,
             waiting: AtomicUsize::new(0),
             lost: AtomicU64::new(0),
+            lost_total: AtomicU64::new(0),
+            lines: Default::default(),
         });
         let own = log.clone();
         thread::Builder::new().name("log".into()).spawn(move || own.write_all(&take, out))?;
@@ -448,6 +459,9 @@ impl Log {
         if self.waiting.fetch_add(1, Relaxed) >= room || self.to.try_send(Line::Text(line)).is_err() {
             self.waiting.fetch_sub(1, Relaxed);
             self.lost.fetch_add(1, Relaxed);
+            self.lost_total.fetch_add(1, Relaxed);
+        } else {
+            self.lines[row.level as usize].fetch_add(1, Relaxed);
         }
     }
 
@@ -542,6 +556,7 @@ impl Log {
             put(&mut fields, self.json, one.name, &count);
             word(&mut fields, self.json, "since", &Stamp(one.since.1, self.json).to_string());
             lines.push(self.whole(one.row, &fields));
+            self.lines[one.row.level as usize].fetch_add(1, Relaxed);
             (one.since, one.count, one.wait) = (now, 0, (one.wait * 10).min(self.minute * 60));
             true
         });
@@ -602,6 +617,7 @@ impl Log {
                     let lines = i64::try_from(lost).unwrap_or(i64::MAX);
                     let (row, fields) = event::server::lines_lost { lines }.parts();
                     out.put(&self.whole(row, &self.all(&fields, self.json)));
+                    self.lines[row.level as usize].fetch_add(1, Relaxed);
                     self.lost.fetch_sub(lost, Relaxed);
                 }
             }

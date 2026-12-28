@@ -16,7 +16,7 @@ use moot_api::{ErrorCode, Time};
 use moot_server::log::{self, Own, event};
 use moot_server::provider::Provider;
 use moot_server::settings::{Config, Format, public_url};
-use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, store};
+use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, metrics, store};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -151,7 +151,7 @@ fn with(
     began: Instant,
 ) -> Result<(), NotStarted> {
     let Found { config, place, file, .. } = found;
-    let (addr, url, max_upload) = (place.addr.clone(), place.url.clone(), config.max_upload.0);
+    let (addr, url) = (place.addr.clone(), place.url.clone());
     let place = lock.as_ref().map(|_| place);
     // Whoever looks for a setting that does nothing sees whether moot read their file. The number is for whose server hangs.
     let parts = [file.as_deref().map(Path::new), place.as_ref().map(|place| place.data.as_path())];
@@ -174,10 +174,8 @@ fn with(
         log::disk::check(&place.data);
     }
     let runtime = tokio::runtime::Runtime::new().map_err(because("other"))?;
-    // Each line of the output is one of the log then, and a program reads it.
-    let is_quiet = config.log_format == Format::Json;
     let held = place.as_ref().zip(lock.as_ref());
-    let done = runtime.block_on(serve(held, &addr, url, max_upload, provider, is_quiet, began));
+    let done = runtime.block_on(serve(held, &addr, url, &config, provider, began));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done
@@ -188,9 +186,8 @@ async fn serve(
     held: Option<(&Where, &Arc<Lock>)>,
     addr: &str,
     url: Option<String>,
-    max_upload: u64,
+    config: &Config,
     provider: Option<Provider>,
-    is_quiet: bool,
     began: Instant,
 ) -> Result<(), NotStarted> {
     let data = held.map(|(place, _)| place.data.as_path());
@@ -199,7 +196,9 @@ async fn serve(
     // Nobody of the demo has an account anywhere else.
     let provider = provider.filter(|_| data.is_some());
     let asset = |path: &str| moot_web::ASSETS.iter().find(|file| file.path == path).map(|file| file.path);
-    let settings = Settings { clock, url, limits, max_upload, provider, asset, ..Default::default() };
+    let metrics = config.metrics.as_ref().map(|addr| (metrics::start(began), &addr.0));
+    let settings =
+        Settings { clock, url, limits, max_upload: config.max_upload.0, provider, asset, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await?,
         None => demo::server(settings).await?,
@@ -233,16 +232,31 @@ async fn serve(
         let _ = std::thread::Builder::new().spawn(late);
     };
 
-    let port = addr.parse::<SocketAddr>().map_or(0, |addr| addr.port());
-    if let Some(project) = project.as_ref().filter(|_| port != 0 && is_taken(port)) {
-        return Err(because("port")(format!(
-            "Another program has port {port}. End that one, or change the port in {}.",
-            project.file().display()
-        )));
+    if let Some(project) = &project {
+        for at in std::iter::once(addr).chain(metrics.map(|(_, at)| at.as_str())) {
+            let port = at.parse::<SocketAddr>().map_or(0, |addr| addr.port());
+            if port != 0 && is_taken(port) {
+                return Err(because("port")(format!(
+                    "Another program has port {port}. End that one, or change the port in {}.",
+                    project.file().display()
+                )));
+            }
+        }
     }
     let listener =
         TcpListener::bind(addr).await.map_err(|e| because("port")(format!("Cannot listen on {addr}: {e}")))?;
     let local = listener.local_addr().map_err(because("other"))?;
+    let metrics = if let Some((counts, addr)) = metrics {
+        let port = TcpListener::bind(addr)
+            .await
+            .map_err(|e| because("port")(format!("Cannot listen for metrics on {addr}: {e}")))?;
+        if port.local_addr().map_err(because("port"))?.port() == local.port() {
+            return Err(because("port")("Use a different port for metrics than for the chat."));
+        }
+        Some(counts.serve(listener::Incoming(port), server.clone()))
+    } else {
+        None
+    };
     // The link makes whoever has it the first server admin, and what is no terminal is most often a log.
     let is_terminal = io::stdout().is_terminal();
     let setup =
@@ -260,7 +274,7 @@ async fn serve(
     // stdout may be a file, or closed; neither stops the server.
     let mut say = |line: String| drop(writeln!(out, "{line}").and_then(|()| out.flush()));
     // `moot start` waits for it, whatever the form of the log is: that goes to a file.
-    if !is_quiet || project.is_some() || is_terminal {
+    if config.log_format != Format::Json || project.is_some() || is_terminal {
         say(format!("{LISTENING}{}", home(None, &local.to_string())));
         if let Some(token) = setup {
             say(format!("Set up moot: {}", links::setup_url(&home(server.url.as_deref(), &local.to_string()), &token)));
@@ -272,7 +286,12 @@ async fn serve(
 
     let listener = listener::Incoming(listener);
     let router = moot_web::with_file_pages(http::router(server.clone())).fallback(moot_web::asset);
-    http::serve(listener, server, router, stop).await;
+    let chat = http::serve(listener, server, router, stop);
+    if let Some(metrics) = metrics {
+        tokio::join!(chat, metrics);
+    } else {
+        chat.await;
+    }
     Ok(())
 }
 

@@ -564,7 +564,7 @@ fn is_link_local(ip: IpAddr) -> bool {
 }
 
 /// Whether it is surely on the open internet: contract.md, section 8, "Where it may send". What is not, counts as inside.
-fn is_open(ip: IpAddr) -> bool {
+pub(crate) fn is_open(ip: IpAddr) -> bool {
     match meant(ip) {
         IpAddr::V4(ip) => !matches!(
             ip.octets(),

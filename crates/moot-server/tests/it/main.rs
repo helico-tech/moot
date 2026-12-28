@@ -13,6 +13,7 @@ mod hostile;
 mod http;
 mod limits;
 mod mcp;
+mod metrics;
 mod numbers;
 mod ops;
 mod passkey;

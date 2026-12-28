@@ -219,6 +219,7 @@ impl Output {
                 if file.append(&mut open, now, &note).is_err() {
                     return;
                 }
+                log.lines[row.level as usize].fetch_add(1, super::Relaxed);
                 self.reported = true;
             }
             while let Some(line) = self.kept.front() {

@@ -131,6 +131,8 @@ settings! {
     log_size: LogSize, "size", "50MB", "100MB", Yes;
     /// From how long an answer takes the log says that it was slow: a time, or off
     log_slow: Slow, "time", "1s", "200ms", Yes;
+    /// Where Prometheus can read /metrics, on a separate port. Off unless set
+    metrics: Option<Addr>, "host:port", "", "127.0.0.1:9464", Loopback;
 }
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
@@ -758,6 +760,7 @@ mod tests {
         assert_eq!(config.log_slow.0, crate::log::Settings::default().slow);
         assert_eq!(config.log_size.0, 50_000_000);
         assert!(config.log_file.is_none());
+        assert!(config.metrics.is_none());
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
     }
 
@@ -765,6 +768,7 @@ mod tests {
     fn a_variable_that_beats_a_line() {
         let whole = |text: &str, _: bool| Ok(text.replace("~", "/home"));
         for (key, line, env, is_said) in [
+            ("metrics", "127.0.0.1:9464", "[::1]:9464", true),
             ("url", "https://a.example/", "https://a.example", false),
             ("url", "https://a.example", "https://b.example", true),
             ("max_upload", "50MB", "50000000", false),
@@ -840,6 +844,7 @@ mod tests {
                 &["id.example.com", "http://id.example.com", "ftp://localhost"],
                 "write it like https://id.example.com",
             ),
+            ("metrics", &["9464", "127.0.0.1", "127.0.0.1:x", "::1"], "write it like 127.0.0.1:8484"),
             ("oidc_client_id", &["a\nb", "\u{1b}"], "write it on one line"),
             ("log", &["loud", "info,push=loud"], "\"loud\" is no level. Write error, warn, info or debug"),
             (
@@ -1032,8 +1037,7 @@ mod tests {
 
     #[test]
     fn did_you_mean() {
-        // With those that are still to come: they must not get in the way of each other.
-        let all: Vec<_> = ALL.iter().map(Setting::key).chain(["metrics".into()]).collect();
+        let all: Vec<_> = ALL.iter().map(Setting::key).collect();
         let of = |name| near(name, &all).or_else(|| akin(name, &all)).map_or("", String::as_str);
         for (typed, meant) in [
             ("adress", "addr"),
@@ -1057,11 +1061,13 @@ mod tests {
             assert_eq!(of(typed), meant, "{typed}");
         }
         let all = "There are addr, data, url, max_upload, oidc_issuer, oidc_client_id, oidc_client_secret_file, oidc_name, \
-                   log, log_format, log_file, log_size, log_slow";
+                   log, log_format, log_file, log_size, log_slow, metrics";
         assert_eq!(mistakes("port = 1", false), [format!(", line 1: \"port\" is no setting. {all}")]);
         assert_eq!(
             mistakes("port = 1", true),
-            [", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format, log_size, log_slow"]
+            [
+                ", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format, log_size, log_slow, metrics"
+            ]
         );
     }
 
@@ -1126,7 +1132,7 @@ mod tests {
         let may: Vec<_> = ALL.iter().filter(|one| one.project != No).map(|one| one.name).collect();
         assert_eq!(
             may,
-            ["addr", "max_upload", "log", "log_format", "log_size", "log_slow"],
+            ["addr", "max_upload", "log", "log_format", "log_size", "log_slow", "metrics"],
             "one more: does it let such a file reach out of this machine?"
         );
         assert!(parse(b"addr = \"[::1]:20417\"", true).is_ok());
@@ -1139,9 +1145,12 @@ mod tests {
             "localhost:80",
             "127.0.0.1:0",
         ] {
-            let why = ", line 1: addr: in a project the address must be on this machine and have a port, like \
-                       127.0.0.1:20417";
-            assert_eq!(mistakes(&format!("addr = \"{addr}\""), true), [why], "{addr}");
+            for key in ["addr", "metrics"] {
+                let why = format!(
+                    ", line 1: {key}: in a project the address must be on this machine and have a port, like 127.0.0.1:20417"
+                );
+                assert_eq!(mistakes(&format!("{key} = \"{addr}\""), true), [why], "{addr}");
+            }
         }
     }
 
@@ -1156,7 +1165,8 @@ mod tests {
             let project = match setting.project {
                 No => "",
                 Yes => " A project can have it.",
-                Loopback => " A project must have it, with an address of this machine.",
+                Loopback if setting.name == "addr" => " A project must have it, with an address of this machine.",
+                Loopback => " A project can have it, with an address of this machine.",
             };
             format!("# {}.{default}{project}\n#{} = {}\n", setting.help, setting.key(), quoted(setting.example))
         };

@@ -28,7 +28,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "r
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rpassword = "7.5.5"                    # asks for the token in `moot login`
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-rustix = { version = "1.1.7", features = ["fs", "process"] } # log files, free disk and the limit of open files (ADR 0009)
+rustix = { version = "1.1.7", features = ["fs", "param", "process"] } # log files, free disk, clock ticks and the limit of open files (ADR 0009)
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

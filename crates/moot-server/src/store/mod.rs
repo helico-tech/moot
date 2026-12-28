@@ -339,7 +339,7 @@ impl Store {
             let mut held = lock(&store.writer);
             turn.gets(held.by);
             let done = store.transaction(&mut held.conn, &mut turn, synchronous, f);
-            held.by = turn.ends();
+            held.by = turn.ends(log::Access::Write);
             done
         })
         .await
@@ -398,7 +398,7 @@ impl Store {
             turn.gets(held.by);
             turn.begins();
             let done = held.conn.transaction().map_err(Error::from).and_then(|tx| f(&tx));
-            held.by = turn.ends();
+            held.by = turn.ends(log::Access::Read);
             done
         })
         .await

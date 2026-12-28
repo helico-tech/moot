@@ -17,6 +17,7 @@ mod limits;
 pub mod log;
 mod mcp;
 mod mentions;
+pub mod metrics;
 mod ops;
 mod passkeys;
 pub mod provider;

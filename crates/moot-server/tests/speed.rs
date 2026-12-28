@@ -43,7 +43,7 @@ impl Server {
         for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("MOOT_")) {
             serve.env_remove(name);
         }
-        serve.args(["serve", "--addr", "127.0.0.1:0"]).args(args);
+        serve.args(["serve", "--addr", "127.0.0.1:0", "--metrics", "127.0.0.1:0"]).args(args);
         let mut child = serve.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -255,7 +255,8 @@ async fn the_budgets_hold() {
     let mut rows: Vec<(&str, f64, f64, &str)> = Vec::new();
 
     {
-        let demo = Server::start(&["--demo"]);
+        let home = tempfile::tempdir().unwrap();
+        let demo = Server::start(&["--demo", "--data", home.path().to_str().unwrap()]);
         let sign_in = json!({"handle": "mia"});
         let request = reqwest::Client::new().post(format!("{}/api/v1/auth.demo", demo.1)).json(&sign_in);
         let res = request.header("sec-fetch-site", "same-origin").send().await.unwrap();

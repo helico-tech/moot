@@ -549,6 +549,7 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
         let connection = http.serve_connection(TokioIo::new(io), service).with_upgrades();
         let server = server.clone();
         open.spawn(async move {
+            let _count = crate::metrics::connected();
             let mut connection = pin!(connection);
             // It fails when the client breaks off or takes too long, which nobody has to know.
             tokio::select! {

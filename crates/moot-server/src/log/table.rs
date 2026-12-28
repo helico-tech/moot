@@ -5,6 +5,23 @@ use std::net::IpAddr;
 
 use super::{Cause, Host, LOG, Level, Log, Own, Row, Who};
 
+// These count attempts, even if the level or an earlier event keeps the line out of the log.
+macro_rules! count {
+    (auth, signed_in, $event:ident) => {
+        crate::metrics::sign_in($event.with, "signed_in")
+    };
+    (auth, not_signed_in, $event:ident) => {
+        crate::metrics::sign_in($event.with, "not_signed_in")
+    };
+    (auth, provider_failed, $event:ident) => {
+        crate::metrics::sign_in("provider", "provider_failed")
+    };
+    (auth, bad_key, $event:ident) => {
+        crate::metrics::wrong_key($event.kind)
+    };
+    ($part:ident, $name:ident, $event:ident) => {};
+}
+
 macro_rules! events {
     ($($part:ident {$(
         #[doc = $says:literal]
@@ -43,6 +60,7 @@ macro_rules! events {
 
                         /// Writes it in the log of this program.
                         pub fn log(self) {
+                            count!($part, $name, self);
                             if let Some(log) = LOG.get() {
                                 self.to(log);
                             }

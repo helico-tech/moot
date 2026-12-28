@@ -509,6 +509,9 @@ fn a_full_queue() {
         lines.iter().filter(|line| line.contains(" server.lines_lost ")).filter_map(|line| after(line, "lines=")).sum();
     assert_eq!(count(" push.skipped ") as u64 + lost, more, "what did not fit is told");
     assert!(lost > 0);
+    assert_eq!(log.lost_total.load(Relaxed), lost);
+    assert_eq!(log.lines[Level::Debug as usize].load(Relaxed), more - lost);
+    assert_eq!(log.lines.iter().map(|n| n.load(Relaxed)).sum::<u64>(), lines.len() as u64);
 }
 
 /// With the hook and the ear of the real one.

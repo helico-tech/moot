@@ -44,6 +44,7 @@ What changed for people who use or host moot. Newest first.
 - **Search the log** with `moot logs 7k2m9xqd` or `moot logs --level warn --since 2h`, also in older files. `-f` follows it across a restart. [Where to look](docs/design/release.md#find-a-line-in-the-log) with each way to run moot.
 - **See whether a webhook works** in Settings → Webhooks or with `moot webhook list`. Each one shows when it last worked, what went wrong, how many deliveries wait and how many arrived in the last hour.
 - The log says when pushes, webhooks or the login provider fail and when they work again. It warns when the disk is nearly full and tells you if the last run ended unexpectedly.
+- **Prometheus can watch moot.** Set `metrics = "127.0.0.1:9464"` to serve `/metrics` on a separate port. It is off by default. [Four example alerts](docs/design/release.md#prometheus) cover downtime, health warnings, database waits and rejected keys.
 - `moot logs server.hour` shows the traffic and the slowest operation for each busy hour. Even a quiet server reports once a day.
 
 ## 0.7.0 (2026-12-28)

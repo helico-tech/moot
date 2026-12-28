@@ -37,7 +37,7 @@ hyper-util = { version = "0.1.22", features = ["service", "tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-rustix = { version = "1.1.7", features = ["fs", "process"] } # log files, free disk and the limit of open files (ADR 0009)
+rustix = { version = "1.1.7", features = ["fs", "param", "process"] } # log files, free disk, clock ticks and the limit of open files (ADR 0009)
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -1323,7 +1323,7 @@ tracing::subscriber::set_global_default(Libraries)   // once for a process, befo
 - `std::panic::set_hook` hears a panic on every thread, also one that tokio catches. `info.payload()` is a `&'static str` only when the text
   stands in the code as it is; one that was put together is a `String`.
 
-`rustix` 1.1.7, Apache-2.0 or MIT, features `fs` and `process`: ADR 0009 accepts it for opening logs (`OFlags::NOFOLLOW | OFlags::NONBLOCK` with `OpenOptionsExt::custom_flags`), the free disk (`statvfs`) and the limit of open files (`getrlimit`, `setrlimit`).
+`rustix` 1.1.7, Apache-2.0 or MIT, features `fs`, `param` and `process`: ADR 0009 accepts it for opening logs (`OFlags::NOFOLLOW | OFlags::NONBLOCK` with `OpenOptionsExt::custom_flags`), the free disk (`statvfs`), CPU time on Linux (`clock_ticks_per_second`) and the limit of open files (`getrlimit`, `setrlimit`).
 `statvfs` gives the blocks available to this user in `f_bavail`, in units of `f_frsize`. In `Rlimit`, `None` means unlimited. Raise only `current`, never `maximum`.
 
 What is generic over each query of the store is in the program some hundred times. `task_local!`'s `sync_scope` there, and a second branch without

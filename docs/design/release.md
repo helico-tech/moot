@@ -1209,6 +1209,47 @@ others can read.
 **The other way are variables:** `MOOT_URL` for `url`, `MOOT_MAX_UPLOAD` for `max_upload`. They stand in `~/.homebrew/services/moot.env`,
 in `/etc/moot.env`, or under `environment` in the compose file. A variable beats the file. Nobody who has them needs to move.
 
+### Prometheus
+
+By default moot opens no port for metrics. If Prometheus runs on the same machine, add `metrics = "127.0.0.1:9464"`
+to `config.toml` and [restart moot](#the-settings). Check `curl http://127.0.0.1:9464/metrics`.
+In a container use `metrics = "0.0.0.0:9464"` and let Prometheus reach `moot:9464` on the private network.
+**Do not publish this port to the world.** Anyone who can reach it can read it, without signing in.
+
+Add the job and the rule file to `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: moot
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["127.0.0.1:9464"]
+rule_files: ["moot.rules.yml"]
+```
+
+In `moot.rules.yml`, four alerts to start with:
+
+```yaml
+groups:
+  - name: moot
+    rules:
+      - alert: MootDown
+        expr: up{job="moot"} == 0
+        for: 2m
+      - alert: MootWrong
+        expr: moot_wrong{job="moot"} == 1
+        for: 10m
+      - alert: MootDatabaseWait
+        expr: histogram_quantile(0.95, rate(moot_db_wait_seconds_bucket{job="moot"}[5m])) > 0.25
+        for: 10m
+      - alert: MootManyWrongKeys
+        expr: sum by (instance) (increase(moot_wrong_keys_total{job="moot"}[10m])) >= 20
+```
+
+The first means Prometheus cannot reach moot. For the second, `what` says which problem has lasted ten minutes;
+`moot server check` says what to do. The third is a wait of over a quarter of a second for the database at the 95th
+percentile, for reads or writes. For the last, look for a program with an old key. [All the numbers](log.md#metrics).
+
 ### Backup
 
 `moot backup <folder>` runs beside the server, any time. It:

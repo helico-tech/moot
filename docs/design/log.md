@@ -146,7 +146,7 @@ When no answer came back there is no number, and the app does not make one up.
 
 ## 2. The settings
 
-Six rows of [the table of settings](settings.md#2-the-table). All but `metrics` are built. That comes with M5.3-07. Each is an option of `serve`, a variable and a line in `config.toml`, in that order.
+Six rows of [the table of settings](settings.md#2-the-table). Each is an option of `serve`, a variable and a line in `config.toml`, in that order.
 
 | Key | Values | Default |
 |---|---|---|
@@ -224,7 +224,7 @@ It is about a file on this machine, so it stays a command and no operation, as c
 ## 3. How the server is
 
 The log covers requests and background work, with one line for the whole server each active hour. moot already keeps what `server.list_problems` will show.
-The operations below, `server.state` and `/healthz/full` come with M5.3-06, except for who did what (M5.3-08). Metrics come with M5.3-07.
+The operations below, `server.state` and `/healthz/full` come with M5.3-06, except for who did what (M5.3-08).
 
 ### Five operations
 
@@ -335,7 +335,7 @@ The budgets are around 10 ms and the limit is 1 s, so a workspace where everythi
 
 ### Metrics
 
-Off. `metrics = "127.0.0.1:9464"` opens a second port with `/metrics` and nothing else, in the text form of Prometheus. Who can reach that port may read it: there is no name and no text in it. It is never on the port of the chat, so no proxy shows it to the world by mistake. A port that is taken ends the start, as with `--addr`.
+Off by default. `metrics = "127.0.0.1:9464"` opens a second port with `/metrics` and nothing else, in the text form of Prometheus. Who can reach that port may read it: there is no name and no text in it. It is never on the port of the chat, so no proxy shows it to the world by mistake. A port that is taken ends the start, as with `--addr`.
 The port has the guards of the first one: only GET, the same time for a slow head, 8 connections at most, so that it never eats the open files of the chat. On loopback it answers only when `Host` is an IP address or `localhost`: else any web page could read it with a name that points there.
 
 | Name | Kind | Labels |
@@ -356,7 +356,16 @@ The port has the guards of the first one: only GET, the same time for a slow hea
 | `moot_wrong_keys_total` | counter | `kind`: token, session, invite, sign_in_link, setup_link, webhook |
 | `moot_log_lines_total`, `moot_log_lost_total` | counter | `level`; none |
 
-About 900 series if every operation ever gave every code, so far fewer in a real moot. No label for a person, a channel or a workspace: that would say who talks how much. **So Prometheus cannot say which workspace is slow. `moot server check` can.** It has the same numbers, so a small team needs no Prometheus.
+`op` is an operation, a step or a route pattern, and `code` is the answer (`ok`, `broke_off` or an error code).
+Overwrites count as edits. Steps and routes count as `other`. The two histograms have steps at 5, 10, 25, 100, 250,
+1,000, 2,500 and 10,000 ms. `moot_connections` counts HTTP connections to the chat, not streams or scrapes.
+
+`moot_sign_in_total` counts the events `signed_in`, `not_signed_in` and `provider_failed` as separate results, even
+when the log leaves them out. `with` is `passkey`, `link`, `provider` or `demo`. A wrong link counts as a wrong key.
+`moot_log_lines_total` counts lines after grouping repeats; `moot_log_lost_total` counts those that did not fit in the queue.
+The counters start again at each start. [How to collect them, and four alerts](release.md#prometheus).
+
+About a thousand series if every operation ever gave every code, so far fewer in a real moot. No label for a person, a channel or a workspace: that would say who talks how much. **So Prometheus cannot say which workspace is slow. `moot server check` can.** It has the same numbers, so a small team needs no Prometheus.
 
 **Traces: none.** moot is one program. The three times in one line say what a trace would. The first thing to add, when somebody has moot behind a proxy that traces, is to take `traceparent` over into the line.
 
@@ -419,7 +428,7 @@ What stands there is what the proxy in front said. Release 8 says that it must o
 2. **No way around.** `clippy.toml` forbids `println!`, `eprintln!`, `dbg!`, the macros of `tracing`, `io::stderr`, `String::leak` and `Box::leak`. The few places that may have an `#[allow]` say why. `ci` has clippy with `-D warnings`.
 3. **What libraries say below `warn` is not in the program:** `release_max_level_warn` of `tracing`. `rmcp` writes whole messages at `trace`, `webauthn-rs` a credential at `debug`, and nothing of moot goes through `tracing`. It works in a release only, so CI runs the fourth lock on a release build too.
 4. **The test `nothing_private_is_logged`**, with the real program at `debug`, once in text and once in JSON. It goes over **all rows and steps of the table**, by itself: each text field gets a marker of its own, once in a good call and once in a broken one. Then uploads, downloads, a stream, webhooks both ways, a push, the login provider, MCP, a database that lost a column, one with a JSON that has an unknown word and one with a text where a number belongs, and an answer that breaks off.
-   Then it looks for each marker in stdout, stderr, the files, `server.state`, `server.list_problems`, `server.check`, the metrics and the actions: as it is, percent-encoded, escaped for JSON, and in base64. The home folder and the user name of the machine are markers too, and so is `SELECT`. It must find none, and must find one known line for each event it caused, so that a silent log does not pass. No line below `warn` names a person for something that they read. A new operation is in the test without anybody thinking of it. `just private` runs it on a release build. The state, the problems, the check, the metrics and the files come in with the stories that build them.
+   Then it looks for each marker in stdout, stderr, the files, `server.state`, `server.list_problems`, `server.check`, the metrics and the actions: as it is, percent-encoded, escaped for JSON, and in base64. The home folder and the user name of the machine are markers too, and so is `SELECT`. It must find none, and must find one known line for each event it caused, so that a silent log does not pass. No line below `warn` names a person for something that they read. A new operation is in the test without anybody thinking of it. `just private` runs it on a release build. The state, the problems and the check come with M5.3-06.
 
 Beside it `no_secret_is_written_down` in `crates/moot/tests/cli.rs` looks for the secrets that moot made.
 

@@ -81,6 +81,9 @@ one can copy: take the `#` away before a line and change it. Never by hand: `jus
 
 # From how long an answer takes the log says that it was slow: a time, or off. Without it 1s. A project can have it.
 #log_slow = "200ms"
+
+# Where Prometheus can read /metrics, on a separate port. Off unless set. A project can have it, with an address of this machine.
+#metrics = "127.0.0.1:9464"
 ```
 <!-- end -->
 
@@ -88,7 +91,7 @@ The login provider needs all four or none. With some of them moot stops and name
 
 `log`, `log_format`, `log_file`, `log_size` and `log_slow`: what each value does is in [log.md](log.md#2-the-settings). Without `log_file` the log goes to stderr, or to `.moot/moot.log` in a project. With `--demo` it goes only to stderr.
 
-`metrics` comes with M5.3-07. It is off by default. In a project it needs an address of this machine.
+`metrics` opens a separate port for [Prometheus](release.md#prometheus). It is off by default. In a project it needs an address of this machine.
 
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
 - `serve` has every option. `config`, `setup-link`, `sign-in-link`, and later `status` (M5.3-06) and `backup` (M6), have `--config` and `--data`; the two links also `--addr` and `--url`.

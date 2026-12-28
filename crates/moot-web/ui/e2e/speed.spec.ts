@@ -43,7 +43,8 @@ async function lookOut(page: Page, last = "") {
   return () => seen.evaluate(({ at }) => at);
 }
 
-test.use({ serve: { kind: "team" } });
+const team = { kind: "team", env: { MOOT_METRICS: "127.0.0.1:0" } } as const;
+test.use({ serve: team });
 
 test("the budgets hold", async ({ page, context, server, browser }) => {
   test.setTimeout(60_000);
@@ -54,7 +55,7 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   const starts: number[] = [];
   for (let i = 0; i < 5; i++) {
     const begin = performance.now();
-    const server = await Server.start({ kind: "team" });
+    const server = await Server.start(team);
     try {
       expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
       starts.push(performance.now() - begin);
