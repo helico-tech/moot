@@ -129,8 +129,20 @@ Check the settings before applying them:
 docker compose run --rm --no-deps moot config > /dev/null && docker compose up --detach --wait --force-recreate
 ```
 
-**Remote uploads (from 0.9.0).** For a new installation only, add `env_file: [uploads.env]` under the `moot` service,
-next to `environment`. Compose does not pass `.env` to the server automatically. Put one set of upload settings in `uploads.env`:
+**Storage choices (from 0.9.0).** SQLite and local uploads need no extra settings. For a new installation, add
+`env_file: [uploads.env]` under the `moot` service, next to `environment`. Compose does not pass `.env` to the server
+automatically. Keep `uploads.env` private, outside version control. Do not share the output of `docker compose config`:
+it can include secrets. These settings do not move existing data.
+
+**Postgres.** To keep records in an existing Postgres 17 server, give moot an empty UTF-8 database and a role that can
+create schemas in it. Put `MOOT_DATABASE=postgres` in `uploads.env`. Supply `MOOT_POSTGRES_URL` as a secret in that
+file or through your host's secret manager. The address must be reachable from the container and the certificate must
+match its host. For example, the address without a password looks like `postgresql://moot@db.example.com/moot`.
+Set `MOOT_POSTGRES_INIT=1` in the same file for the first start only. Remove it and run
+`docker compose up --detach --wait --force-recreate moot`. Keep the data volume if uploads are local. Run only one
+server per database. The link commands use the same database settings as `serve`.
+
+**Remote uploads.** With either database, put one set of upload settings in `uploads.env`:
 
 ```dotenv
 MOOT_UPLOADS=s3
@@ -142,7 +154,7 @@ MOOT_UPLOAD_PREFIX=team-chat
 For Azure, replace the first three lines with `MOOT_UPLOADS=azure`, `MOOT_AZURE_CONTAINER=uploads` and
 `AZURE_STORAGE_ACCOUNT_NAME=exampleteam`. Supply credentials separately as described in the upload settings. Set
 `MOOT_UPLOAD_INIT=1` only for the first start with a fresh, empty prefix. Remove it and recreate the container. Keep the
-SQLite volume: changing the upload store does not move the database or copy files.
+data volume if you use SQLite. See [storage settings](docs/design/settings.md) for credentials and first-start checks.
 
 **Upgrade.** Change `MOOT_VERSION` in `.env`, then run `docker compose pull` and `docker compose up --detach --wait`.
 To stop, run `docker compose down`. Start again with `docker compose up --detach --wait`. Keep the same project name:
