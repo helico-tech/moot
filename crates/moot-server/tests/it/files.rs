@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::http::Method;
 use moot_server::events::Times;
+use moot_server::uploads::Uploads;
 use reqwest::Response;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -159,6 +160,94 @@ async fn bytes_go_in_and_come_out() {
 
     let head = ben.raw(ben.request(Method::HEAD, url)).await;
     assert_eq!((head.status().as_u16(), header(&head, "content-length")), (200, "17"));
+}
+
+#[tokio::test]
+async fn private_attachment_on_disk() {
+    private_attachment(Uploads::default(), false).await;
+}
+
+#[tokio::test]
+async fn private_attachment_in_an_object_store() {
+    private_attachment(Uploads::in_memory(), true).await;
+}
+
+/// Use a new disposable prefix for each run. The server checks that it is empty and leaves its ownership marker there.
+#[tokio::test]
+#[ignore = "needs a private S3 bucket or Azure container with a fresh moot-test- prefix"]
+async fn private_attachment_on_a_remote_service() {
+    assert!(matches!(std::env::var("MOOT_UPLOADS").as_deref(), Ok("s3" | "azure")), "Set MOOT_UPLOADS to s3 or azure.");
+    assert!(std::env::var("MOOT_UPLOAD_INIT").as_deref() == Ok("1"), "Set MOOT_UPLOAD_INIT=1.");
+    assert!(
+        std::env::var("MOOT_UPLOAD_PREFIX").is_ok_and(|prefix| prefix.starts_with("moot-test-")),
+        "Set MOOT_UPLOAD_PREFIX to an empty, disposable prefix starting with moot-test-."
+    );
+    private_attachment(Uploads::from_env(&|name| std::env::var_os(name)).unwrap(), true).await;
+}
+
+/// Two file records may share the bytes, but never the right to read them.
+async fn private_attachment(uploads: Uploads, remote: bool) {
+    let s = TestServer::with(Options { uploads, ..Default::default() }).await;
+    let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+    let channel = s.private("plans", &[ada.id, ben.id]).await;
+    let first = ada.upload("plan.png", "image/png", PNG).await;
+    let url = format!("/test/files/{first}/plan.png");
+    assert_eq!(refused(get(&ben, &url, &[]).await).await, (404, GONE.into()));
+    ada.call("message.send", json!({"channel": channel, "file_ids": [first]})).await;
+    assert_eq!(ben.call("file.show", json!({"file_id": first})).await["url"], url);
+    assert_eq!(get(&s.nobody(), &url, &[]).await.status(), 401);
+    assert_eq!(refused(get(&cara, &url, &[]).await).await, (404, GONE.into()));
+    assert_eq!(cara.fails("file.download", json!({"file_id": first})).await.status, 404);
+
+    let res = get(&ben, &url, &[]).await;
+    assert_eq!(res.status(), 200);
+    let tag = header(&res, "etag").to_owned();
+    assert_eq!(tag, s.ask("SELECT json_quote(sha256) FROM files").await.to_string());
+    assert_eq!(res.bytes().await.unwrap(), PNG);
+    let cached = [("if-none-match", tag.as_str())];
+    assert_eq!(get(&ben, &url, &cached).await.status(), 304);
+    let range = [("range", "bytes=4-9"), ("if-range", tag.as_str())];
+    let part = get(&ben, &url, &range).await;
+    assert_eq!((part.status().as_u16(), header(&part, "content-range")), (206, "bytes 4-9/17"));
+    assert_eq!(header(&part, "etag"), tag);
+    assert_eq!(part.bytes().await.unwrap(), &PNG[4..10]);
+    let link = gives(&ben, first).await;
+    assert_eq!(get(&s.nobody(), &link, &range).await.bytes().await.unwrap(), &PNG[4..10]);
+
+    let keys = async |s: &TestServer| s.ask("SELECT json_group_array(object_key) FROM upload_objects").await;
+    let original = keys(&s).await;
+    assert_eq!(original.as_array().unwrap().len(), usize::from(remote));
+    let second = cara.upload("copy.png", "image/png", PNG).await;
+    let copy = format!("/test/files/{second}/copy.png");
+    assert_ne!(first, second);
+    assert_eq!(keys(&s).await, original);
+    assert_eq!(on_disk(&s).len(), usize::from(!remote));
+    for headers in [&range[..], &cached[..]] {
+        assert_eq!(refused(get(&cara, &url, headers).await).await, (404, GONE.into()));
+    }
+    assert_eq!(refused(get(&ben, &copy, &[]).await).await, (404, GONE.into()));
+
+    ada.call("file.delete", json!({"file_id": first})).await;
+    assert_eq!(refused(get(&ben, &url, &[]).await).await, (404, GONE.into()));
+    assert_eq!(refused(get(&s.nobody(), &link, &[]).await).await, (404, GONE.into()));
+    let s = s.restart().await;
+    assert_eq!(keys(&s).await, original);
+    let res = get(&cara, &copy, &[]).await;
+    assert_eq!(header(&res, "etag"), tag);
+    assert_eq!(res.bytes().await.unwrap(), PNG);
+    cara.call("file.delete", json!({"file_id": second})).await;
+    assert_eq!(refused(get(&cara, &copy, &[]).await).await, (404, GONE.into()));
+    assert_eq!((rows(&s).await, keys(&s).await, on_disk(&s)), (json!(0), json!([]), vec![]));
+
+    // A delayed delete of the old remote object must not reach this one (ADR 0012).
+    let again = ada.upload("plan.png", "image/png", PNG).await;
+    assert!(again > second);
+    if remote {
+        assert_ne!(keys(&s).await, original);
+    }
+    let res = get(&ada, &format!("/test/files/{again}/plan.png"), &[]).await;
+    assert_eq!(res.bytes().await.unwrap(), PNG);
+    ada.call("file.delete", json!({"file_id": again})).await;
 }
 
 /// Longer than what is in memory at once, on the way in and on the way out.
@@ -549,7 +638,12 @@ async fn one_of_two_deletes_their_file() {
 /// One takes the bytes away while another brings the same ones.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upload_never_loses_its_bytes_to_a_delete() {
-    let s = TestServer::start().await;
+    for uploads in [Uploads::default(), Uploads::in_memory()] {
+        upload_while_deleting(TestServer::with(Options { uploads, ..Default::default() }).await).await;
+    }
+}
+
+async fn upload_while_deleting(s: TestServer) {
     let (ada, ben) = (s.member("ada").await.keeping(), s.member("ben").await.keeping());
     for _ in 0..30 {
         let id = ada.upload("hi.txt", "text/plain", b"hi").await;
@@ -739,6 +833,63 @@ async fn a_file_whose_bytes_are_lost_is_gone() {
     // The same bytes again bring it back.
     ada.upload("hi.txt", "text/plain", b"hi").await;
     assert_eq!(get(&ada, &format!("/test/files/{id}/x"), &[]).await.status(), 200);
+}
+
+#[tokio::test]
+async fn the_same_upload_repairs_missing_remote_bytes_for_every_reference() {
+    let s = TestServer::with(Options { uploads: Uploads::in_memory(), ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    let first = ada.upload("hi.txt", "text/plain", b"hi").await;
+    let url = format!("/test/files/{first}/hi.txt");
+    // Point at a valid object name absent from this store, as after an external deletion.
+    s.app
+        .store
+        .write(|tx, _| {
+            tx.execute("UPDATE upload_objects SET object_key = ?1", ["a".repeat(64)])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(refused(get(&ada, &url, &[]).await).await, (404, GONE.into()));
+    let (a, b) = tokio::join!(ada.upload("a", "text/plain", b"hi"), ada.upload("b", "text/plain", b"hi"));
+    for id in [first, a, b] {
+        assert_eq!(get(&ada, &format!("/test/files/{id}/x"), &[]).await.bytes().await.unwrap(), "hi");
+    }
+    assert_eq!(s.ask("SELECT json(count(*)) FROM upload_objects").await, 1);
+}
+
+#[tokio::test]
+async fn losing_the_server_binding_does_not_make_remote_workspaces_local() {
+    for deleted in [false, true] {
+        lost_binding(deleted).await;
+    }
+}
+
+async fn lost_binding(deleted: bool) {
+    let s = TestServer::with(Options { uploads: Uploads::in_memory(), ..Default::default() }).await;
+    s.member("ada").await.upload("hi.txt", "text/plain", b"hi").await;
+    if deleted {
+        s.server
+            .accounts
+            .write(|tx, _| {
+                tx.execute("UPDATE workspaces SET deleted_at = 1", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    s.server
+        .accounts
+        .write(|tx, _| {
+            tx.execute("DELETE FROM upload_binding", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let dir = s.stop().await;
+    let result = moot_server::Server::open(dir.path(), Default::default()).await;
+    let Err(error) = result else { panic!("a remote workspace opened with local uploads") };
+    assert!(error.to_string().contains("different upload store"), "{error}");
 }
 
 #[tokio::test]

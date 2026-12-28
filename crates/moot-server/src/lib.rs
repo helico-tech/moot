@@ -31,6 +31,7 @@ pub mod store;
 mod text;
 pub mod time;
 mod turns;
+pub mod uploads;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Deref;
@@ -232,6 +233,7 @@ pub struct Server {
     nowhere: Arc<App>,
     /// `<data>/workspaces`. `None`: everything is in memory.
     folder: Option<PathBuf>,
+    remote: Option<uploads::Remote>,
 }
 
 impl Deref for Server {
@@ -255,7 +257,14 @@ impl Server {
             closed: watch::Sender::new(false),
             shared: shared.clone(),
         };
-        Self { shared, workspaces: Default::default(), closing: Default::default(), nowhere: Arc::new(nowhere), folder }
+        Self {
+            shared,
+            workspaces: Default::default(),
+            closing: Default::default(),
+            nowhere: Arc::new(nowhere),
+            folder,
+            remote: None,
+        }
     }
 
     /// A server that is gone when it stops, for the made-up team. Nothing else makes one of those.
@@ -313,13 +322,14 @@ impl Server {
 
     fn app(&self, id: i64, address: &str, store: Arc<Store>) -> App {
         let folder = self.folder.as_ref().map(|all| all.join(id.to_string()).join("files"));
+        let files = Files::new(id, folder).with_remote(self.remote.clone(), &store);
         App {
             id,
             address: address.into(),
             store,
             streams: Default::default(),
             timings: Default::default(),
-            files: Arc::new(Files::new(id, folder)),
+            files: Arc::new(files),
             look_ups: Default::default(),
             closed: watch::Sender::new(false),
             shared: self.shared.clone(),

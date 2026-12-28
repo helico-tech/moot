@@ -21,6 +21,7 @@ http.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 openidconnect.workspace = true
+object_store.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
 rusqlite.workspace = true

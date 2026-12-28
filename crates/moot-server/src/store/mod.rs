@@ -16,6 +16,7 @@ pub(crate) mod probe;
 mod push;
 mod reactions;
 mod tokens;
+pub(crate) mod uploads;
 mod webhooks;
 mod workspaces;
 
@@ -117,6 +118,7 @@ impl Kind {
                 include_str!("../../migrations/server/0002_tokens.sql"),
                 include_str!("../../migrations/server/0003_deleted.sql"),
                 include_str!("../../migrations/server/0004_actions.sql"),
+                include_str!("../../migrations/server/0005_uploads.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -130,6 +132,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0009_token_ids.sql"),
                 include_str!("../../migrations/workspace/0010_webhook_delivery.sql"),
                 include_str!("../../migrations/workspace/0011_actions.sql"),
+                include_str!("../../migrations/workspace/0012_uploads.sql"),
             ],
         }
     }
