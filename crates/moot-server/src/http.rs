@@ -101,24 +101,27 @@ pub fn first_part(path: &str) -> &str {
 /// `POST /api/v1/<noun>.<verb>`: the operations of the server.
 async fn of_the_server(
     State(server): State<Server>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    peer: ConnectInfo<SocketAddr>,
     id: Id,
     uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Fail> {
+    let body = all_of(&server, body).await;
     operation(Place::Server(server), peer, id, uri, headers, body).await
 }
 
 /// `POST /<workspace>/api/v1/<noun>.<verb>`: those of a workspace.
 async fn of_a_workspace(
-    At(app): At,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    State(server): State<Server>,
+    peer: ConnectInfo<SocketAddr>,
     id: Id,
     uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Fail> {
+    let body = all_of(&server, body).await;
+    let app = server.at(first_part(uri.path()));
     operation(Place::Workspace(app), peer, id, uri, headers, body).await
 }
 
@@ -127,15 +130,13 @@ pub type Id = Result<Path<HashMap<String, String>>, PathRejection>;
 
 async fn operation(
     place: Place,
-    peer: SocketAddr,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     id: Id,
     uri: Uri,
     headers: HeaderMap,
-    body: Body,
+    body: Result<Vec<u8>, ApiError>,
 ) -> Result<Response, Fail> {
     let (shared, app) = place.parts();
-    // Before any refusal: a client that is still sending when the connection closes does not see the answer.
-    let body = timeout(shared.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
     let id = id.ok().and_then(|Path(mut path)| path.remove("op")).unwrap_or_default();
     let row = ops::find(&id).ok_or_else(|| no_such(&id))?;
     let cx = Cx {
@@ -205,13 +206,15 @@ fn redirect(cx: Cx, to: &str) -> Response {
 
 /// `POST /<workspace>/hooks/{token}`: an incoming webhook. Whoever has the token may post.
 async fn hook(
-    At(app): At,
+    State(server): State<Server>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     id: Id,
+    uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Fail> {
-    let body = timeout(app.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
+    let body = all_of(&server, body).await;
+    let app = server.at(first_part(uri.path()));
     let Ok(Path(path)) = id else { return Err(nothing().await) };
     let token = path.get("token").map(String::as_str).unwrap_or_default();
     hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip())).await?;
@@ -232,6 +235,12 @@ pub async fn frame(body: &mut Body) -> Result<Option<Bytes>, ApiError> {
         }
     }
     Ok(None)
+}
+
+/// All of a body of JSON. It is read before any refusal: a client that is still sending when the connection closes does not see the
+/// answer. And before the workspace is looked up: one can be deleted meanwhile, and nobody holds it open with half a request.
+pub async fn all_of(server: &Server, body: Body) -> Result<Vec<u8>, ApiError> {
+    timeout(server.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()))
 }
 
 async fn read(mut body: Body) -> Result<Vec<u8>, ApiError> {

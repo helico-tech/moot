@@ -1018,6 +1018,7 @@ looked up in the wrong place finds something.
 | an owner of A who is no server admin deletes A | 403; it is there |
 | joining, or making an account with an invite, while the workspace is deleted before it is their turn | 404; nobody is in it after it was restored, and there is no account |
 | an upload under way while it is deleted and restored | 404, and nothing is kept |
+| half a request with JSON, to an operation, a webhook and `/mcp`, also from nobody, while it is deleted and restored | restoring does not wait for it. When the rest comes in between, it does nothing |
 | the same address made again after a deleted one is gone: tokens, invites, webhooks and addresses of files of the old one | nothing of it works, as if it never was |
 | a data folder of 25 days ago put back, with a workspace in it that was deleted then; a clock that jumps a month | it is there for 24 more hours, and can be restored |
 | `workspace.delete` and `workspace.create` in a loop, with one account and several tokens | the 11th in a row is `rate_limited` |

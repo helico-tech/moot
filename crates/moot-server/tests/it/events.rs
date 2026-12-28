@@ -861,6 +861,12 @@ async fn closes_with_4401_when_the_workspace_is_deleted() {
     let mut elsewhere = s.owner().events().await;
     // One that has just gone: nobody hears that they left.
     drop(ada.events().await);
+    // A download that has begun, and that nobody reads any further yet.
+    let size = 20_000_000;
+    let film = ada.upload("film.mp4", "video/mp4", &vec![b'a'; size]).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [film]})).await;
+    let mut film = ada.raw(ada.request(Method::GET, &format!("/dock/files/{film}/film.mp4"))).await;
+    let mut got = film.chunk().await.unwrap().unwrap().len();
     drop(dock);
     let start = Instant::now();
     s.owner().call("workspace.delete", json!({"address": "dock"})).await;
@@ -869,6 +875,10 @@ async fn closes_with_4401_when_the_workspace_is_deleted() {
     }
     s.owner().call("workspace.restore", json!({"address": "dock"})).await;
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    while let Some(piece) = film.chunk().await.unwrap() {
+        got += piece.len();
+    }
+    assert_eq!(got, size, "a download goes on to its end");
     ada.events().await;
     tell(&s, "still here").await;
     elsewhere.next("workspace.updated").await;

@@ -346,7 +346,10 @@ mod delete {
         let agent = olga.with_server_token(May::Manage).await;
         let input = json!({"address": "/dock"});
         let asked = agent.needs_a_yes("workspace.delete", input.clone()).await;
-        assert_eq!(asked["about"]["lines"], json!(["/dock, “dock”, 1 person"]));
+        assert_eq!(
+            asked["about"]["lines"],
+            json!(["/dock, “dock”, 1 person", "For 14 days a server admin can restore it."])
+        );
         assert_eq!(asked["about"]["input"]["address"], "dock");
         let pressed = yes(&olga, &key, &asked).await;
         // Somebody joins while they look at it: it is still the same one.

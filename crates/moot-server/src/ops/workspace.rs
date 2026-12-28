@@ -151,6 +151,8 @@ pub mod asks {
     use super::*;
     use crate::ops::question::{Asked, thousands};
 
+    const BACK: &str = "For 14 days a server admin can restore it.";
+
     pub async fn delete(server: &Server, cx: &Cx, input: DeleteWorkspace) -> Result<Asked, ApiError> {
         let (me, now, soonest) = (cx.account()?.clone(), server.clock.now(), server.soonest());
         let asked = server.accounts.read(move |tx| {
@@ -166,7 +168,8 @@ pub mod asks {
             };
             let what = format!("/{}, {}", one.address, text::quoted(&one.name));
             // Another one can have the address by then. Somebody more in it changes nothing.
-            Ok(Asked::new(input, Some(vec![format!("{what}, {people}")]))?.fixed(vec![what, one.id.to_string()]))
+            Ok(Asked::new(input, Some(vec![format!("{what}, {people}"), BACK.into()]))?
+                .fixed(vec![what, one.id.to_string()]))
         });
         Ok(asked.await?)
     }

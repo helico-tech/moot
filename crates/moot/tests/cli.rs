@@ -1451,7 +1451,7 @@ async fn deletes_a_workspace() {
     let asks = || {
         let (code, stdout, stderr) = run(home, &args);
         assert_eq!((code, stdout.as_str()), (Some(7), ""), "{stderr}");
-        let about = "Delete a workspace, with everything in it?\n/harbour-bikes, “Harbour Bikes”, 1 person\n";
+        let about = "Delete a workspace, with everything in it?\n/harbour-bikes, “Harbour Bikes”, 1 person\nFor 14 days a server admin can restore it.\n";
         assert!(stderr.starts_with(about), "{stderr}");
         let behind = |text: &str| stderr.lines().find_map(|line| line.split_once(text)).unwrap().1.trim().to_string();
         (behind("/account/allow#"), behind("--question "))

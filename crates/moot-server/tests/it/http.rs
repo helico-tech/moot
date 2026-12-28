@@ -250,12 +250,14 @@ async fn an_unfinished_request_is_given_up() {
     let times = Times { head: part, body: part, ..Default::default() };
     let s = TestServer::with(Options { times, ..Default::default() }).await;
     let post = "POST /api/v1/server.info HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\n";
+    let mcp = "POST /test/mcp HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\naccept: application/json, text/event-stream\r\n";
     for (sent, answer) in [
         ("", ""),
         (post, ""),
         // This one has been answered, and nothing comes after it.
         (&format!("{post}content-length: 2\r\n\r\n{{}}"), "HTTP/1.1 200 OK"),
         (&format!("{post}content-length: 9\r\n\r\n{{}}"), "HTTP/1.1 400 Bad Request"),
+        (&format!("{mcp}content-length: 9\r\n\r\n{{}}"), "HTTP/1.1 400 Bad Request"),
         (&format!("{post}transfer-encoding: chunked\r\n\r\n2\r\n{{}}\r\n"), "HTTP/1.1 400 Bad Request"),
     ] {
         let mut tcp = TcpStream::connect(s.addr).await.unwrap();

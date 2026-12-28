@@ -19,6 +19,7 @@ import { OF_SERVER } from "@/features/settings/pages";
 import { openedFrom } from "@/lib/focus";
 import { date } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
+import { cn } from "@/lib/utils";
 
 type One = Schema<"ServerWorkspace">;
 const LIST = ["workspace.list"] as const;
@@ -69,21 +70,22 @@ export default function Workspaces() {
         <Button variant="primary" icon="plus" loading={waits} onClick={newWorkspace}>New workspace</Button>
         {data ? (
           <>
-            {open.length > 0 && (
+            {open.length > 0 && <>
               <ul aria-label="Workspaces" className="-mx-2 mt-4">
                 {open.map((one) => (
                   <ListRow
                     key={one.id}
                     title={one.name}
                     text={`/${one.address} · ${size(one)}`}
-                    {...(phone && isMine(one.id) && { href: `/${one.address}` })}
+                    {...(phone && isMine(one.id) && { href: `/${one.address}`, onward: true })}
                     actions={<>{!phone && isMine(one.id) && <Button size="sm" aria-label={`Open ${one.name}`} onClick={() => location.assign(`/${one.address}`)}>Open</Button>}{more(one)}</>}
                   />
                 ))}
               </ul>
-            )}
+              <p className="mt-4 text-sm text-pretty text-muted-foreground">You see the workspaces, not what is in them. To get in, ask somebody there for an invite.</p>
+            </>}
             {deleted.length > 0 && (
-              <section className="mt-8 border-t pt-6">
+              <section className={cn("mt-8", open.length > 0 && "border-t pt-6")}>
                 <h2 className="mb-2 text-sm font-semibold">Deleted</h2>
                 <ul aria-label="Deleted" className="-mx-2">
                   {deleted.map((one) => (
@@ -98,7 +100,6 @@ export default function Workspaces() {
                 </ul>
               </section>
             )}
-            <p className="mt-4 text-sm text-pretty text-muted-foreground">You see the workspaces, not what is in them. To get in, ask somebody there for an invite.</p>
           </>
         ) : error ? (
           <EmptyState

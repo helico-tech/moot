@@ -4,6 +4,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
+use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::WWW_AUTHENTICATE;
 use axum::middleware::Next;
@@ -21,7 +22,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
 use crate::auth::{self, Asks, Browser};
-use crate::http::{Fail, MAX_BODY, first_part};
+use crate::http::{Fail, MAX_BODY, all_of, first_part};
 use crate::ops::file::PICTURES;
 use crate::ops::{self, Cx, Place};
 use crate::{App, Server, VERSION};
@@ -94,12 +95,14 @@ struct Call {
 pub async fn admit(
     State((server, scope)): State<(Server, Scope)>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    mut req: Request,
+    req: Request,
     next: Next,
 ) -> Result<Response, Fail> {
     if auth::from_another_site(req.headers()) {
         return Err(auth::another_site().into());
     }
+    let (head, body) = req.into_parts();
+    let mut req = Request::from_parts(head, Body::from(all_of(&server, body).await?));
     let app = (scope == Scope::Workspace).then(|| server.at(first_part(req.uri().path())));
     let asks = auth::by_token(&server, app.as_ref(), req.headers()).await?;
     let address = auth::address(&server, req.headers(), peer.ip());

@@ -423,7 +423,7 @@ this." The app shows the passkey and calls again.
 | `webhook.create` | “Deploys”, into #deploys (outgoing: “Deploys”, to status.example.com. It gets what is written in public channels.) |
 | `account.sign_in_link` | @tom. Whoever opens the link is @tom. |
 | `account.set_admin` | @tom, “Tom Becker”: a server admin from now on (or: no server admin any more) |
-| `workspace.delete` | /canal-rowing, “Canal Rowing Club”, 12 people (one: 1 person) |
+| `workspace.delete` | /canal-rowing, “Canal Rowing Club”, 12 people (one: 1 person) · For 14 days a server admin can restore it. |
 | `auth.revoke_session` | Safari on iPhone, last used 3 days ago (the one that asks: · This is the one that you are using.) |
 | `passkey.delete` | “Safari on iPhone”. It signs you out everywhere but here, and your access tokens of the server end. |
 | `provider.disconnect` | Harbour ID. It signs you out everywhere but here, and your access tokens of the server end. |
@@ -1280,6 +1280,8 @@ webhooks are removed.
   restores it." When that is within a day: "It goes in 24 hours, …".
 - **Whoever needs the disk today** removes `workspaces/<id>/` by hand after deleting. That is no error, at the start or later. The row goes
   when its time is over.
+- **Half a request holds nothing open.** What is sent as JSON, to an operation, a webhook or `/mcp`, is for the workspace that is at the address when
+  all of it has come in.
 - **Whoever waited while it was deleted looks again.** What writes a handle or a membership waits for its turn, and an upload for its last
   byte. After that, and before they write a row, they look whether the workspace is still open. Else it is `not_found`, "There is no workspace here, or you are
   not in it." For `invite.finish` that is before the account is made.

@@ -38,8 +38,9 @@ type Props = {
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
 export function ListRow({ title, whole = false, start, tags, text, wrong, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
+  const grows = wrong !== undefined || whole;
   const body = {
-    className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2"),
+    className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2", grows && "py-2"),
     children: (
       <>
         {start}
@@ -60,12 +61,13 @@ export function ListRow({ title, whole = false, start, tags, text, wrong, action
   return (
     // The hairline is as wide as what is in the row, and the hover is wider. It lies over the row: a phone's are 44 px high with it.
     // With buttons a phone's row is higher: they are 44 px high themselves.
-    <li className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", wrong !== undefined || whole ? "min-h-14 py-2" : text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", className)}>
+    <li className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", !grows && (text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11"), className)}>
       <div
         data-slot="list-row"
         // The row wears the ring of the part that is pressed.
         className={cn(
           "flex h-full items-center gap-3 rounded-md text-sm transition-colors has-[>[data-press]:active]:bg-pressed has-[>[data-press]:focus-visible]:focus-ring has-[>[data-press]:focus-visible]:outline-offset-0",
+          grows && "min-h-14",
           (to !== undefined || href !== undefined || onClick || actions) && "hover:bg-accent", // else there is nothing to press
         )}
       >

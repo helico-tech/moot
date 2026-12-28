@@ -8,6 +8,7 @@ use rmcp::model::CallToolRequestParams;
 use rmcp::service::RunningService;
 use serde_json::{Value, json};
 
+use crate::hooks;
 use crate::mcp;
 use crate::samples::sample;
 use crate::server::{ApiError, Client, Events, TestServer, nothing, sure};
@@ -938,6 +939,65 @@ async fn the_files_are_closed_to_who_has_gone() {
         assert_eq!(ask(Method::POST, "/test/api/v1/files?name=a.zip", zip).await, none);
     }
     assert_eq!(rows().await, before);
+}
+
+/// The routes outside the table say nothing of a deleted workspace either: word for word what an address answers that nobody has.
+#[tokio::test]
+async fn the_routes_of_a_deleted_workspace_are_gone() {
+    let s = TestServer::start().await;
+    let old = s.workspace("deleted").await;
+    let ada = old.member("ada").await;
+    let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.7").await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [file]})).await;
+    let link = ada.call("file.download", json!({"file_id": file})).await["download_url"].take();
+    let with_key = link.as_str().unwrap().split_once("/deleted").unwrap().1.to_string();
+    let hook = hooks::incoming(&old.owner(), json!("general")).await.0.replacen("/deleted", "", 1);
+    let callers = [
+        ("a session", ada.clone()),
+        ("a token", ada.with_token().await),
+        ("a bot", old.bot("scout").await),
+        ("nobody", s.nobody()),
+    ];
+    drop(old);
+    let tool =
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "message_list", "arguments": {}}});
+    let routes = [
+        (Method::GET, format!("/files/{file}/merger.pdf"), String::new()),
+        (Method::GET, with_key, String::new()),
+        (Method::POST, "/api/v1/files?name=a.txt".into(), "hi".into()),
+        (Method::POST, hook, r#"{"text": "built"}"#.into()),
+        (Method::POST, "/mcp".into(), tool.to_string()),
+        (Method::GET, "/api/v1/events".into(), String::new()),
+    ];
+    let ask = async |caller: &Client, address: &str, (method, path, body): &(Method, String, String)| {
+        let request = caller.request(method.clone(), &format!("/{address}{path}"));
+        let request = request.header("accept", "application/json, text/event-stream");
+        let res = caller.raw(request.header("content-type", "application/json").body(body.clone())).await;
+        let mut headers = res.headers().clone();
+        headers.remove("date");
+        // The way in has the address that was asked, and that is all that differs.
+        (res.status().as_u16(), headers, res.text().await.unwrap().replace(&format!("/{address}/"), "/…/"))
+    };
+    // They are there, for one of them at least.
+    for route in &routes[..5] {
+        assert_eq!(ask(&callers[1].1, "deleted", route).await.0, 200, "{}", route.1);
+    }
+    s.owner().call("workspace.delete", json!({"address": "deleted"})).await;
+    for (name, caller) in &callers {
+        for route in &routes {
+            let (mut got, mut none) = (ask(caller, "deleted", route).await, ask(caller, "nowhere", route).await);
+            // It is as long as the address.
+            let lengths = [&mut got, &mut none].map(|answer| answer.1.remove("content-length"));
+            assert_eq!(lengths.iter().filter(|length| length.is_some()).count(), 2, "{}", route.1);
+            assert_eq!(got, none, "{} as {name}", route.1);
+            assert!(got.0 >= 400 || got.2.contains("\"isError\":true"), "{} as {name}: {got:?}", route.1);
+        }
+        let streams = [
+            caller.at("deleted").events_since(0).await.closed().await,
+            caller.at("nowhere").events_since(0).await.closed().await,
+        ];
+        assert_eq!(streams[0], streams[1], "the stream as {name}");
+    }
 }
 
 /// A file goes up beside the table, and that is writing all the same. A stream and a download are reading.

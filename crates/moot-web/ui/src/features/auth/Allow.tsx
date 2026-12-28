@@ -123,7 +123,7 @@ function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
       <div className="flex flex-col gap-4 text-sm">
         {changed && !goes && <div key={changed.times} ref={notice}><FormNotice kind="error">{changed.text}</FormNotice></div>}
         {(workspace_name || lines.length > 0) && (
-          <div className="flex flex-col gap-1 rounded-lg border bg-card px-4 py-3 wrap-anywhere">
+          <div className="flex flex-col gap-1 rounded-lg border bg-card px-4 py-3 text-pretty wrap-anywhere">
             {workspace_name && <p className="text-muted-foreground">In {workspace_name}</p>}
             {lines.map((line, at) => <p key={at}>{line}</p>)}
           </div>

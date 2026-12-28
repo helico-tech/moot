@@ -750,7 +750,7 @@ page or closes the tab, the browser asks in its own words.
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it. ⋯ on every row: Delete, which asks. Below them, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and has a chevron before ⋯. ⋯ on every row: Delete, which asks. Below them: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." Then, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 #### Access tokens of the server, `/account/tokens`
@@ -775,7 +775,7 @@ minutes ago, as everywhere.
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
 | Somebody else has signed in to this browser, in another tab | the page loads again, and is theirs. A tab that slept through it does the same before it connects |
 | Any call answers "not signed in", or the stream closes with `signed out` | the app tries once more after 0.2 s, because a passkey that was used in another tab has just changed the cookie. The same again: `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
-| The workspace is not there for you: a wrong address, or you were taken out of it | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`. While you are in it and it happens: the same page, at once |
+| The workspace is not there for you: a wrong address, you were taken out of it, or it was deleted | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`: when one of yours was deleted it shows the list. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
 | The address of a file, opened as a page | signed out: `/login`, and after it the file. Gone, or in a conversation that you are not in: the not-found page with "That file is gone". Never JSON |
@@ -787,12 +787,12 @@ minutes ago, as everywhere.
 A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a
 pill as in the switcher, and a chevron. A press opens it. One that was deleted stays in the list until it is gone or back: `--text-dim`, with who
 did it and until when it can come back, and it opens nothing. Where to go is decided once, when the page opens: later answers only
-change what the list says. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
+change what the list says. Below them "New workspace" and "Server settings" for a server admin, and "Signed in as Mia Larsen. Sign out".
 
 It shows only when there is something to choose: more than one, and none that this browser had before. So one sees it right after
 signing in. A deleted one is nothing to choose, and nobody is sent there. But when it is the one that this browser had last, the list shows
-too: whoever comes from "There's no workspace here for you" reads there what happened. **In no workspace,** or in deleted ones only, which then stand in it: "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
-a workspace, or ask somebody for an invite." and "New workspace".
+too. And whoever comes from "There's no workspace here for you" reads there what happened, whichever of theirs was deleted. **In no workspace,** or in deleted ones only, which then stand in it: "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
+a workspace, or ask somebody for an invite.", "New workspace", and "Server settings", where a deleted one can be restored.
 
 ### 5.16 Allow, `/account/allow`
 
@@ -997,7 +997,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Your workspaces | Your workspaces · Signed in as {Mia Larsen}. · Sign out |
 | In no workspace | You’re in no workspace · Ask somebody for an invite. (a server admin: Make a workspace, or ask somebody for an invite.) |
 | A deleted workspace, in your list | {Canal Rowing Club} was deleted by @{mia}. A server admin can restore it until {10 January}. |
-| Workspace not found | There’s no workspace here for you · The address may be wrong, or you were taken out of it. · Go to your workspaces |
+| Workspace not found | There’s no workspace here for you · The address may be wrong, you were taken out of it, or it was deleted. · Go to your workspaces |
 | Something new elsewhere, for screen readers | {Harbour Bikes}, something new in another workspace |
 | New workspace | New workspace · Name · Address · You’ll be its owner. Invite people from there. The address can’t be changed later. |
 | Delete a workspace | Delete {Canal Rowing Club}? · Its {12} people can’t open it any more, and they see that you deleted it. For 14 days a server admin can restore it. After that its messages and files are gone for good. (one: Its 1 person can’t open it any more, and sees that you deleted it. Only you in it, or nobody: Nobody can open it any more.) · Delete |

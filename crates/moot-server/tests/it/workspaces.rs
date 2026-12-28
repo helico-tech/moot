@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::http::Method;
 use moot_api::{Role, Time, UserRef};
@@ -927,6 +927,72 @@ mod deleted {
         let left: Vec<_> =
             files(&s.dir().join("workspaces/2/files")).into_iter().filter(|(_, is)| !is.is_empty()).collect();
         assert_eq!(left.len(), 1, "{left:?}");
+    }
+
+    /// Half of a request with JSON, from whoever has these headers: the rest is what it still needs.
+    async fn half(s: &TestServer, path: &str, client: Option<&Client>, body: &Value) -> (TcpStream, String) {
+        let mut body = body.to_string();
+        let rest = body.split_off(5);
+        let who = client.map(|client| format!("authorization: {}\r\n", client.header("authorization")));
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nhost: {}\r\n{}content-type: application/json\r\n\
+             accept: application/json, text/event-stream\r\ncontent-length: {}\r\n\r\n{body}",
+            s.addr,
+            who.unwrap_or_default(),
+            body.len() + rest.len(),
+        );
+        let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+        tcp.write_all(head.as_bytes()).await.unwrap();
+        (tcp, rest)
+    }
+
+    async fn answer(tcp: &mut TcpStream) -> String {
+        let mut got = vec![0; 4096];
+        let count = timeout(Duration::from_secs(2), tcp.read(&mut got)).await.expect("no answer").unwrap();
+        String::from_utf8_lossy(&got[..count]).into_owned()
+    }
+
+    /// Half of a request holds nothing open, whoever sends it: not even somebody without an account keeps it from coming back. And what
+    /// was only half there when it closed does nothing in it.
+    #[tokio::test]
+    async fn half_a_request() {
+        let s = TestServer::start().await;
+        let dock_ = s.workspace("dock").await;
+        let ada = dock_.member("ada").await.with_token().await;
+        let (hook, _) = hooks::incoming(&dock_.owner(), json!("general")).await;
+        drop(dock_);
+        let said = json!({"channel": "general", "text": "Too late"});
+        let tool = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "message_send", "arguments": said}});
+        let send = ada.path("message.send");
+        let requests = [
+            ("/dock/mcp", None, &tool),
+            ("/dock/mcp", Some(&ada), &tool),
+            (send.as_str(), Some(&ada), &said),
+            (hook.as_str(), None, &json!({"text": "Too late"})),
+        ];
+        let mut open = Vec::new();
+        for (path, client, body) in requests {
+            open.push(half(&s, path, client, body).await); // these never end
+        }
+        let mut late = Vec::new();
+        for (path, client, body) in requests {
+            late.push((path, half(&s, path, client, body).await));
+        }
+        sleep(Duration::from_millis(200)).await;
+        let olga = s.owner();
+        olga.call("workspace.delete", dock()).await;
+        for (path, (tcp, rest)) in &mut late {
+            tcp.write_all(rest.as_bytes()).await.unwrap();
+            let got = answer(tcp).await;
+            // Who has no token gets into the MCP of any address, and there the tool says it.
+            let refused = ["HTTP/1.1 401 ", "HTTP/1.1 404 "].iter().any(|status| got.starts_with(status));
+            assert!(refused || got.contains("\"isError\":true"), "{path}: {got}");
+        }
+        let start = Instant::now();
+        olga.call("workspace.restore", dock()).await;
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        let messages = ada.call("message.list", json!({"channel": "general"})).await;
+        assert_eq!(messages["items"], json!([]));
     }
 
     /// Somebody who does not let go: it says so, and stays deleted. The clean-up leaves it alone too.

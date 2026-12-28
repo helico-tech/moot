@@ -145,8 +145,16 @@ test("E7-19 a workspace is deleted, and comes back", async ({ server, browser })
   const list = his.getByRole("list", { name: "Your workspaces" });
   await expect(list).toContainText(/Other was deleted by @mia\. A server admin can restore it until \d/);
   await expect(list.getByRole("link")).toHaveCount(1); // only the one that is open
+  // The same for whoever had another one open last, and follows an old link. `/` by itself leads on.
+  await list.getByRole("link").click();
+  await expect(his).toHaveURL(/\/test\/c\//);
   await his.goto(`${server.url}/other/c/general`);
-  await expect(his.getByRole("heading", { name: "There’s no workspace here for you" })).toBeVisible();
+  await expect(his.getByText("The address may be wrong, you were taken out of it, or it was deleted.")).toBeVisible();
+  await his.getByRole("button", { name: "Go to your workspaces" }).click();
+  await expect(list).toContainText("Other was deleted by @mia.");
+  await his.goto("about:blank"); // else it is a reload of the list
+  await his.goto(`${server.url}/`);
+  await expect(his).toHaveURL(/\/test\/c\//);
 
   await page.getByRole("button", { name: "Restore Other" }).click();
   await expect(page.getByText("Other is back.")).toBeVisible();
@@ -171,6 +179,20 @@ test("the last workspace can go", async ({ server }) => {
   await page.goto(`${server.url}/`);
   await expect(page.getByRole("heading", { name: "You’re in no workspace" })).toBeVisible();
   await expect(page.getByRole("main")).toContainText("Test was deleted by @mia.");
+
+  // From there she can bring it back.
+  await page.getByRole("button", { name: "Server settings" }).click();
+  await page.getByRole("button", { name: "Restore Test" }).click();
+  await expect(rowOf(page, "Test", "Workspaces")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Test" }).click();
+  await expect(page).toHaveURL(/\/test\/c\//);
+
+  // Or make another one.
+  await page.goto(`${server.url}/server/workspaces`);
+  await pick(page, "Test", "Delete");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(rowOf(page, "Test", "Deleted")).toBeVisible();
+  await page.goto(`${server.url}/`);
   await page.getByRole("button", { name: "New workspace" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Fresh");
   await page.getByRole("button", { name: "Create workspace" }).click();

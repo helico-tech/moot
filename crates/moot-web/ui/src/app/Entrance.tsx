@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
@@ -14,10 +14,16 @@ import { useBackCloses } from "./back";
 import type { Way } from "./boot";
 import { useNewWorkspace } from "./later";
 
-/** Where `/` leads. Nowhere when there is something to choose, or when the last one was deleted: the list says what happened to it. */
-function wayOn(mine: Mine) {
+/** What the way from `NoWorkspace` says to `/`. */
+type FromNowhere = { nowhere?: true };
+
+/**
+ * Where `/` leads. Nowhere when there is something to choose, or when the last one was deleted: the list says what happened to it. `nowhere`: somebody
+ * comes from the page of a workspace that is not there. It can be any of the deleted ones.
+ */
+function wayOn(mine: Mine, nowhere = false) {
   const last = lastOf(mine), open = openOf(mine);
-  return last && last.deleted_at !== null ? undefined : open.length === 1 ? open[0] : last;
+  return (nowhere ? open.length < mine.workspaces.length : last && last.deleted_at !== null) ? undefined : open.length === 1 ? open[0] : last;
 }
 
 const goneText = ({ name, deleted_by_handle, gone_at }: MyWorkspace) => `${name} was deleted by @${deleted_by_handle}. A server admin can restore it until ${date(gone_at!)}.`;
@@ -27,8 +33,8 @@ export function Entrance() {
   const { data, error, isFetching, refetch } = useAccount(), { ask: newWorkspace, dialog, waits } = useNewWorkspace({});
   const all = data?.workspaces ?? [], isOpen = ({ deleted_at }: MyWorkspace) => deleted_at === null;
   // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
-  const [to, setTo] = useState<string | null>();
-  if (data && to === undefined) setTo(wayOn(data)?.address ?? null);
+  const [to, setTo] = useState<string | null>(), from = useLocation().state as FromNowhere | null, navigate = useNavigate();
+  if (data && to === undefined) setTo(wayOn(data, from?.nowhere)?.address ?? null);
   useEffect(() => { if (to) goTo(`/${to}`); }, [to]);
   useBackCloses();
 
@@ -38,7 +44,11 @@ export function Entrance() {
   if (to !== null) return null;
 
   const { account } = data, none = !all.some(isOpen), make = account.server_admin && (
-    <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" loading={waits} onClick={newWorkspace}>New workspace</Button>
+    <div className="flex flex-col gap-2">
+      <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" loading={waits} onClick={newWorkspace}>New workspace</Button>
+      {/* Where a deleted one can be restored. The other way there is in the menu of a workspace, and there may be none. */}
+      <Button variant="ghost" size="lg" icon="settings" className="w-full" onClick={() => void navigate("/server")}>Server settings</Button>
+    </div>
   );
   // In the order of the names, those that can be opened first.
   const list = all.length > 0 && (
@@ -64,9 +74,9 @@ export const CantAsk = ({ again, loading }: { again: () => void; loading: boolea
   <Card title="Can’t load your messages" text="moot didn’t answer. Check your connection and try again."><Button size="lg" className="w-full" loading={loading} onClick={again}>Try again</Button></Card>
 );
 
-/** In place of a workspace that is not there for you. The server does not say which of the two it is. */
+/** In place of a workspace that is not there for you. The server does not say why. */
 export const NoWorkspace = () => (
-  <Card title="There’s no workspace here for you" text="The address may be wrong, or you were taken out of it.">
-    <Button variant="primary" size="lg" className="w-full" onClick={() => goTo("/")}>Go to your workspaces</Button>
+  <Card title="There’s no workspace here for you" text="The address may be wrong, you were taken out of it, or it was deleted.">
+    <Button variant="primary" size="lg" className="w-full" onClick={() => goTo("/", { nowhere: true } satisfies FromNowhere)}>Go to your workspaces</Button>
   </Card>
 );
