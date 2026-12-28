@@ -233,7 +233,7 @@ Vite proxies `^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `ci.yml` | pull requests, `main` | tests; publishes nothing |
+| `ci.yml` | pull requests, `main`, and a branch `try/**`: what is not on `main` yet, tried in Safari | tests; publishes nothing |
 | `release.yml` | a tag `v*` | the image, the programs to download, the GitHub release |
 
 A tag does not repeat the tests. `release.yml` refuses a commit whose `ci` run on `main` did not pass.
@@ -249,7 +249,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "try/**"]
   pull_request:
 
 permissions:
