@@ -14,7 +14,8 @@ What works in version 0.7.0:
   HTTPS. On an iPhone, add moot to the Home Screen first. It is not tried on Android yet.
 - **Who is there.** You see who is there and who is writing. Everybody has a picture and a status, such as "At the workshop".
 - **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link. If your team has a
-  login provider that speaks OpenID Connect, they can also [sign in with that](docs/design/release.md#a-login-provider).
+  login provider that speaks OpenID Connect, they can also [sign in with that](docs/design/release.md#a-login-provider). Our tests do
+  that with made-up providers: nobody has tried it with a real one yet.
 - **From a terminal, a script or an agent.** Everything that you can do in the browser has a command, a tool for agents and an address for
   programs. You choose what a token may do, and what gives somebody power still asks you in the browser.
 - **Bots and webhooks.** A bot is an account for a program. A webhook lets another tool post into a channel, or tells it what happens.
@@ -169,6 +170,8 @@ docker rm --force moot     # then the same docker run as before
 Without Docker, put the new program in the place of the old one and start it again. moot first makes a copy of each database that it
 changes, beside it. From 0.5.0 and later everybody stays signed in. From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in
 once more with the passkey they have.
+
+**A tab that is open during the upgrade** still has the old page, and says that something broke: press Reload there.
 
 The [changelog](CHANGELOG.md) says what is new, what to know before you upgrade, and how to go back. With 0.7.0 many names in the API
 change: a program of yours that calls moot needs [the new ones](CHANGELOG.md#changed-for-programs).

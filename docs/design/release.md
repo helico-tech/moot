@@ -1201,6 +1201,7 @@ machine.
 
 People sign in with a passkey. If they have an account somewhere already, at Google, Microsoft, Keycloak, Authentik or whatever else
 speaks OpenID Connect, moot can let them in with that too. One provider per server, beside passkeys and never in their place.
+Nobody has tried it with a real provider yet, only the tests with made-up ones ([the issue](../../work/issues/a-real-login-provider.md)).
 
 1. Set `MOOT_URL` first: the provider sends people back to it.
 2. At the provider, register an application of the kind "web" with a secret. Its redirect address is

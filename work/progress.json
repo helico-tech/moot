@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T08:46:38.000Z",
+  "updated": "2026-12-28T09:03:07.507Z",
   "phase": "build",
-  "now": "",
+  "now": "Releasing 0.7.0: records and a trial of the upgrade",
   "milestones": [
     {
       "id": "M0",
@@ -472,13 +472,13 @@
       "id": "M5",
       "title": "Agents and admin",
       "version": "0.7.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
         "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -617,7 +617,7 @@
         {
           "id": "M5-09",
           "title": "Release 0.7.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -848,6 +848,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T09:03:07.507Z",
+      "text": "M5 security pass"
+    },
+    {
+      "at": "2026-12-28T09:03:07.472Z",
+      "text": "M5 design pass"
+    },
+    {
+      "at": "2026-12-28T09:00:15.955Z",
+      "text": "M5-09 doing"
+    },
+    {
+      "at": "2026-12-28T09:00:15.932Z",
+      "text": "M5 doing"
+    },
+    {
       "at": "2026-12-28T08:46:37.973Z",
       "text": "M5-22 done"
     },
@@ -950,22 +966,6 @@
     {
       "at": "2026-12-28T07:44:07.627Z",
       "text": "M4 design pass"
-    },
-    {
-      "at": "2026-12-27T19:46:23.314Z",
-      "text": "M4-05 done"
-    },
-    {
-      "at": "2026-12-27T19:46:23.291Z",
-      "text": "M4-04 done"
-    },
-    {
-      "at": "2026-12-27T19:46:23.267Z",
-      "text": "M4-03 done"
-    },
-    {
-      "at": "2026-12-27T19:46:23.241Z",
-      "text": "M4-02 done"
     }
   ]
 }

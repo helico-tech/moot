@@ -610,7 +610,7 @@ up.
 **Done when**
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M5 are `pass`, and `work/design-review/M5.md` is written.
-- [ ] README and CHANGELOG say what works now.
+- [x] README and CHANGELOG say what works now, and that no real login provider was tried.
 - [ ] `just release 0.7.0` ends without an error (release 6): tag, GitHub release, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.7.0`, the service runs, `moot login` and
       `moot send` work
