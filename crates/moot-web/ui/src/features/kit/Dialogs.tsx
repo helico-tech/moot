@@ -43,7 +43,7 @@ export function MessageMenu({ shown = false }: { shown?: boolean }) {
 
 export function NotifyMenu({ shown = false }: { shown?: boolean }) {
   const [choice, setChoice] = useState<Choice>("mentions");
-  return <Bell align="start" variant="outline" choice={choice} onChoice={setChoice} quiet={choice === "none"} {...(shown && { open: true, modal: false })} />;
+  return <Bell align="start" variant="outline" choice={choice} mine="mentions" onChoice={setChoice} quiet={choice === "none"} {...(shown && { open: true, modal: false })} />;
 }
 
 export const Reactions = ({ shown = false }: { shown?: boolean }) => (

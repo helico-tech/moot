@@ -31,8 +31,8 @@ export function others({ member_ids }: Channel, { me, users }: Pick<Boot, "me" |
 export const presenceOf = ({ id, kind, deactivated_at }: Person, { active_user_ids }: Pick<Boot, "active_user_ids">) =>
   kind === "bot" || deactivated_at !== null ? undefined : active_user_ids.includes(id) ? "active" : "away";
 
-/** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". */
-export const nameOf = (channel: Channel, boot: Boot) => (channel.name === null ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
+/** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". Your notes to yourself: "Mia Larsen (you)". */
+export const nameOf = (channel: Channel, boot: Boot) => (channel.name === null ? others(channel, boot).map(({ id, name }) => (id === boot.me.user.id ? `${name} (you)` : name)).join(", ") : `#${channel.name}`);
 
 /** Whether you can write there. Not in an archived channel, and not in a direct message where whoever else was in it is deactivated. */
 export const takesText = (channel: Channel, boot: Pick<Boot, "me" | "users">) =>

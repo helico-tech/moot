@@ -2094,8 +2094,9 @@ page that [the link](#a-person-says-yes) opens.
   session. Over 20 for one user, the oldest goes.
 
 **`push.unsubscribe`** — In: `endpoint?: string` (left out: all browsers of this person in this workspace). Out: `{}`. Who: member; own
-only. Events: none. An unknown endpoint: nothing changes. For all browsers it holds until somebody turns them on again in one: the
-server remembers each subscription for as long as its session lasts, and answers `gone` when its browser says it again.
+only. Events: none. An unknown endpoint: nothing changes. For all browsers: each
+stays off until somebody turns them on there. The server remembers each subscription for as long as its session lasts, and answers `gone` when
+its browser says it again. After that session it knows nothing of it any more: who signs in there again can get notifications again.
 
 ### webhook
 

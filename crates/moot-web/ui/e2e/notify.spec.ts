@@ -288,7 +288,7 @@ test("your own level holds for every channel without one of its own, live", asyn
   await expect.poll(async () => (await ben.api("client.boot", {})).me.notify).toBe("none");
   await page.goto("/c/1");
   await bell(page).click();
-  await expect(page.getByRole("menuitemradio", { name: "As in my settings" })).toBeChecked();
+  await expect(page.getByRole("menuitemradio", { name: "As in my settings Nothing", exact: true })).toBeChecked();
   await page.goto("/c/random");
   await bell(page).click();
   await expect(page.getByRole("menu")).toContainText("Notify me about");
@@ -343,7 +343,7 @@ test("the bell says when this device shows no notifications, and turns them on",
   await asked;
   await expect.poll(() => subscribed(his)).toEqual(["/test/"]);
   await bell(his).click();
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["As in my settings", "Every message", "Mentions", "Nothing"]);
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["As in my settings Mentions", "Every message", "Mentions", "Nothing"]);
   await expect(menu.getByText(OFF)).toHaveCount(0);
   await expect(on).toHaveCount(0);
 

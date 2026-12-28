@@ -18,19 +18,21 @@ const sent = async (page: Page, op: string, act: () => Promise<unknown>) => {
 test("E7-20 the bell goes back to what the settings say", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/general"), second = await mia.open("/c/general");
   await bell(page).click();
-  await expect(level(page, "As in my settings")).toBeChecked();
+  await expect(level(page, "As in my settings Mentions")).toBeChecked();
   await level(page, "Nothing").click();
   await bell(second).click();
   await expect(level(second, "Nothing")).toBeChecked();
   await second.keyboard.press("Escape");
   await bell(page).click();
-  expect(await sent(page, "channel.set_notify", () => level(page, "As in my settings").click())).toEqual({ channel: 1, notify: "default" });
+  expect(await sent(page, "channel.set_notify", () => level(page, "As in my settings Mentions").click())).toEqual({ channel: 1, notify: "default" });
   await bell(page).click();
-  await expect(level(page, "As in my settings")).toBeChecked();
+  await expect(level(page, "As in my settings Mentions")).toBeChecked();
   await page.reload();
   await bell(page).click();
-  await expect(level(page, "As in my settings")).toBeChecked();
+  await expect(level(page, "As in my settings Mentions")).toBeChecked();
   await expect.poll(async () => (await mia.api("client.boot", {})).channels[0]!.me!.notify).toBe("default");
+  await mia.api("user.update", { notify: "none" }); // it says what those settings are, also when they change
+  await expect(level(page, "As in my settings Nothing")).toBeChecked();
 });
 
 test.describe("in the demo team", () => {
@@ -57,6 +59,11 @@ test.describe("in the demo team", () => {
     await expect(page).toHaveURL(/until=2026-03-01$/);
     const found = await mia.api("message.search", { query: "frame", from, to });
     await expect(results).toHaveCount(found.items.length);
+    await button(page, "When: between two days").click(); // what holds already, once more: the days stay
+    await page.getByRole("menuitemradio", { name: "Between two days" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(day("From")).toHaveValue("2026-02-01");
+    await expect(page).toHaveURL(/since=2026-02-01&until=2026-03-01$/);
     expect(found.items.length).toBeLessThan(all);
     expect(found.items.length).toBeGreaterThan(0);
 
@@ -122,14 +129,19 @@ test("E7-20 notes to oneself, from the own profile and from New message", async 
   await dialog.getByRole("button", { name: "Open" }).click();
   await expect(page).toHaveURL(notes);
   await expect(message(page, "Order brake pads")).toBeVisible();
-  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveText([/Mia Larsen \(you\)$/]);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Mia Larsen (you)" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Mia Larsen (you)" })).toBeVisible();
 });
 
 test("E7-20 an invite for 3 days and 2 people", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/settings/invites");
   await button(page, "New invite").click();
   const dialog = page.getByRole("dialog", { name: "Invite people" });
-  await dialog.getByRole("textbox", { name: "How many days it works" }).fill("3");
+  const days = dialog.getByRole("textbox", { name: "How many days it works" });
+  await expect(days).toBeFocused();
+  await page.keyboard.type("3"); // in place of the 7, and not behind it
+  await expect(days).toHaveValue("3");
   await dialog.getByRole("textbox", { name: "How many people can use it" }).fill("2");
   expect(await sent(page, "invite.create", () => dialog.getByRole("button", { name: "Create link" }).click())).toMatchObject({ days: 3, max_uses: 2 });
   await expect(dialog).toContainText(", 2 people at most.");

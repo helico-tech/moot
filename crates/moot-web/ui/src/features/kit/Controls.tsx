@@ -53,7 +53,7 @@ function Search({ start, disabled }: { start: string; disabled?: boolean }) {
 
 function Number({ start, error }: { start: string; error?: string }) {
   const [value, setValue] = useState(start);
-  return <NumberLine before="Works for" after="days" name="How many days it works" error={error} value={value} onValueChange={setValue} />;
+  return <NumberLine before="The link works for" after="days" name="How many days it works" error={error} value={value} onValueChange={setValue} />;
 }
 
 /** `/kit/controls`: every button and field, in every variant, size and state. */

@@ -1347,7 +1347,7 @@ The command line could do these, and the web app could not:
 | Search up to a day (`message.search` with `to`) | Search: the filter "When" gets "Between two days" | From · To |
 | A name for an outgoing webhook (`webhook.create` with `name`) | Settings, Webhooks: a field in the form | Name (optional) |
 | Notes to yourself (`dm.open` with only you) | your own profile: Message, as on everybody else's. And you are in the list of New message, as long as nobody else is picked | Message · {Mia Larsen} (you) |
-| An invite for any number of days and people (`invite.create`: 1 to 30, 1 to 100) | the form of a new invite: two number fields in place of the three choices each | Works for {7} days · For {10} people |
+| An invite for any number of days and people (`invite.create`: 1 to 30, 1 to 100) | the form of a new invite: two number fields in place of the three choices each | The link works for {7} days · For {10} people |
 | Stop the notifications of all your browsers at once (`push.unsubscribe` without `endpoint`) | Settings, Notifications, below this browser | Turn off on all my devices · You get no more notifications from {Harbour Bikes}. |
 
 This list was made by comparing every field of the table with what the pages send. The build does that from now on ([section 10](#10-the-proof-in-the-build)).

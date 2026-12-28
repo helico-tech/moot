@@ -67,7 +67,7 @@ What changed for people who use or host moot. Newest first.
 - For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
 - Whoever runs the server can let people sign in with an account that they have elsewhere, beside passkeys: any login provider that speaks OpenID Connect, set up with `MOOT_OIDC_ISSUER` and three more ([how](docs/design/release.md#a-login-provider)). New people still need an invite. Whoever has an account connects it in Settings, Account. Without these settings nothing changes.
 - The web app can do what so far only a program could. The bell of a channel goes back to "As in my settings". A search has "Between two days". "Message" on your own profile, or your name in "New message", opens notes to yourself. A new invite works for any number of days up to 30, and of people up to 100. An outgoing webhook can have a name.
-- "Turn off on all my devices", in Settings, Notifications, stops the notifications of one workspace everywhere. Another device stays off until you turn them on there.
+- "Turn off on all my devices", in Settings, Notifications, stops the notifications of one workspace everywhere. Another device stays off until you turn them on there. Only one where you were signed out in between can show them again when you sign in there.
 - New operations: `workspace.delete`, `workspace.restore`, `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `account.create_token`, `account.list_tokens`, `account.revoke_token`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
 
 ## 0.6.0 (not released yet)

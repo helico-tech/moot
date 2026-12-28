@@ -28,12 +28,15 @@ export function Notifications() {
       <section>
         <h2 className="mb-3 text-sm font-semibold">On this device</h2>
         <Device />
-        <Everywhere />
       </section>
       <section className="mt-8 border-t pt-6">
         <h2 id="about" className="mb-3 text-sm font-semibold max-sm:mb-1">Notify me about</h2>
         <RadioGroup aria-labelledby="about" options={LEVELS} value={myLevel(me)} onValueChange={(level) => void setMyNotify(qc, level)} />
         <p className="mt-3 text-sm text-muted-foreground">Set one channel apart with the bell at its top.</p>
+      </section>
+      <section className="mt-8 border-t pt-6">
+        <h2 className="mb-3 text-sm font-semibold">On all my devices</h2>
+        <Everywhere />
       </section>
     </Content>
   );
@@ -68,7 +71,7 @@ function Everywhere() {
     } catch (error) { toast(words(error), { kind: "error" }); }
     setSending(false);
   };
-  return <Button loading={sending} onClick={() => void press()} className="mt-4">Turn off on all my devices</Button>;
+  return <Button loading={sending} onClick={() => void press()}>Turn off on all my devices</Button>;
 }
 
 function Why({ kind, children }: { kind: "warn" | "info"; children: string }) {

@@ -58,6 +58,7 @@ export function Search() {
   // Also while both fields are empty.
   const [picks, setPicks] = useState(false), twoDays = picks || first !== "" || last !== "", when = twoDays ? DAYS.value : since;
   const setWhen = (value: string) => {
+    if (value === when) return; // the two days that somebody has filled in stay
     setPicks(value === DAYS.value);
     ask(value === DAYS.value ? { since: dayAt(today, -6), until: dayAt(today) } : { since: value, until: "" });
   };

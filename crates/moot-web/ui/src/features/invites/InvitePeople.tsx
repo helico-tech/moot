@@ -95,7 +95,7 @@ export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
           </div>
         ) : (
           <>
-            <NumberLine before="Works for" after={numberIn(days, DAYS) === 1 ? "day" : "days"} name="How many days it works" error={wrong.days} value={days} onValueChange={setDays} />
+            <NumberLine before="The link works for" after={numberIn(days, DAYS) === 1 ? "day" : "days"} name="How many days it works" error={wrong.days} value={days} onValueChange={setDays} />
             <NumberLine before="For" after={numberIn(uses, USES) === 1 ? "person" : "people"} name="How many people can use it" error={wrong.uses} value={uses} onValueChange={setUses} />
           </>
         )}
