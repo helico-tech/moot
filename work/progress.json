@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T15:14:09.872Z",
+  "updated": "2026-12-28T15:38:53.193Z",
   "phase": "build",
-  "now": "Releasing 0.8.0: pushing the commit",
+  "now": "0.9.0: serve-only hosting and selectable storage on lane/M5.5-all.",
   "milestones": [
     {
       "id": "M0",
@@ -631,7 +631,7 @@
       "id": "M5.3",
       "title": "One configuration, logging and observability",
       "version": "0.8.0",
-      "status": "doing",
+      "status": "released",
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -712,18 +712,22 @@
         {
           "id": "M5.3-09",
           "title": "Release 0.8.0",
-          "status": "doing",
-          "note": "Verified f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Integrated in main.",
+          "status": "done",
+          "note": "Published v0.8.0 at bf0546c6. Verified downloads, both image architectures, Homebrew upgrade and isolated tests.",
           "ui": false,
           "release": true
         }
-      ]
+      ],
+      "release": {
+        "tag": "v0.8.0",
+        "brew": true
+      }
     },
     {
       "id": "M5.5",
       "title": "Storage and hosting",
       "version": "0.9.0",
-      "status": "todo",
+      "status": "doing",
       "gates": {
         "ci": "pending",
         "e2e": "pending",
@@ -741,8 +745,8 @@
         {
           "id": "M5.5-02",
           "title": "Prove the storage interfaces in a native Worker",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Integrated on lane/M5.5-all at cdbd698f. Full CI and three local workerd scenarios passed.",
           "ui": false
         },
         {
@@ -865,8 +869,24 @@
   ],
   "log": [
     {
-      "at": "2026-12-28T15:14:09.871Z",
+      "at": "2026-12-28T15:38:53.169Z",
+      "text": "M5.5-02 done: Integrated on lane/M5.5-all at cdbd698f. Full CI and three local workerd scenarios passed."
+    },
+    {
+      "at": "2026-12-28T15:38:53.145Z",
+      "text": "M5.5 doing"
+    },
+    {
+      "at": "2026-12-28T15:38:53.117Z",
       "text": "M5.5-09 planned: Docker Compose with Caddy"
+    },
+    {
+      "at": "2026-12-28T15:38:43.875Z",
+      "text": "M5.3 released as v0.8.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-28T15:38:43.843Z",
+      "text": "M5.3-09 done: Published v0.8.0 at bf0546c6. Verified downloads, both image architectures, Homebrew upgrade and isolated tests."
     },
     {
       "at": "2026-12-28T14:20:30.345Z",
@@ -967,22 +987,6 @@
     {
       "at": "2026-12-28T09:26:28.158Z",
       "text": "M5 ci pass"
-    },
-    {
-      "at": "2026-12-28T09:19:49.579Z",
-      "text": "M5 e2e pass"
-    },
-    {
-      "at": "2026-12-28T09:06:34.292Z",
-      "text": "M5 ci pass"
-    },
-    {
-      "at": "2026-12-28T09:03:07.507Z",
-      "text": "M5 security pass"
-    },
-    {
-      "at": "2026-12-28T09:03:07.472Z",
-      "text": "M5 design pass"
     }
   ]
 }
