@@ -3121,7 +3121,7 @@ export interface components {
              * @description The route pattern, without the workspace or any values
              * @enum {string}
              */
-            page: "/" | "/*" | "/setup" | "/login" | "/link" | "/account/allow" | "/account/tokens" | "/kit/foundations" | "/kit/controls" | "/kit/lists" | "/kit/messages" | "/kit/overlays" | "/kit/dialogs" | "/server" | "/server/workspaces" | "/server/people" | "/server/*" | "/invite" | "/channels" | "/search" | "/files/*" | "/c/:channel" | "/c/:channel/people" | "/c/:channel/t/:root" | "/c/:channel/u/:user" | "/settings" | "/settings/profile" | "/settings/account" | "/settings/notifications" | "/settings/tokens" | "/settings/people" | "/settings/invites" | "/settings/bots" | "/settings/webhooks" | "/settings/workspace";
+            page: "/" | "/*" | "/setup" | "/login" | "/link" | "/account/allow" | "/account/tokens" | "/kit/foundations" | "/kit/controls" | "/kit/lists" | "/kit/messages" | "/kit/overlays" | "/kit/dialogs" | "/server" | "/server/workspaces" | "/server/people" | "/server/actions" | "/server/*" | "/invite" | "/channels" | "/search" | "/files/*" | "/c/:channel" | "/c/:channel/people" | "/c/:channel/t/:root" | "/c/:channel/u/:user" | "/settings" | "/settings/profile" | "/settings/account" | "/settings/actions" | "/settings/notifications" | "/settings/tokens" | "/settings/people" | "/settings/invites" | "/settings/bots" | "/settings/webhooks" | "/settings/workspace";
             /** @description The JavaScript error name, or other */
             error: string;
             /** @description A file of this web app, line and column, as /assets/index-example.js:1:42 */
