@@ -198,6 +198,7 @@ pub async fn let_in(
     (uid, handle, name): (Uid, String, String),
     way: Way,
 ) -> Result<Account, ApiError> {
+    let with = if matches!(way, Way::Passkey(_)) { "passkey" } else { "provider" };
     let ((session, opening), app) = (Opening::of(app, cx)?, app.clone());
     let account = auth::to_the_end(async move {
         let _turn = app.my_turn().await?;
@@ -216,6 +217,7 @@ pub async fn let_in(
         Ok(account)
     });
     let account = account.await?;
+    event::auth::signed_in { account: account.id, with }.log();
     cx.browser.keep(&session);
     Ok(account)
 }

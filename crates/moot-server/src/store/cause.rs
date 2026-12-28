@@ -8,7 +8,14 @@ use crate::log::{Cause, Own};
 
 /// What is broken in a statement, without the statement.
 fn known(text: &str) -> Option<&'static str> {
-    ["no such column", "no such table", "syntax error"].into_iter().find(|one| text.contains(one))
+    // In an INSERT a column that is not there has other words.
+    let known = [
+        ("no such column", "no such column"),
+        ("has no column named", "no such column"),
+        ("no such table", "no such table"),
+        ("syntax error", "syntax error"),
+    ];
+    known.into_iter().find(|(said, _)| text.contains(said)).map(|(_, word)| word)
 }
 
 fn kind(of: Type) -> Own {
@@ -90,6 +97,7 @@ mod tests {
         db.execute_batch("PRAGMA query_only = OFF").unwrap();
         for (e, says) in [
             (one("SELECT lost FROM messages WHERE text = 'PRIVATE words'"), "no such column"),
+            (one("INSERT INTO messages (lost) VALUES ('PRIVATE words')"), "no such column"),
             (one("SELECT * FROM lost WHERE text = 'PRIVATE words'"), "no such table"),
             (one("SELEC 'PRIVATE words'"), "syntax error"),
             (one("SELECT id FROM messages WHERE text = 'PRIVATE'"), "no row"),

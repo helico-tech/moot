@@ -18,7 +18,7 @@ use web_push_native::{
 
 use crate::events::Times;
 use crate::hooks::NotSent;
-use crate::log::{event, no_answer};
+use crate::log::{self, event, no_answer};
 use crate::ops::invalid;
 use crate::store::{self, Error, Subscription, Transaction};
 use crate::turns::{Silent, Turns, Whose};
@@ -50,6 +50,8 @@ struct Push {
     app: Arc<App>,
     message_id: i64,
     to: Subscription,
+    /// For the log: it comes from the request that wrote the message.
+    request: Option<Arc<log::Request>>,
 }
 
 impl Post {
@@ -128,8 +130,8 @@ pub fn tell(app: &App, message_id: i64) {
     if app.demo {
         return;
     }
-    let app = Arc::new(app.clone());
-    tokio::spawn(async move {
+    let (app, request) = (Arc::new(app.clone()), log::Request::behind("pushes", Some(app.id)));
+    let work = async move {
         let everyone = app.store.read(move |tx| {
             let people = store::notified(tx, message_id)?;
             people.into_iter().map(|user| store::subscriptions_of(tx, user)).collect::<store::Result<Vec<_>>>()
@@ -142,7 +144,7 @@ pub fn tell(app: &App, message_id: i64) {
         let all = everyone.into_iter().filter(|to| !app.streams.is_looking(to.user_id, now)).map(|to| {
             let service = service_of(&to.endpoint).unwrap_or_default();
             let whose = Whose { service, workspace: app.id, user: to.user_id };
-            (whose, Push { app: app.clone(), message_id, to })
+            (whose, Push { app: app.clone(), message_id, to, request: log::now() })
         });
         let dropped = app.post.turns.add(app.id, all);
         if app.is_closed() {
@@ -153,7 +155,8 @@ pub fn tell(app: &App, message_id: i64) {
             event::push::dropped { workspace: app.id, pushes: dropped as i64 }.log();
         }
         send(&app.post);
-    });
+    };
+    tokio::spawn(log::within(request, work));
 }
 
 /// Nothing more goes out for a workspace that was deleted.
@@ -165,14 +168,14 @@ pub fn forget_all(app: &App) {
 fn send(post: &Arc<Post>) {
     while let Some((turn, push)) = post.turns.next() {
         let post = post.clone();
-        tokio::spawn(async move {
+        tokio::spawn(log::again(push.request.clone(), async move {
             let done = tokio::select! { done = attempt(&push) => done, () = push.app.closed() => Ok(()) };
             if let Err(why) = done {
                 not_sent(push.app.id, service_of(&push.to.endpoint), why);
             }
             drop(turn);
             send(&post);
-        });
+        }));
     }
 }
 
@@ -212,7 +215,7 @@ fn not_sent(workspace: i64, service: Option<&'static str>, why: NotSent) {
 
 /// It is tried once.
 async fn attempt(push: &Push) -> Result<(), NotSent> {
-    let Push { app, message_id, to } = push;
+    let Push { app, message_id, to, .. } = push;
     if app.post.silent.rests(&to.endpoint, Instant::now()) {
         return Ok(());
     }
@@ -451,7 +454,7 @@ mod tests {
             auth: String::new(),
         };
         // The address is checked first, and then the keys, which are empty here.
-        let field = |endpoint: &str| check(&to(endpoint)).unwrap_err().field.unwrap();
+        let field = |endpoint: &str| String::from(check(&to(endpoint)).unwrap_err().field.unwrap());
         for known in [
             "https://fcm.googleapis.com/fcm/send/abc:def",
             "https://FCM.googleapis.com:443/wp/abc",

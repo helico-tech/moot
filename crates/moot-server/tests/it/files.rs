@@ -939,7 +939,10 @@ async fn an_address_gives_one_file_as_the_person_would_get_it() {
         let res = get(client, &path, &[]).await;
         let mut hers = get(&ada, &format!("/test/files/{id}/a.png"), &[]).await.headers().clone();
         assert_eq!(res.status(), 200);
-        for (name, value) in hers.drain().filter_map(|(name, value)| Some((name?, value))).filter(|(n, _)| n != "date")
+        for (name, value) in hers
+            .drain()
+            .filter_map(|(name, value)| Some((name?, value)))
+            .filter(|(n, _)| n != "date" && n != "x-request-id")
         {
             assert_eq!(res.headers().get(&name), Some(&value), "{name}");
         }

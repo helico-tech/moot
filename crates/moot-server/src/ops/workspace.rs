@@ -5,7 +5,7 @@ use moot_api::{
 
 use super::{Cx, account, channel};
 use crate::folder::Owner;
-use crate::log::event;
+use crate::log::{self, event};
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
 use crate::{App, Server, auth, push, text};
 
@@ -129,6 +129,7 @@ pub async fn restore(server: &Server, cx: &Cx, input: RestoreWorkspace) -> Resul
         }
         if !is_let_go || !server.is_let_go(one.id) {
             let text = "This workspace is still closing. Try again.";
+            log::failed(ErrorCode::Unavailable, "somebody still works in it".into());
             return Err(ApiError::new(ErrorCode::Unavailable, text));
         }
         let (me, now, at) = (me.clone(), server.clock.now(), one.address.clone());

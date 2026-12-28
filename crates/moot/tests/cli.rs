@@ -198,9 +198,17 @@ fn told(log: &str) -> Vec<String> {
 /// The first line of `actions` of every server that somebody set up.
 const SET_UP: &str = "op=setup.finish by=1 on=workspace id=1 via=web";
 
-/// What was done, of what the log says.
+/// What was done, of what the log says. Each has the number of its request, which is another one each time.
 fn actions(log: &str) -> Vec<String> {
-    told(log).iter().filter_map(|line| Some(line.strip_prefix("action.done Done. ")?.to_string())).collect()
+    let all = told(log);
+    all.iter().filter_map(|line| Some(numberless(line.strip_prefix("action.done Done. ")?).to_string())).collect()
+}
+
+/// A line without the number of the request at its end, which has to be there.
+fn numberless(line: &str) -> &str {
+    let (line, number) = line.rsplit_once(" request=").unwrap_or_else(|| panic!("no number: {line}"));
+    assert!(moot_api::Number::read(number).is_some(), "{number}");
+    line
 }
 
 #[test]
@@ -430,7 +438,10 @@ async fn a_folder_from_before_0_4_0() {
     let old_data = "server.old_data Data from before 0.4.0 was put aside. This moot starts new and does not use it. \
                 folder=~/data/before-0.4.0";
     let log = server.end("-TERM").await.2;
-    assert_eq!(told(&log), [old_data, &format!("action.done Done. {SET_UP}")]);
+    let told = told(&log);
+    let rest: Vec<_> = told[1..].iter().map(|line| numberless(line)).collect();
+    let signed_in = "auth.signed_in Signed in. account=1 with=passkey op=setup.finish via=web";
+    assert_eq!((told[0].as_str(), rest), (old_data, vec![signed_in, &format!("action.done Done. {SET_UP}")]));
     assert!(fs::read(aside.join("moot.db")).unwrap() == fs::read(old).unwrap());
     let (_, _, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
     assert!(!log.contains("before 0.4.0"), "it did something at the second start: {log}");
@@ -506,10 +517,26 @@ async fn settings_of_the_log() {
         (["--log", "info,http=loud"], levels),
         (["--log", "info,mail=debug"], "There are server, http, auth, db, files, stream, push, hook, app, action"),
         (["--log-format", "xml"], "text or json"),
+        (["--log-slow", "soon"], "200ms or 2s, or off"),
     ] {
         let (code, stdout, stderr) = run_in(moot(home).arg("serve").args(folder).args(args), &[]);
         assert_eq!((code, stdout.as_str(), stderr.lines().count()), (Some(2), "", 1), "{stderr}");
         assert!(stderr.starts_with(&format!("{}: ", args[0])) && stderr.contains(why), "{stderr}");
+    }
+}
+
+/// From when on an answer is slow, or never. To set up a server takes more than a millisecond, and no hour.
+#[tokio::test]
+async fn how_slow_is_slow() {
+    for (slow, is_slow) in [("1ms", true), ("off", false), ("3600s", false)] {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("data");
+        let server = Server::start(home.path(), &["--data", data.to_str().unwrap()], &[("MOOT_LOG_SLOW", slow)]);
+        assert_eq!(set_up(&server, server.setup_link.as_ref().unwrap()).await.0, 200);
+        let log = server.end("-TERM").await.2;
+        let mut lines = log.lines();
+        let found = lines.any(|line| line.contains(" http.slow ") && line.contains(" op=setup.finish "));
+        assert_eq!(found, is_slow, "{slow}: {log}");
     }
 }
 
@@ -1694,7 +1721,7 @@ async fn a_failure_says_where() {
 
     let (_, _, log) = server.end("-TERM").await;
     let failed = log.lines().filter_map(|line| line.split_once(" http.failed ")?.1.split_once(" op="));
-    let places: Vec<_> = failed.map(|(_, place)| place).collect();
+    let places: Vec<_> = failed.map(|(_, place)| numberless(place)).collect();
     let all = [
         "file.upload workspace=1 via=api user=1",
         "file.upload workspace=1 via=api user=1",
@@ -2674,11 +2701,14 @@ async fn exit_codes() {
         assert!(message.as_str().unwrap().contains(part), "{message}");
         // Where a person gets a token is another one in each case. Only the server says it.
         let open_url = error["error"]["open_url"].take();
+        // Everything that a server says has the number of that request.
+        let number = error["error"]["request"].take();
+        assert_eq!(number.as_str().and_then(moot_api::Number::read).is_some(), status.is_some(), "{number}");
         let is_the_key = part.starts_with("This token may not do that.");
         assert_eq!(open_url.is_string(), status == Some(401) || is_the_key, "{open_url}");
         let rest = json!({
             "code": code, "message": null, "field": null, "retry_after": null,
-            "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
+            "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null, "request": null,
             "status": status, "retryable": exit == 6,
         });
         assert_eq!(error, json!({ "error": rest }));
@@ -2747,7 +2777,7 @@ async fn exit_codes() {
     );
     let taken = "There is already a channel called #general.";
     let (code, _, stderr) = run(home.path(), &["channel", "create", "general"]);
-    assert_eq!((code, stderr), (Some(5), format!("{taken}\n")));
+    assert_eq!((code, stderr), (Some(5), format!("{taken}\n")), "a refusal says why, and has no number for a person");
     let (code, _, stderr) = run(home.path(), &["channel", "create", "general", "--json"]);
     let error: Value = serde_json::from_str(&stderr).unwrap();
     let error = &error["error"];
@@ -2760,7 +2790,13 @@ async fn exit_codes() {
     let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
     store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME TO gone")?)).await.unwrap();
     let url = server.url();
-    fails(&["server", "info", "--server", &url], 1, "internal", Some(500), "That didn’t work. Try again.");
+    let (code, _, stderr) = run(home.path(), &["server", "info", "--server", &url]);
+    let number = stderr.strip_prefix("Something went wrong on the server. Number ").map(str::trim_end);
+    assert!(code == Some(1) && number.and_then(moot_api::Number::read).is_some(), "{stderr}");
+    let (code, _, stderr) = run(home.path(), &["server", "info", "--server", &url, "--json"]);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    let says = (&error["message"], &error["status"], error["request"].is_string());
+    assert_eq!((code, says), (Some(1), (&json!("That didn’t work. Try again."), &json!(500), true)), "{error}");
 }
 
 /// Listens as a server does, and keeps what it is asked. Its answer is that of a proxy whose moot is down.

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use moot_api::{About, ApiError, ErrorCode, NOUNS, OPS, Op, Scope, Who};
+use moot_api::{About, ApiError, DID_NOT_WORK, ErrorCode, NOUNS, Number, OPS, Op, Scope, Who, number_to_tell};
 use moot_server::auth;
 use moot_server::log::tell;
 use reqwest::redirect::Policy;
@@ -552,6 +552,18 @@ impl Failure {
         Some((self.error.get("open_url")?.as_str()?, self.error.get("question")?.as_str()?))
     }
 
+    /// The sentence for a terminal. When something went wrong on the server, its number too: with it the host finds what it was.
+    fn says(&self) -> String {
+        let request = self.error.get("request").and_then(Value::as_str).and_then(Number::read);
+        match number_to_tell(self.code(), self.message(), request) {
+            None => self.message().into(),
+            Some(number) => {
+                let message = self.message().replace(DID_NOT_WORK, "Something went wrong on the server.");
+                format!("{message} Number {number}")
+            }
+        }
+    }
+
     /// What it would do, when the server wants to hear first that somebody means it.
     fn about(&self) -> Option<About> {
         let is_question = self.link().is_some() || self.error.get("field").is_some_and(|field| field == "sure");
@@ -588,7 +600,7 @@ impl Failure {
             tell(plain(&format!("Then run this: {}", again(typed, question))));
         } else {
             self.before.iter().for_each(|line| tell(plain(line)));
-            tell(plain(self.message()));
+            tell(plain(&self.says()));
             self.about().iter().flat_map(About::below).for_each(|line| tell(plain(&line)));
         }
         ExitCode::from(exit)

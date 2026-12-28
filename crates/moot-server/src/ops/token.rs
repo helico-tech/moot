@@ -103,7 +103,10 @@ pub async fn list(app: &App, cx: &Cx, input: ListTokens) -> Result<List<Token>, 
         let of = whose(tx, &caller, input.user.as_ref(), now)?;
         store::tokens_of(tx, of, View { now, mine: caller.token() })
     });
-    let items = items.await?;
+    let mut items = items.await?;
+    for token in &mut items {
+        token.last_hour = app.calls.last_hour((app.id, token.id), now);
+    }
     // There are never more than fit on one page.
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }

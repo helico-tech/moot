@@ -3,14 +3,16 @@
 mod error;
 mod event;
 mod limits;
+mod number;
 mod openapi;
 mod ops;
 mod routes;
 mod types;
 
-pub use error::{About, ApiError, ErrorBody, ErrorCode, Prove};
+pub use error::{About, ApiError, DID_NOT_WORK, DISK_FULL, ErrorBody, ErrorCode, Prove, number_to_tell};
 pub use event::{Event, EventBody, EventPage, OtherEvent};
 pub use limits::Limit;
+pub use number::Number;
 pub use openapi::{PROMISE, openapi};
 pub use ops::{Again, Kind, NOUNS, Noun, OPS, Op, Right, STEPS, Scope, Step, Title, Who};
 pub use routes::{Close, ROUTES, Route};

@@ -5,6 +5,7 @@
 mod addresses;
 pub mod auth;
 mod clock;
+mod counts;
 pub mod demo;
 pub mod events;
 pub mod files;
@@ -37,8 +38,10 @@ use moot_api::{ApiError, Time};
 use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep};
 
+use auth::Caller;
 pub use clock::Clock;
 use clock::Running;
+use counts::Counts;
 use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;
@@ -93,6 +96,9 @@ pub struct Shared {
     pub accounts: Arc<Store>,
     pub settings: Settings,
     pub buckets: Arc<limits::Limits>,
+    /// The calls of each token, and the messages that it wrote.
+    calls: Arc<Counts>,
+    messages: Arc<Counts>,
     /// Where passkeys work. Known once it listens, because the port is in one of them: until then nowhere.
     sites: Arc<OnceLock<Vec<Site>>>,
     /// What browsers are asked for a passkey right now.
@@ -131,6 +137,8 @@ impl Shared {
             running: Arc::new(Running::new(&settings.clock)),
             settings,
             buckets: Default::default(),
+            calls: Default::default(),
+            messages: Default::default(),
             sites: Default::default(),
             attempts: Default::default(),
             questions: Default::default(),
@@ -313,6 +321,25 @@ impl App {
     /// Fails when it was deleted: for whoever waited, before they write.
     fn still_open(&self) -> Result<(), ApiError> {
         if self.is_closed() { Err(auth::no_workspace()) } else { Ok(()) }
+    }
+
+    /// Counts one more call of a token, for `last_hour` of `token.list`. The bot of a webhook has none.
+    fn used(&self, caller: &Caller) {
+        if let Some(token) = caller.token().filter(|id| *id > 0) {
+            self.calls.add((self.id, token), self.clock.now(), 1);
+        }
+    }
+
+    /// The same for a message that it wrote. Two programs that answer each other do not stop by themselves.
+    fn wrote(&self, caller: &Caller) {
+        const MINUTES: usize = 10;
+        const MANY: u32 = 200;
+        let Some(token) = caller.token().filter(|id| *id > 0) else { return };
+        let messages = self.messages.add((self.id, token), self.clock.now(), MINUTES);
+        if messages > MANY {
+            let (messages, minutes) = (messages.into(), MINUTES as i64);
+            log::event::http::busy { workspace: self.id, token, messages, minutes }.log();
+        }
     }
 
     /// Waits until it is deleted.

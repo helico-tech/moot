@@ -31,6 +31,8 @@ fn token_of(r: &Row) -> rusqlite::Result<Token> {
         created_by: r.get(3)?,
         created_at: Time(r.get(4)?),
         last_used_at: r.get::<_, Option<i64>>(5)?.map(Time),
+        // That is not in the database.
+        last_hour: 0,
         current: r.get(7)?,
     })
 }

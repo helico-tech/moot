@@ -72,6 +72,7 @@ async fn set_up(
         Ok(account)
     });
     let account = account.await?;
+    event::auth::signed_in { account: account.id, with: "passkey" }.log();
     // Also when there is no workspace in the end: with the account they can make one.
     cx.browser.keep(&session);
     server.step().await;

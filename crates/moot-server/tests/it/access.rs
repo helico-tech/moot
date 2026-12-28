@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::hooks;
 use crate::mcp;
 use crate::samples::sample;
-use crate::server::{ApiError, Client, Events, TestServer, nothing, sure};
+use crate::server::{ApiError, Client, Events, TestServer, nothing, numberless, sure, without_number};
 
 const BROWSER: &str = "Only a browser can do this.";
 
@@ -539,7 +539,8 @@ async fn mcp_says_what_http_says() {
                 assert!(asks_a_person && *may == May::Manage && *name != "bot", "{http}");
                 assert!(admin || op.who == Who::Member, "{http}");
                 // Each call has a question of its own.
-                let (mut one, mut other) = (http["error"].clone(), over_mcp["structuredContent"]["error"].clone());
+                let (mut one, mut other) =
+                    (without_number(http["error"].clone()), over_mcp["structuredContent"]["error"].clone());
                 for secret in ["open_url", "question"] {
                     let (one, other) = (one[secret].take(), other[secret].take());
                     assert!(one.is_string() && other.is_string() && one != other, "{http}");
@@ -583,7 +584,7 @@ async fn mcp_says_what_http_says() {
                 continue;
             }
             refused += 1;
-            assert_eq!(over_mcp["structuredContent"], http);
+            assert_eq!(over_mcp["structuredContent"], without_number(http.clone()));
             if op.kind != Kind::Query && !["message_id", "file_id"].iter().any(|id| sample(op.id).get(id).is_some()) {
                 assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "it says no, and changes something");
             }
@@ -685,7 +686,7 @@ async fn a_token_of_the_server_does_what_its_level_may() {
                 let over_mcp = tool(&mcp::connect_to(&caller, "/mcp").await, op_tool(op.id), input).await;
                 assert_eq!(over_mcp["isError"], status != 200, "{http}, {over_mcp}");
                 if status != 200 {
-                    assert_eq!(over_mcp["structuredContent"], http);
+                    assert_eq!(over_mcp["structuredContent"], without_number(http));
                 }
                 // There is room for 10.
                 s.server.accounts.write(|tx, _| Ok(tx.execute_batch("DELETE FROM tokens")?)).await.unwrap();
@@ -767,9 +768,10 @@ async fn a_token_does_to_the_things_of_others_what_it_may() {
 }
 
 /// What a tool answers.
+/// What a tool answers, without the number of the request.
 async fn tool(tools: &RunningService<rmcp::RoleClient, ()>, name: &'static str, input: Value) -> Value {
     let input = input.as_object().cloned().unwrap();
-    json!(tools.call_tool(CallToolRequestParams::new(name).with_arguments(input)).await.unwrap())
+    without_number(json!(tools.call_tool(CallToolRequestParams::new(name).with_arguments(input)).await.unwrap()))
 }
 
 /// What a refusal says. It changes nothing.
@@ -925,7 +927,7 @@ async fn the_files_are_closed_to_who_has_gone() {
     for (client, status) in [(gus.clone(), 404), (gus.with_token().await, 401)] {
         let ask = async |method, path: &str, header: (&str, &str)| {
             let res = client.raw(client.request(method, path).header(header.0, header.1).body("hi")).await;
-            (res.status().as_u16(), res.text().await.unwrap())
+            (res.status().as_u16(), numberless(&res.text().await.unwrap()))
         };
         let zip = ("content-type", "application/zip");
         // As the workspace that is not there for them, also when they say that they have the file already.
@@ -975,8 +977,11 @@ async fn the_routes_of_a_deleted_workspace_are_gone() {
         let res = caller.raw(request.header("content-type", "application/json").body(body.clone())).await;
         let mut headers = res.headers().clone();
         headers.remove("date");
-        // The way in has the address that was asked, and that is all that differs.
-        (res.status().as_u16(), headers, res.text().await.unwrap().replace(&format!("/{address}/"), "/…/"))
+        let number = headers.remove("x-request-id").unwrap().to_str().unwrap().to_string();
+        let (status, text) = (res.status().as_u16(), res.text().await.unwrap());
+        assert!(!text.contains("\"request\"") || text.contains(&number), "{number}: {text}");
+        // The way in has the address that was asked, and that is all that differs, but for the number.
+        (status, headers, numberless(&text).replace(&format!("/{address}/"), "/…/"))
     };
     // They are there, for one of them at least.
     for route in &routes[..5] {
@@ -1021,7 +1026,7 @@ async fn a_token_that_reads_brings_no_file() {
 /// What the address of a file says, but for its headers.
 async fn download(client: &Client, id: i64) -> (u16, String) {
     let res = client.raw(client.request(Method::GET, &format!("/test/files/{id}/merger.pdf"))).await;
-    (res.status().as_u16(), res.text().await.unwrap())
+    (res.status().as_u16(), numberless(&res.text().await.unwrap()))
 }
 
 /// The same for a direct message: it does not exist for anyone who is not in it, an admin and the owner too.

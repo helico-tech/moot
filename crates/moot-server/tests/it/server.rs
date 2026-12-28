@@ -414,6 +414,30 @@ pub fn sure(id: &str, mut input: Value) -> Value {
     input
 }
 
+/// The same with one number in place of that of each request, so that two answers can be compared. It checks that they are numbers.
+pub fn numberless(text: &str) -> String {
+    let mut parts = text.split("\"request");
+    let mut whole = parts.next().unwrap().to_string();
+    for part in parts {
+        whole += "\"request";
+        // With a `\` before each `"`, where the answer stands as a text in another one.
+        let start = part.find(|sign: char| !"\\\":".contains(sign)).unwrap();
+        if !part[..start].contains(':') {
+            whole += part;
+            continue;
+        }
+        let number = part.get(start..start + 8).and_then(moot_api::Number::read);
+        assert!(number.is_some(), "no number: {part}");
+        whole += &format!("{}7k2m9xqd{}", &part[..start], &part[start + 8..]);
+    }
+    whole
+}
+
+/// The same for what has been read already.
+pub fn without_number(value: Value) -> Value {
+    serde_json::from_str(&numberless(&value.to_string())).unwrap()
+}
+
 /// Whether an operation may answer this: its row names the code with `!`, or it follows from the rest of the row. Two codes that follow can
 /// also be of its own, so there the words tell.
 fn is_named(id: &str, code: &str, message: &str) -> bool {
@@ -618,8 +642,10 @@ impl Client {
         let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let status = res.status().as_u16();
         let wait = res.headers().get("retry-after").map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
+        let number = res.headers()["x-request-id"].to_str().unwrap().to_string();
         let body: Value = res.json().await.unwrap();
         assert_ne!(status, 200, "{id}: {body}");
+        assert_eq!(body["error"]["request"], number, "{id}: {body}");
         let retry_after = body["error"]["retry_after"].as_u64();
         assert_eq!((wait, retry_after.is_some()), (retry_after, status == 429), "{id}: {body}");
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
@@ -646,7 +672,7 @@ impl Client {
         );
         assert!(error["open_url"].as_str().is_some_and(|url| url.contains("/account/allow#")), "{id}: {error}");
         assert!(error["question"].is_string() && error["expires_at"].is_i64(), "{id}: {error}");
-        error
+        without_number(error)
     }
 
     /// Calls an operation that destroys something without saying that it is sure. It must ask first: this is what it would hit.

@@ -15,6 +15,12 @@ static SCHEMAS: LazyLock<HashMap<&str, Map<String, Value>>> = LazyLock::new(|| {
     OPS.iter().map(|op| (op.id, op.input_schema())).chain(steps).collect()
 });
 
+/// The name of a field, when some operation has one that is called so. Else it is what somebody typed, and that is not for the log.
+pub fn known(field: &str) -> Option<&'static str> {
+    let fields = SCHEMAS.values().filter_map(|schema| schema.get("properties")?.as_object());
+    fields.into_iter().find_map(|fields| fields.get_key_value(field)).map(|(name, _)| name.as_str())
+}
+
 /// The first field that is wrong. `limit` is the one number that is lowered to the most there can be, and not refused.
 pub fn check(id: &str, input: &mut Map<String, Value>) -> Result<(), ApiError> {
     let Some(schema) = SCHEMAS.get(id) else { return Ok(()) };

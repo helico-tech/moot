@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use moot_api::Time;
+use moot_api::{Number, Time};
 use tokio::task::JoinError;
 
 use super::Stamp;
@@ -30,6 +30,8 @@ pub enum Value {
 #[derive(Debug, Clone, Copy)]
 pub enum Who {
     User(i64),
+    /// Of the server.
+    Account(i64),
     Token(i64),
     Webhook(i64),
     Ip(IpAddr),
@@ -282,6 +284,12 @@ impl From<Who> for Value {
 impl From<IpAddr> for Value {
     fn from(ip: IpAddr) -> Self {
         Self::Ip(ip)
+    }
+}
+
+impl From<Number> for Value {
+    fn from(number: Number) -> Self {
+        Self::Text(number.to_string())
     }
 }
 

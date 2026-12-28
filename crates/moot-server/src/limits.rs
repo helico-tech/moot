@@ -9,8 +9,8 @@ use moot_api::{ApiError, ErrorCode, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
-use crate::auth;
-use crate::auth::{Asks, Caller, SignedIn};
+use crate::auth::{self, Address, Asks, Caller, SignedIn};
+use crate::log::{Who, event};
 use crate::ops::Cx;
 
 /// Whose bucket it is.
@@ -44,12 +44,40 @@ enum Key {
 }
 
 #[derive(Debug, Default)]
-pub struct Limits(Mutex<Buckets>);
+pub struct Limits(Mutex<Buckets>, Mutex<Guessed>);
+
+/// How many wrong keys from one address in ten minutes are a line in the log.
+const GUESSED: u32 = 20;
+const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+/// The wrong keys of each address, since the first one of the last ten minutes.
+#[derive(Debug, Default)]
+struct Guessed {
+    from: HashMap<IpAddr, (Instant, u32)>,
+    /// With more than this many, the old ones go.
+    many: usize,
+}
+
+impl Guessed {
+    fn add(&mut self, from: IpAddr, now: Instant) -> u32 {
+        let is_old = |since: Instant| now - since >= TEN_MINUTES;
+        if self.from.len() > self.many {
+            self.from.retain(|_, (since, _)| !is_old(*since));
+            self.many = (self.from.len() * 2).max(1000);
+        }
+        let (since, tries) = self.from.entry(from).or_insert((now, 0));
+        if is_old(*since) {
+            (*since, *tries) = (now, 0);
+        }
+        *tries = tries.saturating_add(1);
+        *tries
+    }
+}
 
 impl Limits {
     /// Takes one from this bucket of whoever calls, or says how long to wait.
     pub fn check(&self, cx: &Cx, limit: Limit) -> Result<(), ApiError> {
-        let from = cx.address;
+        let from = cx.address.ip;
         let Asks { account, caller } = &cx.asks;
         let own = match (limit, account, caller) {
             (Limit::Links, ..) => Some(Key::Link(from)),
@@ -60,7 +88,7 @@ impl Limits {
             _ => None,
         };
         if let Some(key) = own {
-            return self.take(key, limit);
+            return self.take(key, limit, who(cx), cx.address);
         }
         // Also for who is not in the workspace: they hear that next.
         let whose = match (account, caller) {
@@ -68,12 +96,23 @@ impl Limits {
             (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
             _ => Key::Nobody(from),
         };
-        self.take(whose, Limit::Others)
+        self.take(whose, Limit::Others, who(cx), cx.address)
+    }
+
+    /// Takes one for a key that does not work, or a request from another site.
+    pub fn check_wrong(&self, from: Address) -> Result<(), ApiError> {
+        self.take(Key::Nobody(from.ip), Limit::Others, Who::Ip(from.ip), from)
+    }
+
+    /// One more key from there that does not work. Gives how many there were, when that looks like somebody who tries.
+    pub fn guessed(&self, from: IpAddr) -> Option<u32> {
+        let tries = self.1.lock().unwrap_or_else(PoisonError::into_inner).add(from, Instant::now());
+        (tries >= GUESSED).then_some(tries)
     }
 
     /// The same for what comes in through a webhook.
-    pub fn check_hook(&self, workspace: i64, webhook: i64) -> Result<(), ApiError> {
-        self.take(Key::Hook(workspace, webhook), Limit::Hook)
+    pub fn check_hook(&self, workspace: i64, webhook: i64, from: Address) -> Result<(), ApiError> {
+        self.take(Key::Hook(workspace, webhook), Limit::Hook, Who::Webhook(webhook), from)
     }
 
     /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
@@ -82,19 +121,35 @@ impl Limits {
         let key = match (&cx.asks.account, &cx.asks.caller) {
             (Some(me), _) => key_of(me, Key::SessionDestroys, Key::AccountTokenDestroys),
             (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::TokenDestroys(*workspace, *id),
-            _ => Key::Nobody(cx.address),
+            _ => Key::Nobody(cx.address.ip),
         };
-        self.take(key, Limit::Destroys)
+        self.take(key, Limit::Destroys, who(cx), cx.address)
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
     pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
-        self.take(Key::Maker(workspace, user), Limit::Makes)
+        // It knows of no address, and does not have to: it is not counted by that.
+        self.take(Key::Maker(workspace, user), Limit::Makes, Who::User(user), Address::here())
     }
 
-    fn take(&self, key: Key, limit: Limit) -> Result<(), ApiError> {
-        let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        buckets.take(key, limit, Instant::now()).map_err(too_many)
+    /// `who`: whom the log names. Where the address counts, it is that and nobody.
+    fn take(&self, key: Key, limit: Limit, who: Who, from: Address) -> Result<(), ApiError> {
+        let who = if let Key::Link(ip) | Key::Nobody(ip) = key { Who::Ip(ip) } else { who };
+        let taken = self.0.lock().unwrap_or_else(PoisonError::into_inner).take(key, limit, Instant::now());
+        taken.map_err(|wait| {
+            let of_a_proxy = matches!(who, Who::Ip(_)) && from.of_a_proxy;
+            event::http::limited { limit: limit.word(), who, behind_proxy: of_a_proxy.then_some("not_said") }.log();
+            too_many(wait)
+        })
+    }
+}
+
+/// One of them, for the log: the token when there is one, else the person.
+pub fn who(cx: &Cx) -> Who {
+    match (&cx.asks.account, &cx.asks.caller) {
+        (_, Some(caller)) => caller.token().map_or(Who::User(caller.id), Who::Token),
+        (Some(me), None) => me.token().map_or(Who::Account(me.id), |key| Who::Token(key.id)),
+        (None, None) => Who::Ip(cx.address.ip),
     }
 }
 
@@ -125,17 +180,19 @@ impl AtOnce {
 
     /// A place for one more, until what it returns is dropped.
     pub fn enter(&self, user: i64, most: usize) -> Result<OwnedSemaphorePermit, ApiError> {
-        self.of(user, most).try_acquire_owned().map_err(|_| too_many_at_once(most))
+        self.of(user, most).try_acquire_owned().map_err(|_| too_many_at_once(user, most))
     }
 
     /// The same for who can wait a moment: a page with many pictures asks for all of them, and does not ask again.
     pub async fn wait(&self, user: i64, most: usize, longest: Duration) -> Result<OwnedSemaphorePermit, ApiError> {
         let place = timeout(longest, self.of(user, most).acquire_owned()).await;
-        place.ok().and_then(Result::ok).ok_or_else(|| too_many_at_once(most))
+        place.ok().and_then(Result::ok).ok_or_else(|| too_many_at_once(user, most))
     }
 }
 
-fn too_many_at_once(most: usize) -> ApiError {
+fn too_many_at_once(user: i64, most: usize) -> ApiError {
+    let limit = if most == UPLOADS { "uploads_at_once" } else { "downloads_at_once" };
+    event::http::limited { limit, who: Who::User(user), behind_proxy: None }.log();
     let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
     ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }
 }
@@ -209,6 +266,20 @@ mod tests {
         assert_eq!(take(later), Err(SECOND));
         // Somebody else has another one.
         assert_eq!(buckets.take(Key::Writer(2, 2), Limit::Messages, later), Ok(()));
+    }
+
+    #[test]
+    fn many_wrong_keys_from_one_address() {
+        let (mut guessed, start) = (Guessed::default(), Instant::now());
+        let (one, other) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        assert_eq!((1..=30).map(|_| guessed.add(one, start)).last(), Some(30));
+        assert_eq!(guessed.add(other, start), 1);
+        assert_eq!(guessed.add(one, start + TEN_MINUTES - SECOND), 31);
+        assert_eq!(guessed.add(one, start + TEN_MINUTES), 1);
+        for n in 0..10_000_u32 {
+            guessed.add(n.to_be_bytes().into(), start + SECOND * n);
+            assert!(guessed.from.len() <= 1600);
+        }
     }
 
     #[test]

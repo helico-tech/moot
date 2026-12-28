@@ -568,6 +568,8 @@ pub struct Token {
     pub created_at: Time,
     /// To the hour. `null`: never.
     pub last_used_at: Option<Time>,
+    /// How many calls came with it in the last hour. After a start of the server it counts from there.
+    pub last_hour: u32,
     /// Whether it is the one that you ask with.
     pub current: bool,
 }

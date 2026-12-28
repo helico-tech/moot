@@ -27,7 +27,7 @@ mod create {
         let made = ada.call("token.create", json!({"name": "  my   laptop "})).await;
         let token = json!({
             "id": 1, "user_id": ada.id, "name": "my laptop", "may": "write", "manage_until": null, "created_by": ada.id,
-            "created_at": s.clock().now().0, "last_used_at": null, "current": false,
+            "created_at": s.clock().now().0, "last_used_at": null, "last_hour": 0, "current": false,
         });
         assert_eq!(made["token"], token);
         let secret = made["secret"].as_str().unwrap();
@@ -269,9 +269,11 @@ mod list {
         let list = ada.call("token.list", json!({"user": "ada"})).await;
         let mut used = made[1]["token"].clone();
         used["last_used_at"] = json!(s.clock().now().0);
+        used["last_hour"] = json!(1);
         assert_eq!(list["items"], json!([made[0]["token"], used]));
         // Whoever asks with it hears which one that is.
         used["current"] = json!(true);
+        used["last_hour"] = json!(2);
         assert_eq!(program.call("token.list", nothing()).await["items"][1], used);
 
         // Of a bot, for itself and for an admin.

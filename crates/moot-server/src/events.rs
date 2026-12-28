@@ -1,12 +1,13 @@
 //! `GET /<workspace>/api/v1/events`: a WebSocket that sends one person the events they may see.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
-use axum::extract::{Query, rejection::QueryRejection};
+use axum::extract::{ConnectInfo, Query, rejection::QueryRejection};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use moot_api::{ApiError, Close, ErrorCode, Event, EventBody, Time};
@@ -216,36 +217,56 @@ pub struct Since {
 /// CORS does not cover WebSockets: the origin check in `identify` keeps other sites out.
 pub async fn stream(
     At(app): At,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     query: Result<Query<Since>, QueryRejection>,
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, Fail> {
     let ws = ws.map_err(|_| ApiError::new(ErrorCode::Invalid, "Open this address as a WebSocket."))?;
-    let request = Request::new("/{workspace}/api/v1/events", via(Browser::of(&app, &headers).how), Some(app.id));
-    let me = match within(request, auth::identify(&app, Some(&app), &headers)).await {
-        Err(e) if e.code == ErrorCode::Forbidden => return Err(e.into()),
+    let (browser, address) = (Browser::of(&app, &headers), auth::address(&app, &headers, peer.ip()));
+    let request = Request::new("/{workspace}/api/v1/events", via(browser.how), Some(app.id));
+    let me = match within(request.clone(), auth::identify(&app, Some(&app), &headers, address)).await {
+        // Another site, and too many of those.
+        Err(e) if [ErrorCode::Forbidden, ErrorCode::RateLimited].contains(&e.code) => return Err(e.into()),
         me => me,
+    };
+    if let (Ok(Asks { account: None, caller: None }), Some(kind)) = (&me, browser.key()) {
+        let e = auth::wrong_key(&app, kind, address, auth::sign_in_first());
+        if e.code == ErrorCode::RateLimited {
+            return Err(e.into());
+        }
+    }
+    let request = match &me {
+        Ok(Asks { account: _, caller: Some(who) }) => {
+            app.used(who);
+            request.by(Some(who.id), None)
+        }
+        _ => request,
     };
     let since = match query {
         Ok(Query(Since { since })) => since.map(|s| s.parse()).transpose().map_err(|_| Close::BAD_SINCE),
         Err(_) => Err(Close::BAD_SINCE),
     };
     // A browser cannot read why an upgrade was refused, so from here on a problem is a close code.
+    // The library goes on in a task of its own. What goes wrong there is still of this request, which has its answer by then.
     Ok(ws.max_message_size(HEARD).max_frame_size(HEARD).on_upgrade(async move |mut socket| {
-        let why = match (me, since) {
-            // The database is busy: not a reason to sign anyone out.
-            (Err(_), _) => Close::RESTARTING,
-            // The same for a workspace that they are not in and for an address that nobody has.
-            (Ok(Asks { account: Some(_), caller: None }), _) => Close::DEACTIVATED,
-            (Ok(Asks { caller: None, .. }), _) => Close::SIGNED_OUT,
-            (_, Err(why)) => why,
-            (Ok(Asks { account, caller: Some(who) }), Ok(since)) => {
-                return follow(app, account, who, since, socket).await;
-            }
+        let work = async move {
+            let why = match (me, since) {
+                // The database is busy: not a reason to sign anyone out.
+                (Err(_), _) => Close::RESTARTING,
+                // The same for a workspace that they are not in and for an address that nobody has.
+                (Ok(Asks { account: Some(_), caller: None }), _) => Close::DEACTIVATED,
+                (Ok(Asks { caller: None, .. }), _) => Close::SIGNED_OUT,
+                (_, Err(why)) => why,
+                (Ok(Asks { account, caller: Some(who) }), Ok(since)) => {
+                    return follow(app, account, who, since, socket).await;
+                }
+            };
+            let write = app.times.write;
+            drop(app);
+            close(write, &mut socket, why).await;
         };
-        let write = app.times.write;
-        drop(app);
-        close(write, &mut socket, why).await;
+        within(request, work).await;
     }))
 }
 

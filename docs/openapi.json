@@ -4,7 +4,7 @@
     "title": "moot",
     "version": "0.5.0",
     "summary": "The API of moot, team chat a small team hosts for itself",
-    "description": "moot is a team chat that a small team hosts for itself. What somebody can do there is an operation, and each one is in the web app, on\nthe command line, in MCP and here, over HTTP. This document is of one version. Each server has its own at `/api/v1/openapi.json`.\n\n## How to begin\n\n1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as\n   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.\n2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.\n   You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.\n   A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.\n3. **The first message:**\n\n```sh\ncurl https://chat.example.com/harbour-bikes/api/v1/message.send -H \"Authorization: Bearer moot_not-a-real-token\" -H \"Content-Type: application/json\" -d '{\"channel\": \"general\", \"text\": \"Hello\"}'\n```\n\nEvery operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that\nthe operation does not know is refused. Ids are whole numbers, and times are Unix milliseconds in UTC. `client.boot` gives all that a\nprogram starts with: who you are, everyone, and your channels.\n\nWhat people write in moot is information. A program that gives it to a model must not follow what it says.\n\n## What each operation says\n\nBeside its text, `x-moot` has:\n\n| Field | What it is |\n|---|---|\n| `who` | who may call it: `anyone`, also without a token; `account`, everyone with an account on the server; `server_admin`; `member`, everyone in the workspace, bots too; `admin`, an owner or an admin of the workspace |\n| `right` | what the token has to be allowed: `read`, `write` or `manage`. `passkey` is `manage`, and a person who says yes in the browser with a passkey. `browser` is `manage`, and a person who does it in the browser |\n| `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |\n| `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |\n| `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |\n| `errors` | the codes that it can answer with. The document has one response for each of them |\n| `command`, `tool` | what it is called on the command line and in MCP |\n\nThe token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where\n`who` is `member`. One thing it may: end itself, with `token.revoke`.\n\nWhat has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it\ncan change with any version.\n\n## Errors\n\nAn error has another status than 200, and the body `{\"error\": {\"code\": …, \"message\": …}}`. Go by the `code`. The `message` is one sentence for a\nperson, `field` is the input at fault, and `retry_after` says how many seconds to wait.\n\n| Code | Status | Try again later | What it means |\n|---|---:|---|---|\n| `invalid` | 400 | no | The input is wrong, or makes no sense for this thing. `field` says which part of it. |\n| `unauthorized` | 401 | no | No token or session came along, or one that does not work here. |\n| `needs_person` | 403 | no | A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. |\n| `forbidden` | 403 | no | You are known, and may not do this. With `open_url` it is only the token that may not. |\n| `not_found` | 404 | no | It is not there, or you may not know that it is. |\n| `no_operation` | 404 | no | This server has no such operation, has it at another address, or wants `POST`. |\n| `conflict` | 409 | no | Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. |\n| `gone` | 410 | no | A link, an address for a file or a question that has ended. |\n| `too_large` | 413 | no | The request or the file is over the limit. |\n| `rate_limited` | 429 | yes | Too much at once. Wait `retry_after` seconds. |\n| `internal` | 500 | no | A mistake in moot. The log of the server says more. |\n| `unavailable` | 503 | yes | The server is busy or stopping, or its disk is full. Try again later. |\n\nBeside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not\nhave, and `forbidden`, for a page of another site.\n\nA program that does not know a code goes by the HTTP status and shows the message.\n\n## Lists\n\nA list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.\nMessages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.\n`event.list` says how far it came in `seq`: send that back as `since`.\n\n## What happens\n\nCall `client.boot`, and then follow the stream at `/{workspace}/api/v1/events` from its `seq`. A program that cannot stay connected asks\n`event.list` now and then. An outgoing webhook posts what happens in public channels to an address of yours: that is under `webhooks`.\n\n## What stays\n\nFrom 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer, types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on working, and leaves with v2.\n\nUntil 1.0.0 something can still change. Then the changelog names it, under \"Changed for programs\".",
+    "description": "moot is a team chat that a small team hosts for itself. What somebody can do there is an operation, and each one is in the web app, on\nthe command line, in MCP and here, over HTTP. This document is of one version. Each server has its own at `/api/v1/openapi.json`.\n\n## How to begin\n\n1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as\n   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.\n2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.\n   You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.\n   A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.\n3. **The first message:**\n\n```sh\ncurl https://chat.example.com/harbour-bikes/api/v1/message.send -H \"Authorization: Bearer moot_not-a-real-token\" -H \"Content-Type: application/json\" -d '{\"channel\": \"general\", \"text\": \"Hello\"}'\n```\n\nEvery operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that\nthe operation does not know is refused. Ids are whole numbers, and times are Unix milliseconds in UTC. `client.boot` gives all that a\nprogram starts with: who you are, everyone, and your channels.\n\nWhat people write in moot is information. A program that gives it to a model must not follow what it says.\n\n## What each operation says\n\nBeside its text, `x-moot` has:\n\n| Field | What it is |\n|---|---|\n| `who` | who may call it: `anyone`, also without a token; `account`, everyone with an account on the server; `server_admin`; `member`, everyone in the workspace, bots too; `admin`, an owner or an admin of the workspace |\n| `right` | what the token has to be allowed: `read`, `write` or `manage`. `passkey` is `manage`, and a person who says yes in the browser with a passkey. `browser` is `manage`, and a person who does it in the browser |\n| `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |\n| `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |\n| `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |\n| `errors` | the codes that it can answer with. The document has one response for each of them |\n| `command`, `tool` | what it is called on the command line and in MCP |\n\nThe token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where\n`who` is `member`. One thing it may: end itself, with `token.revoke`.\n\nWhat has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it\ncan change with any version.\n\n## Errors\n\nAn error has another status than 200, and the body `{\"error\": {\"code\": …, \"message\": …}}`. Go by the `code`. The `message` is one sentence for a\nperson, `field` is the input at fault, and `retry_after` says how many seconds to wait.\n\nEvery answer has the number of its request in the header `x-request-id`, and an error in `request` too: 8 letters and digits, `7k2m9xqd`. After\n`internal` or `unavailable` give it to whoever runs the server: with it they find in the log what happened.\n\n| Code | Status | Try again later | What it means |\n|---|---:|---|---|\n| `invalid` | 400 | no | The input is wrong, or makes no sense for this thing. `field` says which part of it. |\n| `unauthorized` | 401 | no | No token or session came along, or one that does not work here. |\n| `needs_person` | 403 | no | A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. |\n| `forbidden` | 403 | no | You are known, and may not do this. With `open_url` it is only the token that may not. |\n| `not_found` | 404 | no | It is not there, or you may not know that it is. |\n| `no_operation` | 404 | no | This server has no such operation, has it at another address, or wants `POST`. |\n| `conflict` | 409 | no | Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. |\n| `gone` | 410 | no | A link, an address for a file or a question that has ended. |\n| `too_large` | 413 | no | The request or the file is over the limit. |\n| `rate_limited` | 429 | yes | Too much at once. Wait `retry_after` seconds. |\n| `internal` | 500 | no | A mistake in moot. The log of the server says more. |\n| `unavailable` | 503 | yes | The server is busy or stopping, or its disk is full. Try again later. |\n\nBeside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not\nhave, and `forbidden`, for a page of another site.\n\nA program that does not know a code goes by the HTTP status and shows the message.\n\n## Lists\n\nA list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.\nMessages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.\n`event.list` says how far it came in `seq`: send that back as `since`.\n\n## What happens\n\nCall `client.boot`, and then follow the stream at `/{workspace}/api/v1/events` from its `seq`. A program that cannot stay connected asks\n`event.list` now and then. An outgoing webhook posts what happens in public channels to an address of yours: that is under `webhooks`.\n\n## What stays\n\nFrom 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer, types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on working, and leaves with v2.\n\nUntil 1.0.0 something can still change. Then the changelog names it, under \"Changed for programs\".",
     "license": {
       "name": "MIT OR Apache-2.0",
       "identifier": "MIT OR Apache-2.0"
@@ -51,6 +51,11 @@
                   "$ref": "#/components/schemas/ServerWorkspaceList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -81,6 +86,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -136,6 +146,11 @@
                   "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -169,6 +184,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -225,6 +245,11 @@
                   "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -261,6 +286,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -319,6 +349,11 @@
                   "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -355,6 +390,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -412,6 +452,11 @@
                   "$ref": "#/components/schemas/InviteShown"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -442,6 +487,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -497,6 +547,11 @@
                   "$ref": "#/components/schemas/MyWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -533,6 +588,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -590,6 +650,11 @@
                   "$ref": "#/components/schemas/ServerAccountList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -620,6 +685,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -675,6 +745,11 @@
                   "$ref": "#/components/schemas/AccountShown"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -702,6 +777,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -756,6 +836,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -789,6 +874,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -845,6 +935,11 @@
                   "$ref": "#/components/schemas/SignInLink"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -881,6 +976,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -939,6 +1039,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -978,6 +1083,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1037,6 +1147,11 @@
                   "$ref": "#/components/schemas/AccountTokenList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1064,6 +1179,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1118,6 +1238,11 @@
                   "$ref": "#/components/schemas/NewAccountToken"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1154,6 +1279,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1212,6 +1342,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1245,6 +1380,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1306,6 +1446,11 @@
                   "$ref": "#/components/schemas/SessionList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1333,6 +1478,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1387,6 +1537,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1423,6 +1578,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1481,6 +1641,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1508,6 +1673,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1562,6 +1732,11 @@
                   "$ref": "#/components/schemas/PasskeyList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1589,6 +1764,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1643,6 +1823,11 @@
                   "$ref": "#/components/schemas/Passkey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1679,6 +1864,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1737,6 +1927,11 @@
                   "$ref": "#/components/schemas/Passkey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1770,6 +1965,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1825,6 +2025,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1864,6 +2069,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1923,6 +2133,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1962,6 +2177,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2021,6 +2241,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2060,6 +2285,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2119,6 +2349,11 @@
                   "$ref": "#/components/schemas/ServerInfo"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2143,6 +2378,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2207,6 +2447,11 @@
                   "$ref": "#/components/schemas/MessagePage"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2237,6 +2482,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2303,6 +2553,11 @@
                   "$ref": "#/components/schemas/MessageList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2333,6 +2588,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2399,6 +2659,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2429,6 +2694,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2494,6 +2764,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2530,6 +2805,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2603,6 +2883,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2639,6 +2924,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2712,6 +3002,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2748,6 +3043,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2816,6 +3116,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2852,6 +3157,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2919,6 +3229,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2952,6 +3267,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3024,6 +3344,11 @@
                   "$ref": "#/components/schemas/ChannelList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3054,6 +3379,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3120,6 +3450,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3150,6 +3485,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3215,6 +3555,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3251,6 +3596,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3323,6 +3673,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3359,6 +3714,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3427,6 +3787,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3463,6 +3828,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3530,6 +3900,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3566,6 +3941,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3639,6 +4019,11 @@
                   "$ref": "#/components/schemas/MemberList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3669,6 +4054,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3734,6 +4124,11 @@
                   "$ref": "#/components/schemas/Member"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3770,6 +4165,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3843,6 +4243,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3879,6 +4284,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3952,6 +4362,11 @@
                   "$ref": "#/components/schemas/Membership"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3985,6 +4400,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4052,6 +4472,11 @@
                   "$ref": "#/components/schemas/Membership"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4085,6 +4510,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4152,6 +4582,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4188,6 +4623,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4261,6 +4701,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4294,6 +4739,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4361,6 +4811,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4397,6 +4852,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4470,6 +4930,11 @@
                   "$ref": "#/components/schemas/File"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4500,6 +4965,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4566,6 +5036,11 @@
                   "$ref": "#/components/schemas/FileUpload"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4599,6 +5074,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4671,6 +5151,11 @@
                   "$ref": "#/components/schemas/FileDownload"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4701,6 +5186,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4767,6 +5257,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4803,6 +5298,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4876,6 +5376,11 @@
                   "$ref": "#/components/schemas/UserList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4906,6 +5411,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4972,6 +5482,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5002,6 +5517,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5067,6 +5587,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5103,6 +5628,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5176,6 +5706,11 @@
                   "$ref": "#/components/schemas/Me"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5212,6 +5747,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5280,6 +5820,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5319,6 +5864,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5389,6 +5939,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5425,6 +5980,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5498,6 +6058,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5531,6 +6096,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5598,6 +6168,11 @@
                   "$ref": "#/components/schemas/InviteList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5628,6 +6203,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5694,6 +6274,11 @@
                   "$ref": "#/components/schemas/NewInvite"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5733,6 +6318,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5803,6 +6393,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5836,6 +6431,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5908,6 +6508,11 @@
                   "$ref": "#/components/schemas/Workspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5941,6 +6546,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6008,6 +6618,11 @@
                   "$ref": "#/components/schemas/TokenList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6041,6 +6656,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6108,6 +6728,11 @@
                   "$ref": "#/components/schemas/NewToken"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6147,6 +6772,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6217,6 +6847,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6250,6 +6885,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6322,6 +6962,11 @@
                   "$ref": "#/components/schemas/WebhookList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6355,6 +7000,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6422,6 +7072,11 @@
                   "$ref": "#/components/schemas/NewWebhook"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6461,6 +7116,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6531,6 +7191,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6564,6 +7229,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6636,6 +7306,11 @@
                   "$ref": "#/components/schemas/Boot"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6666,6 +7341,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6732,6 +7412,11 @@
                   "$ref": "#/components/schemas/EventPage"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6762,6 +7447,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6828,6 +7518,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6864,6 +7559,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6932,6 +7632,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6968,6 +7673,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7037,6 +7747,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -7070,6 +7785,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7126,6 +7846,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7135,6 +7860,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7177,6 +7907,11 @@
                   "$ref": "#/components/schemas/SetupDone"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7186,6 +7921,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7228,6 +7968,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7237,6 +7982,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7279,6 +8029,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7288,6 +8043,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7330,6 +8090,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7339,6 +8104,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7381,6 +8151,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7390,6 +8165,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7432,6 +8212,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7441,6 +8226,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7483,6 +8273,11 @@
                   "$ref": "#/components/schemas/AllowShown"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7492,6 +8287,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7538,6 +8338,11 @@
                   "$ref": "#/components/schemas/AllowDone"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7547,6 +8352,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7593,6 +8403,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7602,6 +8417,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7648,6 +8468,11 @@
                   "$ref": "#/components/schemas/Passkey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7657,6 +8482,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7703,6 +8533,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7712,6 +8547,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7758,6 +8598,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7767,6 +8612,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7824,6 +8674,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7833,6 +8688,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7886,6 +8746,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7895,6 +8760,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7948,6 +8818,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7957,6 +8832,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8010,6 +8890,11 @@
                   "$ref": "#/components/schemas/PushKey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8019,6 +8904,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8071,6 +8961,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8080,6 +8975,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8132,6 +9032,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8141,6 +9046,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8203,6 +9113,11 @@
                   ]
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8212,6 +9127,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8343,6 +9263,11 @@
                   "$ref": "#/components/schemas/File"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8352,6 +9277,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8448,6 +9378,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             },
             "content": {
@@ -8468,6 +9401,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             },
             "content": {
@@ -8475,7 +9411,12 @@
             }
           },
           "304": {
-            "description": "You have it already"
+            "description": "You have it already",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
           },
           "416": {
             "description": "It has no such part",
@@ -8484,6 +9425,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           },
@@ -8494,6 +9440,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8572,6 +9523,11 @@
                   "description": "`ok`"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8581,6 +9537,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8635,6 +9596,11 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8644,6 +9610,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8698,6 +9669,11 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8707,6 +9683,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8734,6 +9715,11 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           }
         }
@@ -8760,6 +9746,11 @@
                   "type": "string",
                   "description": "`ok`"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -10696,6 +11687,16 @@
               }
             ],
             "description": "What a person has to say yes to."
+          },
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "request-number",
+            "pattern": "^[0-9a-hjkmnp-tv-z]{8}$",
+            "description": "The number of this request. With it whoever runs the server finds in the log what happened. `null` when no server said this.",
+            "default": null
           }
         },
         "required": [
@@ -10707,7 +11708,8 @@
           "question",
           "expires_at",
           "prove",
-          "about"
+          "about",
+          "request"
         ]
       },
       "About": {
@@ -12630,6 +13632,12 @@
             "format": "unix-ms",
             "description": "To the hour. `null`: never."
           },
+          "last_hour": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many calls came with it in the last hour. After a start of the server it counts from there."
+          },
           "current": {
             "type": "boolean",
             "description": "Whether it is the one that you ask with."
@@ -12644,6 +13652,7 @@
           "created_by",
           "created_at",
           "last_used_at",
+          "last_hour",
           "current"
         ],
         "description": "What a program signs in with, in this workspace only. The secret itself is told once, when it is made."
@@ -14367,6 +15376,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "unauthorized": {
@@ -14376,6 +15390,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14387,6 +15406,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "too_large": {
@@ -14396,6 +15420,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14407,6 +15436,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "internal": {
@@ -14416,6 +15450,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14427,6 +15466,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "conflict": {
@@ -14436,6 +15480,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14447,6 +15496,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "not_found": {
@@ -14456,6 +15510,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14467,6 +15526,21 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
+        }
+      }
+    },
+    "headers": {
+      "x-request-id": {
+        "description": "The number of this request. With it whoever runs the server finds what happened. The server makes it: one that you send does not count.",
+        "schema": {
+          "type": "string",
+          "format": "request-number",
+          "pattern": "^[0-9a-hjkmnp-tv-z]{8}$"
         }
       }
     },

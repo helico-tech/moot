@@ -56,6 +56,21 @@ impl Limit {
         }
     }
 
+    /// What the log calls it. Those that hold something else have their word there.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Links => "links",
+            Self::Messages => "messages",
+            Self::Searches => "searches",
+            Self::Uploads => "uploads",
+            Self::Hook => "webhook",
+            Self::Workspaces => "workspaces",
+            Self::Others => "others",
+            Self::Destroys => "destroys",
+            Self::Makes => "makes",
+        }
+    }
+
     /// For whom one bucket is, in words.
     pub fn per(self) -> &'static str {
         self.about().0

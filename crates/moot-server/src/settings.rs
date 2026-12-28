@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use http::Uri;
 use toml::de::{DeTable, DeValue};
@@ -124,6 +125,8 @@ settings! {
     log: Levels, "level", "info", "info,push=debug", Yes;
     /// How a line of the log looks: text for people, json for a program that reads it
     log_format: Format, "text|json", "text", "json", Yes;
+    /// From how long an answer takes the log says that it was slow: a time, or off
+    log_slow: Slow, "time", "1s", "200ms", Yes;
 }
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
@@ -146,6 +149,9 @@ pub enum Format {
     Text,
     Json,
 }
+/// `None`: nothing is slow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slow(pub Option<Duration>);
 /// Not `Debug`.
 #[derive(PartialEq)]
 pub struct Secret(String);
@@ -238,6 +244,24 @@ impl Value for Format {
             "json" => Ok(Self::Json),
             _ => Err("write text or json".into()),
         }
+    }
+}
+
+impl Value for Slow {
+    fn read(text: &str) -> Result<Self, String> {
+        let text = text.trim().to_ascii_lowercase();
+        if text == "off" {
+            return Ok(Self(None));
+        }
+        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let times = match &text[digits.len()..] {
+            "ms" => 1,
+            "s" => 1000,
+            _ => 0,
+        };
+        let ms = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|ms| *ms > 0);
+        let ms = ms.ok_or("write it like 200ms or 2s, or off")?;
+        Ok(Self(Some(Duration::from_millis(ms))))
     }
 }
 
@@ -695,6 +719,7 @@ mod tests {
                 "level" => ["error", "warn", "debug"],
                 // It has only two.
                 "text|json" => ["json", "text", "json"],
+                "time" => ["200ms", "2s", "off"],
                 _ => ["a", "b", "c"],
             };
             let from = |says: Says| says.with_the_rest(one).shown()[one.name].clone();
@@ -714,6 +739,7 @@ mod tests {
         assert_eq!((config.addr.0.as_str(), config.max_upload.0), ("127.0.0.1:8484", 50_000_000));
         assert_eq!(config.max_upload.0, crate::Settings::default().max_upload);
         assert_eq!((config.log, config.log_format), (Levels::default(), Format::Text));
+        assert_eq!(config.log_slow.0, crate::log::Settings::default().slow);
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
     }
 
@@ -804,6 +830,11 @@ mod tests {
             // What a terminal would obey does not come back to it.
             ("log", &["\u{1b}[2J\u{202e}"], "\"\\u{1b}[2J\\u{202e}\" is no level. Write error, warn, info or debug"),
             ("log_format", &["yaml", "text json"], "write text or json"),
+            (
+                "log_slow",
+                &["1", "0s", "1m", "-1s", "never", "1.5s", "99999999999999999999s"],
+                "write it like 200ms or 2s, or off",
+            ),
             ("oidc_name", &["a\nb", "ééééééééééééééééééééééééééééééééééééééééé"], "use 1 to 40 characters"),
         ] {
             let one = setting(key);
@@ -825,6 +856,9 @@ mod tests {
 
     #[test]
     fn good_values() {
+        for (text, ms) in [("200ms", Some(200)), ("2 S", Some(2000)), ("Off", None)] {
+            assert_eq!(Slow::read(text).ok().unwrap().0, ms.map(Duration::from_millis), "{text}");
+        }
         for (text, size) in [("100mb", 100_000_000), ("1 GB", 1_000_000_000), ("5Kb", 5_000), ("7", 7)] {
             assert_eq!(Size::read(text).ok().unwrap().0, size, "{text}");
         }
@@ -970,7 +1004,7 @@ mod tests {
     #[test]
     fn did_you_mean() {
         // With those that are still to come: they must not get in the way of each other.
-        let log = ["log_file", "log_size", "log_slow", "metrics"].map(String::from);
+        let log = ["log_file", "log_size", "metrics"].map(String::from);
         let all: Vec<_> = ALL.iter().map(Setting::key).chain(log).collect();
         let of = |name| near(name, &all).or_else(|| akin(name, &all)).map_or("", String::as_str);
         for (typed, meant) in [
@@ -995,11 +1029,12 @@ mod tests {
             assert_eq!(of(typed), meant, "{typed}");
         }
         let all = "There are addr, data, url, max_upload, oidc_issuer, oidc_client_id, oidc_client_secret_file, oidc_name, \
-                   log, log_format";
+                   log, log_format, \
+                   log_slow";
         assert_eq!(mistakes("port = 1", false), [format!(", line 1: \"port\" is no setting. {all}")]);
         assert_eq!(
             mistakes("port = 1", true),
-            [", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format"]
+            [", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format, log_slow"]
         );
     }
 
@@ -1063,7 +1098,7 @@ mod tests {
         let may: Vec<_> = ALL.iter().filter(|one| one.project != No).map(|one| one.name).collect();
         assert_eq!(
             may,
-            ["addr", "max_upload", "log", "log_format"],
+            ["addr", "max_upload", "log", "log_format", "log_slow"],
             "one more: does it let such a file reach out of this machine?"
         );
         assert!(parse(b"addr = \"[::1]:20417\"", true).is_ok());

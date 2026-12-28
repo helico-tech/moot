@@ -6,6 +6,7 @@ use std::sync::mpsc::channel;
 
 use serde_json::Value as Json;
 
+use super::request::inside;
 use super::table::EVENTS;
 use super::*;
 
@@ -34,19 +35,13 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 fn open(levels: &str, json: bool, minute: Duration) -> (Arc<Log>, Page) {
     let page = Page::default();
-    let settings = Settings { levels: Levels::read(levels).unwrap(), json };
+    let settings = Settings { levels: Levels::read(levels).unwrap(), json, ..Settings::default() };
     let form = Form { colour: false, journal: false, minute };
     (Log::new(settings, form, Box::new(page.clone())).unwrap(), page)
 }
 
 fn of(workspace: i64, user: i64) -> Request {
-    let began = Instant::now();
-    Request { op: "message.search", via: "web", workspace: Some(workspace), user: Some(user), account: None, began }
-}
-
-/// As within a request.
-fn inside(request: Request, work: impl FnOnce()) {
-    REQUEST.sync_scope(Some(Arc::new(request)), work);
+    Request::new("message.search", "web", Some(workspace)).by(Some(user), None)
 }
 
 fn slow(ms: f64) -> event::http::slow {
@@ -54,7 +49,7 @@ fn slow(ms: f64) -> event::http::slow {
 }
 
 fn failed(cause: &'static str) -> event::http::failed {
-    event::http::failed { ms: Some(3.07), cause: cause.into() }
+    event::http::failed { ms: Some(3.07), db_ms: Some(1.0), waited_ms: Some(0.0), held_by: None, cause: cause.into() }
 }
 
 /// Runs one of the tests here that are ignored, in a process of its own: what it wrote to stderr.
@@ -91,7 +86,7 @@ fn a_line_in_both_forms() {
     assert_eq!(
         without_time,
         [
-            "ERROR http.failed      Failed. This is a bug. ms=3.1 cause=\"no such column\" op=message.search workspace=1 via=web \
+            "ERROR http.failed      Failed. This is a bug. ms=3.1 db_ms=1.0 waited_ms=0.0 cause=\"no such column\" op=message.search workspace=1 via=web \
              user=4",
             "WARN  hook.failed      A webhook did not arrive. moot goes on trying. workspace=2 webhook=3 seq=812 reason=status \
              status=502 tries=1 again_seconds=5 op=message.search via=web user=4",
@@ -107,8 +102,8 @@ fn a_line_in_both_forms() {
     let time = first["time"].take();
     assert!(time.as_str().unwrap().contains('T') && time.as_str().unwrap().len() == 24, "{time}");
     let is = serde_json::json!({
-        "time": null, "level": "error", "event": "http.failed", "message": "Failed. This is a bug.", "ms": 3.1,
-        "cause": "no such column", "op": "message.search", "workspace": 1, "via": "web", "user": 4
+        "time": null, "level": "error", "event": "http.failed", "message": "Failed. This is a bug.", "ms": 3.1, "db_ms": 1.0,
+        "waited_ms": 0.0,        "cause": "no such column", "op": "message.search", "workspace": 1, "via": "web", "user": 4
     });
     assert_eq!(first, is);
     assert_eq!((&json[1]["workspace"], &json[1]["cause"]), (&2.into(), &Json::Null));
@@ -148,6 +143,7 @@ fn every_kind_of_field() {
     }
     for (who, text) in [
         (Who::User(4), " user=4"),
+        (Who::Account(9), " account=9"),
         (Who::Token(5), " token=5"),
         (Who::Webhook(6), " webhook=6"),
         (Who::Ip([10, 0, 0, 1].into()), " ip=10.0.0.1"),
@@ -387,7 +383,7 @@ impl Write for Shut {
 #[test]
 fn a_full_queue() {
     let (page, (let_go, wait)) = (Page::default(), channel());
-    let settings = Settings { levels: Levels::read("debug").unwrap(), json: false };
+    let settings = Settings { levels: Levels::read("debug").unwrap(), ..Settings::default() };
     let form = Form { colour: false, journal: false, minute: MINUTE };
     let log = Log::new(settings, form, Box::new(Shut(page.clone(), wait))).unwrap();
     let began = Instant::now();
@@ -453,25 +449,35 @@ fn a_panic_in_a_process_of_its_own() {
 async fn a_request_goes_along() {
     let (log, page) = open("info", false, MINUTE);
     let (one, two) = (log.clone(), log.clone());
-    within(of(7, 1), async move {
+    let three = log.clone();
+    let work = async move {
         on_a_thread(move || failed("no row").to(&one)).await.unwrap();
         spawn(async move { failed("another error of SQLite").to(&two) }).await.unwrap();
-        assert!(so_far().is_some());
-    })
-    .await;
-    assert!(so_far().is_none());
+        // What nobody waits for says itself what it is of, and has the number.
+        let behind = Request::behind("pushes", Some(7));
+        assert!(behind.is_behind && behind.number().is_some());
+        let push = event::push::failed { workspace: 7, service: None, reason: "timeout", status: None, cause: None };
+        within(behind, async { push.to(&three) }).await;
+        assert!(now().is_some());
+    };
+    let ((), number) = whole("/mcp", "mcp", async { within(of(7, 1), work).await }).await;
+    assert!(now().is_none());
     // One thread for both: the second work is of nobody.
     let after = thread::spawn(|| {
         let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap();
         runtime.block_on(async {
-            let first = within(of(7, 1), async { on_a_thread(so_far).await.unwrap() }).await;
-            (first.is_some(), on_a_thread(so_far).await.unwrap().is_some())
+            let first = within(of(7, 1), async { on_a_thread(now).await.unwrap() }).await;
+            (first.is_some(), on_a_thread(now).await.unwrap().is_some())
         })
     });
     assert_eq!(after.join().unwrap(), (true, false));
     log.flush(MINUTE);
     let lines = page.lines();
-    assert!(lines.len() == 2 && lines.iter().all(|line| line.contains(" workspace=7 ")), "{lines:?}");
+    assert!(lines.len() == 3 && lines.iter().all(|line| line.contains(" workspace=7 ")), "{lines:?}");
+    assert!(lines.iter().all(|line| line.ends_with(&format!(" request={number}"))), "{lines:?}");
+    assert!(lines[1].contains(" via=web user=1 ") && !lines[2].contains(" op="), "{lines:?}");
+    let requests: Vec<_> = log.problems().iter().flat_map(|one| one.requests.clone()).collect();
+    assert_eq!(requests, [number; 3]);
 }
 
 #[test]
@@ -525,4 +531,27 @@ fn the_page_has_each_event() {
     }
     let lost: Vec<_> = there.keys().filter(|event| !table.contains_key(*event)).collect();
     assert!(lost.is_empty(), "docs/design/log.md has events that are not in the table: {lost:?}");
+}
+
+/// Of a kind that comes a thousand times somebody finds the last ones by their number, and of a quiet one too.
+#[tokio::test]
+async fn a_problem_has_its_last_numbers() {
+    let (log, page) = open("info", false, MINUTE);
+    let mut all = Vec::new();
+    for _ in 0..30 {
+        let work = async { within(of(1, 4), async { slow(1.0).to(&log) }).await };
+        all.push(whole("/", "web", work).await.1);
+    }
+    log.flush(MINUTE);
+    assert_eq!(all.iter().collect::<std::collections::HashSet<_>>().len(), 30);
+    assert_eq!(log.problems()[0].requests, &all[10..]);
+    // The first has its line. The one that counts is of many.
+    let lines = page.lines();
+    assert!(lines[0].ends_with(&format!(" request={}", all[0])), "{lines:?}");
+    assert!(lines.len() == 2 && !lines[1].contains("request="), "{lines:?}");
+    // An address leads to nobody, also not through another line of the same request.
+    let work = async { event::auth::guessing { ip: IpAddr::from([10, 0, 0, 1]), tries: 20 }.to(&log) };
+    whole("/", "web", async { within(of(1, 4), work).await }).await;
+    log.flush(MINUTE);
+    assert!(page.lines().iter().any(|line| line.contains(" ip=10.0.0.1 ") && !line.contains("request=")));
 }
