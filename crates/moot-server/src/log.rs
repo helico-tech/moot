@@ -225,7 +225,7 @@ const ROOM_FOR_DEBUG: usize = ROOM - 1000;
 const KEYS: usize = 1000;
 /// How many lines one event may write in a minute, whatever its keys are.
 const LINES_A_MINUTE: u32 = 60;
-/// How many different problems of one event are kept, and the numbers of how many requests of each.
+/// How many different problems of one event are kept.
 const PROBLEMS: usize = 50;
 /// The longest text in a field, in characters.
 const LONGEST: usize = 2000;

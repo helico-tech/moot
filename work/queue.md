@@ -56,6 +56,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5 | [What the review of M4 left: minor and polish](issues/M4-design-polish.md). Each goes with the story that touches the file |
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
 | M5.3-05 | [Where the address is wrong, moot names only the variable](issues/address-names-the-variable.md) |
+| M5.3-09 | [`just speed` gives up when a row is just over its budget](issues/speed-just-over.md) |
 | M6-03 | [`moot watch` does not go through a proxy](issues/watch-through-a-proxy.md) |
 | M5-09 | [The commands below a new token cannot be copied with a button](issues/copy-the-commands.md) |
 | M5-09 | [The page where one says yes does not say until when](issues/allow-says-until-when.md) |

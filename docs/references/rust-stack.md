@@ -1325,6 +1325,9 @@ tracing::subscriber::set_global_default(Libraries)   // once for a process, befo
 `rustix` 1.1.7, Apache-2.0 or MIT, features `fs` and `process`: ADR 0009 accepts it for the free disk (`statvfs`) and the limit of open files (`getrlimit`, `setrlimit`).
 It gets into `Cargo.toml` with its first use, in M5.3-04. Until then only the tests bring it.
 
+What is generic over each query of the store is in the program some hundred times. `task_local!`'s `sync_scope` there, and a second branch without
+it, made the program 2 MB larger; a `thread_local!` with a guard does the same work without that.
+
 `clippy.toml` has `disallowed-macros` and `disallowed-methods`. Both count in tests and in build scripts too, so those few places have an `#[allow]`.
 
 ## Build numbers
@@ -1336,6 +1339,7 @@ It gets into `Cargo.toml` with its first use, in M5.3-04. Until then only the te
 | Clean dev build | 13 s |
 | Dev build after a change in a handler | 0.8 s |
 | Release binary, web app almost empty | 10.8 MB, 4.9 MB with gzip |
+| Release binary of 0.8.0 so far, with the web app and the log | 18.1 MB |
 | Libraries it links on macOS | only the system's (`otool -L`) |
 | Packages compiled in | 235 |
 | Memory after a few calls | 13 MB |
