@@ -687,22 +687,22 @@ pub fn another_site(server: &Shared, headers: &HeaderMap, from: Address) -> ApiE
     let origin = host("origin");
     event::auth::wrong_site { host: host("host").unwrap_or_else(|| Host::of("")), origin }.log();
     let e = ApiError::new(ErrorCode::Forbidden, "This request came from another site.");
-    slow_down(server, from).unwrap_or(e)
+    slow_down(server, "site", from).unwrap_or(e)
 }
 
-/// For a key that does not work: a token, a session, a link, the address of a webhook. `e` is what one hears of it, until too many come
-/// from one address. It is asked only here, behind the look-up: else one script with an old token would shut out everybody beside it.
+/// For a key that does not work: a token, a session, a link, the address of a webhook. `e` is what one hears of it, until too many of
+/// that kind come from one address. It is asked only here, behind the look-up: else one script with an old token would shut out everybody beside it.
 /// docs/design/log.md, section 1, "Wrong keys".
 pub fn wrong_key(server: &Shared, kind: &'static str, from: Address, e: ApiError) -> ApiError {
     event::auth::bad_key { kind }.log();
     if let Some(tries) = server.buckets.guessed(from.ip) {
         event::auth::guessing { ip: from.ip, tries: tries.into() }.log();
     }
-    slow_down(server, from).unwrap_or(e)
+    slow_down(server, kind, from).unwrap_or(e)
 }
 
-fn slow_down(server: &Shared, from: Address) -> Option<ApiError> {
-    server.limits.then(|| server.buckets.check_wrong(from).err()).flatten()
+fn slow_down(server: &Shared, kind: &'static str, from: Address) -> Option<ApiError> {
+    server.limits.then(|| server.buckets.check_wrong(kind, from).err()).flatten()
 }
 
 /// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing

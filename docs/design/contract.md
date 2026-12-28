@@ -2746,9 +2746,10 @@ The server has one set of buckets for all workspaces, so a browser with two work
 operation". `/oidc/…` has none: it asks nobody anything without an attempt, and that was counted. There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
 again is dropped, so made-up addresses do not fill the memory.
 
-**A key that does not work** takes one from a bucket that its address has only for that, as large as that of "every other operation": a wrong or ended token or session, a link for an
+**A key that does not work** takes one from a bucket that its address has only for that kind of key, as large as that of "every other operation": a wrong or ended token or session, a link for an
 invite, for signing in or for the setup that does not work, and a wrong address of a webhook. So does a request from another site. It is asked after the look-up, and only
-then: a script with an old token gets `rate_limited` after 300 tries, and who sits beside it goes on, with a good key or on the way to sign in. 20 of them in
+then: a script with an old token gets `rate_limited` after 300 tries, and who sits beside it goes on, with a good key or on the way to sign in.
+A browser whose session has ended hears `unauthorized` meanwhile, which is what leads it to the page for signing in. 20 wrong keys in
 ten minutes are a [line in the log](log.md#the-same-again-and-a-flood).
 
 The address is the connection's. Only when that is loopback, or when it is private and `MOOT_URL` is https, is

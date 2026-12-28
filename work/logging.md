@@ -135,7 +135,7 @@ Ids and never names: a name can change, and is of a person. `op` is the operatio
 | Processor | 30 s | 0.14 s |
 | Log | megabytes | 18 KB |
 
-**Wrong keys.** Today a wrong token, a wrong address of a webhook and a wrong site are refused before any limit is asked, so nobody is ever told to slow down. From now on each takes one from a bucket for wrong keys that its address has (as large as `Others`: 300, one back each 50 ms; not `Others` itself, which who signs in needs). When that is empty the answer is 429.
+**Wrong keys.** Today a wrong token, a wrong address of a webhook and a wrong site are refused before any limit is asked, so nobody is ever told to slow down. From now on each takes one from a bucket that its address has for that kind (as large as `Others`: 300, one back each 50 ms; not `Others` itself, which who signs in needs). When that is empty the answer is 429.
 It is asked **after** the look-up and only for a key that is wrong. Else one script with an old token would shut out a whole office behind one address.
 20 wrong ones from one address in ten minutes are `auth.guessing`, `warn`, once and then with a count. Mostly it is a script with an old key. A secret has 32 random bytes, so nobody guesses one.
 

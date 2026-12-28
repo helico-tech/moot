@@ -528,8 +528,8 @@ export function NotSent({ message: { nonce, request }, again }: { message: Unsen
         <Button size="sm" variant={again && "ghost" /* the one that loads the list leads */} onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
         <Button size="sm" variant="ghost" className="-ml-1 max-sm:-ml-2" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
       </div>
-      {/* On a phone a finger that is meant for the number must not meet the buttons. */}
-      {request && <div className="max-sm:pt-3"><RequestNumber number={request} /></div>}
+      {/* On a phone a finger that is meant for the number must not meet the buttons, and it stays away from the next message. */}
+      {request && <div className="max-sm:pt-3 max-sm:pb-2"><RequestNumber number={request} /></div>}
     </div>
   );
 }
