@@ -1,0 +1,26 @@
+name: Publish the verified 0.8.0 images
+on:
+  push:
+    branches: [recovery/manifest-080]
+permissions:
+  packages: write
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join the two tested image digests from release run 52318967163
+        env:
+          IMAGE: ghcr.io/helico-tech/moot
+        run: |
+          set -euo pipefail
+          test "$(docker buildx imagetools inspect "$IMAGE:latest" | awk '$1 == "Digest:" { print $2; exit }')" = sha256:f2c5724b8eb32fb393d10418a5d133cf272c8dd82989545a2e8a4c60cdad32b4
+          docker buildx imagetools create -t "$IMAGE:0.8.0" -t "$IMAGE:0.8" -t "$IMAGE:latest" \
+            "$IMAGE@sha256:1df2e428ffbe332324872a3fa7c8bdf4ea1c18d4a6d34f280ce6583f557b9ff4" \
+            "$IMAGE@sha256:dd9385d91ca9120fdd2c4d07f3510eca282fd2ffc6afd133918fd8a0c58d8ec3"
+          docker buildx imagetools inspect "$IMAGE:0.8.0"
