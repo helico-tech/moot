@@ -161,6 +161,8 @@ async fn serve(
         log(format_args!("moot {VERSION}, process {}, data in {}", std::process::id(), data.display()));
     }
     let (clock, limits) = clock_and_limits()?;
+    // Nobody of the demo has an account anywhere else.
+    let provider = provider.filter(|_| data.is_some());
     let settings = Settings { clock, url, limits, max_upload, provider, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await,

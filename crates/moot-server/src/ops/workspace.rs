@@ -180,7 +180,7 @@ pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, 
     let user = NewUser { account: Some(owner.uid), handle: &owner.handle, name: &owner.name, role: Role::Owner };
     let id = store::add_user(tx, &user, now)?;
     let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
-    store::name_workspace(tx, name, general)?;
+    store::name_workspace(tx, name, general, now)?;
     push::make_key(tx)?;
     let bodies = [
         EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },

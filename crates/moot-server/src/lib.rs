@@ -213,8 +213,6 @@ impl Server {
 
     /// A server that is gone when it stops, for the made-up team. Nothing else makes one of those.
     fn demo(settings: Settings) -> store::Result<Self> {
-        // Nobody has an account anywhere else.
-        let settings = Settings { provider: None, ..settings };
         let accounts = Store::in_memory(Kind::Server, settings.clock.clone())?;
         let nowhere = Store::in_memory(Kind::Workspace, settings.clock.clone())?;
         Ok(Self::new(Shared { demo: true, ..Shared::new(accounts, settings) }, None, nowhere))

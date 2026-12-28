@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
 use moot_api::{ChannelKind, ChannelRef, May, Role, Time, User, UserRef};
+use reqwest::Url;
 use serde_json::{Value, json};
 
 use crate::auth::{Asks, Browser, Caller, Key};
@@ -153,10 +154,10 @@ fn accounts() -> impl Iterator<Item = (&'static str, &'static str)> {
     TEAM.iter().filter(|(handle, ..)| *handle != BOT).chain(ROWERS.first()).map(|&(handle, name, _)| (handle, name))
 }
 
-/// The passkeys of Mia: what each is called, its host name, and how many days ago it was made and last used. Nobody has their
-/// other half.
-const PASSKEYS: &[(&str, &str, i64, i64)] =
-    &[("Safari on Mac", "localhost", 90, 3), ("Safari on iPhone", "chat.old.example", 200, 95)];
+/// The passkeys of Mia: what each is called, its host name, and how many days ago it was made and last used. Without a name it is that of
+/// the demo itself. Nobody has their other half.
+const PASSKEYS: &[(&str, Option<&str>, i64, i64)] =
+    &[("Safari on Mac", None, 90, 3), ("Safari on iPhone", Some("chat.old.example"), 200, 95)];
 
 /// Where Mia is signed in, beside whoever looks as her: what the browser says it is, whether it was with the first of the
 /// passkeys, and how long ago she signed in and was last there.
@@ -184,13 +185,13 @@ const TOKENS: &[(&str, May, i64, Option<i64>)] = &[
 ];
 
 /// What Mia is signed in with, so that her page has something to show.
-fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()> {
+fn sign_in_mia(tx: &store::Transaction, account_id: i64, here: &str, now: Time) -> Result<()> {
     let mut first = None;
     for (n, &(name, host, made, used)) in (0..).zip(PASSKEYS) {
         let mut key: Value = serde_json::from_str(include_str!("../demo/passkey.json"))?;
         // Each has an id of its own.
         key["cred"]["cred_id"] = json!(["bm90LWEtcmVhbC1wYXNza2V5", "bm90LWEtcmVhbC1vbmUtZWl0aGVy"].get(n));
-        let new = New { passkey: serde_json::from_value(key)?, host: host.into(), name: name.into() };
+        let new = New { passkey: serde_json::from_value(key)?, host: host.unwrap_or(here).into(), name: name.into() };
         let id = store::add_passkey(tx, account_id, &new, Time(now.0 - made * DAY))?;
         let known = Known { id, account_id, uid: [0; 16], passkey: new.passkey };
         store::use_passkey(tx, &known, Time(now.0 - used * DAY))?;
@@ -228,13 +229,15 @@ pub async fn server(settings: Settings) -> Result<Server> {
     let server = Server::demo(settings)?;
     let now = server.clock.now();
     let start = Time(now.0 - TEAM_AGE);
+    let url = server.url.as_deref().and_then(|url| Url::parse(url).ok());
+    let here = url.as_ref().and_then(Url::host_str).unwrap_or("localhost").to_string();
     let everyone = server.accounts.write(move |tx, _| {
         for (handle, name) in accounts() {
             let Some(uid) = uid(handle) else { continue };
             let person = NewAccount { uid, handle, name, server_admin: handle == "mia" };
             let id = store::add_account(tx, &person, start)?;
             if handle == "mia" {
-                sign_in_mia(tx, id, now)?;
+                sign_in_mia(tx, id, &here, now)?;
             }
         }
         Ok(())
@@ -300,7 +303,7 @@ async fn workspace(
         }
         let owner = ids.first().copied().unwrap_or_default();
         let general = store::add_channel(tx, ChannelKind::Public, "general", "", owner, start)?;
-        store::name_workspace(tx, name, general)?;
+        store::name_workspace(tx, name, general, start)?;
         store::set_place(tx, id, address)?;
         push::make_key(tx)?;
         ids.into_iter().try_for_each(|id| store::add_member(tx, general, id, start))

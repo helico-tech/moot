@@ -30,9 +30,10 @@ pub fn set_place(tx: &Transaction, id: i64, address: &str) -> Result<bool> {
     Ok(tx.execute(sql, params![id, address])? > 0)
 }
 
-/// Names the workspace and says where everyone starts.
-pub fn name_workspace(tx: &Transaction, name: &str, general_id: i64) -> Result<()> {
-    tx.execute("UPDATE workspace SET name = ?1, general_id = ?2", params![name, general_id])?;
+/// Names a new workspace and says where everyone starts. `now`: that of the server, and not of the file.
+pub fn name_workspace(tx: &Transaction, name: &str, general_id: i64, now: Time) -> Result<()> {
+    let sql = "UPDATE workspace SET name = ?1, general_id = ?2, created_at = ?3";
+    tx.execute(sql, params![name, general_id, now.0])?;
     Ok(())
 }
 
