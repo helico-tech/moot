@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "moot.metadata" . | nindent 2 }}
+spec:
+  serviceName: {{ .Release.Name | quote }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "moot.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "moot.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: moot
+          image: {{ .Values.image | default (printf "ghcr.io/helico-tech/moot:%s" .Chart.AppVersion) | quote }}
+          args: ["serve"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8484
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: 9464
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 720
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/moot
+              readOnly: true
+            {{- if .Values.secretName }}
+            - name: secret
+              mountPath: /run/secrets/moot
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name | quote }}
+        {{- with .Values.secretName }}
+        - name: secret
+          secret:
+            secretName: {{ . | quote }}
+            defaultMode: 0440
+        {{- end }}
+  # StatefulSet claims stay when the release is removed.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.storage.className }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.size | quote }}

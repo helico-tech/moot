@@ -1,0 +1,122 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["host", "gateway", "ingress", "networkPolicy", "metrics", "storage", "config"],
+  "properties": {
+    "host": {
+      "description": "Set host to the name people open, for example chat.example.com.",
+      "allOf": [{ "$ref": "#/definitions/name" }],
+      "minLength": 1,
+      "not": { "pattern": "^[0-9.]+$" }
+    },
+    "image": { "type": "string", "pattern": "^\\S*$" },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": { "$ref": "#/definitions/quantities" },
+        "limits": { "$ref": "#/definitions/quantities" }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size"],
+      "properties": {
+        "size": { "type": "string", "pattern": "^[1-9][0-9]*(\\.[0-9]+)?(k|[KMGTPE]i|[MGTPE])?$" },
+        "className": { "$ref": "#/definitions/name" }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/definitions/name" },
+        "namespace": { "$ref": "#/definitions/namespace" }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "className": { "$ref": "#/definitions/name" } }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "from": { "$ref": "#/definitions/namespace" } }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "from": { "$ref": "#/definitions/namespace" }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "required": ["from"], "properties": { "from": { "minLength": 1 } } }
+    },
+    "secretName": { "$ref": "#/definitions/name" },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "$comment": "The template rejects url, addr, data and metrics with directions for each.",
+      "properties": {
+        "url": {}, "addr": {}, "data": {}, "metrics": {},
+        "max_upload": { "$ref": "#/definitions/size" },
+        "oidc_issuer": { "type": "string", "pattern": "^(https://\\S+|http://localhost([:/]\\S*)?)$" },
+        "oidc_client_id": { "type": "string", "minLength": 1 },
+        "oidc_client_secret_file": { "type": "string", "pattern": "^/run/secrets/moot/[a-zA-Z0-9_.-]+$" },
+        "oidc_name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "log": {
+          "type": "string",
+          "$comment": "Levels::read in log.rs and PARTS in log/table.rs.",
+          "pattern": "(?i)^(\\s*((server|http|auth|db|files|stream|push|hook|app|action)\\s*=\\s*)?(error|warn|info|debug)\\s*(,|$))+$",
+          "not": { "pattern": ",$" }
+        },
+        "log_format": { "type": "string", "enum": ["json", "text"] },
+        "log_file": { "type": "string", "pattern": "^/data/(logs/)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,229}\\.log$" },
+        "log_size": {
+          "type": "string",
+          "description": "5MB to 100GB inclusive, in bytes, KB, MB or GB.",
+          "anyOf": [
+            { "pattern": "^([5-9][0-9]{6}|[1-9][0-9]{7,10}|100000000000)$" },
+            { "pattern": "^([5-9][0-9]{3}|[1-9][0-9]{4,7}|100000000) *[kK][bB]$" },
+            { "pattern": "^([5-9]|[1-9][0-9]{1,4}|100000) *[mM][bB]$" },
+            { "pattern": "^([1-9][0-9]?|100) *[gG][bB]$" }
+          ]
+        },
+        "log_slow": { "type": "string", "pattern": "^(off|[1-9][0-9]* *(ms|s))$" }
+      },
+      "dependencies": {
+        "oidc_issuer": ["oidc_client_id", "oidc_client_secret_file", "oidc_name"],
+        "oidc_client_id": ["oidc_issuer"],
+        "oidc_client_secret_file": ["oidc_issuer"],
+        "oidc_name": ["oidc_issuer"]
+      }
+    }
+  },
+  "definitions": {
+    "name": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"
+    },
+    "namespace": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    },
+    "size": { "type": "string", "pattern": "^[1-9][0-9]* *([kKmMgG][bB])?$" },
+    "quantities": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "number", "minimum": 0 },
+          { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?([numkMGTPE]|[KMGTPE]i|[eE][+-]?[0-9]+)?$" }
+        ]
+      }
+    }
+  }
+}

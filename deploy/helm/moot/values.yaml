@@ -1,0 +1,26 @@
+# Required: the name people open, without https:// or a path.
+# host: chat.example.com
+
+# Leave empty for ghcr.io/helico-tech/moot at the chart's appVersion.
+image: ""
+resources: {}
+storage:
+  size: 5Gi
+  className: "" # The cluster default. Use a disk, not a network share.
+
+# Choose a Gateway or an Ingress controller, or bring your own route.
+gateway:
+  name: ""
+  namespace: "" # The release namespace if empty.
+ingress:
+  className: ""
+networkPolicy:
+  from: "" # Limit chat to pods in this namespace, usually the gateway's.
+metrics:
+  enabled: false
+  from: "" # Prometheus namespace. Required when enabled.
+
+# config.toml settings as strings. The chart writes url, log_format (default json)
+# and, when enabled, metrics. Never put a secret here.
+config: {}
+secretName: "" # Existing Secret to mount at /run/secrets/moot.

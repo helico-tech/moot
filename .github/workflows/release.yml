@@ -19,13 +19,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: The tag matches Cargo.toml
+      - name: The tag matches Cargo.toml and the chart
         run: |
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"
             exit 1
           fi
+          for field in version appVersion; do
+            value=$(sed -n "s/^$field: *//p" deploy/helm/moot/Chart.yaml | tr -d "\"'")
+            if [ "$value" != "$version" ]; then
+              echo "::error::Chart.yaml $field must be $version"
+              exit 1
+            fi
+          done
       - name: This commit passed ci on main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,8 +157,28 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "${refs[@]}"
       - run: docker buildx imagetools inspect "$IMAGE:$DOCKER_METADATA_OUTPUT_VERSION"
 
+  chart:
+    needs: manifest   # the image at appVersion must exist for both architectures
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.19.4
+      - name: Publish the chart
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          helm package deploy/helm/moot --destination "$RUNNER_TEMP"
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          helm push "$RUNNER_TEMP/moot-${GITHUB_REF_NAME#v}.tgz" "oci://ghcr.io/$GITHUB_REPOSITORY_OWNER/charts"
+
   notes:
-    needs: manifest
+    needs: chart
     permissions:
       contents: write
     runs-on: ubuntu-latest

@@ -1,0 +1,31 @@
+{{- if hasKey .Values.config "url" }}
+{{- fail "Remove config.url. Set host instead, for example --set host=chat.example.com." }}
+{{- end }}
+{{- if hasKey .Values.config "addr" }}
+{{- fail "Remove config.addr. The image listens on 0.0.0.0:8484; route to the Service on port 8484." }}
+{{- end }}
+{{- if hasKey .Values.config "data" }}
+{{- fail "Remove config.data. The image uses /data. Set storage.size and storage.className for its volume." }}
+{{- end }}
+{{- if hasKey .Values.config "metrics" }}
+{{- fail "Remove config.metrics. Set metrics.enabled and metrics.from instead." }}
+{{- end }}
+{{- if and .Values.config.oidc_client_secret_file (not .Values.secretName) }}
+{{- fail "Set secretName to mount the Secret for config.oidc_client_secret_file." }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "moot.metadata" . | nindent 2 }}
+data:
+  config.toml: |
+    url = "https://{{ required "Set host, for example --set host=chat.example.com." .Values.host }}"
+    {{- if not .Values.config.log_format }}
+    log_format = "json"
+    {{- end }}
+    {{- if .Values.metrics.enabled }}
+    metrics = "0.0.0.0:9464"
+    {{- end }}
+    {{- range $key, $value := .Values.config }}
+    {{ $key }} = {{ $value | mustToJson }}
+    {{- end }}

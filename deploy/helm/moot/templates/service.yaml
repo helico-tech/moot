@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "moot.metadata" . | nindent 2 }}
+spec:
+  selector:
+    {{- include "moot.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8484
+      targetPort: http
+    {{- if .Values.metrics.enabled }}
+    - name: metrics
+      port: 9464
+      targetPort: metrics
+    {{- end }}
