@@ -107,8 +107,8 @@ function Problems() {
         ))}</ul>
       )}
       {error ? <EmptyState inline icon="warning" title="Can’t load these problems" text={said(error)} action={<Button onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Try again</Button>} />
-        : !items ? <ListSkeleton rows={2} className="-mx-2" />
-          : !items.length ? <p role="status" className="text-muted-foreground">{request ? "No problem with this number." : "No problems yet."}</p>
+        : !items ? <ListSkeleton rows={1} className="-mx-2" />
+          : !items.length ? <p role="status" className="min-h-14 text-muted-foreground">{request ? "No problem with this number." : "No problems yet."}</p>
             : hasNextPage && <Button className="mt-4" loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>Show older problems</Button>}
     </section>
   );

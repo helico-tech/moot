@@ -55,7 +55,7 @@ grep --quiet '<div id="root">' <<< "$page"   # the web app is inside
 curl --fail --silent --show-error -H 'content-type: application/json' -d '{}' "$url/api/v1/server.info"
 docker exec "$name" moot --version
 docker exec "$name" test -f /data/server.db
-logs ", data in /data"
+logs 'place="data in /data"'
 
 docker restart --time 30 "$name" > /dev/null   # and it starts on its own data
 wait_healthy
