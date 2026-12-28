@@ -3364,6 +3364,24 @@ async fn which_file() {
     // For a try of one's own.
     assert_eq!(run(home, &["setup-link", "--data", &folder("typed")]).0, Some(0));
     fs::remove_file(&own).unwrap();
+    // The folder for it is there, and has something that moot cannot see.
+    let closed = |folder: &str, mode: u32| {
+        fs::set_permissions(home.join(folder), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    closed(".config/moot", 0o000);
+    let (code, _, stderr) = run(home, &["config"]);
+    closed(".config/moot", 0o755);
+    assert!(
+        code == Some(2) && stderr.starts_with(&format!("moot cannot read {}. It runs as ", own.display())),
+        "{stderr}"
+    );
+    // Nobody can look there, as with ProtectHome=yes in a unit of systemd. Who has only variables goes on.
+    closed(".config", 0o000);
+    let (code, shown, stderr) = run_in(moot(home).arg("config"), &[("MOOT_DATA", &folder("free"))]);
+    closed(".config", 0o755);
+    let note = format!("moot may not look for {}, so it goes on without that file.\n", own.display());
+    assert_eq!((code, stderr), (Some(0), note));
+    assert!(shown.starts_with("# No file\n"), "{shown}");
     // What is empty leads nowhere, and never to the usual folder.
     for name in ["MOOT_DATA", "MOOT_CONFIG"] {
         for command in ["serve", "setup-link", "config"] {
@@ -3442,6 +3460,13 @@ async fn in_a_project() {
             let why = format!("{} is the file of a project. Go to that folder, and leave {by} out.\n", args[1]);
             assert_eq!((code, stderr), (Some(2), why), "{command:?}");
         }
+    }
+    // Also by a way round.
+    let link = shop.home.join("link.toml");
+    std::os::unix::fs::symlink(&own, &link).unwrap();
+    for file in [format!("{here}/../config.toml"), link.display().to_string()] {
+        let why = format!("{file} is the file of a project. Go to that folder, and leave --config out.\n");
+        assert_eq!(run(&shop.home, &["config", "--config", &file]), (Some(2), String::new(), why));
     }
     let why = format!("{own} is the file of a project. Go to that folder, and leave MOOT_CONFIG out.\n");
     assert_eq!(run_in(moot(&shop.home).arg("config"), &[("MOOT_CONFIG", &own)]), (Some(2), String::new(), why));
@@ -3635,6 +3660,19 @@ fn the_secret_of_the_login_provider() {
     let why = "MOOT_OIDC_CLIENT_SECRET_FILE and MOOT_OIDC_CLIENT_SECRET are both set. Take one away.\n";
     for command in ["serve", "config"] {
         assert_eq!(fails(command, &both), why);
+    }
+
+    // Somebody writes the secret itself where the path of its file belongs. The long one is too long for a name.
+    let (slash, long) = (format!("/{SECRET}"), SECRET.repeat(20));
+    for text in [SECRET, &format!("a/{SECRET}"), &slash, &long] {
+        let why = "there is no such file. Write the path of a file here, and not the secret itself.\n";
+        for command in ["serve", "config"] {
+            let name = "MOOT_OIDC_CLIENT_SECRET_FILE";
+            assert_eq!(fails(command, &[(name, text)]), format!("{name}: {why}"));
+        }
+        let mut moot = moot(&home);
+        let out = run_in(moot.args(["serve", "--config"]).arg(&file).args(["--oidc-client-secret-file", text]), &[]);
+        assert_eq!(out, (Some(2), String::new(), format!("--oidc-client-secret-file: {why}")));
     }
 
     // It is no option, and not in the file.

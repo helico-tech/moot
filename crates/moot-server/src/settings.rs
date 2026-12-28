@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::net::SocketAddr;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use http::Uri;
@@ -139,8 +139,12 @@ impl<T: Value> Value for Option<T> {
 impl Value for Addr {
     fn read(text: &str) -> Result<Self, String> {
         let is_name = |host: &str| !host.is_empty() && !host.contains(|c: char| c == ':' || c.is_whitespace());
-        let has_port = text.rsplit_once(':').is_some_and(|(host, port)| is_name(host) && port.parse::<u16>().is_ok());
-        match has_port || text.parse::<SocketAddr>().is_ok() {
+        let parts = text.rsplit_once(':').and_then(|(host, port)| Some((host, port.parse::<u16>().ok()?)));
+        if let Some((ip, port)) = parts.and_then(|(host, port)| Some((host.parse::<Ipv6Addr>().ok()?, port))) {
+            // `:::8484`: with the brackets everybody who reads it knows it.
+            return Ok(Self(SocketAddr::from((ip, port)).to_string()));
+        }
+        match parts.is_some_and(|(host, _)| is_name(host)) || text.parse::<SocketAddr>().is_ok() {
             true => Ok(Self(text.into())),
             false => Err("write it like 127.0.0.1:8484".into()),
         }
@@ -395,6 +399,9 @@ pub enum Source {
 /// empty when it came without one.
 pub type Shown = BTreeMap<&'static str, (String, Source)>;
 
+/// `None`: it cannot be read, and that is no error.
+pub type Opened = Result<Option<String>, String>;
+
 /// Everything that can say something, beside the file.
 pub struct Sources<'a> {
     pub typed: &'a dyn Fn(&Setting) -> Option<String>,
@@ -404,8 +411,8 @@ pub struct Sources<'a> {
     pub wants: &'a dyn Fn(&Setting) -> bool,
     /// The whole path, also of one behind `~/` when it stands in the file.
     pub whole: &'a dyn Fn(&str, bool) -> Result<String, String>,
-    /// What stands in the file with a secret. `None`: it cannot be read, and that is no error.
-    pub open: &'a dyn Fn(&str) -> Result<Option<String>, String>,
+    /// What stands in this file with a secret. The second: whether a line of `config.toml` names it.
+    pub open: &'a dyn Fn(&str, bool) -> Opened,
 }
 
 /// Option, variable, file, default. Or all that is wrong with the first two.
@@ -469,7 +476,7 @@ fn pick(setting: &Setting, lines: &Lines, from: &Sources<'_>) -> Result<(Option<
     let is_line = matches!(source, Source::Line(_));
     let whole = if setting.is_path() { (from.whole)(&text, is_line).map_err(failed)? } else { text.clone() };
     let seen = if is_line { text } else { whole.clone() };
-    let value = if setting.secret { (from.open)(&whole).map_err(failed)? } else { Some(whole) };
+    let value = if setting.secret { (from.open)(&whole, is_line).map_err(failed)? } else { Some(whole) };
     if let Some(value) = &value {
         (setting.check)(value).map_err(failed)?;
     }
@@ -584,7 +591,7 @@ mod tests {
                 env: &|name| self.env.iter().find(|(one, _)| one == name).map(|(_, text)| text.clone()),
                 wants: &wants,
                 whole: &whole,
-                open: &|_| Ok(Some(SECRET.into())),
+                open: &|_, _| Ok(Some(SECRET.into())),
             };
             choose(&lines, &from)
         }
@@ -647,12 +654,21 @@ mod tests {
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
     }
 
+    /// It worked in 0.7.0. With the brackets a link to this machine says `localhost`.
+    #[test]
+    fn an_ipv6_address_without_brackets() {
+        for (text, is) in [(":::8484", "[::]:8484"), ("::1:80", "[::1]:80"), ("[::1]:80", "[::1]:80")] {
+            let (config, shown) = Says::default().env("MOOT_ADDR", text).choose().ok().unwrap();
+            assert_eq!((config.addr.0.as_str(), shown["addr"].0.as_str()), (is, text));
+        }
+    }
+
     #[test]
     fn each_wrong_value_in_each_form() {
         for (key, texts, why) in [
             (
                 "addr",
-                &["8484", "127.0.0.1", ":80", "127.0.0.1:x", "127.0.0.1:99999", "::1:80", "a b:80"][..],
+                &["8484", "127.0.0.1", ":80", "127.0.0.1:x", "127.0.0.1:99999", "::1", ":::x", "a b:80"][..],
                 "write it like 127.0.0.1:8484",
             ),
             (

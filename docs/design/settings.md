@@ -85,6 +85,7 @@ Six more come with [the log](../../work/logging.md#2-the-settings). The story th
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
 - `serve` has every option. `config`, `setup-link`, `sign-in-link`, and later `status` (M5.3-06) and `backup` (M6), have `--config` and `--data`; the two links also `--addr` and `--url`.
 - **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA` and `MOOT_CONFIG`: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
+- **`addr`** may have an IPv6 address without brackets, as in 0.7.0: `:::8484` is `[::]:8484`.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB`.
 - **No setting is ever called `port`, `host` or `version`, or ends in `_port`.** Kubernetes puts `MOOT_PORT=tcp://10.0.0.11:8484` into each pod beside a Service called `moot` ([manual](https://kubernetes.io/docs/concepts/services-networking/service/#environment-variables)). A test holds the names against that list.
 
@@ -104,7 +105,7 @@ Six more come with [the log](../../work/logging.md#2-the-settings). The story th
 
 - **Row 2:** `moot serve --data /tmp/try` must not take the `url`, the login provider and the log file of the real one. Only what is typed does this. `MOOT_DATA` is a variable like the others: it beats `data` in the file, and the file still counts. The unit for systemd and the image both set it, so else a new `/etc/moot/config.toml` would do nothing there, and nobody would hear why.
 - **`--config` says which file, and no more.** The image sets `MOOT_DATA=/data`; `serve --config /config/moot.toml` with only `url` in it stays on `/data`. Without `data` anywhere it is the usual folder: another file is no other moot. The first line of the log and `moot config` name the folder.
-- `--config` with the file of a `.moot` is an error: "Go to that folder, and leave --config out." It would take the port of the project and the data of the machine.
+- `--config` with the file of a `.moot` is an error: "Go to that folder, and leave --config out." Also when the path gets there by a link or by `..`. It would take the port of the project and the data of the machine.
 
 **`MOOT_DATA` in a project.** In 0.5.0 it comes before `.moot`, but only for `serve`, `setup-link` and `sign-in-link`. So in one shell `moot status` said "Nobody has set it up yet. moot setup-link makes the link", and `moot setup-link` then made one for **the other server**. If `.moot` came first, a script with `MOOT_DATA=/srv/team moot serve` would start the wrong server, and `moot backup` would copy it and say that all is well. **So moot does not guess.** `serve`, `setup-link`, `sign-in-link`, `backup` and `config` stop with exit 2 when `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project:
 
@@ -148,6 +149,7 @@ moot looks in both places from M5.3-10. The deployments, the lines at the start 
 - **The gain for Homebrew:** its service has no options, and today `MOOT_URL` stands in a file that only the service reads, so `moot setup-link` in a terminal needs `--url` or makes a link for `localhost`. With the file both know it. With systemd `moot setup-link` as root needs nothing any more, when the file has `data`.
 - **What our image, unit and formula set beats the file**, like any variable. Whenever a variable beats a line that says something else, the start has one warning: "MOOT_LOG_FILE counts, and not log_file in line 4 of …".
 - `/etc/moot.env` and `~/.homebrew/services/moot.env` go on working, and the unit of 0.5.0 finds `/etc/moot/config.toml` as it is.
+- **When moot may not even see the folder for it** it says so in one line and goes on: with `ProtectHome=yes` in a unit of one's own nobody can look into the home folder, and who has only variables has no file there.
 - **A file that is there and cannot be read stops moot.** So does one that `--config` or `MOOT_CONFIG` names and that is not there, a folder in its place (Docker makes one when the file is missing on the host), and one over 64 KB.
 
 ## 4. `moot config`
@@ -207,6 +209,7 @@ There is one, that of the login provider.
 - `oidc_client_secret_file` names a file that has it: as key, as option, and as `MOOT_OIDC_CLIENT_SECRET_FILE`. That is how [Docker](https://docs.docker.com/compose/how-tos/use-secrets/) and Kubernetes hand them out. White space at its end does not count.
 - **With Docker compose the file must belong to the user 10001.** For a secret with `file:` compose mounts the file as it is, and `uid`, `gid` and `mode` are [silently ignored](https://docs.docker.com/reference/compose-file/container-spec/#secrets). So one of 0600 that is yours cannot be read in the container. The example has the line: `sudo chown 10001 oidc-secret && sudo chmod 400 oidc-secret`.
 - **When moot cannot read the file it stops** and says as which user it runs, in the words that it has for the data folder: "moot cannot read /run/secrets/oidc. It runs as the user moot (10001). Give the file to that user."
+- **When the variable or the option names no file**, moot says so and does not repeat what stands there: the names of the two variables differ only in `_FILE`, so it can be the secret itself.
 - `MOOT_OIDC_CLIENT_SECRET` of 0.7.0 stays, and Cloudflare needs it. Both variables at once are an error.
 - **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. The same warning when others can write `config.toml`.
 - With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.

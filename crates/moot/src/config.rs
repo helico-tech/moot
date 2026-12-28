@@ -122,7 +122,7 @@ pub fn find(args: &ArgMatches, what: For) -> Result<Found, Failure> {
         env: &|name| env(name).filter(|_| project.is_none()),
         wants: &|setting| what != For::Link || OF_A_LINK.contains(&setting.name),
         whole: &whole,
-        open: &|file| secret(file, what),
+        open: &|file, in_file| secret(file, in_file, what),
     };
     let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
     let data = match (&project, &config.data) {
@@ -177,8 +177,16 @@ fn which(config: Option<String>, data: bool) -> Result<Which, Failure> {
     }
     let own = std::env::home_dir().map(|home| home.join(OWN));
     let mut all = own.into_iter().chain([OF_THE_MACHINE.into()]);
-    // One that cannot be looked at is there, and stops moot when it is read.
+    // One that cannot be looked at is there, and stops moot when it is read. But not when even its folder cannot be seen, as with
+    // `ProtectHome=yes` in a unit: nobody knows of a file there, and whoever has only variables has none.
     let is_there = |file: &PathBuf| match fs::symlink_metadata(file) {
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+            let is_there = file.parent().is_some_and(|folder| fs::symlink_metadata(folder).is_ok());
+            if !is_there {
+                log(plain(&format!("moot may not look for {}, so it goes on without that file.", file.display())));
+            }
+            is_there
+        }
         Err(e) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
         Ok(_) => true,
     };
@@ -188,7 +196,9 @@ fn which(config: Option<String>, data: bool) -> Result<Which, Failure> {
 /// That of a project would bring its port, and leave its data.
 fn named(file: String, by: &str) -> Result<Which, Failure> {
     let whole = path::absolute(&file).unwrap_or_else(|_| file.clone().into());
-    if whole.parent().is_some_and(Project::is_one) {
+    // Also by a link, or by a way with `..` in it.
+    let real = whole.canonicalize().unwrap_or_else(|_| whole.clone());
+    if [whole, real].iter().any(|file| file.parent().is_some_and(Project::is_one)) {
         return Err(wrong(format!("{file} is the file of a project. Go to that folder, and leave {by} out.")));
     }
     Ok(Which::File(file))
@@ -295,8 +305,12 @@ fn is_everybodys(file: &str, mode: u32) -> bool {
     mode & 0o004 != 0 && !Path::new(file).starts_with("/run/secrets")
 }
 
-/// The secret in this file. Nothing here says what stands in it.
-fn secret(file: &str, what: For) -> Result<Option<String>, String> {
+/// The secret in this file. Nothing here says what stands in it. `in_file`: `config.toml` names it, where only a path can stand.
+fn secret(file: &str, in_file: bool, what: For) -> settings::Opened {
+    let is_of_systemd = Path::new(file).starts_with("/run/credentials");
+    // Somebody may have written the secret itself here, and then this is no file.
+    let is_a_path = in_file || is_of_systemd || fs::symlink_metadata(file).is_ok();
+    let shown = if is_a_path { file } else { "that file" };
     let read = || {
         let open = File::open(file)?;
         if is_everybodys(file, open.metadata()?.permissions().mode()) {
@@ -310,14 +324,14 @@ fn secret(file: &str, what: For) -> Result<Option<String>, String> {
     let text = match read() {
         Ok(text) => text,
         // Whoever only looks need not be who runs moot, and that folder is there only while the service runs.
-        Err(e)
-            if what == For::Show
-                && (e.kind() == ErrorKind::PermissionDenied || Path::new(file).starts_with("/run/credentials")) =>
-        {
-            log(plain(&format!("Only whoever runs moot can read {file}, so nobody looked at what is in it.")));
+        Err(e) if what == For::Show && (e.kind() == ErrorKind::PermissionDenied || is_of_systemd) => {
+            log(plain(&format!("Only whoever runs moot can read {shown}, so nobody looked at what is in it.")));
             return Ok(None);
         }
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(cannot_read(file)),
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(cannot_read(shown)),
+        Err(_) if !is_a_path => {
+            return Err("there is no such file. Write the path of a file here, and not the secret itself.".into());
+        }
         Err(e) => return Err(format!("cannot read {file}: {e}")),
     };
     let text = String::from_utf8(text).map_err(|_| format!("{file} is no text that moot can read (UTF-8)"))?;
