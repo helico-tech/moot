@@ -29,7 +29,10 @@ pub async fn keep(app: &App, cx: &Cx, input: KeepPush) -> Result<Done, ApiError>
     let new = Subscription { user_id: me.id, session_id, endpoint, p256dh, auth };
     push::check(&new)?;
     let now = app.clock.now();
-    app.store.write(move |tx, _| store::add_subscription(tx, &new, now)).await?;
+    let ended = app.store.write(move |tx, _| store::add_subscription(tx, &new, now)).await?;
+    for _ in 0..ended {
+        push::too_many(app, me.id);
+    }
     if let Some(question) = question {
         did(Place::Workspace(app.clone()), cx, &question, Done {}).await;
     }

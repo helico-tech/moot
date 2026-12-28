@@ -94,7 +94,7 @@ event::push::failed { workspace, service, reason: "status", status: Some(403), c
 - A field has at most 2,000 letters.
 - [Section 11](#11-the-events) has each event and what to do about it. A test holds it against the table.
 
-**Fields**, a closed list with one meaning each: `time level event message` · `request op via workspace user account token` · `code field status step reason cause` · `ms db_ms waited_ms held_by` · `count others since seq` · `service webhook way file` · `bytes free open most` · `ip host origin` · `version address`. Times end in `_ms` or `_seconds`. A channel is not among them.
+**Common fields** (the full list for each event is in [section 11](#11-the-events)): `time level event message` · `request op via workspace user account token` · `code field status step reason cause` · `ms db_ms waited_ms held_by` · `count others since seq` · `service webhook way file` · `bytes free open most` · `ip host origin` · `version address`. Times end in `_ms` or `_seconds`. A channel is not among them.
 Ids and never names: a name can change, and is of a person. In a workspace `user` and `token` are its own; without `workspace` a `token` is one of the server.
 `op` is the operation; for what is no operation it is the pattern of the route, `/{workspace}/hooks/{token}`, never the path.
 `via` is `web`, `cli`, `mcp`, `hook` or `api`.
@@ -138,7 +138,7 @@ A wrong site has no key, so it takes from that bucket and is not counted as gues
 
 **Which numbers can be found.** Of a failure that is a bug: all, up to 60 a minute, and the last 20 of each kind after that. Of `unavailable`: the first in the log, and the last 20 of each kind in "How it is". Of a refusal and of what went well: only while `http=debug` is on.
 
-A request that wrote something also has `seq`, the number of its last event, in its line at `debug`. Pushes and webhooks get that `seq` with M5.3-04, and the one who gets the webhook has it already. That is the thread from "sent" to "arrived".
+A request that wrote something also has `seq`, the number of its last event, in its line at `debug`. The lines for a push and a webhook delivery carry `seq` too, and the one who gets the webhook has it already. That is the thread from "sent" to "arrived".
 
 When no answer came back there is no number, and the app does not make one up.
 
@@ -223,8 +223,8 @@ It is about a file on this machine, so it stays a command and no operation, as c
 
 ## 3. How the server is
 
-Little of this is built yet: `log_slow` with its three times, `http.busy`, and `last_hour` in `token.list`. The operations, `server.state` and `/healthz/full` are M5.3-06, but for who did what, which is M5.3-08; what happens in the background and the line of each hour are M5.3-04; the metrics are M5.3-07.
-What `server.list_problems` will show is kept already.
+The log covers requests and background work, with one line for the whole server each active hour. moot already keeps what `server.list_problems` will show.
+The operations below, `server.state` and `/healthz/full` come with M5.3-06, except for who did what (M5.3-08). Metrics come with M5.3-07.
 
 ### Five operations
 
@@ -278,7 +278,7 @@ workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action
 On a full APFS disk that went well 200 times of 200, where a new file got no room. The command also looks at the disk itself and says how old the answer is. So whoever comes in with `docker exec` or `kubectl exec` has it, also after a crash and also when they are nobody in moot, as with `moot sign-in-link`.
 `moot status` is about the program on this machine, like `serve`; it is in the closed list of contract 1 already, and gets `--data` and `--config`. In a project, and where a `config.toml` names the folder, it needs neither. It is no way around the rule that all three can do the same: what it shows is what `server.check` shows.
 
-**`webhook.list`** gets what is missing today: when it last arrived, when it last failed and why, how many wait, and `last_hour`, for both ways. So the admins of the workspace see it, and not the host. `token.list` gets `last_hour` too: which of our five agents does all this.
+**`webhook.list`** shows workspace admins the last success (`arrived_at`), the last failure (`failed_at`, `reason`) and how many went through in the last hour (`last_hour`), in either direction. `waiting` counts events still to go out. `token.list` has `last_hour` too.
 
 **Web app.** `/server/health`, "How it is", beside "Workspaces" and "People": on top what is wrong, or "All is well."; then the numbers; then the last problems with a field for the number; then "Log more for a while". "Copy for a bug report" copies the answer as text.
 `account.show` gets `server_wrong: bool`, and only for a server admin: then there is a mark at "Server". A person with one Mac reads no log, so moot has to come to them. What was done to the server stands at `/server/actions`.
@@ -291,25 +291,27 @@ A look shows now. "Since when?" needs a line that is always there. So each hour,
 server.hour  The last hour, in numbers. requests=412 failed=0 slowest_ms=88.0 slowest_op=message.search longest_wait_ms=12.1 pushes=31 pushes_failed=0 webhooks=9 webhooks_failed=0 webhooks_waiting=0 refused=2 open=6 free=… memory=…
 ```
 
-An hour in which nothing happened has none, but there is one a day in any case: a log with nothing in it must not look like a log that is broken. `moot logs server.hour` is the history of a small team without Prometheus. It is of the whole server, and of no person and no workspace.
+`pushes` and `webhooks` count attempts, including failures but not skipped pushes. `webhooks_waiting` counts events still to go out. `open` counts open event streams, not files. `free` is available space on the data disk in bytes. `memory` is resident memory in bytes, only when Linux reports it.
+
+Quiet hours get no line, except for one every 24 hours. `moot logs server.hour` shows the history of the whole server, not of a person or workspace.
 
 ### When it goes wrong
 
-What each of these is, so that a story cannot build it in two ways.
+**Pushes.** Only a push accepted by the service counts as sent. `push.skipped` says why moot sent nothing: `looking` (active in that workspace in the last two minutes), `resting` (after three timeouts), `no_subscription`, `deleted` (no longer for this browser), `signed_out`, `gone` (404 or 410), `too_many` (only the newest 20 subscriptions per person in a workspace stay).
 
-**Pushes.** `attempt` of today answers "Ok" also when nothing was sent. It becomes `Sent`, `Skipped(reason)` or `Failed(reason)`. Skipped: `looking`, `resting`, `no_subscription`, `deleted`, `signed_out`, `gone`, `too_many`. Only `Sent` counts as sent.
-A service is **down** when nothing was sent there for ten minutes and three different browsers failed in that time, or all it has. That is `push.service_down` and `push_fails`. One dead browser among nine that work is `push.failed`, and no more. The first push that goes through ends it.
-Apple names its reason in the answer (`BadJwtToken`, `VapidPkHashMismatch`): it is taken when it is in our list, else `other`. moot reads 1 KB of it at most.
+A service is **down** after ten minutes without a success if pushes failed in that time for at least three different browsers, or for all of them if there are fewer. This counts across workspaces. `not_allowed`, `broken_key` and `database` do not count against the service. The first success clears `push_fails` and logs `push.works_again`.
 
-**The login provider.** `auth.provider_failed: Warn per step reason`, with the step (`discovery`, `token`, `id_token`, `answer`) and a reason out of a closed list: the words of [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) (`invalid_client`, `invalid_grant`, …), or `expired`, `wrong_audience`, `wrong_issuer`, `bad_signature`, `timeout`, `connect`, `tls`, else `other`. In [section 11](#11-the-events) each has what to do: `invalid_client` is a secret that ran out, `expired` is a wrong clock.
-`provider_fails` is on when the last three sign-ins failed on the provider's side and none went well since. The step `answer` and `invalid_grant` do not count there: a browser brings them, so a stranger can make them up. What a person does (`cancelled`, `late`, `unknown`, `taken`) is `auth.not_signed_in`, `info`.
-**One cause moot can never hear of:** a redirect address that changed. The provider shows that on its own page and must not send the browser back. That is why `server.check` has "begun" and "come back": 12 begun and none back is that.
+For an error from Apple, moot checks at most 1 KiB of the reply. It logs only `BadJwtToken`, `VapidPkHashMismatch` or `other` as the reason.
 
-**Webhooks.** Since 0.7.0 an event that fails is tried for 3 days, then left out, and the next delivery says `missed`. Each time that events are left out is `hook.lost`, with how many. A receiver in the server's own network, made by who is no server admin any more, fails like any other: the reason is `not_allowed`.
+**The login provider.** `auth.provider_failed` says [where and why](#why-something-did-not-go-out). Three failures on the provider's side since the last valid ID token turn on `provider_fails`. The step `answer` and the reason `invalid_grant` do not count: a browser can make them up. A valid ID token ends the run, even if moot has no account for that person. A cancelled sign-in is `auth.not_signed_in`, not a provider failure.
 
-**A loop.** An outgoing webhook tells a tool, the tool posts to an incoming one, and that message is an event again. Each step goes well, so nothing is a failure. `hook.busy: Warn per workspace webhook` comes over 200 in ten minutes, one way or the other, with the id and the count; `http.busy` in the same way for one token that writes messages, for two bots that answer each other. A loop slower than one round in three seconds stays under that. It shows in `last_hour`.
+If many sign-ins begin and nobody comes back, check that the provider has moot's exact return address (`url` followed by `/oidc/callback`). A provider that rejects that address cannot send the browser back to tell moot.
 
-**Disk.** `disk_low` is under 5 in 100 **and** under 5 GB, or under 500 MB in any case. So a disk of 4 TB with 199 GB free is well, and the 5 GB volume of the chart warns at 500 MB. Once, and once a day while it lasts. `disk_full` is `error`, when a write failed for it.
+**Webhooks.** If delivery fails when the event is more than 3 days old, moot skips it. `hook.lost` counts only events for that webhook (public channels and events for everyone), whether skipped this way or removed by the clean-up. After a database copy leaves a gap that moot cannot count, it omits `events`. The next delivery says [`missed`](contract.md#what-was-missed).
+
+**A loop.** An outgoing webhook tells a tool, the tool posts to an incoming one, and that message is an event again. Each step goes well, so nothing is a failure. `hook.busy` warns after more than 200 successful deliveries in ten minutes on one webhook, incoming or outgoing. `http.busy` does the same for one token that writes messages, for two bots that answer each other. A loop slower than one round in three seconds stays under that. It shows in `last_hour`.
+
+**Disk.** moot checks the data disk at the start and each minute. `disk_low` means less than 5% **and** less than 5 GB free, or less than 500 MB in any case. It warns once, then daily while space stays low. `disk_full` means a write ran out of space. It appears at most once a day.
 
 **Killed from outside.** `server.unclean_stop` cannot say by whom. [Section 11](#11-the-events) does: in Kubernetes `kubectl describe pod` (OOMKilled), on a Mac the Console app.
 
@@ -459,24 +461,24 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 | `server.stopping` | info | moot stops. | `reason` | `reason`: `signal` (Ctrl+C, or what runs moot stopped it), `told` (`moot stop`), `folder_gone` (somebody removed or moved the `.moot`) |  |
 | `server.stopped` | info | moot has stopped. | `ms`, `up_seconds` | Nothing. A stop that has no such line was cut off from outside: give moot 10 seconds |  |
 | `server.cut_off` | warn | Stopping took too long, and something was cut off. Nothing that was saved is lost. | `what`, `connections`, `streams` | `what`: `clients` (a request or a page did not end in 8 seconds) or `databases` (they did not close in 9.5 seconds, often because of a slow disk). The next start puts right what is left |  |
-| `server.unclean_stop` | warn | The last run did not end well: a crash, a kill, or the power. | `started` | In Kubernetes `kubectl describe pod` says it (`OOMKilled`), with systemd `journalctl -u moot`, on a Mac the Console app | M5.3-04 |
+| `server.unclean_stop` | warn | The last run did not end well: a crash, a kill, or the power. | `started` | In Kubernetes `kubectl describe pod` says it (`OOMKilled`), with systemd `journalctl -u moot`, on a Mac the Console app |  |
 | `server.setting` | warn | A setting may be wrong. | `what` | Do what it says, and restart moot |  |
 | `server.waits_for_setup` | info | Nobody has set up this moot yet. moot setup-link makes the link. | none | `moot setup-link` on that machine, `docker exec moot moot setup-link`, or `kubectl exec moot-0 -- moot setup-link` |  |
 | `server.upgraded` | info | A database was brought to this version. As it was before, it is in the copy. | `workspace`, `from`, `to`, `ms`, `copy` | When all is well, remove the file in `copy`. To go back to the older version, stop moot and put it in the place of the database |  |
 | `server.old_data` | warn | Data from before 0.4.0 was put aside. This moot starts new and does not use it. | `folder` | Remove `folder` when nobody needs what is in it |  |
-| `server.repaired` | info | The start put something right. | `what`, `workspace`, `account` | Nothing | M5.3-04 |
+| `server.repaired` | info | The start put something right. | `what`, `workspace`, `account` | Nothing. `what`: `workspace_ready`, `workspace_removed`, `workspace_place`, `workspace_name`, `handle`, `is_in` or `is_out` |  |
 | `server.strange_folder` | warn | A folder in the data is of no workspace of this server. It stays as it is. | `folder` | Look whose it is. moot never touches it: move it away, or remove it |  |
 | `server.no_account` | warn | People in a workspace have no account on this server, so they cannot sign in. | `workspace`, `people`, `users` | `users`: their numbers in that workspace. Mostly it is a database that came from another server. Invite them again |  |
 | `server.workspace_goes` | info | A deleted workspace goes for good then, unless a server admin restores it. | `workspace`, `goes` | To keep it: `moot workspace restore`, or the server settings, before `goes` |  |
 | `server.workspace_gone` | info | A deleted workspace is gone for good, and its address is free. | `workspace` | Nothing |  |
 | `server.not_removed` | warn | A workspace that was not finished could not be removed. The next start tries it again. | `workspace`, `cause` | `cause` says why. Look who may write in the data folder |  |
-| `server.cleaned` | debug | The hourly clean-up is done. | `sessions`, `events`, `files`, `bytes`, `ms` | Nothing | M5.3-04 |
+| `server.cleaned` | debug | The hourly clean-up is done. | `sessions`, `events`, `files`, `bytes`, `ms` | Nothing |  |
 | `server.not_cleaned` | warn | The clean-up could not do all of it. It tries again in an hour. | **`what`**, `workspace`, `cause` | `what`: `accounts`, `workspace`, `files`, `pushes`, `deleted_workspaces` or `deleted_workspace`. When it comes back each hour, `cause` says what to look at |  |
-| `server.restarted` | error | Something that runs all the time ended, and was started again. | **`what`**, `workspace` | Report it, with the lines before it | M5.3-04 |
-| `server.disk_low` | warn | The disk is nearly full. | **`what`**, `free` | Make room. Copies from upgrades (`.v<n>`) and backups in the data folder can be removed | M5.3-04 |
-| `server.disk_full` | error | The disk is full. Nothing new can be written. | **`what`**, `free` | Make room now. People can still read | M5.3-04 |
-| `server.hour` | info | The last hour, in numbers. | `requests`, `failed`, `slowest_ms`, `slowest_op`, `longest_wait_ms`, `pushes`, `pushes_failed`, `webhooks`, `webhooks_failed`, `webhooks_waiting`, `refused`, `open`, `free`, `memory` | Nothing. Look here for since when something is slow or fails | M5.3-04 |
-| `server.few_files` | warn | moot may open few files at once, so few people fit in. | `most` | Raise the limit of open files of the service that runs moot | M5.3-04 |
+| `server.restarted` | error | Something that runs all the time ended, and was started again. | **`what`**, `workspace` | Report it, with the lines before it |  |
+| `server.disk_low` | warn | The disk is nearly full. | **`what`**, `free` | Make room on the data disk. Move old backups or remove upgrade copies (`.v<n>`) you no longer need |  |
+| `server.disk_full` | error | The disk is full. Nothing new can be written. | **`what`**, `free` | Make room now. If `free` still shows spare bytes, check quotas and database size limits |  |
+| `server.hour` | info | The last hour, in numbers. | `requests`, `failed`, `slowest_ms`, `slowest_op`, `longest_wait_ms`, `pushes`, `pushes_failed`, `webhooks`, `webhooks_failed`, `webhooks_waiting`, `refused`, `open`, `free`, `memory` | Look here for when a problem began. `open`: event streams. `free`: disk bytes available. `memory`: resident bytes, Linux only |  |
+| `server.few_files` | warn | moot may open few files at once, so few people fit in. | `most` | The limit stayed below 1,024. Raise the service's open file limit and restart moot |  |
 | `server.log_changed` | info | The level of the log was changed for a while. | `account`, `minutes` | Nothing. It goes back by itself | M5.3-06 |
 | `server.library` | warn | A library of moot says that something is wrong. | **`library`**, **`line`** | Report it, with `library`, `line` and the version of moot |  |
 | `server.log_away` | warn | The log could not be written for a while. What was kept of it follows. | `since` | Make room, or give moot the folder of its log | M5.3-03 |
@@ -494,7 +496,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 | `http.failed` | error | Failed. This is a bug. | `ms`, `db_ms`, `waited_ms`, `held_by`, **`cause`**; **`workspace`**, **`op`** of the request | Report it, with `op`, `cause` and the version of moot |  |
 | `http.unavailable` | warn | Could not be done now. | `ms`, `db_ms`, `waited_ms`, `held_by`, **`cause`**; **`workspace`**, **`op`** of the request | `cause` is a disk that is full or a database that another program holds: end a backup or a tool that has it open |  |
 | `http.limited` | warn | Too many tries. | **`limit`**, **`who`**, `behind_proxy`; **`workspace`** of the request | When it is everybody at once, the proxy in front does not say who asks: release 8 |  |
-| `http.not_accepted` | error | Nobody new gets in. | **`cause`**, `open`, `most` | Raise the limit of open files | M5.3-04 |
+| `http.not_accepted` | error | Nobody new gets in. | **`cause`**, `open`, `most` | Check `cause`. If open files (`open`) reached the limit (`most`), raise the service's limit and restart moot |  |
 
 ### `auth`
 
@@ -505,7 +507,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 | `auth.bad_key` | info | A key that does not work. | **`kind`** | A program has an old token, or a link was used twice |  |
 | `auth.guessing` | warn | Many wrong keys come from one address. Often a script with an old one. | **`ip`**, `tries` | Mostly a script with an old key at that address. Give it a new one, or stop it |  |
 | `auth.provider_failed` | warn | The login provider did not let moot finish a sign-in. | **`step`**, **`reason`**, `status`, `cause` | By its `reason`, below |  |
-| `auth.provider_works_again` | info | The login provider works again. | `failed` | Nothing | M5.3-04 |
+| `auth.provider_works_again` | info | The login provider works again. | `failed` | Nothing. `failed` counts provider failures before the first valid ID token since the outage |  |
 | `auth.wrong_site` | warn | Refused as from another site. Often a proxy that changes Host. | `host`, `origin` | Let the proxy pass `Host` and set `X-Forwarded-Proto`: release 8 |  |
 | `auth.wrong_address` | warn | Opened at an address where passkeys do not work. | `host` | Open moot at the address in `url`, or change that one |  |
 
@@ -515,7 +517,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 |---|---|---|---|---|---|
 | `db.slow` | warn | Slow, outside of a request. | **`what`**, **`workspace`**, `ms`, `waited_ms`, `held_by` | Look at the disk, and at `held_by` |  |
 | `db.not_copied` | warn | A workspace and the server do not agree. The next start puts it right. | `what`, `workspace`, `account`, `user`, `cause` | Restart moot when it suits you: the start puts it right. `what`: `is_in`, `is_out`, `handle`, `name` or `workspace_name` |  |
-| `db.not_noted` | warn | It could not be noted that a key was used. The key still works. | **`what`**, `workspace`, `cause` | Nothing for one line. `what`: `session`, `token` or `server_token`. When it goes on, `cause` is the reason: a full disk, or another program that holds the database |  |
+| `db.not_noted` | warn | It could not be noted that a key was used. The key still works. | **`what`**, `workspace`, `cause` | Nothing for one line. `what`: `session`, `token`, `server_token` or `webhook`. When it goes on, `cause` is the reason: a full disk, or another program that holds the database |  |
 
 ### `files`
 
@@ -528,33 +530,33 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `stream.closed` | debug | Closed. | `reason`, `seconds`, `sent` | Nothing | M5.3-04 |
-| `stream.cut` | warn | Closed by moot, and not by who reads it. | **`reason`**, `workspace`, **`user`**, `cause` | Nothing for one. For many at once look at the network, and at `http.slow` | M5.3-04 |
+| `stream.closed` | debug | Closed. | `reason`, `seconds`, `sent` | Nothing |  |
+| `stream.cut` | warn | Closed by moot, and not by who reads it. | **`reason`**, **`workspace`**, **`user`**, `cause` | `too_many`: close unused tabs or streams. For repeated `silent`, `write_timeout` or `too_slow`, check the network and the reader. For `read_failed` or `encode_failed`, check `cause` |  |
 | `stream.not_told` | warn | The open pages were not told who is there. | **`workspace`**, `cause` | `cause` says why. When it goes on, treat it as `http.failed` |  |
 
 ### `push`
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `push.sent` | debug | Sent. | `service`, `ms` | Nothing | M5.3-04 |
-| `push.skipped` | debug | Not sent. | `reason` | Nothing | M5.3-04 |
+| `push.sent` | debug | Sent. | `service`, `ms` | Nothing |  |
+| `push.skipped` | debug | Not sent. | `reason` | Nothing. See [why moot skipped it](#when-it-goes-wrong) |  |
 | `push.failed` | warn | A push did not go out. | **`workspace`**, **`service`**, **`reason`**, `status`, `cause` | By its `reason`, below |  |
-| `push.service_down` | warn | No push gets through to this service. | **`service`**, `reason`, `browsers` | As for `push.failed`. Nobody with such a browser gets one | M5.3-04 |
-| `push.works_again` | info | Pushes go out again. | `service`, `failed` | Nothing | M5.3-04 |
+| `push.service_down` | warn | No push gets through to this service. | **`service`**, `reason`, `browsers` | Check `push.failed` for this service. `browsers=3` means three or more different browsers failed |  |
+| `push.works_again` | info | Pushes go out again. | `service`, `failed` | Nothing. The first success after `push.service_down` says how many pushes failed |  |
 | `push.dropped` | warn | Pushes were dropped, because too many wait. | **`workspace`**, `pushes` | The service of a browser is slow or away. Look for `push.failed` before it |  |
-| `push.ended` | info | A browser gets no more pushes. | `workspace`, `user`, `reason` | Nothing. They turn it on again in that browser | M5.3-04 |
+| `push.ended` | info | A browser gets no more pushes. | `workspace`, `user`, `reason` | `signed_out`, `gone`, `too_many`, `not_allowed` or `broken_key`: sign in and turn notifications back on in that browser if needed |  |
 
 ### `hook`
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `hook.sent` | debug | Sent. | `workspace`, `webhook`, `seq`, `ms` | Nothing | M5.3-04 |
-| `hook.failed` | warn | A webhook did not arrive. moot goes on trying. | **`workspace`**, **`webhook`**, `seq`, `reason`, `status`, `cause`, `tries`, `again_seconds` | By its `reason`, below. moot tries it for 3 days, then leaves the event out |  |
-| `hook.works_again` | info | A webhook works again. | `workspace`, `webhook`, `tries`, `waiting` | Nothing | M5.3-04 |
-| `hook.busy` | warn | Very much goes through a webhook. Perhaps it hears itself. | **`workspace`**, **`webhook`**, `way`, `count`, `minutes` | See whether its tool posts back into moot, and break the circle | M5.3-04 |
-| `hook.lost` | error | Events are lost for a webhook. They were left out after 3 days, or are not stored any more. | `workspace`, `webhook`, `events` | The receiver was away for too long. The next delivery says `missed`; it can read what it missed with `event.list` |  |
-| `hook.stopped` | warn | A webhook sends nothing. | `workspace`, `webhook`, `reason`, `cause` | `database`: `cause` says why, and a restart tries it again. `no_client`: this machine cannot make a connection with TLS, see `tls` below |  |
-| `hook.refused` | info | What another tool posted was refused. | **`workspace`**, **`webhook`**, `code` | Look at `code`, and at what that tool sends | M5.3-04 |
+| `hook.sent` | debug | Sent. | `workspace`, `webhook`, `seq`, `ms` | Nothing |  |
+| `hook.failed` | warn | A webhook did not arrive. moot goes on trying. | **`workspace`**, **`webhook`**, `seq`, `reason`, `status`, `cause`, `tries`, `again_seconds` | By its `reason`, below. `again_seconds` is the delay before the next try |  |
+| `hook.works_again` | info | A webhook works again. | `workspace`, `webhook`, `tries`, `waiting` | Nothing. `tries` counts failed attempts before this success. `waiting` counts events still to go out |  |
+| `hook.busy` | warn | Very much goes through a webhook. Perhaps it hears itself. | **`workspace`**, **`webhook`**, `way`, `deliveries`, `minutes` | See whether its tool posts back into moot, and break the circle |  |
+| `hook.lost` | error | Events are lost for a webhook. They were left out after 3 days, or are not stored any more. | `workspace`, `webhook`, `events` | `events` counts only events for this webhook. It is absent if a database copy left an unknown gap. On `missed`, [refresh the receiver's copy](contract.md#what-was-missed) |  |
+| `hook.stopped` | warn | A webhook sends nothing. | `workspace`, `webhook`, `reason`, `cause` | `database`: fix `cause` and restart moot. `not_admin`: its maker is no longer an active workspace admin. Ask a current admin to make a new webhook |  |
+| `hook.refused` | info | What another tool posted was refused. | **`workspace`**, **`webhook`**, `code` | Look at `code`, and at what that tool sends |  |
 
 ### `app`
 
@@ -576,23 +578,35 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 |---|---|
 | `timeout` | It did not answer in time. Look whether it is up |
 | `connect` | Nobody answers there, or this machine has no way out. A firewall can keep moot from the internet |
-| `tls` | The certificate of the other side is not good, or this machine has no list of whom to trust: install `ca-certificates` |
-| `status` | It answered with `status`. 401 and 403: its key is old, or it does not take ours. 404 and 410: the address is wrong. 5xx: it has trouble of its own |
-| `silent` (push) | It did not answer twice, so nothing goes to that browser for 5 minutes |
-| `no_host` (webhook) | Its name was not found. `cause` says why |
-| `not_allowed` | The address is one in the server's own network, or no address of a push service. Only a server admin may make a webhook to the own network |
-| `no_address`, `broken_key` | Make the webhook again. For a push: turn notifications off and on in that browser |
-| `database` | `cause` says why |
-| `other` | Report it |
+| `tls` | Check the other side's certificate. If this machine has no trusted certificates, install `ca-certificates` on Linux and restart moot |
+| `status` | Check the HTTP status. 401 or 403: check credentials. 404 or 410: check the address. 5xx: check the other service |
+| `silent` (push) | Three timeouts in a row. moot waits 5 minutes before sending to that browser again |
+| `BadJwtToken` (Apple push) | Check the server clock and the workspace's push signing key |
+| `VapidPkHashMismatch` (Apple push) | The browser subscribed with another key. Turn notifications off and on in that browser |
+| `no_host` (webhook) | Check the host name and DNS. `cause` says why the lookup failed |
+| `not_allowed` (webhook) | Check [where it may send](contract.md#where-it-may-send). For the server's own network the maker must still be a server admin too |
+| `no_address`, `broken_key` (webhook) | Make the webhook again and give the receiver the new signing key |
+| `not_allowed`, `broken_key` (push) | The address is not a known push service or a key is bad. Turn notifications off and on in that browser. If many fail, check the workspace's push key |
+| `database` (push or webhook) | Check `cause` and the data disk |
+| `other` | Check the other service's log and `status` if present. moot keeps only known reasons, not the reply |
 
-And only of the login provider, by `step`:
+For the login provider, `step` says where it failed. `answer` comes through the browser and can be made up. Check repeated errors against the provider's log before changing settings. `access_denied` here is `auth.not_signed_in` with `reason=cancelled`.
 
 | `step` | `reason` | What to do |
 |---|---|---|
-| `discovery` | `wrong_issuer`, `no_answer_of_one`, `too_large`, `no_token_endpoint`, `own_address` | `oidc_issuer` is not to the letter what the provider calls itself, or it is no login provider that speaks OpenID Connect |
-| `answer` | `no_code`, `wrong_issuer`, and the words of [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1) such as `invalid_scope` | The browser brought this back. For one line nothing: somebody may have made it up |
-| `token` | `invalid_client` | The secret is wrong, or ran out: make a new one at the provider |
-| `token` | `invalid_grant` | Nothing for one. For all: the clock of one of the two machines is wrong |
-| `token` | `unauthorized_client`, `invalid_request`, `no_answer_of_one`, … | Look at the settings of this client at the provider |
-| `id_token` | `expired` | The clock of one of the two machines is wrong |
-| `id_token` | `wrong_audience`, `wrong_issuer`, `bad_signature`, `wrong_nonce`, `wrong_subject`, `missing` | `oidc_client_id` or `oidc_issuer` is not that of this client |
+| `discovery`, `answer`, `id_token` | `wrong_issuer` | Match `oidc_issuer` exactly to the provider's issuer, including any final slash |
+| `discovery` | `own_address` | Check moot's public `url` and the address the proxy passes on |
+| `discovery` | `no_token_endpoint` | Check that the provider advertises a token endpoint for OpenID Connect |
+| `discovery`, `token` | `no_answer_of_one`, `too_large` | Check that the provider returns the expected OpenID Connect reply, not an error page, and at most 1 MiB |
+| `answer` | `no_code` | Check that the provider returns a code and the proxy passes the query through |
+| `answer`, `token` | `invalid_client` | Check `oidc_client_id` and the client secret. Replace an expired secret and restart moot |
+| `answer`, `token` | `invalid_grant` | Try a fresh sign-in. Codes expire and work once. If it persists, check the return address and both clocks |
+| `answer`, `token` | `unauthorized_client`, `unsupported_grant_type`, `unsupported_response_type`, `invalid_scope` | Check that the client may use the authorization code flow and the `openid` scope |
+| `answer`, `token` | `invalid_request`, `invalid_request_uri`, `invalid_request_object`, `request_not_supported`, `request_uri_not_supported` | Check the provider's request requirements and whether a proxy changed the request |
+| `answer`, `token` | `interaction_required`, `login_required`, `account_selection_required`, `consent_required` | Sign in again, choose the account and approve access at the provider |
+| `answer`, `token` | `server_error`, `temporarily_unavailable` | Check the provider's status and try later |
+| `id_token` | `expired` | Check both clocks and try a fresh sign-in |
+| `id_token` | `wrong_audience` | Check `oidc_client_id` against the client registered at the provider |
+| `id_token` | `bad_signature` | Try again. moot fetches fresh signing keys. If it persists, check the provider's published keys |
+| `id_token` | `wrong_nonce` | Start a new sign-in. If it persists, check that the provider returns the nonce it received |
+| `id_token` | `missing`, `wrong_subject` | Check that the provider returns an ID token with a nonempty `sub` of at most 255 bytes |

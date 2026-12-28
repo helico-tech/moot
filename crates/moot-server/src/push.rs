@@ -1,7 +1,8 @@
 //! Web Push: a message for somebody goes, encrypted for their browser, to the push service of its maker. contract.md, section 6,
 //! "Who is notified".
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use axum::http::{HeaderValue, StatusCode};
@@ -20,9 +21,9 @@ use crate::events::Times;
 use crate::hooks::NotSent;
 use crate::log::{self, event, no_answer};
 use crate::ops::invalid;
-use crate::store::{self, Error, Subscription, Transaction};
+use crate::store::{self, Error, Store, Subscription, Transaction};
 use crate::turns::{Silent, Turns, Whose};
-use crate::{App, Server, text};
+use crate::{App, Server, auth, text};
 
 /// Whom moot sends to: the makers of the browsers. A dot at the start stands for every name under it.
 const SERVICES: [&str; 4] =
@@ -43,18 +44,127 @@ pub struct Post {
     client: OnceLock<Option<Client>>,
     turns: Arc<Turns<Push>>,
     silent: Silent,
+    workspaces: Mutex<HashMap<i64, Weak<Store>>>,
+    failures: Mutex<HashMap<&'static str, Failures>>,
 }
 
 /// One message for one browser. What it says is read when its turn comes.
 struct Push {
     app: Arc<App>,
     message_id: i64,
+    service: Option<&'static str>,
     to: Subscription,
     /// For the log: it comes from the request that wrote the message.
     request: Option<Arc<log::Request>>,
 }
 
+/// Ten minutes with no success, and three different browsers failing in that time, or all there are.
+const WINDOW: i64 = 10 * 60_000;
+
+struct Failures {
+    since: i64,
+    timer: tokio::task::AbortHandle,
+    failed: i64,
+    reason: &'static str,
+    /// Only the last three different browsers can matter. No addresses.
+    recent: Vec<([u8; 32], i64)>,
+    down: bool,
+}
+
 impl Post {
+    pub(crate) fn add_workspace(&self, id: i64, store: &Arc<Store>) {
+        self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Arc::downgrade(store));
+    }
+
+    fn sent(&self, service: &'static str) {
+        let mut all = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(one) = all.remove(service) {
+            one.timer.abort();
+            if one.down {
+                event::push::works_again { service, failed: one.failed }.log();
+            }
+        }
+    }
+
+    async fn failed(self: &Arc<Self>, service: &'static str, endpoint: &str, reason: &'static str, now: i64) {
+        {
+            let mut all = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+            let one = all.entry(service).or_insert_with(|| {
+                // Also when nothing more is sent. Never keep a workspace open for this.
+                let post = Arc::downgrade(self);
+                let timer = log::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(WINDOW as u64)).await;
+                    if let Some(post) = post.upgrade() {
+                        post.check(service, now + WINDOW).await;
+                    }
+                });
+                Failures { since: now, timer: timer.abort_handle(), failed: 0, reason, recent: Vec::new(), down: false }
+            });
+            one.failed += 1;
+            if one.down {
+                return;
+            }
+            one.reason = reason;
+            let browser = auth::hash(endpoint);
+            one.recent.retain(|(id, _)| *id != browser);
+            one.recent.insert(0, (browser, now));
+            one.recent.truncate(3);
+            if now - one.since < WINDOW {
+                return;
+            }
+        }
+        self.check(service, now).await;
+    }
+
+    async fn check(&self, service: &'static str, now: i64) {
+        let (since, failed, recent) = {
+            let all = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(one) = all.get(service) else { return };
+            if one.down || now - one.since < WINDOW {
+                return;
+            }
+            let recent = one.recent.iter().filter(|(_, when)| now - when <= WINDOW).map(|(id, _)| *id);
+            (one.since, one.failed, recent.collect::<Vec<_>>())
+        };
+        if recent.len() < 3 && !self.all_failed(service, &recent).await {
+            return;
+        }
+        // A success, or a more recent check, can have come in while looking at the subscriptions.
+        let mut all = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(one) = all.get_mut(service)
+            && !one.down
+            && (one.since, one.failed) == (since, failed)
+        {
+            one.down = true;
+            event::push::service_down { service, reason: one.reason, browsers: recent.len() as i64 }.log();
+        }
+    }
+
+    /// Only needed when there may be just one or two for this service, counting all workspaces.
+    async fn all_failed(&self, service: &'static str, recent: &[[u8; 32]]) -> bool {
+        let stores = self.workspaces.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut found = false;
+        for (workspace, store) in stores {
+            let Some(store) = store.upgrade() else { continue };
+            let recent = recent.to_vec();
+            let browsers = store.read(move |tx| {
+                Subscription::all_failed(tx, |endpoint| {
+                    (service_of(endpoint).unwrap_or("test") == service).then(|| recent.contains(&auth::hash(endpoint)))
+                })
+            });
+            match browsers.await {
+                Ok(None) => continue,
+                Ok(Some(false)) => return false,
+                Ok(Some(true)) => found = true,
+                Err(e) => {
+                    not_sent(workspace, Some(service), e.into());
+                    return false;
+                }
+            }
+        }
+        found
+    }
+
     fn client(&self, times: &Times) -> Result<&Client, &'static str> {
         // No redirects: they could lead to a server that nobody checked.
         let make =
@@ -90,7 +200,9 @@ fn service_of(endpoint: &str) -> Option<&'static str> {
     let url = Url::parse(endpoint).ok()?;
     let bare = url.port().is_none() && url.username().is_empty() && url.password().is_none();
     let host = url.host_str().filter(|_| url.scheme() == "https" && bare)?;
-    SERVICES.into_iter().find(|one| if one.starts_with('.') { host.ends_with(one) } else { host == *one })
+    let name =
+        SERVICES.into_iter().find(|one| if one.starts_with('.') { host.ends_with(one) } else { host == *one })?;
+    Some(name.trim_start_matches('.'))
 }
 
 /// Whether moot can send there. The server calls this address, so it is not one that somebody made up.
@@ -137,16 +249,26 @@ pub fn tell(app: &App, message_id: i64) {
             people.into_iter().map(|user| store::subscriptions_of(tx, user)).collect::<store::Result<Vec<_>>>()
         });
         let everyone = match everyone.await {
-            Ok(everyone) => everyone.concat(),
+            Ok(everyone) => everyone,
             Err(e) => return not_sent(app.id, None, e.into()),
         };
         let now = app.clock.now();
-        let all = everyone.into_iter().filter(|to| !app.streams.is_looking(to.user_id, now)).map(|to| {
-            let service = service_of(&to.endpoint).unwrap_or_default();
-            let whose = Whose { service, workspace: app.id, user: to.user_id };
-            (whose, Push { app: app.clone(), message_id, to, request: log::now() })
-        });
-        let dropped = app.post.turns.add(app.id, all);
+        let mut all = Vec::new();
+        for browsers in everyone {
+            if browsers.is_empty() {
+                event::push::skipped { reason: "no_subscription" }.log();
+            }
+            for to in browsers {
+                if app.streams.is_looking(to.user_id, now) {
+                    event::push::skipped { reason: "looking" }.log();
+                    continue;
+                }
+                let service = service_of(&to.endpoint).or(app.any_push_service.then_some("test"));
+                let whose = Whose { service: service.unwrap_or_default(), workspace: app.id, user: to.user_id };
+                all.push((whose, Push { app: app.clone(), message_id, service, to, request: log::now() }));
+            }
+        }
+        let dropped = app.post.turns.add(app.id, all.into_iter());
         if app.is_closed() {
             // It was deleted meanwhile, and what waits would keep it open.
             return forget_all(&app);
@@ -162,6 +284,7 @@ pub fn tell(app: &App, message_id: i64) {
 /// Nothing more goes out for a workspace that was deleted.
 pub fn forget_all(app: &App) {
     app.post.turns.forget(app.id);
+    app.post.workspaces.lock().unwrap_or_else(PoisonError::into_inner).remove(&app.id);
 }
 
 /// Sends what has its turn now. Each that is done makes a place for another one.
@@ -169,9 +292,31 @@ fn send(post: &Arc<Post>) {
     while let Some((turn, push)) = post.turns.next() {
         let post = post.clone();
         tokio::spawn(log::again(push.request.clone(), async move {
-            let done = tokio::select! { done = attempt(&push) => done, () = push.app.closed() => Ok(()) };
-            if let Err(why) = done {
-                not_sent(push.app.id, service_of(&push.to.endpoint), why);
+            let began = std::time::Instant::now();
+            let done = tokio::select! {
+                done = attempt(&push) => done,
+                () = push.app.closed() => Attempt::Skipped("deleted"),
+            };
+            match done {
+                Attempt::Sent => {
+                    crate::hour::push(true);
+                    if let Some(service) = push.service {
+                        event::push::sent { service, ms: log::ms(began) }.log();
+                        post.sent(service);
+                    }
+                }
+                Attempt::Skipped(reason) => event::push::skipped { reason }.log(),
+                Attempt::Failed(why) => {
+                    crate::hour::push(false);
+                    let reason = why.reason;
+                    not_sent(push.app.id, push.service, why);
+                    // A broken row or a database failure says nothing about the service.
+                    if let Some(service) = push.service
+                        && !matches!(reason, "not_allowed" | "broken_key" | "database")
+                    {
+                        post.failed(service, &push.to.endpoint, reason, push.app.clock.now().0).await;
+                    }
+                }
             }
             drop(turn);
             send(&post);
@@ -208,35 +353,54 @@ fn news(tx: &Transaction, app: &App, message_id: i64, to: &Subscription) -> stor
 
 /// The line in the log. Never the address: whoever knows it can send there.
 fn not_sent(workspace: i64, service: Option<&'static str>, why: NotSent) {
-    let service = service.map(|name| name.trim_start_matches('.'));
     let NotSent { reason, status, cause } = why;
     event::push::failed { workspace, service, reason, status, cause }.log();
 }
 
+enum Attempt {
+    Sent,
+    Skipped(&'static str),
+    Failed(NotSent),
+}
+
 /// It is tried once.
-async fn attempt(push: &Push) -> Result<(), NotSent> {
-    let Push { app, message_id, to, .. } = push;
+async fn attempt(push: &Push) -> Attempt {
+    send_once(push).await.unwrap_or_else(Attempt::Failed)
+}
+
+async fn send_once(push: &Push) -> Result<Attempt, NotSent> {
+    let Push { app, message_id, service, to, .. } = push;
     if app.post.silent.rests(&to.endpoint, Instant::now()) {
-        return Ok(());
+        return Ok(Attempt::Skipped("resting"));
     }
     // Again: the row can have come with a data folder of somebody else.
-    if !app.any_push_service && check(to).is_err() {
-        forget(app, to).await?;
+    if service.is_none() {
+        forget(app, to, "not_allowed").await?;
         return Err("not_allowed".into());
     }
+    let addressed = match addressed(to) {
+        Ok(addressed) => addressed,
+        Err(_) => {
+            forget(app, to, "broken_key").await?;
+            return Err("broken_key".into());
+        }
+    };
     let (session, now) = (to.session_id, app.clock.now());
     // As late as can be: whoever has signed out since gets nothing more on that device.
     let workspaces = app.accounts.read(move |tx| store::workspaces_of_session(tx, session, now)).await;
-    let Some(workspaces) = workspaces? else { return Ok(forget(app, to).await?) };
+    let Some(workspaces) = workspaces? else {
+        forget(app, to, "signed_out").await?;
+        return Ok(Attempt::Skipped("signed_out"));
+    };
     let (here, id, browser) = (app.clone(), *message_id, to.clone());
     let news = app.store.read(move |tx| news(tx, &here, id, &browser)).await?;
-    let Some(news) = news else { return Ok(()) };
+    let Some(news) = news else { return Ok(Attempt::Skipped("deleted")) };
     let title = if workspaces > 1 { &format!("{} · {}", news.title, news.workspace) } else { &news.title };
     let what = json!({"title": title, "body": news.body, "tag": news.tag, "url": news.url}).to_string();
 
     let contact = app.url.as_deref().filter(|url| url.starts_with("https://")).unwrap_or("https://moot.helico.app");
-    let key = pair(news.key.as_deref())?;
-    let push = addressed(to).map_err(|_| "broken_key")?.with_vapid(&key, contact);
+    let key = pair(news.key.as_deref()).map_err(|_| "broken_key")?;
+    let push = addressed.with_vapid(&key, contact);
     let push = push.build(what).map_err(|_| "broken_key")?;
     let (mut parts, body) = push.into_parts();
     // Without it a phone that sleeps may get it much later.
@@ -246,17 +410,47 @@ async fn attempt(push: &Push) -> Result<(), NotSent> {
     if app.post.silent.note(&to.endpoint, answered, Instant::now()) {
         return Err("silent".into());
     }
-    match answer.map_err(|e| no_answer(&e))?.status() {
+    let answer = answer.map_err(|e| no_answer(&e))?;
+    match answer.status() {
         // The browser has taken its subscription back.
-        StatusCode::NOT_FOUND | StatusCode::GONE => Ok(forget(app, to).await?),
-        status if status.is_success() => Ok(()),
+        StatusCode::NOT_FOUND | StatusCode::GONE => {
+            forget(app, to, "gone").await?;
+            Ok(Attempt::Skipped("gone"))
+        }
+        status if status.is_success() => Ok(Attempt::Sent),
+        status if *service == Some("push.apple.com") => {
+            Err(NotSent { reason: apple_reason(answer).await, ..status.into() })
+        }
         status => Err(status.into()),
     }
 }
 
-async fn forget(app: &App, to: &Subscription) -> store::Result<()> {
+/// Apple tells what went wrong. Never copy words from the answer, even when it says it is JSON.
+async fn apple_reason(mut answer: reqwest::Response) -> &'static str {
+    const MOST: usize = 1024;
+    let mut body = Vec::new();
+    while body.len() < MOST {
+        match answer.chunk().await {
+            Ok(Some(chunk)) if chunk.len() <= MOST - body.len() => body.extend_from_slice(&chunk),
+            Ok(None) => break,
+            _ => return "other",
+        }
+    }
+    let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&body) else { return "other" };
+    ["BadJwtToken", "VapidPkHashMismatch"].into_iter().find(|word| answer["reason"] == *word).unwrap_or("other")
+}
+
+pub(crate) fn too_many(app: &App, user: i64) {
+    event::push::skipped { reason: "too_many" }.log();
+    event::push::ended { workspace: app.id, user, reason: "too_many" }.log();
+}
+
+async fn forget(app: &App, to: &Subscription, reason: &'static str) -> store::Result<()> {
     let old = to.clone();
-    app.store.write(move |tx, _| store::end_subscription(tx, &old)).await
+    if app.store.write(move |tx, _| store::end_subscription(tx, &old)).await? {
+        event::push::ended { workspace: app.id, user: to.user_id, reason }.log();
+    }
+    Ok(())
 }
 
 /// Takes away the subscriptions of sessions that have ended, in every workspace, and their word that somebody is there: from now on
@@ -287,7 +481,11 @@ async fn end_old_in(app: &App) -> store::Result<()> {
     }
     app.streams.end(&ended);
     app.active();
-    app.store.write(move |tx, _| store::end_subscriptions(tx, &ended)).await
+    let users = app.store.write(move |tx, _| store::end_subscriptions(tx, &ended)).await?;
+    for user in users {
+        event::push::ended { workspace: app.id, user, reason: "signed_out" }.log();
+    }
+    Ok(())
 }
 
 /// A message in one line of plain text.
@@ -442,6 +640,40 @@ mod tests {
         // One of our own list, whatever the address is.
         assert_eq!(service_of("https://fcm.googleapis.com/only-this-browser"), Some("fcm.googleapis.com"));
         assert_eq!(service_of("https://only-this-browser.example/"), None);
+    }
+
+    #[tokio::test]
+    async fn only_our_words_from_the_first_kilobyte_of_apples_answer() {
+        let answer = |body: String| reqwest::Response::from(axum::http::Response::new(body));
+        for (word, expected) in
+            [("BadJwtToken", "BadJwtToken"), ("VapidPkHashMismatch", "VapidPkHashMismatch"), ("private", "other")]
+        {
+            let body = json!({"reason": word, "message": "private"}).to_string();
+            assert_eq!(apple_reason(answer(body.clone())).await, expected);
+            assert_eq!(apple_reason(answer(format!("{}{body}", " ".repeat(1024)))).await, "other");
+        }
+        assert_eq!(apple_reason(answer("private".into())).await, "other");
+    }
+
+    #[tokio::test]
+    async fn three_different_browsers_in_the_last_ten_minutes() {
+        let post = Arc::new(Post::default());
+        let failed = async |browser: &str, at| post.failed("test", browser, "timeout", at).await;
+        let down = || post.failures.lock().unwrap().get("test").is_some_and(|one| one.down);
+        failed("one", 0).await;
+        failed("two", WINDOW - 1).await;
+        failed("three", WINDOW - 1).await;
+        assert!(!down());
+        failed("two", WINDOW + 1).await;
+        assert!(!down(), "one was too long ago, and two is the same browser");
+        failed("one", WINDOW + 2).await;
+        assert!(down());
+        post.sent("another");
+        assert!(down());
+        post.sent("test");
+        assert!(!down());
+        post.check("test", 2 * WINDOW).await;
+        assert!(!down());
     }
 
     #[test]

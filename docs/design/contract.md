@@ -99,7 +99,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
 | **`member_count` counts people and bots, `people_count` only people** | |
-| **`last_hour` is how often in the last hour** | of a token how many calls. It is kept in memory, so after a start it counts from there |
+| **`last_hour` is how often in the last hour** | of a token how many calls, of a webhook how many posts or events arrived. It is kept in memory, so after a start it counts from there |
 | **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
 | **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` does not: `moot status` asks servers of older versions for it. `delete` is for good, `revoke` ends a key |
 | **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
@@ -917,6 +917,7 @@ whole, with columns that later milestones use.
 | | `workspace/0009_token_ids.sql` | nothing: the id of a token is never used again |
 | | `server/0002_tokens.sql` | `tokens`, `old_handles` |
 | | `server/0003_deleted.sql` | `workspaces.deleted_at`, `workspaces.deleted_by` |
+| M5.3 Observability | `workspace/0010_webhook_delivery.sql` | the last arrival and failure of a webhook. Its id is never used again |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -925,13 +926,14 @@ still change; after that never.
 Every connection sets `journal_mode=WAL`, `synchronous=FULL` and `fullfsync=ON` (an accepted message is on
 disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON`, `busy_timeout=5000`, and from
 0.5.0 `secure_delete=ON`: what is deleted is overwritten in the file ([below](#deleting-a-message)).
-Only when a session or a token was used is noted with `synchronous=NORMAL`: a power cut may take that back, and nobody waits for it.
+The use of a session or token and the result of an incoming webhook are noted with `synchronous=NORMAL`: a power cut may take those notes back.
 
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
 prints `Another moot is already using <folder>.` and exits 1 (from 0.5.0 after it has tried for a second). From 0.5.0 it writes in
-that file, for the commands of a [project folder](#in-a-project-folder): as soon as it has the lock it empties it and writes a line of
-random letters; when it listens, a second line with the address; when it begins to stop, it takes the second line out again. A line
-counts only with its line end. What is in the file means nothing while nobody holds the lock. `backup`, `setup-link` and `sign-in-link` run beside
+that file, for the commands of a [project folder](#in-a-project-folder). Before opening the databases it writes a first line with a
+random id and the start time. When it listens it adds a second line with the address. It removes the address as it begins to stop,
+and the first line when it has finished. A line counts only with its line end. A first line with a time left from the previous run
+means `server.unclean_stop`. A command never uses the address while nobody holds the lock. `backup`, `setup-link` and `sign-in-link` run beside
 the server and do not take it. `serve` makes the folder with mode 0700. A folder that is already there keeps
 its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes the file of a new database before
 SQLite opens it; SQLite gives `-wal` and `-shm` the mode of the main file.
@@ -1242,6 +1244,35 @@ INSERT INTO new_tokens (id, user_id, name, hash, may, manage_until, created_by, 
 DROP TABLE tokens;
 ALTER TABLE new_tokens RENAME TO tokens;
 CREATE INDEX tokens_user ON tokens (user_id);
+```
+
+```sql
+-- workspace/0010_webhook_delivery.sql
+-- A webhook's id is never used again: its task and the count of the last hour know it by that id.
+CREATE TABLE new_webhooks (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT    NOT NULL CHECK (kind IN ('incoming', 'outgoing')),
+  name       TEXT    NOT NULL,
+  channel_id INTEGER REFERENCES channels (id),
+  user_id    INTEGER REFERENCES users (id),
+  hash       BLOB    UNIQUE,
+  url        TEXT,
+  secret     TEXT,
+  cursor_seq INTEGER,
+  created_by INTEGER NOT NULL REFERENCES users (id),
+  created_at INTEGER NOT NULL,
+  missed     INTEGER NOT NULL DEFAULT 0,
+  arrived_at INTEGER,
+  failed_at  INTEGER,
+  reason     TEXT,
+  tries      INTEGER NOT NULL DEFAULT 0,  -- failures since the last success
+  CHECK ((kind = 'incoming') = (channel_id IS NOT NULL AND user_id IS NOT NULL AND hash IS NOT NULL)),
+  CHECK ((kind = 'outgoing') = (url IS NOT NULL AND secret IS NOT NULL AND cursor_seq IS NOT NULL))
+) STRICT;
+INSERT INTO new_webhooks (id, kind, name, channel_id, user_id, hash, url, secret, cursor_seq, created_by, created_at, missed)
+  SELECT id, kind, name, channel_id, user_id, hash, url, secret, cursor_seq, created_by, created_at, missed FROM webhooks;
+DROP TABLE webhooks;
+ALTER TABLE new_webhooks RENAME TO webhooks;
 ```
 
 ```sql
@@ -1574,6 +1605,8 @@ struct Webhook {
   user_id: Id?,                                   // incoming: its bot
   host: String?,                                  // outgoing: where the events go. Never the whole address
   created_by: Id, created_at: Time,
+  arrived_at: Time?, failed_at: Time?, reason: String?,
+  waiting: i64, last_hour: u32,
 }
 
 struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }   // in the document a schema for each type: MessageCreatedEvent, …
@@ -2230,6 +2263,13 @@ its browser says it again. After that session it knows nothing of it any more: w
 **`webhook.list`** — In: nothing. Out: `List<Webhook>`. Who: admin. It shows the host that an outgoing one sends to, and never a
 secret, a `post_url` or a whole address: that is often a secret itself.
 A webhook on a private channel shows the channel's id only.
+
+- `arrived_at` is when a post last went through or the receiver last answered with 2xx. `last_hour` counts these, from the start
+  of the server when that was less than an hour ago.
+- `failed_at` and `reason` are the last failure and why, even after it worked again. Incoming: the error code of the post. An
+  unknown address or a post stopped at the rate limit leaves no note here. Outgoing: [the reason in the log](log.md#why-something-did-not-go-out),
+  never the reply. Each time and the reason are `null` until there is one to show. The times and the reason stay over a restart.
+- `waiting` counts the events that still have to go out, including the one being tried, never a private event. Zero for an incoming one.
 
 **`webhook.delete`** — In: `<webhook_id>: Id`, [`sure`](#asking-first). Out: `{}`. Who: admin. Events: `user.deactivated` for an
 incoming one, whose bot is deactivated and taken out of all its channels; its messages stay. An outgoing one:
@@ -2966,10 +3006,12 @@ channel or a DM, and never `read.updated` or `notify.updated`. For those, use a 
 reads the stream. The receiver looks at the type and leaves out what it does not need.
 
 **Delivery.** `cursor_seq` starts at the newest event and moves on after a 2xx. Redirects are not followed, the answer's body is not
-read, the timeout is 10 seconds. Anything but 2xx is a failure, and one line in the server's log, without the address: the same event is
+read, the timeout is 10 seconds. Anything but 2xx is a failure. The [log](log.md#hook) counts repeats, without the address. The same event is
 tried again after 5 seconds, 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. Later events wait, so none comes out of order.
 **One that fails and is older than 3 days is left out**, and the next one goes. So each is tried at least once, however long the receiver
 or the server was away. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow receiver delays nothing else.
+The first delivery that goes through again says in the log how many tries failed and how many events still wait. More than 200
+arrivals in ten minutes, in either direction, is a warning: the tool may be posting back what it hears.
 
 **Its maker must still be an admin.** Before each delivery the server looks up `created_by`. When that person is
 not an active owner or admin, events are skipped and `cursor_seq` moves on. The web app says so beside the webhook.
@@ -2986,7 +3028,8 @@ webhook, in the same write that moves `cursor_seq`:
   has may never have happened;
 - `cursor_seq` is older than what is stored, because the events started over. That is where the stream says `reset`. It goes on from the
   oldest there is. The clean-up after 30 days moves `cursor_seq` itself, and sets `missed` only when there was an event for this webhook
-  among those that it removes.
+  among those that it removes. The log says how many were left out after 3 days or in the clean-up. After a reset there
+  is no way to count what is gone, so the line has no count.
 
 #### Where it may send
 

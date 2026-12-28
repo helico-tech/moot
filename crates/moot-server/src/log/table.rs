@@ -192,7 +192,7 @@ events! {
         /// Closed.
         closed: Debug { reason: &'static str, seconds: i64, sent: i64 }
         /// Closed by moot, and not by who reads it.
-        cut: Warn per reason user { reason: &'static str, workspace: i64, user: i64, cause: Option<Cause> }
+        cut: Warn per reason workspace user { reason: &'static str, workspace: i64, user: i64, cause: Option<Cause> }
         /// The open pages were not told who is there.
         not_told: Warn per workspace { workspace: i64, cause: Cause }
     }
@@ -225,9 +225,9 @@ events! {
         /// A webhook works again.
         works_again: Info { workspace: i64, webhook: i64, tries: i64, waiting: i64 }
         /// Very much goes through a webhook. Perhaps it hears itself.
-        busy: Warn per workspace webhook { workspace: i64, webhook: i64, way: &'static str, count: i64, minutes: i64 }
+        busy: Warn per workspace webhook { workspace: i64, webhook: i64, way: &'static str, deliveries: i64, minutes: i64 }
         /// Events are lost for a webhook. They were left out after 3 days, or are not stored any more.
-        lost: Error { workspace: i64, webhook: i64, events: i64 }
+        lost: Error { workspace: i64, webhook: i64, events: Option<i64> }
         /// A webhook sends nothing.
         stopped: Warn { workspace: i64, webhook: Option<i64>, reason: &'static str, cause: Option<Cause> }
         /// What another tool posted was refused.

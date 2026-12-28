@@ -85,7 +85,7 @@ async fn inline(app: &App, file: &File, sha256: &str) -> Result<(String, bool), 
     if file.size > if is_picture { PICTURE } else { 4 * TEXT as u64 } {
         return Err(too_big());
     }
-    let bytes = app.files.whole(sha256, file.size).await?;
+    let bytes = app.files.whole(sha256, file).await?;
     if is_picture {
         return Ok((STANDARD.encode(bytes), true));
     }

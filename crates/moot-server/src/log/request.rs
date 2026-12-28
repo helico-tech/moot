@@ -95,7 +95,18 @@ impl Request {
     /// Work that nobody waits for, with a fixed name: `pushes`. It can come from a request, which has its answer by then.
     pub fn behind(name: &'static str, workspace: Option<i64>) -> Self {
         let what = What { op: name, via: "", workspace, user: None, account: None };
-        Self { what, run: Run::new(number(), false), is_behind: true }
+        let run = Run::new(number(), false);
+        // Unlike the answer, a push may go out long after End takes the parent's counters.
+        run.so_far().seq = now().and_then(|parent| parent.seq());
+        Self { what, run, is_behind: true }
+    }
+
+    pub(crate) fn workspace(&self) -> Option<i64> {
+        self.what.workspace
+    }
+
+    pub(super) fn seq(&self) -> Option<i64> {
+        self.run.so_far().seq
     }
 
     pub(super) fn number(&self) -> Option<Number> {
@@ -144,7 +155,7 @@ pub async fn again<T>(request: Option<Arc<Request>>, work: impl Future<Output = 
 }
 
 /// As within a request, for work that does not wait.
-pub(super) fn inside<T>(request: Request, work: impl FnOnce() -> T) -> T {
+pub(crate) fn inside<T>(request: Request, work: impl FnOnce() -> T) -> T {
     REQUEST.sync_scope(Some(Arc::new(request)), work)
 }
 
@@ -179,6 +190,8 @@ impl Drop for End {
         // The one that waits is not the one to blame.
         let held_by = held_by.filter(|_| waited * 2 > took);
         let (ms, db_ms, waited_ms) = (ms_of(took), ms_of(db), ms_of(waited));
+        let failure = failed.is_some() || refused.is_some_and(|(code, _)| matches!(code, "internal" | "unavailable"));
+        crate::hour::request(what.op, ms, waited_ms, failure, refused.is_some());
         let is_slow = slow().is_some_and(|most| took >= most);
         let is_answered = self.is_answered;
         let line = || match (failed, refused) {

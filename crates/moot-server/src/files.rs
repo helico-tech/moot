@@ -17,7 +17,7 @@ use axum::extract::{ConnectInfo, Query};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::{Frame, SizeHint};
-use moot_api::{ApiError, AskedHow, ErrorCode, File, Limit, May, Time};
+use moot_api::{ApiError, AskedHow, DID_NOT_WORK, ErrorCode, File, Limit, May, Time};
 use sha2::{Digest, Sha256};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinHandle;
@@ -165,15 +165,16 @@ impl Files {
     }
 
     /// Removes these bytes, but for those that a row still names. What cannot be removed now goes with a clean-up.
-    pub async fn remove(&self, store: &Arc<Store>, all: Vec<String>) {
-        if !all.is_empty() {
-            let _turn = self.turn.lock().await;
-            self.take_away(store, all).await;
+    pub async fn remove(&self, store: &Arc<Store>, all: Vec<String>) -> (i64, i64) {
+        if all.is_empty() {
+            return (0, 0);
         }
+        let _turn = self.turn.lock().await;
+        self.take_away(store, all).await
     }
 
     /// The same, for who has the turn.
-    async fn take_away(&self, store: &Arc<Store>, mut all: Vec<String>) {
+    async fn take_away(&self, store: &Arc<Store>, mut all: Vec<String>) -> (i64, i64) {
         let unnamed = store.read(move |tx| {
             let mut unnamed = Vec::new();
             for sha256 in all.drain(..) {
@@ -186,53 +187,60 @@ impl Files {
         let workspace = self.workspace;
         let failed = |e: &store::Error| {
             event::server::not_cleaned { what: "files", workspace: Some(workspace), cause: e.into() }.log();
+            (0, 0)
         };
         let unnamed = match unnamed.await {
             Ok(unnamed) => unnamed,
             Err(e) => return failed(&e),
         };
         let Some(folder) = self.folder.clone() else {
-            return self.memory().retain(|sha256, _| !unnamed.contains(sha256));
+            let mut memory = self.memory();
+            let mut removed = (0, 0);
+            for id in unnamed {
+                if let Some(bytes) = memory.remove(&id) {
+                    removed.0 += 1;
+                    removed.1 += bytes.len() as i64;
+                }
+            }
+            return removed;
         };
         let removed = on_disk(move || {
+            let mut totals = (0, 0);
             for sha256 in unnamed {
                 let Some(path) = path(&folder, &sha256) else {
                     event::files::strange_name { workspace }.log();
                     continue;
                 };
-                match fs::remove_file(path) {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                    _ => {}
-                }
+                remove_file(&path, &mut totals)?;
             }
-            Ok(())
+            Ok(totals)
         });
-        if let Err(e) = removed.await {
-            failed(&e);
-        }
+        removed.await.unwrap_or_else(|e| failed(&e))
     }
 
     /// Removes what a crash left: parts of uploads, and bytes without a row. `loose`: the clean-up has just removed their rows.
-    pub async fn clean_up(&self, store: &Arc<Store>, now: Time, loose: Vec<String>) -> store::Result<()> {
-        self.remove(store, loose).await;
-        let Some(folder) = self.folder.clone() else { return Ok(()) };
-        let old = on_disk(move || old_bytes(&folder, now.0 - KEPT)).await?;
+    pub async fn clean_up(&self, store: &Arc<Store>, now: Time, loose: Vec<String>) -> store::Result<(i64, i64)> {
+        let removed = self.remove(store, loose).await;
+        let Some(folder) = self.folder.clone() else { return Ok(removed) };
+        let (old, temp) = on_disk(move || old_bytes(&folder, now.0 - KEPT)).await?;
         let named = store.read(store::all_named).await?;
         // Looks again whether they have a row, when nobody can write one.
-        self.remove(store, old.into_iter().filter(|sha256| !named.contains(sha256)).collect()).await;
-        Ok(())
+        let left = self.remove(store, old.into_iter().filter(|sha256| !named.contains(sha256)).collect()).await;
+        Ok((removed.0 + temp.0 + left.0, removed.1 + temp.1 + left.1))
     }
 
     /// All of a file, in memory. For one that is known to be small.
-    pub async fn whole(&self, sha256: &str, size: u64) -> Result<Bytes, ApiError> {
-        let body = self.read(sha256, 0, size, None).await.map_err(|e| self.not_read(None, e))?;
-        let broke_off = |_| self.not_read(None, io::ErrorKind::UnexpectedEof.into());
-        axum::body::to_bytes(body, size as usize).await.map_err(broke_off)
+    pub async fn whole(&self, sha256: &str, file: &File) -> Result<Bytes, ApiError> {
+        let body = self.read(file.id, sha256, 0, file.size, None).await.map_err(|e| self.not_read(file.id, e))?;
+        // Pieces has already told why it broke off.
+        axum::body::to_bytes(body, file.size as usize)
+            .await
+            .map_err(|_| ApiError::new(ErrorCode::Internal, DID_NOT_WORK))
     }
 
     /// For the log, and for whoever asked for it.
-    fn not_read(&self, file: Option<i64>, e: io::Error) -> ApiError {
-        event::files::not_read { workspace: self.workspace, file, cause: (&e).into() }.log();
+    fn not_read(&self, id: i64, e: io::Error) -> ApiError {
+        event::files::not_read { workspace: self.workspace, file: Some(id), cause: (&e).into() }.log();
         // Nothing brings it back, and trying again does not help.
         if e.kind() == io::ErrorKind::NotFound { gone() } else { store::Error::from(e).answer() }
     }
@@ -240,6 +248,7 @@ impl Files {
     /// So many bytes of a file, from this one on. `place`: held until the last one is out.
     async fn read(
         &self,
+        id: i64,
         sha256: &str,
         start: u64,
         count: u64,
@@ -258,6 +267,8 @@ impl Files {
         let file = log::on_a_thread(open).await??;
         Ok(Body::new(Pieces {
             workspace: self.workspace,
+            id,
+            request: log::now().as_deref().cloned(),
             left: count,
             next: Some(next_piece(file, count)),
             _place: place,
@@ -289,7 +300,8 @@ fn place(files: &Path, temp: &Temp, sha256: &str) -> io::Result<()> {
 }
 
 /// The names of all bytes from before a moment. Parts of uploads from before it go at once.
-fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
+fn old_bytes(files: &Path, before: i64) -> io::Result<(Vec<String>, (i64, i64))> {
+    let mut temp = (0, 0);
     let inside = |folder: &Path| match fs::read_dir(folder) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         all => all?.collect::<io::Result<Vec<_>>>(),
@@ -309,7 +321,7 @@ fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
             if name == "tmp" {
                 // Only what `begin` made: whoever hosts may have put a link here, and nothing of theirs ever goes.
                 if entry.file_name().to_str().is_some_and(auth::is_secret) {
-                    fs::remove_file(entry.path())?;
+                    remove_file(&entry.path(), &mut temp)?;
                 }
             } else if let Ok(sha256) = entry.file_name().into_string()
                 && path(files, &sha256) == Some(entry.path())
@@ -318,7 +330,21 @@ fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
             }
         }
     }
-    Ok(old)
+    Ok((old, temp))
+}
+
+/// Count actual removals, not the rows: several files can share the same bytes.
+fn remove_file(path: &Path, totals: &mut (i64, i64)) -> io::Result<()> {
+    let size = path.symlink_metadata().map_or(0, |m| m.len() as i64);
+    match fs::remove_file(path) {
+        Ok(()) => {
+            totals.0 += 1;
+            totals.1 += size;
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Runs something that waits for the disk.
@@ -329,6 +355,9 @@ async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send 
 /// A part of a file on its way out. It reads one piece ahead, and no thread waits for a client that is slow.
 struct Pieces {
     workspace: i64,
+    id: i64,
+    /// A download goes on after the request has its answer.
+    request: Option<Request>,
     left: u64,
     next: Option<Reading>,
     /// One of those that this person can have at once.
@@ -354,8 +383,11 @@ impl HttpBody for Pieces {
         let read = ready!(Pin::new(next).poll(cx)).unwrap_or_else(|e| Err(e.into()));
         self.next = None;
         if let Err(e) = &read {
-            // It is shorter than its row says. The answer has begun, so nobody else hears why it broke off.
-            event::files::not_read { workspace: self.workspace, file: None, cause: e.into() }.log();
+            let line = event::files::not_read { workspace: self.workspace, file: Some(self.id), cause: e.into() };
+            match self.request.take() {
+                Some(request) => log::inside(request, || line.log()),
+                None => line.log(),
+            }
         }
         Poll::Ready(Some(read.map(|(file, piece)| {
             self.left -= piece.len() as u64;
@@ -699,7 +731,7 @@ async fn give(
         }),
         false => None,
     };
-    let body = app.files.read(&sha256, start, count, place).await.map_err(|e| app.files.not_read(Some(id), e))?;
+    let body = app.files.read(id, &sha256, start, count, place).await.map_err(|e| app.files.not_read(id, e))?;
     let mut res = (status, body).into_response();
     describe(res.headers_mut(), &file, &tag);
     put(res.headers_mut(), header::CONTENT_LENGTH, &count.to_string());
@@ -766,6 +798,20 @@ fn range(asked: &str, size: u64) -> Range {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_up_counts_only_bytes_that_were_there() {
+        let folder = tempfile::tempdir().unwrap();
+        let tmp = folder.path().join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        let unfinished = tmp.join(auth::secret().unwrap());
+        fs::write(&unfinished, b"unfinished").unwrap();
+        fs::write(tmp.join("mine"), b"leave this").unwrap();
+        let (_, mut totals) = old_bytes(folder.path(), i64::MAX).unwrap();
+        remove_file(&unfinished, &mut totals).unwrap();
+        assert_eq!(totals, (1, 10));
+        assert!(tmp.join("mine").is_file());
+    }
 
     #[test]
     fn the_first_bytes_say_what_it_is() {

@@ -7032,7 +7032,7 @@
           "command": "moot webhook list",
           "tool": "webhook_list"
         },
-        "description": "Only admins can. Their secrets are not shown, and of an address only the host. Needs a token that may manage."
+        "description": "See what arrived, what failed and how many events wait. Only admins can. Secrets are not shown, and of an address only the host. Needs a token that may manage."
       }
     },
     "/{workspace}/api/v1/webhook.create": {
@@ -13763,12 +13763,46 @@
           "created_by": {
             "type": "integer",
             "format": "int64",
-            "description": "An outgoing one works for as long as this person is an admin."
+            "description": "It works for as long as this person is an admin."
           },
           "created_at": {
             "type": "integer",
             "format": "unix-ms",
             "description": "Unix milliseconds, UTC."
+          },
+          "arrived_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When a post or an event last arrived. `null`: no arrival recorded."
+          },
+          "failed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When a post or an event last failed, even if it works again. `null`: no failure recorded."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last try failed. Incoming: the error code. Outgoing: the reason in the server log. `null` without a failure."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many events still have to go out. Zero for an incoming webhook."
+          },
+          "last_hour": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many posts or events arrived in the last hour. After a start of the server it counts from there."
           }
         },
         "required": [
@@ -13779,7 +13813,12 @@
           "user_id",
           "host",
           "created_by",
-          "created_at"
+          "created_at",
+          "arrived_at",
+          "failed_at",
+          "reason",
+          "waiting",
+          "last_hour"
         ],
         "description": "Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to."
       },

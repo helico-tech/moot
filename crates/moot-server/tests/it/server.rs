@@ -762,7 +762,9 @@ impl Client {
         let mut request =
             format!("ws://{}/{}/api/v1/events{query}", self.addr, self.address).into_client_request().unwrap();
         request.headers_mut().extend(self.headers.clone());
-        Events { socket: connect_async(request).await.unwrap().0, reader: self.clone() }
+        let (socket, response) = connect_async(request).await.unwrap();
+        let number = response.headers()["x-request-id"].to_str().unwrap().to_string();
+        Events { socket, reader: self.clone(), number }
     }
 
     /// The first owner of the same workspace, signed in anew.
@@ -781,6 +783,8 @@ impl Client {
 /// The real WebSocket. It answers the server's pings while a test reads from it, and only then.
 pub struct Events {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    /// Of the request that opened the stream.
+    pub number: String,
     /// Whose it is.
     reader: Client,
 }

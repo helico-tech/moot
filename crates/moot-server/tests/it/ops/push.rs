@@ -21,6 +21,7 @@ use web_push_native::decrypt;
 use web_push_native::jwt_simple::prelude::*;
 
 use super::refused_without_a_session;
+use crate::numbers;
 use crate::samples::{Browser, sample};
 use crate::server::{Client, Options, TestServer, Workspace, nothing};
 
@@ -114,6 +115,34 @@ async fn take(State(inbox): State<Inbox>, uri: Uri, headers: HeaderMap, body: By
 
 async fn say(client: &Client, input: Value) -> i64 {
     client.call("message.send", input).await["id"].as_i64().unwrap()
+}
+
+async fn mention(client: &Client, who: &str) -> String {
+    let input = json!({"channel": "general", "text": format!("@{who}")});
+    let request = client.request(axum::http::Method::POST, &client.path("message.send")).json(&input);
+    let response = client.raw(request).await.error_for_status().unwrap();
+    response.headers()["x-request-id"].to_str().unwrap().to_string()
+}
+
+/// The push can be out a little later than the answer. Each line has the number and event of its message.
+async fn push_lines(request: &str, event: &str, count: usize) -> Vec<Value> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let lines = numbers::lines_of(request).await;
+        let sent = lines.iter().find(|line| line["event"] == "http.request");
+        if let Some(sent) = sent
+            && lines.iter().filter(|line| line["event"] == event).count() >= count
+        {
+            assert!(sent["seq"].is_i64());
+            for line in lines.iter().filter(|line| line["event"].as_str().unwrap().starts_with("push.")) {
+                assert_eq!(line["seq"], sent["seq"], "{line}");
+                assert!(line.get("user").is_none() || line["event"] == "push.ended", "{line}");
+            }
+            return lines;
+        }
+        assert!(tokio::time::Instant::now() < until, "no {event}: {lines:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 /// Whose subscriptions a workspace has, by the end of their endpoints, the oldest first.
@@ -242,7 +271,7 @@ mod keep {
 
     #[tokio::test]
     async fn of_21_the_oldest_goes() {
-        let s = TestServer::start().await;
+        let s = numbers::server().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         ben.call("push.keep", google("ben").input()).await;
         for i in 1..=20 {
@@ -251,7 +280,12 @@ mod keep {
         // It says so again: it is the newest now.
         ada.call("push.keep", google("1").input()).await;
         assert_eq!(subscribed(&s).await.len(), 21);
-        ada.call("push.keep", google("21").input()).await;
+        let request = ada.request(axum::http::Method::POST, &ada.path("push.keep")).json(&google("21").input());
+        let response = ada.raw(request).await.error_for_status().unwrap();
+        let lines = numbers::lines_of(response.headers()["x-request-id"].to_str().unwrap()).await;
+        for event in ["push.skipped", "push.ended"] {
+            assert!(lines.iter().any(|line| line["event"] == event && line["reason"] == "too_many"), "{lines:?}");
+        }
         let left: Vec<_> = ["ben".into()].into_iter().chain((3..=20).map(|i| i.to_string())).collect();
         assert_eq!(subscribed(&s).await, [left, vec!["1".into(), "21".into()]].concat());
     }
@@ -560,7 +594,7 @@ mod sending {
 
     #[tokio::test]
     async fn a_browser_that_took_it_back_is_forgotten_and_any_other_failure_is_not() {
-        let s = TestServer::start().await;
+        let s = numbers::server().await;
         let mut service = Service::start().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         for status in [StatusCode::NOT_FOUND, StatusCode::GONE] {
@@ -573,7 +607,10 @@ mod sending {
             service.is_quiet().await;
             assert_eq!(subscribed(&s).await, ["ada"]);
             service.answers(status);
-            say(&ben, json!({"channel": "general", "text": "@ada"})).await;
+            let lines = push_lines(&mention(&ben, "ada").await, "push.skipped", 1).await;
+            for event in ["push.skipped", "push.ended"] {
+                assert!(lines.iter().any(|line| line["event"] == event && line["reason"] == "gone"), "{lines:?}");
+            }
             service.next().await;
             soon_subscribed(&s, &[]).await;
         }
@@ -661,22 +698,100 @@ mod sending {
     }
 
     #[tokio::test]
+    async fn a_broken_tls_connection_says_so() {
+        let s = numbers::server().await;
+        let silent = Silent::start().await;
+        let url = format!("https://{}", silent.0.local_addr().unwrap());
+        let service = Service { url, ..Service::start().await };
+        service.subscribe(&s.app, &s.member("ada").await, "private-address").await;
+        let request = mention(&s.owner(), "ada").await;
+        let mut tried = silent.next().await;
+        // It speaks plain HTTP, not TLS.
+        tried.read_u8().await.unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut tried, b"HTTP/1.1 400 Bad Request\r\n\r\n").await.unwrap();
+        let lines = push_lines(&request, "push.failed", 1).await;
+        let failure = lines.iter().find(|line| line["event"] == "push.failed").unwrap();
+        assert_eq!(failure["reason"], "tls", "{failure}");
+        assert!(!failure.to_string().contains("private-address"));
+    }
+
+    #[tokio::test]
+    async fn one_bad_browser_among_nine_good_ones_is_not_a_failed_service() {
+        let s = numbers::server().await;
+        let other = s.workspace("other").await;
+        let mut service = Service::start().await;
+        let (ada, ben) = (s.member("ada").await, other.member("ben").await);
+        for i in 0..9 {
+            service.subscribe(&s.app, &ada, &i.to_string()).await;
+        }
+        service.subscribe(&other.app, &ben, "private-address").await;
+        service.answers(StatusCode::FORBIDDEN);
+        let first = mention(&other.owner(), "ben").await;
+        let lines = push_lines(&first, "push.failed", 1).await;
+        let failure = lines.iter().find(|line| line["event"] == "push.failed").unwrap();
+        assert_eq!((&failure["reason"], &failure["status"]), (&json!("status"), &json!(403)));
+        assert!(!failure.to_string().contains("private-address"));
+        // Even when the nine in the other workspace have not been tried in the last ten minutes.
+        s.clock().advance(Duration::from_secs(600));
+        let second = mention(&other.owner(), "ben").await;
+        assert_eq!(service.next_for(2).await, ["private-address"; 2]);
+        service.is_quiet().await;
+        assert!(!numbers::lines_of(&second).await.iter().any(|line| line["event"] == "push.service_down"));
+        service.answers(StatusCode::CREATED);
+        let lines = push_lines(&mention(&s.owner(), "ada").await, "push.sent", 9).await;
+        assert!(!lines.iter().any(|line| line["event"] == "push.works_again"));
+    }
+
+    #[tokio::test]
     async fn an_address_that_never_answers_rests() {
-        let times = Times { push: Duration::from_millis(100), ..Default::default() };
+        numbers::listen();
+        // The recovering service has this same real-time deadline, even when the test clock moves.
+        let times = Times { push: Duration::from_secs(1), ..Default::default() };
         let s = TestServer::with(Options { times, ..Default::default() }).await;
         let (silent, eve, ben) = (Silent::start().await, s.member("eve").await, s.member("ben").await);
+        let skipped = async |reason: &str| {
+            let lines = push_lines(&mention(&ben, "eve").await, "push.skipped", 1).await;
+            assert!(lines.iter().any(|line| line["reason"] == reason), "{lines:?}");
+            assert!(!lines.iter().any(|line| line["event"] == "push.sent"));
+        };
+        skipped("no_subscription").await;
         silent.has(&s.app, &eve, 1).await;
-        for _ in 0..3 {
-            say(&ben, json!({"channel": "general", "text": "@eve"})).await;
+        eve.call("presence.set", json!({"state": "active"})).await;
+        skipped("looking").await;
+        eve.call("presence.set", json!({"state": "away"})).await;
+        for i in 0..3 {
+            if i == 2 {
+                s.clock().advance(Duration::from_secs(600));
+            }
+            let number = mention(&ben, "eve").await;
             let mut tried = silent.next().await;
             // It ends when the server gives up.
             tried.read_to_end(&mut Vec::new()).await.unwrap();
+            if i == 2 {
+                let lines = push_lines(&number, "push.service_down", 1).await;
+                let down = lines.iter().find(|line| line["event"] == "push.service_down").unwrap();
+                assert_eq!((&down["reason"], &down["browsers"]), (&json!("silent"), &json!(1)));
+            }
         }
-        // The note of it comes just after.
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        say(&ben, json!({"channel": "general", "text": "@eve"})).await;
+        skipped("resting").await;
         assert!(timeout(Duration::from_millis(300), silent.0.accept()).await.is_err(), "it was tried again");
         assert_eq!(subscribed(&s).await.len(), 1, "it is only for a while");
+        let mut service = Service::start().await;
+        for i in 1..=2 {
+            service.subscribe(&s.app, &eve, &i.to_string()).await;
+            let number = mention(&ben, "eve").await;
+            // Let the local service answer before scanning the shared log on the same runtime.
+            assert_eq!(service.next_for(i).await, (1..=i).map(|id| id.to_string()).collect::<Vec<_>>());
+            let wait_for = if i == 1 { "push.works_again" } else { "push.sent" };
+            let lines = push_lines(&number, wait_for, i).await;
+            let works: Vec<_> = lines.iter().filter(|line| line["event"] == "push.works_again").collect();
+            if i == 1 {
+                assert_eq!(works.len(), 1);
+                assert_eq!(works[0]["failed"], 3, "skips do not count");
+            } else {
+                assert!(works.is_empty());
+            }
+        }
     }
 
     /// It waits behind others, and meanwhile the message is not for them any more.

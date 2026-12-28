@@ -28,6 +28,8 @@ pub type Uid = [u8; 16];
 #[derive(Debug, Default)]
 pub struct Handles {
     pub of: HashMap<Uid, String>,
+    /// The number to report for a repaired handle. Neither the handle nor the passkey's uid goes in the log.
+    pub ids: HashMap<Uid, i64>,
     /// Those that somebody gave up not long ago.
     pub kept: HashSet<String>,
 }
@@ -183,10 +185,17 @@ pub fn has_accounts_in(file: &Path) -> Result<bool> {
 
 // shortcut: reads every account, look up only those that a workspace asks for when a server has tens of thousands
 pub fn handles(tx: &Transaction, now: Time) -> Result<Handles> {
-    let mut all = tx.prepare_cached("SELECT uid, handle FROM accounts")?;
-    let of = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut all = tx.prepare_cached("SELECT uid, handle, id FROM accounts")?;
+    let mut rows = all.query([])?;
+    let mut handles = Handles::default();
+    while let Some(row) = rows.next()? {
+        let uid = row.get(0)?;
+        handles.of.insert(uid, row.get(1)?);
+        handles.ids.insert(uid, row.get(2)?);
+    }
     let mut kept = tx.prepare_cached("SELECT handle FROM old_handles WHERE until > ?1")?;
-    Ok(Handles { of, kept: kept.query_map([now.0], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? })
+    handles.kept = kept.query_map([now.0], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(handles)
 }
 
 /// `hash` is that of the cookie's value: see [`crate::auth::hash`]. `passkey`: the one that was shown.
@@ -294,9 +303,8 @@ pub fn end_old_sessions(tx: &Transaction, account_id: i64) -> Result<bool> {
 }
 
 /// Those that nobody can use any more: see [`session`].
-pub(super) fn remove_old_sessions(tx: &Transaction, now: Time) -> Result<()> {
-    tx.execute("DELETE FROM sessions WHERE last_used_at <= ?1", [now.0 - SESSION])?;
-    Ok(())
+pub(super) fn remove_old_sessions(tx: &Transaction, now: Time) -> Result<i64> {
+    Ok(tx.execute("DELETE FROM sessions WHERE last_used_at <= ?1", [now.0 - SESSION])? as i64)
 }
 
 /// Makes the setup link with this token the one that works. `hash` is that of the token: see [`crate::auth::hash`].

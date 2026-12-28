@@ -6,6 +6,7 @@ use axum::http::Method;
 use moot_api::{May, Role};
 use moot_server::auth::{self, Key};
 
+use crate::numbers;
 use crate::server::{Client, TestServer, nothing};
 
 const DAY: u64 = 86_400;
@@ -55,12 +56,18 @@ async fn whoever_comes_back_in_time_stays_signed_in() {
 
 #[tokio::test]
 async fn a_call_goes_on_when_its_use_cannot_be_noted() {
-    let s = TestServer::start().await;
+    let s = numbers::server().await;
     let ada = s.member("ada").await;
     let stuck = "CREATE TRIGGER stuck BEFORE UPDATE ON sessions BEGIN SELECT raise(ABORT, 'stuck'); END";
     s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(stuck)?)).await.unwrap();
     s.clock().advance(Duration::from_secs(DAY));
-    assert_eq!(boot(&ada).await, (200, None));
+    let res = ada.raw(ada.request(Method::POST, "/test/api/v1/client.boot").json(&nothing())).await;
+    assert_eq!(res.status(), 200);
+    assert!(res.headers().get("set-cookie").is_none());
+    let lines = numbers::lines_of(res.headers()["x-request-id"].to_str().unwrap()).await;
+    let line = lines.iter().find(|line| line["event"] == "db.not_noted").unwrap();
+    assert_eq!(line["what"], "session");
+    assert!(line["cause"].is_string() && !line.to_string().contains("stuck"));
 }
 
 /// A wrong role would let somebody do what only an admin may.

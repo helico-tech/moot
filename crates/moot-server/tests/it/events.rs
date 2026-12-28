@@ -14,6 +14,7 @@ use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use crate::numbers;
 use crate::server::{Client, Events, Options, TestServer, names, nothing};
 use crate::signing_in::{self, another, with_link};
 
@@ -92,6 +93,24 @@ async fn missed(client: &Client, since: i64) -> (Vec<Value>, i64) {
 
 fn close(code: u16, reason: &str) -> (u16, String) {
     (code, reason.to_string())
+}
+
+/// The end of a stream belongs to the upgrade, and only a warning names the reader.
+async fn logged_close(events: &Events, reason: &str, sent: i64, cut: Option<i64>) -> Value {
+    let lines = numbers::lines_of(&events.number).await;
+    let closed: Vec<_> = lines.iter().filter(|line| line["event"] == "stream.closed").collect();
+    assert_eq!(closed.len(), 1, "{lines:?}");
+    let one = closed[0];
+    assert_eq!((&one["reason"], &one["sent"]), (&json!(reason), &json!(sent)));
+    assert!(one["seconds"].is_u64() && one["user"].is_null() && one["account"].is_null() && one["token"].is_null());
+    let warnings: Vec<_> = lines.iter().filter(|line| line["event"] == "stream.cut").collect();
+    assert_eq!(warnings.len(), usize::from(cut.is_some()), "{lines:?}");
+    if let Some(user) = cut {
+        let line = warnings[0];
+        assert_eq!((&line["reason"], &line["user"], &line["workspace"]), (&json!(reason), &json!(user), &json!(1)));
+        return line["cause"].clone();
+    }
+    Value::Null
 }
 
 fn seqs(events: &[Value]) -> Vec<i64> {
@@ -318,7 +337,7 @@ const DAY: Duration = Duration::from_secs(86_400);
 /// A tab that slept for a month: what it missed is gone, so it is told to start over.
 #[tokio::test]
 async fn reset() {
-    let s = TestServer::start().await;
+    let s = numbers::server().await;
     let ada = s.member("ada").await;
     for text in ["one", "two", "three"] {
         ada.call("message.send", json!({"channel": "general", "text": text})).await;
@@ -329,6 +348,7 @@ async fn reset() {
     let mut events = ada.events_since(1).await;
     assert_eq!(events.frame().await.unwrap(), json!({"type": "reset", "at": s.clock().now(), "data": {}}));
     assert_eq!(events.frame().await.unwrap_err(), close(1000, "reset"));
+    logged_close(&events, "reset", 1, None).await;
     // The newest event stays, so the next one has the next number, and who was up to date still is.
     assert_eq!(seqs(&missed(&ada, 2).await.0), [3]);
     tell(&s, "four").await;
@@ -389,7 +409,8 @@ async fn cleans_up_while_it_runs() {
 
 #[tokio::test]
 async fn disk_full() {
-    let s = TestServer::start().await;
+    let s = crate::numbers::server().await;
+    moot_server::log::disk::check(s.dir());
     let ada = s.member("ada").await;
     let hello = ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
     let mut events = ada.events().await;
@@ -435,6 +456,15 @@ async fn disk_full() {
     assert_eq!(s.ask("SELECT json(count(*)) FROM files").await, uploads);
     let before = ada.call("message.list", json!({"channel": "general"})).await["items"].as_array().unwrap().len();
     assert_eq!(before, 1 + 3 - full);
+    // The failed sends and upload together are one error, with no repeats waiting to be written.
+    let lines = crate::numbers::lines(|line| line["event"] == "server.disk_full").await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["level"], "error");
+    assert_eq!(lines[0]["what"], "data");
+    assert_eq!(lines[0]["free"], moot_server::log::disk::free());
+    let problems = moot_server::log::problems();
+    let disk = problems.iter().find(|one| one.event == "server.disk_full").unwrap();
+    assert_eq!(disk.count, 1);
 
     sql(&s, "PRAGMA max_page_count = 1000000".into(), vec![]).await;
     let sent = ada.call("message.send", long).await;
@@ -480,12 +510,16 @@ async fn a_stop_does_not_wait_for_ever() {
 
 #[tokio::test]
 async fn closes_with_1001_when_the_database_fails() {
+    numbers::listen();
     let s = quick_pings().await;
     let ada = s.member("ada").await;
     let mut open = ada.events().await;
 
     sql(&s, "ALTER TABLE events RENAME TO away".into(), vec![]).await;
-    assert_eq!(ada.events_since(0).await.closed().await, close(1001, "restarting"));
+    let mut broken = ada.events_since(0).await;
+    assert_eq!(broken.closed().await, close(1001, "restarting"));
+    let cause = logged_close(&broken, "read_failed", 0, Some(ada.id)).await;
+    assert!(cause.as_str().unwrap().contains("no such table"), "{cause}");
     assert_eq!(ada.stream("").await.closed().await, close(1001, "restarting"));
     server_sql(&s, "ALTER TABLE sessions RENAME TO gone".into(), vec![ada.account]).await;
     assert_eq!(ada.stream("").await.closed().await, close(1001, "restarting"));
@@ -795,6 +829,7 @@ async fn closes_with_4401_at_the_next_ping_when_nobody_said_so() {
 #[tokio::test]
 async fn slow_reader() {
     const EVENTS: i64 = 3000;
+    numbers::listen();
     // Only the events it is behind may cut it off. On a busy machine this test takes longer than the 10 s for one write.
     let minute = Duration::from_secs(60);
     let times = Times { ping: minute, write: minute, ..Default::default() };
@@ -812,6 +847,8 @@ async fn slow_reader() {
 
     let (last, why) = read_out(&mut slow).await;
     assert_eq!(why, close(4408, "too slow"));
+    // Presence and the first ping, then the events the slow reader did get.
+    logged_close(&slow, "too_slow", last + 2, Some(ada.id)).await;
     assert!(last < EVENTS - 1024, "it was cut off after {last}");
     let (rest, place) = missed(&ada, last).await;
     assert_eq!(seqs(&rest), (last + 1..=EVENTS).collect::<Vec<_>>());
@@ -820,14 +857,16 @@ async fn slow_reader() {
 
 #[tokio::test]
 async fn closes_with_4429_past_20_streams_of_one_user() {
-    let s = TestServer::start().await;
+    let s = numbers::server().await;
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     let token = ada.with_token().await;
     let mut open = Vec::new();
     for i in 0..20 {
         open.push(if i % 2 == 0 { &ada } else { &token }.events().await);
     }
-    assert_eq!(ada.stream("").await.closed().await, close(4429, "too many streams"));
+    let mut extra = ada.stream("").await;
+    assert_eq!(extra.closed().await, close(4429, "too many streams"));
+    logged_close(&extra, "too_many", 0, Some(ada.id)).await;
     ben.events().await;
 
     // One that ends makes room. The server sees it a moment after the client does.

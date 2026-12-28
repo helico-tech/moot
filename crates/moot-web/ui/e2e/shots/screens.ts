@@ -1001,7 +1001,21 @@ export const screens: Screen[] = [
       await samePort(page);
     },
   },
-  { id: "settings/webhooks", path: "/settings/webhooks" },
+  {
+    id: "settings/webhooks",
+    path: "/settings/webhooks",
+    before: (page) => page.route("**/api/v1/webhook.list", async (route) => {
+      const response = await route.fetch(), list = (await response.json()) as Output<"webhook.list">;
+      const [incoming, outgoing] = list.items, now = 1_773_325_800_000;
+      const items = [
+        { ...incoming, arrived_at: now - 60_000, last_hour: 1_240 },
+        { ...incoming, id: 3, name: "Build bot", user_id: null },
+        { ...outgoing, arrived_at: now - 240_000, last_hour: 12 },
+        { ...outgoing, id: 4, name: "Stock room", host: "stock.example.com", arrived_at: now - 7_200_000, failed_at: now - 120_000, reason: "timeout", waiting: 34 },
+      ];
+      await route.fulfill({ response, json: { ...list, items, count: items.length } });
+    }),
+  },
   {
     id: "settings/webhooks-stopped",
     path: "/settings/webhooks",

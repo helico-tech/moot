@@ -6427,7 +6427,12 @@
                 "user_id": 12,
                 "host": null,
                 "created_by": 1,
-                "created_at": 1752589800000
+                "created_at": 1752589800000,
+                "arrived_at": null,
+                "failed_at": null,
+                "reason": null,
+                "waiting": 0,
+                "last_hour": 0
               },
               {
                 "id": 2,
@@ -6437,7 +6442,12 @@
                 "user_id": null,
                 "host": "status.harbour-bikes.example",
                 "created_by": 2,
-                "created_at": 1769869800000
+                "created_at": 1769869800000,
+                "arrived_at": null,
+                "failed_at": null,
+                "reason": null,
+                "waiting": 0,
+                "last_hour": 0
               }
             ],
             "count": 2,
@@ -6491,7 +6501,12 @@
               "user_id": 13,
               "host": null,
               "created_by": 1,
-              "created_at": 1773325800000
+              "created_at": 1773325800000,
+              "arrived_at": null,
+              "failed_at": null,
+              "reason": null,
+              "waiting": 0,
+              "last_hour": 0
             },
             "post_url": "https://chat.example.com/harbour-bikes/hooks/not-a-real-token",
             "secret": null
@@ -6596,7 +6611,12 @@
               "user_id": null,
               "host": "status.example.com",
               "created_by": 1,
-              "created_at": 1773325800000
+              "created_at": 1773325800000,
+              "arrived_at": null,
+              "failed_at": null,
+              "reason": null,
+              "waiting": 0,
+              "last_hour": 0
             },
             "post_url": null,
             "secret": "whsec_not-a-real-token"

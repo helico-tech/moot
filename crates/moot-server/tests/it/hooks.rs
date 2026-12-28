@@ -428,6 +428,182 @@ async fn nothing_of_a_private_channel_or_a_direct_message_goes_out() {
     assert!(seqs.is_sorted(), "{seqs:?}");
 }
 
+/// All tests in this process share one log. Reserve ids that only this receiver has.
+async fn numbered(s: &TestServer, first: i64) {
+    crate::numbers::listen();
+    s.app
+        .store
+        .write(move |tx, _| {
+            tx.execute("DELETE FROM sqlite_sequence WHERE name = 'webhooks'", [])?;
+            tx.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('webhooks', ?1)", [first - 1])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+async fn lines(id: i64, name: &str) -> Vec<Value> {
+    crate::numbers::lines(|line| line["webhook"] == id && line["event"] == name).await
+}
+
+/// The receiver sees the event before the sender knows that it arrived.
+async fn caught_up(client: &Client) -> Value {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let list = client.call("webhook.list", nothing()).await;
+            if list["items"].as_array().unwrap().iter().all(|hook| hook["waiting"] == 0) {
+                return list["items"].clone();
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_last_failure_and_the_first_recovery() {
+    let s = trying_after([500; 5]).await;
+    numbered(&s, 801).await;
+    let (ada, ben) = (s.member("ada").await, s.host("ben").await);
+    let private = s.private("secret", &[ben.id]).await;
+    let mut there = Receiver::start().await;
+    let (id, _) = outgoing(&ben, &there.url).await;
+    there.answer(&[0, 503]);
+    send(&ben, json!("general"), "first").await;
+    send(&ben, json!(private), "private").await;
+    send(&ben, json!("general"), "second").await;
+    let seq = there.next().await.event()["seq"].clone();
+    assert_eq!(there.next().await.event()["seq"], seq);
+    let when = s.clock().now().0;
+    let failed = &ben.call("webhook.list", nothing()).await["items"][0];
+    assert_eq!(failed["failed_at"], when);
+    assert_eq!(failed["waiting"], 2, "private events do not count");
+    assert_eq!(failed["last_hour"], 0);
+    assert_eq!(failed["arrived_at"], Value::Null);
+    assert_eq!(ada.fails("webhook.list", nothing()).await.status, 403);
+    s.clock().advance(Duration::from_secs(1));
+    let failures = lines(id, "hook.failed").await;
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0]["reason"], "timeout");
+    assert_eq!(failures[0]["seq"], seq);
+    assert_eq!(there.next().await.event()["seq"], seq);
+    assert_eq!(there.next().await.text(), "second");
+    let back = &caught_up(&ben).await[0];
+    assert_eq!(back["arrived_at"], s.clock().now().0);
+    assert_eq!(back["last_hour"], 2);
+    assert_eq!(back["reason"], "status");
+    let recoveries = lines(id, "hook.works_again").await;
+    assert_eq!(recoveries.len(), 1, "{recoveries:?}");
+    assert_eq!(recoveries[0]["tries"], 2);
+    assert_eq!(recoveries[0]["waiting"], 1);
+    let sent = lines(id, "hook.sent").await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["seq"], seq);
+    assert!(sent[0]["ms"].is_number());
+
+    let _s = s.restart().await;
+    let after = &ben.call("webhook.list", nothing()).await["items"][0];
+    assert_eq!(after["last_hour"], 0);
+    for key in ["arrived_at", "failed_at", "reason"] {
+        assert_eq!(after[key], back[key], "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_belongs_to_the_webhook_and_not_its_replacement() {
+    let s = TestServer::start().await;
+    numbered(&s, 802).await;
+    let ben = s.admin("ben").await;
+    let (path, _) = incoming(&ben, json!("general")).await;
+    let item = async || ben.call("webhook.list", nothing()).await["items"][0].clone();
+    assert_eq!(post(&s, &path, "no text").await.unwrap_err().code, "invalid");
+    let failed = item().await;
+    assert_eq!(failed["reason"], "invalid");
+    assert_eq!(failed["failed_at"], s.clock().now().0);
+    assert_eq!(lines(802, "hook.refused").await[0]["code"], "invalid");
+    s.clock().advance(Duration::from_secs(60));
+    says(&s, &path, "back").await.unwrap();
+    let back = item().await;
+    assert_eq!(back["last_hour"], 1);
+    assert_eq!(back["arrived_at"], s.clock().now().0);
+    assert_eq!(back["failed_at"], failed["failed_at"]);
+    assert_eq!(back["waiting"], 0);
+    assert_eq!(lines(802, "hook.works_again").await[0]["tries"], 1);
+    ben.call("webhook.delete", json!({"webhook_id": 802})).await;
+    incoming(&ben, json!("general")).await;
+    let next = item().await;
+    assert_ne!(next["id"], 802);
+    assert_eq!(next["last_hour"], 0);
+    assert_eq!(next["arrived_at"], Value::Null);
+}
+
+/// The post has to wait for the writer. Its caller gives up before the message commits.
+#[tokio::test]
+async fn a_post_that_outlives_the_connection_is_counted() {
+    let s = TestServer::start().await;
+    let ben = s.admin("ben").await;
+    let (path, _) = incoming(&ben, json!("general")).await;
+    let (held, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let store = s.app.store.clone();
+    let writer = tokio::spawn(async move {
+        store
+            .write(move |_, _| {
+                held.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                Ok(())
+            })
+            .await
+    });
+    ready.await.unwrap();
+    let request = reqwest::Client::new().post(format!("http://{}{path}", s.addr)).json(&json!({"text": "still here"}));
+    assert!(request.timeout(Duration::from_millis(250)).send().await.unwrap_err().is_timeout());
+    release.send(()).unwrap();
+    writer.await.unwrap().unwrap();
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let item = &ben.call("webhook.list", nothing()).await["items"][0];
+            if item["arrived_at"] == s.clock().now().0 {
+                assert_eq!(item["last_hour"], 1);
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.ask("SELECT json(count(*)) FROM messages WHERE text = 'still here'").await, 1);
+}
+
+#[tokio::test]
+async fn a_receiver_that_posts_back_names_both_webhooks() {
+    let s = TestServer::start().await;
+    numbered(&s, 804).await;
+    let ben = s.host("ben").await;
+    let (path, _) = incoming(&ben, json!("general")).await;
+    let mut there = Receiver::start().await;
+    let (out, _) = outgoing(&ben, &there.url).await;
+    says(&s, &path, "echo").await.unwrap();
+    for _ in 0..200 {
+        let event = there.next().await;
+        says(&s, &path, &event.text()).await.unwrap();
+    }
+    assert_eq!(there.next().await.text(), "echo");
+    let list = caught_up(&ben).await;
+    for (n, id, way) in [(0, 804, "incoming"), (1, out, "outgoing")] {
+        let busy = lines(id, "hook.busy").await;
+        assert_eq!(busy.len(), 1, "{busy:?}");
+        assert_eq!(busy[0]["way"], way);
+        assert_eq!(busy[0]["minutes"], 10);
+        assert_eq!(busy[0]["deliveries"], 201);
+        assert!(busy[0].get("count").is_none());
+        assert_eq!(list[n]["last_hour"], 201);
+    }
+    s.clock().advance(Duration::from_secs(3600));
+    assert_eq!(caught_up(&ben).await[0]["last_hour"], 0);
+}
+
 #[tokio::test]
 async fn it_tries_again() {
     let waits = [40, 80, 160, 320, 200];
@@ -520,6 +696,7 @@ async fn a_place_that_is_no_more() {
     // The first two are gone: it has had both, or only the first, or the place says nothing.
     for (place, missed) in [("2", false), ("1", true), ("1000000", true)] {
         let s = TestServer::start().await;
+        numbered(&s, 810).await;
         let ben = s.host("ben").await;
         let mut there = Receiver::start().await;
         outgoing(&ben, &there.url).await;
@@ -547,6 +724,14 @@ async fn a_place_that_is_no_more() {
             let got = there.next().await;
             assert_eq!((got.text().as_str(), got.missed()), (text, missed && text == "three"), "from {place}");
         }
+        if place == "1" {
+            let lost = lines(810, "hook.lost").await;
+            assert_eq!(lost.len(), 1);
+            assert!(
+                lost[0].get("events").is_none(),
+                "a reset can jump a million places without losing a million events"
+            );
+        }
     }
 }
 
@@ -556,6 +741,7 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 #[tokio::test]
 async fn an_event_that_nobody_takes_is_left_out_after_three_days() {
     let s = trying_after([20; 5]).await;
+    numbered(&s, 807).await;
     let ben = s.host("ben").await;
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
@@ -578,6 +764,10 @@ async fn an_event_that_nobody_takes_is_left_out_after_three_days() {
     while got.text() == "one" {
         got = there.next().await;
     }
+    caught_up(&ben).await;
+    let lost = lines(807, "hook.lost").await;
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0]["events"], 1);
     // As old as the other, and it is tried all the same.
     assert_eq!((got.text().as_str(), got.missed()), ("two", true));
     let got = there.next().await;
@@ -588,6 +778,7 @@ async fn an_event_that_nobody_takes_is_left_out_after_three_days() {
 #[tokio::test]
 async fn a_receiver_that_was_away_for_five_days() {
     let s = trying_after([20; 5]).await;
+    numbered(&s, 808).await;
     let ben = s.host("ben").await;
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
@@ -608,6 +799,9 @@ async fn a_receiver_that_was_away_for_five_days() {
         }
     }
     assert_eq!(tried, ["one", "two", "three"]);
+    let lost = lines(808, "hook.lost").await;
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0]["events"], 2);
     let _s = s.restart().await;
     while there.got.try_recv().is_ok() {}
     let got = there.next().await;
@@ -625,6 +819,7 @@ async fn a_receiver_that_was_away_for_five_days() {
 #[tokio::test]
 async fn what_the_clean_up_takes() {
     let s = trying_after([60_000; 5]).await;
+    numbered(&s, 806).await;
     let (ada, ben) = (s.member("ada").await, s.host("ben").await);
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
@@ -633,7 +828,7 @@ async fn what_the_clean_up_takes() {
         s.clock().advance(31 * DAY);
         send(&ada, secret.clone(), "nobody hears this either").await;
         let now = s.clock().now();
-        s.app.store.write(move |tx, _| store::clean_up(tx, now)).await.unwrap();
+        s.app.store.write(move |tx, out| store::clean_up(tx, out, now)).await.unwrap();
         s.ask("SELECT json_array(count(*)) FROM events").await
     };
     for _ in 0..5 {
@@ -644,11 +839,17 @@ async fn what_the_clean_up_takes() {
     let got = there.next().await;
     assert_eq!((got.text().as_str(), got.missed()), ("one", false), "nothing happened that it was to get");
 
-    // This one it was to get, and its next try is too late.
+    assert!(lines(806, "hook.lost").await.is_empty());
+    // These it was to get, and its next try is too late.
     there.answer(&[500]);
     send(&ada, json!("general"), "two").await;
     assert_eq!(there.next().await.text(), "two");
+    send(&ada, json!("general"), "two more").await;
+    send(&ada, secret.clone(), "not for the webhook").await;
     assert_eq!(month_later().await, json!([1]));
+    let lost = lines(806, "hook.lost").await;
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0]["events"], 2);
     send(&ada, json!("general"), "three").await;
     let _s = s.restart().await;
     let got = there.next().await;
@@ -743,6 +944,7 @@ async fn an_incoming_one_stops_with_its_maker() {
 #[tokio::test]
 async fn it_stops_with_its_maker() {
     let s = TestServer::start().await;
+    numbered(&s, 811).await;
     let (ada, ben) = (s.member("ada").await, s.host("ben").await);
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
@@ -776,6 +978,9 @@ async fn it_stops_with_its_maker() {
         assert_eq!((got.text().as_str(), got.missed()), ("and again", false));
     }
 
+    let stopped = lines(811, "hook.stopped").await;
+    assert_eq!(stopped.len(), 3, "once per stop, not once per missed event");
+    assert!(stopped.iter().all(|line| line["reason"] == "not_admin"));
     // Nothing that it was to get happened while he was a member.
     let mut role = async |role: &str| {
         let sql = format!("UPDATE users SET role = '{role}' WHERE handle = 'ben'");

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use moot_api::{Account, ApiError, ErrorCode, EventBody, ServerWorkspace, UserRef};
 
-use crate::log::{self, Own, event};
+use crate::log::{self, Own, Request, event, within};
 use crate::ops::first_things;
 use crate::store::{self, Error, Handles, Kind, Out, Result, Sent, Store, Transaction, Uid};
 use crate::{App, Server, Settings, Shared, push};
@@ -54,8 +54,8 @@ impl Server {
         }
         let nowhere = named(&nowhere, Store::open(&nowhere, Kind::Workspace, settings.clock.clone()))?;
         let server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)), nowhere);
-        server.repair().await?;
-        server.what_goes().await?;
+        within(Request::behind("start", None), server.repair()).await?;
+        within(Request::behind("start", None), server.what_goes()).await?;
         Ok(server)
     }
 
@@ -83,6 +83,7 @@ impl Server {
                 false => store::remove_unready(tx, place.id).map(drop),
             };
             self.accounts.write(end).await?;
+            repaired(place.id, if whole { "workspace_ready" } else { "workspace_removed" }, None);
         }
         let places = self.accounts.read(store::workspaces).await?;
         for name in names(folder)? {
@@ -93,8 +94,24 @@ impl Server {
         let now = self.clock.now();
         let handles = Arc::new(self.accounts.read(move |tx| store::handles(tx, now)).await?);
         for place in places.into_iter().filter(|place| !place.is_deleted) {
-            let (app, says) = self.open_one(folder, place.id, &place.address, &handles).await?;
-            self.accounts.write(move |tx, _| says.note(tx, place.id)).await?;
+            let id = place.id;
+            let one = self.open_one(folder, id, &place.address, &handles);
+            let (app, says) = within(Request::behind("start", Some(id)), one).await?;
+            // Say what each database put right only once its own transaction has committed.
+            if says.place_changed {
+                repaired(id, "workspace_place", None);
+            }
+            for &account in &says.handles_changed {
+                repaired(id, "handle", account);
+            }
+            let renamed = says.name != place.name;
+            let changes = self.accounts.write(move |tx, _| says.note(tx, id)).await?;
+            for (account, is_in) in changes {
+                repaired(id, if is_in { "is_in" } else { "is_out" }, Some(account));
+            }
+            if renamed {
+                repaired(id, "workspace_name", None);
+            }
             self.add(app);
         }
         Ok(())
@@ -106,16 +123,17 @@ impl Server {
         let file = folder.join(id.to_string()).join(WORKSPACE_DB);
         let app = self.app(id, address, named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?);
         let (accounts, at) = (handles.clone(), address.to_string());
-        let (people, name) = app
+        let (people, name, place_changed, handles_changed) = app
             .store
             .write(move |tx, out| {
                 // From before 0.7.0: what stands in its events has other names, so nobody goes on with those.
-                if store::set_place(tx, id, &at)? {
+                let place_changed = store::set_place(tx, id, &at)?;
+                if place_changed {
                     store::start_over(tx)?;
                 }
-                settle(tx, out, &accounts, None)?;
+                let handles_changed = settle(tx, out, &accounts, None)?;
                 push::make_key(tx)?;
-                Ok((store::people(tx)?, store::workspace(tx)?.name))
+                Ok((store::people(tx)?, store::workspace(tx)?.name, place_changed, handles_changed))
             })
             .await?;
         let unknown = people.iter().filter(|(uid, ..)| !handles.of.contains_key(uid));
@@ -125,7 +143,7 @@ impl Server {
             event::server::no_account { workspace: id, people, users }.log();
         }
         let active = people.into_iter().filter(|(.., active)| *active).map(|(uid, ..)| uid).collect();
-        Ok((app, Says { active, name }))
+        Ok((app, Says { active, name, place_changed, handles_changed }))
     }
 
     /// Opens a deleted workspace again, as a start does. Whoever calls it holds the `turn`, and knows that nobody holds the old one. It is
@@ -283,29 +301,39 @@ impl Server {
     }
 }
 
-/// What a workspace says about itself, for the server's database.
+fn repaired(id: i64, what: &'static str, account: Option<i64>) {
+    event::server::repaired { what, workspace: Some(id), account }.log();
+}
+
+/// What a workspace says about itself, for the server's database and the log of the start.
 struct Says {
     /// Who is in it.
     active: Vec<Uid>,
     name: String,
+    place_changed: bool,
+    handles_changed: Vec<Option<i64>>,
 }
 
 impl Says {
-    fn note(&self, tx: &Transaction, id: i64) -> Result<()> {
-        store::set_memberships(tx, id, &self.active)?;
-        store::call_workspace(tx, id, &self.name)
+    fn note(&self, tx: &Transaction, id: i64) -> Result<Vec<(i64, bool)>> {
+        let changes = store::set_memberships(tx, id, &self.active)?;
+        store::call_workspace(tx, id, &self.name)?;
+        Ok(changes)
     }
 }
 
 /// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
-pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<()> {
+/// Gives the account of each user that changed, or `None` for a bot or a person the server does not know.
+pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<Vec<Option<i64>>> {
     let changes = store::handle_changes(tx, accounts, coming)?;
     store::set_handles(tx, &changes)?;
+    let mut changed = Vec::new();
     for (id, _) in changes {
         let user = store::user(tx, &UserRef::Id(id))?;
+        changed.push(store::uid_of(tx, id)?.and_then(|uid| accounts.ids.get(&uid).copied()));
         out.events.push(Sent::to_everyone(EventBody::UserUpdated { user }));
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// Whether a server can open this folder: every database that should be there is, and none is from a newer moot. Changes nothing.

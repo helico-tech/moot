@@ -11,6 +11,7 @@ pub mod events;
 pub mod files;
 pub mod folder;
 mod hooks;
+mod hour;
 pub mod http;
 mod limits;
 pub mod log;
@@ -29,11 +30,13 @@ mod turns;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Deref;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use moot_api::{ApiError, Time};
 use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep};
@@ -112,6 +115,8 @@ pub struct Shared {
     pub turn: Arc<Mutex<()>>,
     /// The outgoing webhooks of all workspaces at work.
     senders: Arc<hooks::Senders>,
+    /// Successful posts and deliveries in the last hour, in either direction.
+    arrivals: Arc<Counts>,
     /// After how many steps a test stops: see [`Shared::step`]. 0: never.
     pub stop_after: Arc<AtomicUsize>,
     /// What sends the pushes.
@@ -145,6 +150,7 @@ impl Shared {
             demo: false,
             turn: Default::default(),
             senders: Default::default(),
+            arrivals: Default::default(),
             stop_after: Default::default(),
             post: Default::default(),
             stopping: watch::Sender::new(false),
@@ -178,6 +184,15 @@ impl Shared {
         if cfg!(debug_assertions) && self.stop_after.try_update(Ordering::SeqCst, Ordering::SeqCst, last) == Ok(1) {
             std::future::pending().await
         }
+    }
+}
+
+/// A permanent task returns only on shutdown. A panic must not turn it off until the next start.
+/// Keep it in the caller's task so cancellation also stops the work it supervises.
+async fn supervise<F: Future<Output = ()>>(what: &'static str, mut run: impl FnMut() -> F) {
+    while AssertUnwindSafe(async { run().await }).catch_unwind().await.is_err() {
+        sleep(Duration::from_secs(1)).await;
+        log::event::server::restarted { what, workspace: log::now().and_then(|r| r.workspace()) }.log();
     }
 }
 
@@ -241,6 +256,7 @@ impl Server {
 
     /// From now on it is at its address.
     fn add(&self, app: App) {
+        self.post.add_workspace(app.id, &app.store);
         let mut all = self.workspaces.write().unwrap_or_else(PoisonError::into_inner);
         all.insert(app.address.to_string(), app);
     }

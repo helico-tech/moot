@@ -644,9 +644,19 @@ pub struct Webhook {
     pub user_id: Option<i64>,
     /// Outgoing: where the events go. Never the whole address, which is often a secret.
     pub host: Option<String>,
-    /// An outgoing one works for as long as this person is an admin.
+    /// It works for as long as this person is an admin.
     pub created_by: i64,
     pub created_at: Time,
+    /// When a post or an event last arrived. `null`: no arrival recorded.
+    pub arrived_at: Option<Time>,
+    /// When a post or an event last failed, even if it works again. `null`: no failure recorded.
+    pub failed_at: Option<Time>,
+    /// Why the last try failed. Incoming: the error code. Outgoing: the reason in the server log. `null` without a failure.
+    pub reason: Option<String>,
+    /// How many events still have to go out. Zero for an incoming webhook.
+    pub waiting: i64,
+    /// How many posts or events arrived in the last hour. After a start of the server it counts from there.
+    pub last_hour: u32,
 }
 
 /// What it is used with is told only here.

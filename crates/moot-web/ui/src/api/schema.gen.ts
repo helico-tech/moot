@@ -1388,7 +1388,7 @@ export interface paths {
         put?: never;
         /**
          * List the webhooks
-         * @description Only admins can. Their secrets are not shown, and of an address only the host. Needs a token that may manage.
+         * @description See what arrived, what failed and how many events wait. Only admins can. Secrets are not shown, and of an address only the host. Needs a token that may manage.
          */
         post: operations["webhook.list"];
         delete?: never;
@@ -4167,7 +4167,7 @@ export interface components {
             host: string | null;
             /**
              * Format: int64
-             * @description An outgoing one works for as long as this person is an admin.
+             * @description It works for as long as this person is an admin.
              */
             created_by: number;
             /**
@@ -4175,6 +4175,28 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
+            /**
+             * Format: unix-ms
+             * @description When a post or an event last arrived. `null`: no arrival recorded.
+             */
+            arrived_at: number | null;
+            /**
+             * Format: unix-ms
+             * @description When a post or an event last failed, even if it works again. `null`: no failure recorded.
+             */
+            failed_at: number | null;
+            /** @description Why the last try failed. Incoming: the error code. Outgoing: the reason in the server log. `null` without a failure. */
+            reason: string | null;
+            /**
+             * Format: int64
+             * @description How many events still have to go out. Zero for an incoming webhook.
+             */
+            waiting: number;
+            /**
+             * Format: uint32
+             * @description How many posts or events arrived in the last hour. After a start of the server it counts from there.
+             */
+            last_hour: number;
         };
         /** @description What it is used with is told only here. */
         NewWebhook: {

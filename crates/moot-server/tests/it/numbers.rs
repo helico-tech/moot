@@ -32,33 +32,48 @@ impl Write for Page {
 
 static PAGE: LazyLock<Page> = LazyLock::new(|| {
     let page = Page::default();
-    let levels = Levels::read("info,http=debug").unwrap();
+    let levels = Levels::read("info,http=debug,hook=debug,push=debug,stream=debug").unwrap();
     log::start_in_a_test(Settings { levels, json: true, ..Settings::default() }, Box::new(page.clone())).unwrap();
     page
 });
 
+pub(crate) fn listen() {
+    LazyLock::force(&PAGE);
+}
+
 /// The lines that are in the log by now and fit.
-async fn lines(fits: impl Fn(&Value) -> bool) -> Vec<Value> {
+pub(crate) async fn lines(fits: impl Fn(&Value) -> bool) -> Vec<Value> {
     // One after the other, so with this one all before it are there. `log::flush` would also tell what is held back, as at the end.
     let last = log::whole("/healthz", "web", async {}).await.1.to_string();
     let until = Instant::now() + Duration::from_secs(5);
     loop {
-        let text = String::from_utf8(PAGE.0.lock().unwrap().clone()).unwrap();
-        if text.contains(&last) && text.ends_with('\n') {
-            return text.lines().map(|line| serde_json::from_str(line).unwrap()).filter(fits).collect();
+        // Hundreds of tests share this page. Parse each line once, without holding up the writer.
+        static READ: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+        {
+            let mut read = READ.lock().unwrap();
+            let bytes = {
+                let mut page = PAGE.0.lock().unwrap();
+                let end = page.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+                page.drain(..end).collect::<Vec<_>>()
+            };
+            let text = std::str::from_utf8(&bytes).unwrap();
+            read.extend(text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()));
+            if read.iter().rev().any(|line| line["request"] == last) {
+                return read.iter().filter(|line| fits(line)).cloned().collect();
+            }
         }
         assert!(Instant::now() < until, "the log writes nothing");
         sleep(Duration::from_millis(2)).await;
     }
 }
 
-async fn lines_of(number: &str) -> Vec<Value> {
+pub(crate) async fn lines_of(number: &str) -> Vec<Value> {
     assert!(Number::read(number).is_some(), "{number}");
     lines(|line| line["request"] == number).await
 }
 
-async fn server() -> TestServer {
-    LazyLock::force(&PAGE);
+pub(crate) async fn server() -> TestServer {
+    listen();
     TestServer::start().await
 }
 
@@ -272,8 +287,7 @@ async fn a_wait_that_is_given_up_is_not_slow() {
     let until = Instant::now() + Duration::from_secs(5);
     let line = loop {
         // No other test gives up a download.
-        let fits =
-            |line: &Value| line["op"] == "file.download" && line["code"] != "ok" && line["event"] != "http.refused";
+        let fits = |line: &Value| line["op"] == "file.download" && line["code"] == "broke_off";
         if let Some(line) = lines(fits).await.pop() {
             break line;
         }
@@ -395,9 +409,15 @@ async fn another_site_is_told_to_wait_too() {
     }
     assert!(refused >= 300, "{refused}");
     ada.call("client.boot", nothing()).await;
-    let wrong = lines(|line| line["event"] == "auth.wrong_site" && line["origin"] == "elsewhere.example").await;
-    assert_eq!((wrong.len(), &wrong[0]["host"]), (1, &json!(ada.header("host"))), "{wrong:?}");
-    assert!(["ip", "user", "account"].iter().all(|who| wrong[0].get(who).is_none()), "{wrong:?}");
+    // All sites share one key, so another test may have written its example first.
+    let wrong = lines(|line| line["event"] == "auth.wrong_site").await;
+    assert!(!wrong.is_empty());
+    for line in wrong {
+        assert!(line["host"].is_string());
+        assert!(["ip", "user", "account"].iter().all(|who| line.get(who).is_none()), "{line:?}");
+    }
+    let problem = log::problems().into_iter().find(|p| p.event == "auth.wrong_site").unwrap();
+    assert!(problem.count >= refused);
     assert!(lines(|line| line["event"] == "auth.guessing" && line["ip"] == from).await.is_empty());
 }
 

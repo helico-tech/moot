@@ -391,7 +391,7 @@ macro_rules! operations {
                 /// ! not_found: moot token revoke 99
                 token.revoke(token_id): Destructive, Member, manage, refused, RevokeToken => Done;
                 /// List the webhooks
-                /// Only admins can. Their secrets are not shown, and of an address only the host.
+                /// See what arrived, what failed and how many events wait. Only admins can. Secrets are not shown, and of an address only the host.
                 /// $ moot webhook list
                 webhook.list(): Query, Admin, manage, same, Nothing => List<Webhook>;
                 /// Create a webhook

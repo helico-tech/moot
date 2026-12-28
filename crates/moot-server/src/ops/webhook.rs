@@ -107,7 +107,22 @@ async fn outgoing(app: &App, caller: Caller, name: String, url: String) -> Resul
 }
 
 pub async fn list(app: &App, _: &Cx, _: Nothing) -> Result<List<Webhook>, ApiError> {
-    let items = app.store.read(store::webhooks).await?;
+    let mut items = app
+        .store
+        .read(|tx| {
+            let mut items = store::webhooks(tx)?;
+            for one in &mut items {
+                if one.kind == WebhookKind::Outgoing {
+                    one.waiting = store::waiting_for(tx, one.id)?;
+                }
+            }
+            Ok(items)
+        })
+        .await?;
+    let now = app.clock.now();
+    for one in &mut items {
+        one.last_hour = app.arrivals.last_hour((app.id, one.id), now);
+    }
     // There are never more than fit on one page.
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }

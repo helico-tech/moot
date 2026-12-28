@@ -1999,6 +1999,7 @@ dependencies = [
  "moot-web",
  "reqwest",
  "rpassword",
+ "rustix",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",

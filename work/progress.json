@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T12:01:25.314Z",
+  "updated": "2026-12-28T12:34:25.795Z",
   "phase": "build",
   "now": "Background failures, browser reports and the history of admin actions.",
   "milestones": [
@@ -677,8 +677,8 @@
         {
           "id": "M5.3-04",
           "title": "What happens in the background",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "Report background failures, recoveries and webhook delivery health. CI and Chromium passed.",
           "ui": true
         },
         {
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T12:34:25.794Z",
+      "text": "M5.3-04 done: Report background failures, recoveries and webhook delivery health. CI and Chromium passed."
+    },
+    {
       "at": "2026-12-28T12:01:25.290Z",
       "text": "M5.3-08 doing"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.798Z",
       "text": "M5-15 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.772Z",
-      "text": "M5-14 done"
     }
   ]
 }

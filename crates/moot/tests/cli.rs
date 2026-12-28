@@ -39,6 +39,8 @@ mod small;
 mod logs;
 #[path = "cli/private.rs"]
 mod private;
+#[path = "cli/system.rs"]
+mod system;
 
 /// `moot` with a home folder of its own, where it also works, and none of the settings of whoever runs the tests.
 fn moot(home: &Path) -> Command {
@@ -77,8 +79,7 @@ impl Server {
 
     /// The same with its log going there.
     fn start_with(home: &Path, args: &[&str], env: &[(&str, &str)], stderr: impl Into<Stdio>) -> Self {
-        let log = home.join("log");
-        let mut child = moot(home)
+        let child = moot(home)
             .arg("serve")
             .args(args)
             .env("MOOT_ADDR", "127.0.0.1:0")
@@ -87,9 +88,14 @@ impl Server {
             .stderr(stderr)
             .spawn()
             .unwrap();
+        Self::listening(home, child, env.contains(&("MOOT_LOG_FORMAT", "json")))
+    }
+
+    fn listening(home: &Path, mut child: Child, json: bool) -> Self {
+        let log = home.join("log");
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut server = Self { child, stdout, addr: String::new(), setup_link: None, log };
-        if env.contains(&("MOOT_LOG_FORMAT", "json")) {
+        if json {
             // A machine reads it: then stdout is empty.
             until("the server is ready", || {
                 let log = fs::read_to_string(&server.log).unwrap();
@@ -128,6 +134,14 @@ impl Server {
         let mut rest = String::new();
         self.stdout.read_to_string(&mut rest).unwrap();
         (status, rest, fs::read_to_string(&self.log).unwrap_or_default())
+    }
+
+    /// When another start follows, stop cleanly so the next log has no warning of a kill.
+    fn stop_and_read(mut self) -> String {
+        assert!(signal(&self.child.id().to_string(), "-TERM"));
+        until("the server stops", || self.child.try_wait().unwrap().is_some());
+        assert!(self.child.wait().unwrap().success());
+        fs::read_to_string(&self.log).unwrap()
     }
 
     async fn healthz(&self) -> String {
@@ -471,7 +485,7 @@ async fn a_folder_from_before_0_4_0() {
     }
     assert_eq!(fs::read_dir(&data).unwrap().count(), 1, "it made or moved something");
 
-    let server = Server::start(home.path(), &folder, &[]);
+    let server = Server::start(home.path(), &folder, &[("MOOT_LOG_SLOW", "off")]);
     let link = server.setup_link.clone().unwrap();
     assert_eq!(set_up(&server, &link).await.0, 200);
     let aside = data.join("before-0.4.0");
@@ -4011,7 +4025,7 @@ fn what_the_start_says_of_the_settings() {
     };
     let start = |args: &[&str], env: &[(&str, &str)]| {
         let server = Server::start(&home, args, env);
-        let log = fs::read_to_string(&server.log).unwrap();
+        let log = server.stop_and_read();
         // First which file, then what may be wrong with it.
         let (first, _) = log.split_once('\n').unwrap();
         let place = first.split_once(" server.starting  moot starts. ").unwrap().1.split_once(" place=").unwrap().1;
@@ -4271,7 +4285,7 @@ fn the_secret_of_the_login_provider() {
     // It starts with it, and what it says before that.
     let serve = |env: &[(&str, &str)]| {
         let server = Server::start(&home, &["--config", file.to_str().unwrap()], env);
-        let log = fs::read_to_string(&server.log).unwrap();
+        let log = server.stop_and_read();
         assert!(!log.contains(SECRET), "{log}");
         told(&log)
     };
