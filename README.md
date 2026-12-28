@@ -86,6 +86,69 @@ Keep the data on a local disk, not in a synced folder or on a network share. [Ru
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
 
+## Docker Compose with Caddy
+
+For a new server, point a name you control at the machine. Open TCP ports 80 and 443 and, for HTTP/3, UDP 443.
+Only Caddy publishes ports. It gets and renews the HTTPS certificate and sends requests to one moot.
+
+Copy [docker-compose.yml](deploy/compose/docker-compose.yml) into a private folder outside the source tree. In that folder,
+put the host name (without `https://`) and a [released version](https://github.com/helico-tech/moot/releases) in `.env`:
+
+```dotenv
+MOOT_HOST=chat.example.com
+MOOT_VERSION=0.8.0
+```
+
+```sh
+docker compose up --detach --wait
+docker compose exec moot moot setup-link
+```
+
+Open the link yourself. Keep it private: whoever has it can set up the server. Make sure the name is right before you make a passkey.
+
+```sh
+docker compose ps
+curl -fsS https://chat.example.com/healthz   # your name here; expect ok
+docker compose logs --tail 100 moot caddy
+```
+
+**Other settings.** Make [config.toml](docs/design/settings.md#2-the-table) beside the Compose file. Uncomment its mount and
+make sure user 10001 can read it. For a login provider, also uncomment both `secrets` sections. In `config.toml`, set
+`oidc_client_secret_file = "/run/secrets/oidc-secret"`. Keep the [secret](docs/design/settings.md#5-secrets) in `oidc-secret`
+beside the Compose file. On Linux, run `sudo chown 10001 oidc-secret && sudo chmod 400 oidc-secret`. Never put credentials in
+the Compose file or in Git. `moot config` can warn about an unreadable secret without failing. If you use a login provider,
+check the mount as the container user first. Stop if this command fails:
+
+```sh
+docker compose run --rm --no-deps --entrypoint sh moot -c 'test -r /run/secrets/oidc-secret && test -s /run/secrets/oidc-secret'
+```
+
+Check the settings before applying them:
+
+```sh
+docker compose run --rm --no-deps moot config > /dev/null && docker compose up --detach --wait --force-recreate
+```
+
+**Remote uploads (from 0.9.0).** For a new installation only, add `env_file: [uploads.env]` under the `moot` service,
+next to `environment`. Compose does not pass `.env` to the server automatically. Put one set of upload settings in `uploads.env`:
+
+```dotenv
+MOOT_UPLOADS=s3
+MOOT_S3_BUCKET=example-private-uploads
+AWS_REGION=eu-west-1
+MOOT_UPLOAD_PREFIX=team-chat
+```
+
+For Azure, replace the first three lines with `MOOT_UPLOADS=azure`, `MOOT_AZURE_CONTAINER=uploads` and
+`AZURE_STORAGE_ACCOUNT_NAME=exampleteam`. Supply credentials separately as described in the upload settings. Set
+`MOOT_UPLOAD_INIT=1` only for the first start with a fresh, empty prefix. Remove it and recreate the container. Keep the
+SQLite volume: changing the upload store does not move the database or copy files.
+
+**Upgrade.** Change `MOOT_VERSION` in `.env`, then run `docker compose pull` and `docker compose up --detach --wait`.
+To stop, run `docker compose down`. Start again with `docker compose up --detach --wait`. Keep the same project name:
+its `moot-data` volume holds the SQLite databases and uploads on local disk, and `caddy-data` holds the certificates.
+**Never add `--volumes` to `down`** unless you mean to erase them.
+
 ## When something goes wrong
 
 If an error shows a number, copy it and tell a server admin what you were trying to do. As an admin, open **Server settings → How it is**. You can look up the number under **Last problems**, see what needs attention and log more for a while.

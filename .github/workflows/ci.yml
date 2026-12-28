@@ -126,11 +126,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: deploy/docker/smoke.sh moot:ci
-      # Use the image we just built. Only changes under deploy/ need a cluster.
-      - if: steps.deploy.outputs.changed
-        uses: actions/setup-node@v7
+      - run: MOOT_HOST=chat.example.com docker compose -f deploy/compose/docker-compose.yml config --quiet
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - run: node deploy/compose/smoke.mjs
+      # Use the image we just built. Only changes under deploy/ need a cluster.
       - if: steps.deploy.outputs.changed
         uses: azure/setup-helm@v4.3.1
         with:

@@ -9,5 +9,9 @@
 .wrangler
 .DS_Store
 /.claude/
+/.worktrees/
 /work/agents.json
 /deploy/compose/.env
+/deploy/compose/uploads.env
+/deploy/compose/config.toml
+/deploy/compose/oidc-secret
