@@ -10,9 +10,9 @@ export type Question = Schema<"ApiError"> & { open_url: string; question: string
 /** The path of the link, for a page of the test. */
 export const pathOf = ({ open_url }: Question) => { const { pathname, hash } = new URL(open_url); return pathname + hash; };
 
-/** One with a token of whoever `api` calls as. It calls from another computer, as far as moot can tell. */
-export async function programOf(server: Server, api: ReturnType<typeof callerOf>, name = "laptop") {
-  const { secret } = await api("token.create", { name, may: "manage", manage_days: 7 });
+/** One with a token of whoever `api` calls as, or with `account.create_token` one for the whole server. It calls from another computer, as far as moot can tell. */
+export async function programOf(server: Server, api: ReturnType<typeof callerOf>, name = "laptop", make: "token.create" | "account.create_token" = "token.create") {
+  const { secret } = await api(make, { name, may: "manage", manage_days: 7 });
   const post = async (path: string, input: unknown) => {
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${secret}`, "x-forwarded-for": "203.0.113.9" };
     const answer = await fetch(server.url + path, { method: "POST", headers, body: JSON.stringify(input) });

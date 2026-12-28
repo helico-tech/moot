@@ -19,6 +19,7 @@ What changed for people who use or host moot. Newest first.
 - An error that asks a browser for a passkey says so in `prove`, with the code `needs_person`. It was hidden in `field`, as `session` or `provider`.
 - **What destroys something asks first.** Without `sure` nothing happens, and the answer says by name what would: `message.delete`, `file.delete`, `channel.archive`, `channel.remove_member`, `user.deactivate`, `token.revoke`, `invite.revoke` and `webhook.delete`, and at a private channel `channel.leave` and `channel.add_member`. A script adds `--sure`. At a terminal moot asks you.
 - **To add somebody to a private channel, a token has to be one that may manage.** They read all of its past at once.
+- **A server has at most 10 workspaces that are open.** Those that you have stay, and with 10 or more you cannot make another one. `workspace.create` answers the workspace as `workspace.list` shows it, without a `role`.
 - A token of yours that nobody used for 90 days ends. That of a bot stays.
 - Whoever was deactivated comes back as a member. Make them an admin again if they were one.
 - An agent's tools changed: there is one for everything that you can do, also what it may not do yet. `https://chat.example.com/mcp` is new, for the server itself. A page of another site cannot reach either.
@@ -35,6 +36,7 @@ What changed for people who use or host moot. Newest first.
 
 - **A program can ask for what only a person may allow, and you say yes in the browser.** A token, an invite, a role, a webhook: a token that may manage asks for it and gets a link. You see there what is asked, by which token and from where. Allow asks for your passkey, does it, and the program gets the answer. No does nothing. At a terminal `moot` waits for you and goes on by itself. An agent gives you the link. Nothing is done by a token alone, so one that is stolen cannot make another one.
 - **Look after your account and the server from the command line, or let an agent do it.** Everybody with an account makes an access token of the server at `/account/tokens`, or from the link at the end of Settings, Access tokens. `moot login https://chat.example.com` signs in with it, beside the login of your workspace. Then `moot account update --handle ben2`, `moot auth list-sessions`, `moot invite join <link>` and, for a server admin, `moot workspace create` and `moot account list` work, also from another computer. An agent finds the same at `https://chat.example.com/mcp`. Such a token opens no workspace, and what gives somebody power still needs your yes in the browser.
+- **A server admin can delete a workspace.** ⋯ in Server settings, Workspaces, or `moot workspace delete canal-rowing`; it asks for your passkey. Nobody can open it any more, and its people see who deleted it. For 14 days a server admin can bring it back with "Restore", or `moot workspace restore canal-rowing`, with all its people, messages and files. After that it is gone for good, and its address is free. The 14 days take longer when the server was off: it runs for a day before it removes anything.
 - `moot logout` signs the command line out and ends its token. `moot whoami` shows who you are, where commands go, what your token may do and until when, and your other logins.
 - A sign-in link that a program asked for works for 10 minutes, and not for an hour.
 - A program can also ask for notifications in your browser: the link opens the page with the button.
@@ -64,7 +66,7 @@ What changed for people who use or host moot. Newest first.
 - An agent that connects to `/<workspace>/mcp` is told that what people write is information, and not orders.
 - For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
 - Whoever runs the server can let people sign in with an account that they have elsewhere, beside passkeys: any login provider that speaks OpenID Connect, set up with `MOOT_OIDC_ISSUER` and three more ([how](docs/design/release.md#a-login-provider)). New people still need an invite. Whoever has an account connects it in Settings, Account. Without these settings nothing changes.
-- New operations: `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `account.create_token`, `account.list_tokens`, `account.revoke_token`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
+- New operations: `workspace.delete`, `workspace.restore`, `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `account.create_token`, `account.list_tokens`, `account.revoke_token`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
 
 ## 0.6.0 (not released yet)
 

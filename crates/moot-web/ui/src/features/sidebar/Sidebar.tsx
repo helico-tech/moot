@@ -1,6 +1,6 @@
 import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
-import { hasNews } from "@/app/account";
+import { hasNews, openOf } from "@/app/account";
 import type { Start } from "@/app/boot";
 import { CantBoot } from "@/app/CantBoot";
 import { ConnectionBar } from "@/app/ConnectionBar";
@@ -86,7 +86,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
     </Menu>
   );
   // Of this one the page itself knows more, and at once.
-  const all = boot && mine ? mine.workspaces.map((one) => one.id === boot.workspace.id ? { ...one, name: boot.workspace.name, unread: conversations(boot).some((channel) => stateOf(channel, boot) === "unread"), mention_count: forYou(boot) } : one) : [];
+  const all = boot && mine ? openOf(mine).map((one) => one.id === boot.workspace.id ? { ...one, name: boot.workspace.name, unread: conversations(boot).some((channel) => stateOf(channel, boot) === "unread"), mention_count: forYou(boot) } : one) : [];
   const open = useMatch("/c/:channel/*")?.params.channel;
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">

@@ -24,8 +24,14 @@ export function useAccount(enabled = true) {
 /** Whether a workspace has something for you, or unread. */
 export const hasNews = ({ unread, mention_count }: MyWorkspace) => unread || mention_count > 0;
 
-/** The workspace that this browser had last, of those that you are in. */
+/** Those that one can open. A deleted one is told about until it is gone. */
+export const openOf = ({ workspaces }: Mine) => workspaces.filter(({ deleted_at }) => deleted_at === null);
+
+/** The workspace that this browser had last, of those that you are in. It can be a deleted one. */
 export function lastOf({ account, workspaces }: Mine) {
   const last = lastWorkspace(account.id);
   return workspaces.find(({ address }) => address === last);
 }
+
+/** Where the way back leads: to the last one, or to another one that is open. */
+export const homeOf = (mine: Mine) => { const last = lastOf(mine); return last?.deleted_at === null ? last : openOf(mine)[0]; };

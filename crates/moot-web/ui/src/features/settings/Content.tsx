@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ACCOUNT, type Mine } from "@/app/account";
+import { ACCOUNT, type Mine, openOf } from "@/app/account";
 import { useBoot } from "@/app/boot";
 
 /** What every page of settings is in. */
@@ -9,5 +9,5 @@ export const Content = ({ children }: { children: ReactNode }) => <div className
 /** At the top of a page that is about one workspace, for who is in more than one. */
 export function OnlyHere() {
   const { workspace } = useBoot(), mine = useQueryClient().getQueryData<Mine>(ACCOUNT);
-  return mine && mine.workspaces.length > 1 && <p className="mb-6 text-sm wrap-anywhere text-muted-foreground">For {workspace.name} only.</p>;
+  return mine && openOf(mine).length > 1 && <p className="mb-6 text-sm wrap-anywhere text-muted-foreground">For {workspace.name} only.</p>;
 }

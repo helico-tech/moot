@@ -17,7 +17,7 @@ const isSignedOut = (error: unknown) => error instanceof ApiError && error.statu
 
 /** Who is signed in, and what this workspace is called when they are in it. `null`: nobody is. The browser alone cannot tell. */
 const whoIsHere = (signal: AbortSignal) => call("account.show", {}, signal).then(({ account, workspaces }) => (
-  { name: account.name, workspace: workspaces.find(({ address }) => `/${address}` === base())?.name }
+  { name: account.name, workspace: workspaces.find(({ address, deleted_at }) => `/${address}` === base() && deleted_at === null)?.name }
 ), (error: unknown) => {
   if (isSignedOut(error)) return null;
   throw error;

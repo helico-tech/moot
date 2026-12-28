@@ -132,6 +132,10 @@ const stockBot = async (page: Page, server: TestServer) => {
 /** The page where Mia says yes to what a program asked for, with a token of hers that may manage. */
 const allowLink = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, MIA))));
 const asksForAWebhook = (program: Program) => program.asks("webhook.create", { kind: "incoming", name: "Deploys", channel: "deploys" });
+/** What a program asks for that has a token of the server, and is in no workspace. */
+const allowOnServer = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, MIA), "laptop", "account.create_token")));
+const ROWING = { name: "Canal Rowing Club", address: "canal-rowing" };
+const deleteRowing = (server: TestServer) => callerOf(server, MIA)("workspace.delete", { address: ROWING.address });
 /** A sign-in link for Mia. */
 const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
 /** The same for the address of a workspace, which begins with that of the server. */
@@ -405,6 +409,16 @@ export const screens: Screen[] = [
     },
   },
   { id: "start/choose", path: "/", at: "server" },
+  {
+    id: "start/deleted",
+    path: "/",
+    at: "server",
+    before: async (page, server) => {
+      const { account } = await callerOf(server, MIA)("account.show", {});
+      await page.addInitScript(([user, workspace]) => { localStorage.setItem("moot.user", user!); localStorage.setItem("moot.workspace", workspace!); }, [String(account.id), ROWING.address]);
+      await deleteRowing(server);
+    },
+  },
   { id: "start/none", path: "/", at: "server", as: NOOR },
   {
     id: "start/none-admin",
@@ -971,6 +985,7 @@ export const screens: Screen[] = [
   },
   { id: "account/allow", path: allowLink(asksForAWebhook), at: "server" },
   { id: "account/allow-agent", path: allowLink((agent) => agent.tool("token.create", { name: "nightly report", may: "write" })), at: "server" },
+  { id: "account/allow-workspace", path: allowOnServer((program) => program.asks("workspace.delete", { address: ROWING.address })), at: "server" },
   { id: "account/allow-browser", path: allowLink((program) => program.asks("push.subscribe", {})), at: "server" },
   {
     id: "account/allow-passkey-first",
@@ -1030,10 +1045,13 @@ export const screens: Screen[] = [
     // One that Mia is not in, so without a way in. In the demo she is in both.
     before: (page) => page.route("**/api/v1/workspace.list", async (route) => {
       const response = await route.fetch(), { items, ...rest } = (await response.json()) as Output<"workspace.list">;
-      const other = { ...items[0]!, id: 99, name: "Lock Keepers", address: "lock-keepers", member_count: 5 };
+      const other = { ...items[0]!, id: 99, name: "Lock Keepers", address: "lock-keepers", people_count: 5 };
       await route.fulfill({ response, json: { ...rest, items: [...items, other] } });
     }),
   },
+  { id: "server/workspace-menu", path: "/server/workspaces", at: "server", reach: about(ROWING.name) },
+  { id: "server/workspace-delete", path: "/server/workspaces", at: "server", reach: async (page) => { await about(ROWING.name, "Delete")(page); await page.getByRole("alertdialog").waitFor(); } },
+  { id: "server/workspaces-deleted", path: "/server/workspaces", at: "server", before: (_, server) => deleteRowing(server) },
   { id: "server/people", path: "/server/people", at: "server" },
   { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Tom Becker") },
   {

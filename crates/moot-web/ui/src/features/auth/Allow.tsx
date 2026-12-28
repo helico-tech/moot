@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { ApiError, call, type Input, type Output, words } from "@/api/client";
 import { makePasskey, showPasskey } from "@/api/passkey";
-import { lastOf, type Mine, useAccount } from "@/app/account";
+import { homeOf, type Mine, useAccount } from "@/app/account";
 import type { Way } from "@/app/boot";
 import { turnOn, WHY } from "@/app/push";
 import { useServer } from "@/app/server";
@@ -115,7 +115,7 @@ type AskedProps = { shown: Shown; mine: Mine | undefined; secret: string; /** So
 function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
   const { workspace_name, lines, asked_with: by, asked_how, asked_from, asked_at, operation, action } = shown, gives = GIVES[operation];
   const [changed, setChanged] = useState<Changed>(), notice = useRef<HTMLDivElement>(null); // it stands above what is new, and not at the buttons
-  const home = mine && (lastOf(mine) ?? mine.workspaces[0])?.address, account = "look where you are signed in";
+  const home = mine && homeOf(mine)?.address, account = "look where you are signed in";
   // After the buttons below, which came into view for the same reason. Where not both have room it is this one.
   useEffect(() => { notice.current?.scrollIntoView({ block: "nearest" }); }, [changed]);
   return (

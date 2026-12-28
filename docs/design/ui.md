@@ -785,7 +785,7 @@ minutes ago, as everywhere.
 ### 5.15 Your workspaces, `/`
 
 A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a
-pill as in the switcher, and a chevron. A press opens it. One that was deleted stays in the list until it is gone or back: `--text-3`, with who
+pill as in the switcher, and a chevron. A press opens it. One that was deleted stays in the list until it is gone or back: `--text-dim`, with who
 did it and until when it can come back, and it opens nothing. Where to go is decided once, when the page opens: later answers only
 change what the list says. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
 

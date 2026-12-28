@@ -501,20 +501,20 @@ up.
 
 **Done when**
 
-- [ ] ADR 0008 says what changed since ADR 0003. Contract 1, 2 and 4 and ui 5.13, 8, 10 and 13 have it before the code, in the first commit.
-- [ ] `workspace.delete` and `workspace.restore` do what [the design](../full-api.md#5-the-new-operations) says, and `server/0003_deleted.sql` has `deleted_at` and `deleted_by`. Both take the address.
-- [ ] Deleting asks for a passkey, in the web app, from a terminal and from an agent. The page says which workspace it is, and how many people are in it.
-- [ ] From the moment that it is deleted its address answers word for word what one answers that nobody has: operations, files, webhooks, MCP. Its streams close with 4401 `deactivated`, its outgoing webhooks stop, and moot has no file of it open.
-- [ ] Its people see at `/`, in `account.show` and so in all three, that it was deleted, by whom, and until when it can come back.
-- [ ] What waited for its turn behind the deletion writes nothing: nobody joins, and no account is made.
-- [ ] `workspace.restore` is, beside `invite.join`, the only place where a bot gives way with its handle (`folder::settle` takes who is `coming`).
-- [ ] `workspace.restore` brings back everything: people with the handles that they have now, messages, files, tokens, webhooks. Also after an upgrade and a restart in between, and for as long as the folder is there. It waits until nobody holds the old one.
-- [ ] After 14 days, and at the earliest when the server has run for 24 hours, the hourly clean-up removes the folder and then the row, and the address is free. The log says at the start which ones go and when. The number is never used again. A deleted workspace whose folder somebody removed by hand is no error, at the start or later.
-- [ ] Nobody can make the 14 days shorter over the network. `workspace.list` has the deleted ones, with `deleted_at`, `gone_at` and `deleted_by_handle`.
-- [ ] There are at most 10 open workspaces, and `workspace.create` has a bucket of its own (contract 6). `work/issues/open-files.md` says that M6-03 raises the 10.
-- [ ] The last one can go. Then `/` says "You’re in no workspace", with "New workspace" for a server admin, and a command in a project folder says how to make one.
-- [ ] `/server/workspaces` has ⋯ Delete, which asks, and the group "Deleted" with "Restore".
-- [ ] The log has a line for each workspace that is made, deleted or restored: who, and with which token.
+- [x] ADR 0008 says what changed since ADR 0003. Contract 1, 2 and 4 and ui 5.13, 8, 10 and 13 have it before the code, in the first commit.
+- [x] `workspace.delete` and `workspace.restore` do what [the design](../full-api.md#5-the-new-operations) says, and `server/0003_deleted.sql` has `deleted_at` and `deleted_by`. Both take the address.
+- [x] Deleting asks for a passkey, in the web app, from a terminal and from an agent. The page says which workspace it is, and how many people are in it.
+- [x] From the moment that it is deleted its address answers word for word what one answers that nobody has: operations, files, webhooks, MCP. Its streams close with 4401 `deactivated`, its outgoing webhooks stop, and moot has no file of it open.
+- [x] Its people see at `/`, in `account.show` and so in all three, that it was deleted, by whom, and until when it can come back.
+- [x] What waited for its turn behind the deletion writes nothing: nobody joins, and no account is made.
+- [x] `workspace.restore` is, beside `invite.join`, the only place where a bot gives way with its handle (`folder::settle` takes who is `coming`).
+- [x] `workspace.restore` brings back everything: people with the handles that they have now, messages, files, tokens, webhooks. Also after an upgrade and a restart in between, and for as long as the folder is there. It waits until nobody holds the old one.
+- [x] After 14 days, and at the earliest when the server has run for 24 hours, the hourly clean-up removes the folder and then the row, and the address is free. The log says at the start which ones go and when. The number is never used again. A deleted workspace whose folder somebody removed by hand is no error, at the start or later.
+- [x] Nobody can make the 14 days shorter over the network. `workspace.list` has the deleted ones, with `deleted_at`, `gone_at` and `deleted_by_handle`.
+- [x] There are at most 10 open workspaces, and `workspace.create` has a bucket of its own (contract 6). `work/issues/open-files.md` says that M6-03 raises the 10.
+- [x] The last one can go. Then `/` says "You’re in no workspace", with "New workspace" for a server admin, and a command in a project folder says how to make one.
+- [x] `/server/workspaces` has ⋯ Delete, which asks, and the group "Deleted" with "Restore".
+- [x] The log has a line for each workspace that is made, deleted or restored: who, and with which token.
 
 **Test**
 

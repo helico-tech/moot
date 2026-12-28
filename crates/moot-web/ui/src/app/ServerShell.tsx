@@ -10,7 +10,7 @@ import { OF_SERVER } from "@/features/settings/pages";
 import { goTo } from "@/lib/address";
 import { inUse } from "@/lib/kept";
 import { usePhone } from "@/lib/phone";
-import { ACCOUNT, lastOf, type Mine, useAccount } from "./account";
+import { ACCOUNT, homeOf, type Mine, useAccount } from "./account";
 import { useBackCloses } from "./back";
 import { toLogin } from "./boot";
 import { CantAsk } from "./Entrance";
@@ -20,7 +20,7 @@ import { Pane } from "./Pane";
 
 /** The way back from the server's settings: to the workspace that one came from, or to `/` when one is in none. */
 export function wayBack(mine: Mine) {
-  const to = lastOf(mine) ?? mine.workspaces[0], address = `/${to?.address ?? ""}`;
+  const to = homeOf(mine), address = `/${to?.address ?? ""}`;
   return { label: to ? `Back to ${to.name}` : "Back", to: address, leave: () => goTo(address) };
 }
 

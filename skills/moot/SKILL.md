@@ -32,7 +32,8 @@ A token opens one workspace. The commands of `workspace`, `account`, `passkey`, 
 need a token of the server: your user makes it at `https://chat.example.com/account/tokens`, and runs `moot login https://chat.example.com`. It acts
 as that person, never as a bot, and opens no workspace. Read shows the account, its passkeys and where it is signed in, and Write also
 changes the handle. `invite join` takes Manage, whoever it is. For all the workspaces and people, also `workspace list` and `account list`, it takes
-Manage and a server admin.
+Manage and a server admin. So does `workspace delete`, which a person says yes to in the browser: it closes the workspace for everybody in it. For 14
+days `workspace restore` brings it back, and after them all of it is gone. Do it only when your user named that workspace.
 
 **A secret that you see stays in your conversation,** and in what is kept of it: a token, an invite link, a sign-in link. So do not ask for one that your
 user can make and paste themselves. Never put one into a message, a file or a command line.

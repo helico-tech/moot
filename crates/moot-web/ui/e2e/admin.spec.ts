@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { box, message, send } from "./chat";
-import { expect, test } from "./fixtures";
+import { expect, passkeys, test } from "./fixtures";
 
 // Who may do what, and who is in: docs/design/testing.md, section 4.3, E5.
 
@@ -107,6 +107,74 @@ test("E5-03 a deactivated user @webkit", async ({ server, browser }) => {
   await here.goto("/c/general");
   await expect(message(here, "I was here")).toBeVisible();
   await expect(here.getByRole("button", { name: "2 people" })).toBeVisible();
+});
+
+test("E7-19 a workspace is deleted, and comes back", async ({ server, browser }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  await ben.api("invite.join", { url: (await mia.in("/other")("invite.create", {})).url });
+  const context = await browser.newContext(), page = await context.newPage(), his = await ben.open(`${server.url}/other/c/general`);
+  await passkeys(page, mia);
+  await page.goto(`${server.url}/login`);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(page.getByRole("list", { name: "Your workspaces" }).getByRole("link")).toHaveCount(2);
+  await send(his, "I was here");
+  await expect(message(his, "I was here")).toBeVisible();
+
+  // The last passkey is too long ago, says the server. It says so once.
+  await page.goto(`${server.url}/server/workspaces`);
+  await page.route("**/api/v1/workspace.delete", (route) => route.fulfill({
+    status: 403, json: { error: { code: "needs_person", message: "Use your passkey again to do this.", field: null, prove: "passkey", retry_after: null } },
+  }), { times: 1 });
+  const ask = page.getByRole("alertdialog", { name: "Delete Other?" }), more = page.getByRole("button", { name: "More about Other" });
+  await pick(page, "Other", "Delete");
+  await expect(ask).toContainText("Its 2 people can’t open it any more, and they see that you deleted it.");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(more).toBeFocused();
+  await pick(page, "Other", "Delete");
+  await ask.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog", { name: "Use your passkey again" }).getByRole("button", { name: "Use passkey" }).click();
+  await expect(rowOf(page, "Other", "Deleted")).toContainText(/\/other · Deleted by @mia · Gone on \d/);
+  await expect(rowOf(page, "Other", "Workspaces")).toHaveCount(0);
+
+  // His page is over at once. At `/` he reads what happened, and until when it can come back.
+  ben.expectErrors(/404/);
+  await expect(his.getByRole("heading", { name: "There’s no workspace here for you" })).toBeVisible();
+  await his.getByRole("button", { name: "Go to your workspaces" }).click();
+  await expect(his).toHaveURL(`${server.url}/`);
+  const list = his.getByRole("list", { name: "Your workspaces" });
+  await expect(list).toContainText(/Other was deleted by @mia\. A server admin can restore it until \d/);
+  await expect(list.getByRole("link")).toHaveCount(1); // only the one that is open
+  await his.goto(`${server.url}/other/c/general`);
+  await expect(his.getByRole("heading", { name: "There’s no workspace here for you" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Restore Other" }).click();
+  await expect(page.getByText("Other is back.")).toBeVisible();
+  await expect(rowOf(page, "Other", "Workspaces")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Deleted" })).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await his.goto(`${server.url}/other/c/general`);
+  await expect(message(his, "I was here")).toBeVisible();
+  await send(his, "And here I am");
+  await expect(message(his, "And here I am")).toBeVisible();
+  await context.close();
+});
+
+test("the last workspace can go", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/");
+  await expect(page).toHaveURL(/\/test\//);
+  await page.goto(`${server.url}/server/workspaces`);
+  await pick(page, "Test", "Delete");
+  await expect(page.getByRole("alertdialog")).toContainText("Nobody can open it any more.");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(rowOf(page, "Test", "Deleted")).toBeVisible();
+  await page.goto(`${server.url}/`);
+  await expect(page.getByRole("heading", { name: "You’re in no workspace" })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("Test was deleted by @mia.");
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Fresh");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page).toHaveURL(`${server.url}/fresh/c/1`);
 });
 
 test("the people on a phone", async ({ server }) => {
