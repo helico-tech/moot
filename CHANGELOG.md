@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.6.0 (2026-12-28)
+
 ### When you upgrade
 
 - **From 0.5.0** everything comes along, and everybody stays signed in. Put the new program in the place of the old one, or pull the new image, and start moot again: the README has the commands.

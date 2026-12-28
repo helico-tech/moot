@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T07:44:07.677Z",
+  "updated": "2026-12-28T07:57:10.978Z",
   "phase": "build",
-  "now": "M4: the script for the owner's iPhone trial is ready, the owner starts it",
+  "now": "Releasing 0.6.0: pushing the commit",
   "milestones": [
     {
       "id": "M0",
@@ -414,8 +414,8 @@
       "status": "review",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "pass",
         "design": "pass",
         "security": "pass"
       },
@@ -669,6 +669,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T07:55:26.419Z",
+      "text": "M4 e2e pass"
+    },
+    {
+      "at": "2026-12-28T07:45:59.493Z",
+      "text": "M4 ci pass"
+    },
+    {
       "at": "2026-12-28T07:44:07.677Z",
       "text": "M4-06 doing"
     },
@@ -779,14 +787,6 @@
     {
       "at": "2026-12-27T14:22:01.770Z",
       "text": "M3 ci pass"
-    },
-    {
-      "at": "2026-12-27T14:20:20.833Z",
-      "text": "M3 review"
-    },
-    {
-      "at": "2026-12-27T14:10:21.927Z",
-      "text": "M3 doing"
     }
   ]
 }

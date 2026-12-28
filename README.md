@@ -43,10 +43,10 @@ at the name where it was made.
    Or without Docker: download it, check it, unpack it, start it. It is one file, and runs on any Linux.
 
    ```sh
-   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.5.0/{moot-0.5.0-x86_64-linux.tar.gz,SHA256SUMS}"
+   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.6.0/{moot-0.6.0-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
-   tar -xzf moot-0.5.0-x86_64-linux.tar.gz
-   MOOT_URL=https://chat.example.com moot-0.5.0-x86_64-linux/moot serve
+   tar -xzf moot-0.6.0-x86_64-linux.tar.gz
+   MOOT_URL=https://chat.example.com moot-0.6.0-x86_64-linux/moot serve
    ```
 
    That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the five lines at the
@@ -56,7 +56,7 @@ at the name where it was made.
 
 3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker it is
    in the terminal where moot started, and a new one needs the address:
-   `moot-0.5.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
+   `moot-0.6.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
    both this command and `moot sign-in-link` need root and `--data /var/lib/moot`.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot
