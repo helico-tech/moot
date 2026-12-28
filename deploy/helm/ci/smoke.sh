@@ -12,6 +12,9 @@ node=''
 cleanup() {
   if [[ $? != 0 && -s $KUBECONFIG ]]; then
     kubectl --request-timeout=5s get pods -A || true
+    kubectl --request-timeout=5s -n kube-system get deployments,daemonsets,services || true
+    kubectl --request-timeout=5s -n kube-system get events --field-selector type=Warning || true
+    kubectl --request-timeout=5s -n moot get ingress,services,endpointslices,pvc || true
     kubectl --request-timeout=5s -n moot get events || true
   fi
   if [[ -n $node ]]; then docker rm -fv "$node" >/dev/null || true; fi
@@ -44,7 +47,8 @@ mkdir "$work/images"
 docker save moot:ci -o "$work/images/moot.tar"
 node=$(docker run -d --privileged --tmpfs /run --tmpfs /var/run \
   -v "$work/images:/var/lib/rancher/k3s/agent/images" \
-  -p 127.0.0.1:6443:6443 -p 127.0.0.1:14443:443 rancher/k3s:v1.34.3-k3s1 server --node-name moot-ci)
+  -p 127.0.0.1:6443:6443 -p 127.0.0.1:14443:443 rancher/k3s:v1.34.3-k3s1 \
+  server --node-name moot-ci --disable=traefik)
 for _ in $(seq 1 60); do
   if docker exec "$node" cat /etc/rancher/k3s/k3s.yaml >"$KUBECONFIG" 2>/dev/null &&
     kubectl --request-timeout=3s get --raw=/readyz >/dev/null 2>&1; then break; fi
@@ -58,10 +62,19 @@ for ns in moot monitoring; do
   kubectl label namespace "$ns" pod-security.kubernetes.io/enforce=restricted
 done
 
-# Check the HTTPRoute against the actual Gateway API schema, then switch to the cluster's Ingress controller.
-curl -fsSL --max-time 60 https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.3.0/standard-install.yaml |
-  kubectl apply --server-side -f -
+# Install the pinned K3s charts from the runner instead of relying on in-cluster Helm jobs.
+# The CRD chart already includes the standard Gateway API v1.3.0 schema.
+for name in traefik-crd traefik; do
+  docker cp "$node:/var/lib/rancher/k3s/server/static/charts/$name-37.1.1+up37.1.0.tgz" "$work/$name.tgz"
+done
+helm install traefik-crd "$work/traefik-crd.tgz" -n kube-system --wait --timeout 2m
 kubectl wait --for=condition=Established crd/httproutes.gateway.networking.k8s.io --timeout=60s
+helm install traefik "$work/traefik.tgz" -n kube-system --wait --timeout 2m --set-string image.tag=3.5.1
+kubectl -n kube-system rollout status deployment/traefik --timeout=60s
+# ServiceLB publishes the node IP once its pod serving host port 443 is ready.
+kubectl -n kube-system wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}' service/traefik --timeout=60s
+
+# Check the HTTPRoute against the actual Gateway API schema, then switch to the cluster's Ingress controller.
 options=(moot "$chart" -n moot --wait --timeout 2m --set host="$host",image=moot:ci \
   --set networkPolicy.from=kube-system,metrics.enabled=true,metrics.from=monitoring)
 helm install "${options[@]}" --set gateway.name=public,gateway.namespace=gateway
@@ -80,7 +93,7 @@ kubectl -n moot get ingress moot -o json | jq -e --arg host "$host" '
 
 # Only the runner's loopback port reaches Traefik. It uses its own test certificate.
 request() {
-  curl -kfsS --noproxy '*' --connect-to "$host:443:127.0.0.1:14443" --max-time 10 \
+  curl -q -kfsS --noproxy '*' --connect-to "$host:443:127.0.0.1:14443" --max-time 10 \
     -H "Origin: https://$host" "https://$host/$1" "${@:2}"
 }
 ready() {
@@ -123,7 +136,7 @@ for ns in monitoring kube-system; do
 done
 # Use the Service IP so a DNS timeout cannot count as a denial.
 service=$(kubectl -n moot get service moot -o jsonpath='{.spec.clusterIP}')
-probe() { kubectl -n "$1" exec probe -- curl -fsS --max-time 5 "http://$service:$2"; }
+probe() { kubectl -n "$1" exec probe -- curl -q -fsS --noproxy '*' --max-time 5 "http://$service:$2"; }
 probe monitoring 9464/metrics | grep '^# TYPE moot_wrong gauge$'
 probe kube-system 8484/healthz | grep -qx ok
 status=0

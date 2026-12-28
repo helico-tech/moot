@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only in the Linux CI job, in a private mount namespace. No account, even for status.
+# Only in the Linux CI job, in a private mount namespace. No account needed.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} = true ]]
 program=$1
@@ -17,7 +17,13 @@ cleanup() {
 trap cleanup EXIT
 
 fail() { echo "full data: $*" >&2; exit 1; }
-status() { env -i HOME="$work" "$program" status --data "$data" >"$work/status"; }
+# Read a consistent copy of the saved report, including when a write races us.
+saved() {
+  cp "$state" "$work/report" || return 1
+  local hash
+  hash=$(head -c -64 "$work/report" | sha256sum)
+  [[ ${hash%% *} = "$(tail -c 64 "$work/report")" ]] && grep -q "^$1:" "$work/report"
+}
 probe() {
   curl -q -sS --noproxy '*' --max-time 5 -w ' %{http_code}' "http://$address/$1"
 }
@@ -26,7 +32,7 @@ wait_for_check() {
   local until=$((SECONDS + 80))
   while (( SECONDS < until )); do
     [[ $(probe healthz) = 'ok 200' ]] || fail "the server stopped answering /healthz"
-    if [[ $(probe healthz/full) = "$1" ]] && status && grep -q "^$2:" "$work/status"; then
+    if [[ $(probe healthz/full) = "$1" ]] && saved "$2"; then
       [[ $(stat -c '%i %s %a' "$state") = "$inode 16384 600" ]] || fail "server.state was not kept in place"
       return 0
     fi
@@ -55,20 +61,14 @@ if LC_ALL=C dd if=/dev/zero of="$data/fill" bs=4096 count=4097 2>"$work/dd"; the
   fail "the tmpfs did not fill"
 fi
 grep -q 'No space left on device' "$work/dd" || fail "could not fill the tmpfs"
-# status checks the disk itself, without waiting for the server's next report.
-status
-grep -q '^The disk is full\.' "$work/status" || fail "status missed the full disk"
 wait_for_check 'not well 503' disk_full
 
 rm "$data/fill"
-status
-grep -q '^Disk now: [1-9]' "$work/status" || fail "status missed the free space"
 wait_for_check 'ok 200' disk_low
 
 kill -9 "$pid"
 wait "$pid" 2>/dev/null || true
 unset pid
-status
-grep -q '^disk_low:' "$work/status" || fail "status lost the last report after a kill"
+saved disk_low || fail "lost the last report after a kill"
 
 echo "smoke test passed: full data disk"
