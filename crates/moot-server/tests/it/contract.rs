@@ -159,6 +159,8 @@ async fn old_databases_open() {
     let old = fs::read_dir(&data).unwrap().map(|entry| entry.unwrap().path());
     for (data, this) in old.filter(|path| path.is_dir()).map(|data| (data, false)).chain([(this, true)]) {
         println!("{}", data.display()); // shown when it fails
+        // The events of before 0.7.0 are not there any more: `upgrades.rs`. From then on they stay.
+        let kept = this || !["v0.4.0", "v0.5.0", "v0.6.0"].iter().any(|old| data.ends_with(old));
         let s = TestServer::with(on(Some(data))).await;
         let token = s.user(1).await;
         let boot = token.call("client.boot", json!({})).await;
@@ -182,10 +184,9 @@ async fn old_databases_open() {
             }
             owner.call(op.id, input).await;
         }
-        // Those of before 0.7.0 are not there any more: `upgrades.rs`.
         let first = token.call("event.list", json!({"since": 0})).await;
-        assert_eq!(first["reset"], !this, "its events are gone");
-        let since = if this { 0 } else { boot["seq"].as_i64().unwrap() - 1 };
+        assert_eq!(first["reset"], !kept, "its events are there, or gone");
+        let since = if kept { 0 } else { boot["seq"].as_i64().unwrap() - 1 };
         let mut heard = token.events_since(since).await.until(|e| e["type"] == "ping").await;
         // Only on the stream: contract.md, section 7.
         heard.retain(|event| event["type"] != "presence");

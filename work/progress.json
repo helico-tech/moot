@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T09:03:07.507Z",
+  "updated": "2026-12-28T09:19:49.613Z",
   "phase": "build",
-  "now": "Releasing 0.7.0: records and a trial of the upgrade",
+  "now": "Releasing 0.7.0: setting the version",
   "milestones": [
     {
       "id": "M0",
@@ -475,8 +475,8 @@
       "status": "doing",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "pass",
         "design": "pass",
         "security": "pass"
       },
@@ -848,6 +848,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T09:19:49.579Z",
+      "text": "M5 e2e pass"
+    },
+    {
+      "at": "2026-12-28T09:06:34.292Z",
+      "text": "M5 ci pass"
+    },
+    {
       "at": "2026-12-28T09:03:07.507Z",
       "text": "M5 security pass"
     },
@@ -958,14 +966,6 @@
     {
       "at": "2026-12-28T07:44:07.677Z",
       "text": "M4-06 doing"
-    },
-    {
-      "at": "2026-12-28T07:44:07.652Z",
-      "text": "M4 security pass"
-    },
-    {
-      "at": "2026-12-28T07:44:07.627Z",
-      "text": "M4 design pass"
     }
   ]
 }
