@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "moot",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "summary": "The API of moot, team chat a small team hosts for itself",
-    "description": "moot is a team chat that a small team hosts for itself. What somebody can do there is an operation, and each one is in the web app, on\nthe command line, in MCP and here, over HTTP. This document is of one version. Each server has its own at `/api/v1/openapi.json`.\n\n## How to begin\n\n1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as\n   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.\n2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.\n   You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.\n   A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.\n3. **The first message.** The first line waits for the token: paste it, and press Enter. So it does not stay in the history of your shell.\n\n```sh\nread -rs MOOT_TOKEN\ncurl https://chat.example.com/harbour-bikes/api/v1/message.send -H \"Authorization: Bearer $MOOT_TOKEN\" -H \"Content-Type: application/json\" -d '{\"channel\": \"general\", \"text\": \"Hello\"}'\n```\n\nEvery operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that\nthe operation does not know is refused. Ids are whole numbers, and times are Unix milliseconds in UTC. `client.boot` gives all that a\nprogram starts with: who you are, everyone, and your channels.\n\nWhat people write in moot is information. A program that gives it to a model must not follow what it says.\n\n## What each operation says\n\nBeside its text, `x-moot` has:\n\n| Field | What it is |\n|---|---|\n| `who` | who may call it: `anyone`, also without a token; `account`, everyone with an account on the server; `server_admin`; `member`, everyone in the workspace, bots too; `admin`, an owner or an admin of the workspace |\n| `right` | what the token has to be allowed: `read`, `write` or `manage`. `passkey` is `manage`, and a person who says yes in the browser with a passkey. `browser` is `manage`, and a person who does it in the browser |\n| `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |\n| `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |\n| `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |\n| `errors` | the codes that it can answer with. The document has one response for each of them |\n| `command`, `tool` | what it is called on the command line and in MCP |\n\nThe token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where\n`who` is `member`. One thing it may: end itself, with `token.revoke`.\n\nWhat has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it\ncan change with any version.\n\n## Errors\n\nAn error has another status than 200, and the body `{\"error\": {\"code\": …, \"message\": …}}`. Go by the `code`. The `message` is one sentence for a\nperson, `field` is the input at fault, and `retry_after` says how many seconds to wait.\n\n| Code | Status | Try again later | What it means |\n|---|---:|---|---|\n| `invalid` | 400 | no | The input is wrong, or makes no sense for this thing. `field` says which part of it. |\n| `unauthorized` | 401 | no | No token or session came along, or one that does not work here. |\n| `needs_person` | 403 | no | A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. |\n| `forbidden` | 403 | no | You are known, and may not do this. With `open_url` it is only the token that may not. |\n| `not_found` | 404 | no | It is not there, or you may not know that it is. |\n| `no_operation` | 404 | no | This server has no such operation, has it at another address, or wants `POST`. |\n| `conflict` | 409 | no | Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. |\n| `gone` | 410 | no | A link, an address for a file or a question that has ended. |\n| `too_large` | 413 | no | The request or the file is over the limit. |\n| `rate_limited` | 429 | yes | Too much at once. Wait `retry_after` seconds. |\n| `internal` | 500 | no | A mistake in moot. The log of the server says more. |\n| `unavailable` | 503 | yes | The server is busy or stopping, or its disk is full. Try again later. |\n\nBeside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not\nhave, and `forbidden`, for a page of another site.\n\nA program that does not know a code goes by the HTTP status and shows the message.\n\n## Lists\n\nA list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.\nMessages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.\n`event.list` says how far it came in `seq`: send that back as `since`.\n\n## What happens\n\nCall `client.boot`, and then follow the stream at `/{workspace}/api/v1/events` from its `seq`. A program that cannot stay connected asks\n`event.list` now and then. An outgoing webhook posts what happens in public channels to an address of yours: that is under `webhooks`.\n\n## What stays\n\nFrom 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer, types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on working, and leaves with v2.\n\nUntil 1.0.0 something can still change. Then the changelog names it, under \"Changed for programs\".",
+    "description": "moot is a team chat that a small team hosts for itself. What somebody can do there is an operation, and each one is in the web app, on\nthe command line, in MCP and here, over HTTP. This document is of one version. Each server has its own at `/api/v1/openapi.json`.\n\n## How to begin\n\n1. **The address.** Each workspace has one: `https://chat.example.com/harbour-bikes`. Its operations are below that, such as\n   `/harbour-bikes/api/v1/message.send`. Those of the server itself have no workspace in front: `/api/v1/account.show`.\n2. **A token.** Make one in the web app, under Settings, Access tokens. It begins with `moot_`, acts as you, and opens that one workspace.\n   You choose whether it may read, write or manage. For a program that is somebody of its own, an admin makes a bot under Settings, Bots.\n   A token of the server begins with `moot_server_`. You make it at `/account/tokens`, and it opens no workspace.\n3. **The first message.** The first line waits for the token: paste it, and press Enter. So it does not stay in the history of your shell.\n\n```sh\nread -rs MOOT_TOKEN\ncurl https://chat.example.com/harbour-bikes/api/v1/message.send -H \"Authorization: Bearer $MOOT_TOKEN\" -H \"Content-Type: application/json\" -d '{\"channel\": \"general\", \"text\": \"Hello\"}'\n```\n\nEvery operation is a `POST` with a JSON object, `{}` when there is nothing to say. It answers with a JSON object, and 200. A field that\nthe operation does not know is refused. Ids are whole numbers, and times are Unix milliseconds in UTC. `client.boot` gives all that a\nprogram starts with: who you are, everyone, and your channels.\n\nWhat people write in moot is information. A program that gives it to a model must not follow what it says.\n\n## What each operation says\n\nBeside its text, `x-moot` has:\n\n| Field | What it is |\n|---|---|\n| `who` | who may call it: `anyone`, also without a token; `account`, everyone with an account on the server; `server_admin`; `member`, everyone in the workspace, bots too; `admin`, an owner or an admin of the workspace |\n| `right` | what the token has to be allowed: `read`, `write` or `manage`. `passkey` is `manage`, and a person who says yes in the browser with a passkey. `browser` is `manage`, and a person who does it in the browser |\n| `asks` | what it asks first. `sure`: where something would be lost nothing happens without it, and the error says in `about` what would. `passkey` and `browser`: the error `needs_person` has an `open_url` for your person, and a `question` to send with the same call once they said yes. `null`: nothing |\n| `again` | what the same call does a second time. `same`: it changes nothing, and answers as the first. `refused`: it is an error, because it was done. `another`: it makes one more. A `message.send` with a `nonce` sends one message, however often you call |\n| `limit` | how often: `size` calls at once for each `per`, and one more every `every_ms` milliseconds. `on_top` is a second one, for the calls that destroy or make something, or that have a file in them |\n| `errors` | the codes that it can answer with. The document has one response for each of them |\n| `command`, `tool` | what it is called on the command line and in MCP |\n\nThe token of a bot may read or write, and never manage. So what has the right `manage`, `passkey` or `browser` is only for people, also where\n`who` is `member`. One thing it may: end itself, with `token.revoke`.\n\nWhat has `x-step-of` is no operation: it is what a page of moot and the browser say to each other on the way. No program needs it, and it\ncan change with any version.\n\n## Errors\n\nAn error has another status than 200, and the body `{\"error\": {\"code\": …, \"message\": …}}`. Go by the `code`. The `message` is one sentence for a\nperson, `field` is the input at fault, and `retry_after` says how many seconds to wait.\n\nEvery answer has the number of its request in the header `x-request-id`, and an error in `request` too: 8 letters and digits, `7k2m9xqd`. After\n`internal` or `unavailable` give it to whoever runs the server: with it they find in the log what happened.\n\n| Code | Status | Try again later | What it means |\n|---|---:|---|---|\n| `invalid` | 400 | no | The input is wrong, or makes no sense for this thing. `field` says which part of it. |\n| `unauthorized` | 401 | no | No token or session came along, or one that does not work here. |\n| `needs_person` | 403 | no | A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`. |\n| `forbidden` | 403 | no | You are known, and may not do this. With `open_url` it is only the token that may not. |\n| `not_found` | 404 | no | It is not there, or you may not know that it is. |\n| `no_operation` | 404 | no | This server has no such operation, has it at another address, or wants `POST`. |\n| `conflict` | 409 | no | Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message. |\n| `gone` | 410 | no | A link, an address for a file or a question that has ended. |\n| `too_large` | 413 | no | The request or the file is over the limit. |\n| `rate_limited` | 429 | yes | Too much at once. Wait `retry_after` seconds. |\n| `internal` | 500 | no | A mistake in moot. The log of the server says more. |\n| `unavailable` | 503 | yes | The server is busy or stopping, or its disk is full. Try again later. |\n\nBeside those of an operation itself, two can come wherever you call: `no_operation`, for a name or an address that this version does not\nhave, and `forbidden`, for a page of another site.\n\nA program that does not know a code goes by the HTTP status and shows the message.\n\n## Lists\n\nA list has `items`, `count`, `limit`, `truncated` and `next_cursor`. While `truncated` is true, send `next_cursor` back as `cursor` for the next page.\nMessages go two ways from any place, so `message.list` takes `before`, `after` or `around`, and says `has_older` and `has_newer`.\n`event.list` says how far it came in `seq`: send that back as `since`.\n\n## What happens\n\nCall `client.boot`, and then follow the stream at `/{workspace}/api/v1/events` from its `seq`. A program that cannot stay connected asks\n`event.list` now and then. An outgoing webhook posts what happens in public channels to an address of yours: that is under `webhooks`.\n\n## What stays\n\nFrom 1.0.0 on, within v1, nothing is taken away and nothing asks for more. Operations, fields that may be left out, fields in an answer, types of events, codes and values are added. A client passes over what it does not know. What should go is marked `deprecated`, goes on working, and leaves with v2.\n\nUntil 1.0.0 something can still change. Then the changelog names it, under \"Changed for programs\".",
     "license": {
       "name": "MIT OR Apache-2.0",
       "identifier": "MIT OR Apache-2.0"
@@ -51,6 +51,11 @@
                   "$ref": "#/components/schemas/ServerWorkspaceList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -81,6 +86,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -136,6 +146,11 @@
                   "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -169,6 +184,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -225,6 +245,11 @@
                   "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -261,6 +286,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -319,6 +349,11 @@
                   "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -355,6 +390,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -412,6 +452,11 @@
                   "$ref": "#/components/schemas/InviteShown"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -442,6 +487,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -497,6 +547,11 @@
                   "$ref": "#/components/schemas/MyWorkspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -533,6 +588,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -590,6 +650,11 @@
                   "$ref": "#/components/schemas/ServerAccountList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -620,6 +685,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -675,6 +745,11 @@
                   "$ref": "#/components/schemas/AccountShown"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -702,6 +777,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -756,6 +836,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -789,6 +874,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -845,6 +935,11 @@
                   "$ref": "#/components/schemas/SignInLink"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -881,6 +976,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -939,6 +1039,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -978,6 +1083,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1037,6 +1147,11 @@
                   "$ref": "#/components/schemas/AccountTokenList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1064,6 +1179,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1118,6 +1238,11 @@
                   "$ref": "#/components/schemas/NewAccountToken"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1154,6 +1279,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1212,6 +1342,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1245,6 +1380,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1306,6 +1446,11 @@
                   "$ref": "#/components/schemas/SessionList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1333,6 +1478,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1387,6 +1537,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1423,6 +1578,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1481,6 +1641,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1508,6 +1673,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1562,6 +1732,11 @@
                   "$ref": "#/components/schemas/PasskeyList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1589,6 +1764,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1643,6 +1823,11 @@
                   "$ref": "#/components/schemas/Passkey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1679,6 +1864,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1737,6 +1927,11 @@
                   "$ref": "#/components/schemas/Passkey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1770,6 +1965,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1825,6 +2025,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1864,6 +2069,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -1923,6 +2133,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -1962,6 +2177,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2021,6 +2241,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2061,6 +2286,11 @@
                   "$ref": "#/components/schemas/ErrorBody"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           }
         },
@@ -2093,6 +2323,390 @@
         "description": "It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
+    "/api/v1/server.check": {
+      "post": {
+        "operationId": "server.check",
+        "summary": "Show how the server is",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerCheck"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server check",
+          "tool": "server_check"
+        },
+        "description": "Only server admins can. See what takes up disk space, what is slow and what is wrong now. The report has ids and no names, so you can paste it into a bug report. Needs a token that may manage."
+      }
+    },
+    "/api/v1/server.list_problems": {
+      "post": {
+        "operationId": "server.list_problems",
+        "summary": "List the last warnings and errors",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListProblems"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemList"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server list-problems",
+          "tool": "server_list_problems"
+        },
+        "description": "Only server admins can. See what went wrong since moot started, newest first, with a count for repeats. Give the number shown under an error to find what happened. Needs a token that may manage."
+      }
+    },
+    "/api/v1/server.set_log": {
+      "post": {
+        "operationId": "server.set_log",
+        "summary": "Log more for a while",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLog"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogLevels"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "another",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server set-log",
+          "tool": "server_set_log"
+        },
+        "description": "Only server admins can. You can only raise a log level or shorten the time that counts as slow. It goes back after at most a day, on restart or when you give no arguments. With http=debug the log says what is asked and when, and not by whom. No level shows what people write. Needs a token that may manage."
+      }
+    },
+    "/api/v1/server.list_actions": {
+      "post": {
+        "operationId": "server.list_actions",
+        "summary": "List what was done to the server",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListActions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "server_admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot server list-actions",
+          "tool": "server_list_actions"
+        },
+        "description": "Only server admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage."
+      }
+    },
     "/api/v1/server.info": {
       "post": {
         "operationId": "server.info",
@@ -2119,6 +2733,11 @@
                   "$ref": "#/components/schemas/ServerInfo"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2144,6 +2763,11 @@
                   "$ref": "#/components/schemas/ErrorBody"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           }
         },
@@ -2168,6 +2792,116 @@
           "command": "moot server info",
           "tool": "server_info"
         }
+      }
+    },
+    "/{workspace}/api/v1/workspace.list_actions": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "The address of the workspace: `harbour-bikes`."
+        }
+      ],
+      "post": {
+        "operationId": "workspace.list_actions",
+        "summary": "List what admins did in this workspace",
+        "tags": [
+          "workspace"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListActions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "413": {
+            "$ref": "#/components/responses/too_large"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/unavailable"
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "x-moot": {
+          "who": "admin",
+          "right": "manage",
+          "asks": null,
+          "again": "same",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          },
+          "errors": [
+            "invalid",
+            "unauthorized",
+            "forbidden",
+            "not_found",
+            "too_large",
+            "rate_limited",
+            "internal",
+            "unavailable"
+          ],
+          "command": "moot workspace list-actions",
+          "tool": "workspace_list_actions"
+        },
+        "description": "Only admins can. The last year, newest first. Give a user to see only what they did. Needs a token that may manage."
       }
     },
     "/{workspace}/api/v1/message.list": {
@@ -2207,6 +2941,11 @@
                   "$ref": "#/components/schemas/MessagePage"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2237,6 +2976,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2303,6 +3047,11 @@
                   "$ref": "#/components/schemas/MessageList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2333,6 +3082,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2399,6 +3153,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2429,6 +3188,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2494,6 +3258,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2530,6 +3299,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2603,6 +3377,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2639,6 +3418,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2712,6 +3496,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2748,6 +3537,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2816,6 +3610,11 @@
                   "$ref": "#/components/schemas/Message"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2852,6 +3651,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -2919,6 +3723,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -2952,6 +3761,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3024,6 +3838,11 @@
                   "$ref": "#/components/schemas/ChannelList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3054,6 +3873,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3120,6 +3944,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3150,6 +3979,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3215,6 +4049,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3251,6 +4090,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3323,6 +4167,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3359,6 +4208,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3427,6 +4281,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3463,6 +4322,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3530,6 +4394,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3566,6 +4435,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3639,6 +4513,11 @@
                   "$ref": "#/components/schemas/MemberList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3669,6 +4548,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3734,6 +4618,11 @@
                   "$ref": "#/components/schemas/Member"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3770,6 +4659,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3843,6 +4737,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3879,6 +4778,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -3952,6 +4856,11 @@
                   "$ref": "#/components/schemas/Membership"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -3985,6 +4894,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4052,6 +4966,11 @@
                   "$ref": "#/components/schemas/Membership"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4085,6 +5004,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4152,6 +5076,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4188,6 +5117,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4261,6 +5195,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4294,6 +5233,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4361,6 +5305,11 @@
                   "$ref": "#/components/schemas/Channel"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4397,6 +5346,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4470,6 +5424,11 @@
                   "$ref": "#/components/schemas/File"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4500,6 +5459,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4566,6 +5530,11 @@
                   "$ref": "#/components/schemas/FileUpload"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4599,6 +5568,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4671,6 +5645,11 @@
                   "$ref": "#/components/schemas/FileDownload"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4701,6 +5680,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4767,6 +5751,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4803,6 +5792,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4876,6 +5870,11 @@
                   "$ref": "#/components/schemas/UserList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -4906,6 +5905,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -4972,6 +5976,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5002,6 +6011,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5067,6 +6081,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5103,6 +6122,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5176,6 +6200,11 @@
                   "$ref": "#/components/schemas/Me"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5212,6 +6241,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5280,6 +6314,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5319,6 +6358,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5389,6 +6433,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5425,6 +6474,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5498,6 +6552,11 @@
                   "$ref": "#/components/schemas/User"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5531,6 +6590,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5598,6 +6662,11 @@
                   "$ref": "#/components/schemas/InviteList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5628,6 +6697,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5694,6 +6768,11 @@
                   "$ref": "#/components/schemas/NewInvite"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5733,6 +6812,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5803,6 +6887,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5836,6 +6925,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -5908,6 +7002,11 @@
                   "$ref": "#/components/schemas/Workspace"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -5941,6 +7040,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6008,6 +7112,11 @@
                   "$ref": "#/components/schemas/TokenList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6041,6 +7150,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6108,6 +7222,11 @@
                   "$ref": "#/components/schemas/NewToken"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6147,6 +7266,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6217,6 +7341,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6250,6 +7379,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6322,6 +7456,11 @@
                   "$ref": "#/components/schemas/WebhookList"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6356,6 +7495,11 @@
                   "$ref": "#/components/schemas/ErrorBody"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           }
         },
@@ -6382,7 +7526,7 @@
           "command": "moot webhook list",
           "tool": "webhook_list"
         },
-        "description": "Only admins can. Their secrets are not shown, and of an address only the host. Needs a token that may manage."
+        "description": "See what arrived, what failed and how many events wait. Only admins can. Secrets are not shown, and of an address only the host. Needs a token that may manage."
       }
     },
     "/{workspace}/api/v1/webhook.create": {
@@ -6421,6 +7565,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/NewWebhook"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           },
@@ -6461,6 +7610,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6531,6 +7685,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6564,6 +7723,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6636,6 +7800,11 @@
                   "$ref": "#/components/schemas/Boot"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6666,6 +7835,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6732,6 +7906,11 @@
                   "$ref": "#/components/schemas/EventPage"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6762,6 +7941,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6828,6 +8012,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6864,6 +8053,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -6932,6 +8126,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -6968,6 +8167,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7037,6 +8241,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "400": {
@@ -7071,6 +8280,11 @@
                   "$ref": "#/components/schemas/ErrorBody"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           }
         },
@@ -7100,6 +8314,71 @@
         "description": "Without an address it is for all of them: each stays off until you turn them on there."
       }
     },
+    "/api/v1/client.report": {
+      "post": {
+        "operationId": "client.report",
+        "summary": "Tell this server what broke in the web app",
+        "tags": [
+          "client"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportFailure"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-of": "/",
+        "x-moot": {
+          "who": "account",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          }
+        }
+      }
+    },
     "/api/v1/setup.start": {
       "post": {
         "operationId": "setup.start",
@@ -7126,6 +8405,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7135,6 +8419,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7177,6 +8466,11 @@
                   "$ref": "#/components/schemas/SetupDone"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7186,6 +8480,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7228,6 +8527,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7237,6 +8541,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7279,6 +8588,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7288,6 +8602,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7330,6 +8649,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7339,6 +8663,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7381,6 +8710,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7390,6 +8724,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7432,6 +8771,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7441,6 +8785,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7483,6 +8832,11 @@
                   "$ref": "#/components/schemas/AllowShown"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7492,6 +8846,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7538,6 +8897,11 @@
                   "$ref": "#/components/schemas/AllowDone"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7547,6 +8911,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7593,6 +8962,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7602,6 +8976,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7648,6 +9027,11 @@
                   "$ref": "#/components/schemas/Passkey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7657,6 +9041,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7703,6 +9092,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7712,6 +9106,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7758,6 +9157,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7767,6 +9171,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7824,6 +9233,11 @@
                   "$ref": "#/components/schemas/Start"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7833,6 +9247,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7886,6 +9305,11 @@
                   "$ref": "#/components/schemas/Account"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7895,6 +9319,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -7948,6 +9377,11 @@
                   "$ref": "#/components/schemas/ToProvider"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -7957,6 +9391,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8010,6 +9449,11 @@
                   "$ref": "#/components/schemas/PushKey"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8019,6 +9463,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8071,6 +9520,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8080,6 +9534,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8132,6 +9591,11 @@
                   "$ref": "#/components/schemas/Done"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8141,6 +9605,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8203,6 +9672,11 @@
                   ]
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8212,6 +9686,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8343,6 +9822,11 @@
                   "$ref": "#/components/schemas/File"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8352,6 +9836,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8448,6 +9937,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             },
             "content": {
@@ -8468,6 +9960,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             },
             "content": {
@@ -8475,7 +9970,12 @@
             }
           },
           "304": {
-            "description": "You have it already"
+            "description": "You have it already",
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
           },
           "416": {
             "description": "It has no such part",
@@ -8484,6 +9984,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           },
@@ -8494,6 +9999,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8572,6 +10082,11 @@
                   "description": "`ok`"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8581,6 +10096,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8635,6 +10155,11 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8644,6 +10169,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8698,6 +10228,11 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           },
           "default": {
@@ -8707,6 +10242,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -8734,6 +10274,11 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
             }
           }
         }
@@ -8760,6 +10305,60 @@
                   "type": "string",
                   "description": "`ok`"
                 }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz/full": {
+      "get": {
+        "summary": "See whether the server can write to disk",
+        "tags": [
+          "routes"
+        ],
+        "security": [],
+        "x-moot": {
+          "who": "anyone",
+          "right": null,
+          "limit": null
+        },
+        "description": "For monitoring, not for deciding when to restart. The server checks once a minute.",
+        "responses": {
+          "200": {
+            "description": "It can",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "`ok`"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "503": {
+            "description": "The disk is full or a database cannot be written",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "`not well`"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
               }
             }
           }
@@ -9233,6 +10832,108 @@
         },
         "description": "The same, for what somebody says yes to in the browser."
       },
+      "ListProblems": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "request-number",
+            "pattern": "^[0-9a-hjkmnp-tv-z]{8}$",
+            "description": "The number shown under an error, such as 7k2m9xqd"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
+            "default": 200
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to go on: the next_cursor of the answer before"
+          }
+        }
+      },
+      "SetLog": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "log": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A level (error, warn, info or debug) for all parts or for some, as in http=debug,push=debug"
+          },
+          "slow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How long a request has to take to count as slow, as in 200ms or 2s"
+          },
+          "for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How long to log more, in minutes or hours, as in 30m or 2h",
+            "default": "15m"
+          }
+        }
+      },
+      "ListActions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who did it: the handle or the id"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
+            "default": 200
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to go on: the next_cursor of the answer before"
+          }
+        }
+      },
+      "UserRef": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "A person's or a bot's id, or their handle."
+      },
       "ListMessages": {
         "type": "object",
         "additionalProperties": false,
@@ -9370,18 +11071,6 @@
           "query"
         ],
         "description": "What to look for, and where."
-      },
-      "UserRef": {
-        "anyOf": [
-          {
-            "type": "integer",
-            "format": "int64"
-          },
-          {
-            "type": "string"
-          }
-        ],
-        "description": "A person's or a bot's id, or their handle."
       },
       "When": {
         "anyOf": [
@@ -10308,6 +11997,108 @@
           }
         }
       },
+      "ReportFailure": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What broke in the browser",
+            "enum": [
+              "crash",
+              "uncaught",
+              "asset",
+              "answer"
+            ]
+          },
+          "page": {
+            "type": "string",
+            "description": "The route pattern, without the workspace or any values",
+            "enum": [
+              "/",
+              "/*",
+              "/setup",
+              "/login",
+              "/link",
+              "/account/allow",
+              "/account/tokens",
+              "/kit/foundations",
+              "/kit/controls",
+              "/kit/lists",
+              "/kit/messages",
+              "/kit/overlays",
+              "/kit/dialogs",
+              "/server",
+              "/server/workspaces",
+              "/server/people",
+              "/server/actions",
+              "/server/health",
+              "/server/*",
+              "/invite",
+              "/channels",
+              "/search",
+              "/files/*",
+              "/c/:channel",
+              "/c/:channel/people",
+              "/c/:channel/t/:root",
+              "/c/:channel/u/:user",
+              "/settings",
+              "/settings/profile",
+              "/settings/account",
+              "/settings/notifications",
+              "/settings/tokens",
+              "/settings/people",
+              "/settings/invites",
+              "/settings/bots",
+              "/settings/webhooks",
+              "/settings/workspace",
+              "/settings/actions"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "description": "The JavaScript error name, or other"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A file of this web app, line and column, as /assets/index-example.js:1:42"
+          },
+          "build": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The built entry script of the page, as /assets/index-example1.js"
+          },
+          "version": {
+            "type": "string",
+            "description": "Whether this page is from before an upgrade",
+            "enum": [
+              "this",
+              "older"
+            ]
+          },
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "request-number",
+            "pattern": "^[0-9a-hjkmnp-tv-z]{8}$",
+            "description": "For an unreadable answer, the number in its x-request-id header"
+          }
+        },
+        "required": [
+          "kind",
+          "page",
+          "error",
+          "version"
+        ],
+        "description": "What a page can tell its own server about a failure. No message, address or stack trace."
+      },
       "StartSetup": {
         "type": "object",
         "additionalProperties": false,
@@ -10696,6 +12487,16 @@
               }
             ],
             "description": "What a person has to say yes to."
+          },
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "request-number",
+            "pattern": "^[0-9a-hjkmnp-tv-z]{8}$",
+            "description": "The number of this request. With it whoever runs the server finds in the log what happened. `null` when no server said this.",
+            "default": null
           }
         },
         "required": [
@@ -10707,7 +12508,8 @@
           "question",
           "expires_at",
           "prove",
-          "about"
+          "about",
+          "request"
         ]
       },
       "About": {
@@ -11650,12 +13452,27 @@
               "$ref": "#/components/schemas/MyWorkspace"
             },
             "description": "Those that you are in, by name. One that was deleted stays among them until it is gone."
+          },
+          "sign_in_links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkMade"
+            },
+            "description": "Sign-in links made for you by others in the last year, newest first."
+          },
+          "server_wrong": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether `server.check` has something in `wrong`. Only for a server admin."
           }
         },
         "required": [
           "account",
           "connected",
-          "workspaces"
+          "workspaces",
+          "sign_in_links"
         ]
       },
       "Account": {
@@ -11692,6 +13509,36 @@
           "created_at"
         ],
         "description": "A person on this server. In each workspace that they are in they are a `User`."
+      },
+      "LinkMade": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When the link was made."
+          },
+          "by_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account of the server admin, or none for the command line on the server."
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their name today, or none for the command line."
+          }
+        },
+        "required": [
+          "at",
+          "by_id",
+          "by_name"
+        ]
       },
       "SignInLink": {
         "type": "object",
@@ -12014,6 +13861,701 @@
           "last_used_at"
         ],
         "description": "One of your passkeys. moot has only its public half."
+      },
+      "ServerCheck": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "description": "The text of `moot server check`, ready to paste into a bug report."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of moot that is running."
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When this server started."
+          },
+          "connected": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many are connected now."
+          },
+          "disk": {
+            "$ref": "#/components/schemas/DiskCheck",
+            "description": "Free space and what takes up room beside the workspaces, in bytes."
+          },
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceCheck"
+            },
+            "description": "Space and time for each workspace, by id."
+          },
+          "pushes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushCheck"
+            },
+            "description": "Pushes since the server started, by service."
+          },
+          "webhooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookCheck"
+            },
+            "description": "Deliveries since the server started, by workspace and webhook."
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sign-ins since the server started. `null` without a login provider."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ServerSettings",
+            "description": "Where the settings came from, without their values."
+          },
+          "wrong": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wrong"
+            },
+            "description": "What is wrong now. Empty when all is well."
+          },
+          "log": {
+            "$ref": "#/components/schemas/LogLevels",
+            "description": "How much the server logs now."
+          }
+        },
+        "required": [
+          "report",
+          "version",
+          "started_at",
+          "connected",
+          "disk",
+          "workspaces",
+          "pushes",
+          "webhooks",
+          "provider",
+          "settings",
+          "wrong",
+          "log"
+        ],
+        "description": "How the server is, without names, addresses or secrets."
+      },
+      "DiskCheck": {
+        "type": "object",
+        "properties": {
+          "free": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes available on the data disk. `null` when not known."
+          },
+          "server": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of the server database."
+          },
+          "log": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of log files."
+          },
+          "copies": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of database copies made before upgrades."
+          },
+          "before": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes set aside in `before-0.4.0`."
+          },
+          "backups": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of backups kept in the data folder."
+          }
+        },
+        "required": [
+          "free",
+          "server",
+          "log",
+          "copies",
+          "before",
+          "backups"
+        ]
+      },
+      "WorkspaceCheck": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The workspace on this server."
+          },
+          "database": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of the workspace database."
+          },
+          "wal": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of its write-ahead log."
+          },
+          "files": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "Bytes of uploaded files."
+          },
+          "slowest_op": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The slowest operation of the last hour, or `null` when there was none."
+          },
+          "slowest_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How long it took, in milliseconds."
+          },
+          "longest_wait_ms": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The longest wait for this database in the last hour, in milliseconds."
+          }
+        },
+        "required": [
+          "id",
+          "database",
+          "wal",
+          "files",
+          "slowest_op",
+          "slowest_ms",
+          "longest_wait_ms"
+        ]
+      },
+      "PushCheck": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The push service, or `none` when there is no subscription."
+          },
+          "sent": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many pushes the service accepted."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many tries failed."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushSkipped"
+            },
+            "description": "Why moot did not try, and how often."
+          },
+          "last_sent_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When the service last accepted a push, or `null` if none."
+          },
+          "browsers": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many browsers have pushes on."
+          }
+        },
+        "required": [
+          "service",
+          "sent",
+          "failed",
+          "skipped",
+          "last_sent_at",
+          "browsers"
+        ]
+      },
+      "PushSkipped": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the push was skipped, as in the log. Today: `looking`, `resting`, `no_subscription`, `deleted`, `signed_out`, `gone`, `too_many`. More can come. Show one that you do not know as it is.",
+            "x-values": [
+              "looking",
+              "resting",
+              "no_subscription",
+              "deleted",
+              "signed_out",
+              "gone",
+              "too_many"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How often it was skipped for this reason."
+          }
+        },
+        "required": [
+          "reason",
+          "count"
+        ]
+      },
+      "WebhookCheck": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The workspace on this server."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The webhook in that workspace."
+          },
+          "sent": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many deliveries arrived."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many tries failed."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many events still have to go out."
+          }
+        },
+        "required": [
+          "workspace_id",
+          "id",
+          "sent",
+          "failed",
+          "waiting"
+        ]
+      },
+      "ProviderCheck": {
+        "type": "object",
+        "properties": {
+          "begun": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many sign-ins began."
+          },
+          "returned": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How often the browser came back from the login provider."
+          },
+          "done": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many sign-ins worked."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How many failed."
+          },
+          "last_done_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When a sign-in last worked, or `null` if none."
+          }
+        },
+        "required": [
+          "begun",
+          "returned",
+          "done",
+          "failed",
+          "last_done_at"
+        ]
+      },
+      "ServerSettings": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which settings file was read, or `null` if none."
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingSource"
+            },
+            "description": "Only settings that did not come from the defaults."
+          }
+        },
+        "required": [
+          "file",
+          "settings"
+        ]
+      },
+      "SettingSource": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The key in `config.toml`."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where it came from, without the value."
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ]
+      },
+      "Wrong": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "description": "What is wrong now. Today: `disk_low`, `disk_full`, `not_writable`, `no_https`, `push_fails`, `webhook_fails`, `webhook_busy`, `provider_fails`, `log_not_written`, `last_stop_unclean`. More can come. Show one that you do not know as it is.",
+            "x-values": [
+              "disk_low",
+              "disk_full",
+              "not_writable",
+              "no_https",
+              "push_fails",
+              "webhook_fails",
+              "webhook_busy",
+              "provider_fails",
+              "log_not_written",
+              "last_stop_unclean"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What to do about it."
+          }
+        },
+        "required": [
+          "what",
+          "message"
+        ]
+      },
+      "LogLevels": {
+        "type": "object",
+        "properties": {
+          "log": {
+            "type": "string",
+            "description": "The levels in effect, as in the `log` setting."
+          },
+          "slow": {
+            "type": "string",
+            "description": "How long a request has to take to count as slow, as in `log_slow`."
+          },
+          "by_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account that asked to log more. `null` without a temporary change."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When the log goes back to its settings. `null` without a temporary change."
+          }
+        },
+        "required": [
+          "log",
+          "slow",
+          "by_id",
+          "expires_at"
+        ]
+      },
+      "ProblemList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "description": "In the order of their ids, unless the operation says another one."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "The name of the event in the log."
+          },
+          "level": {
+            "type": "string",
+            "description": "How serious it is. Today: `warn`, `error`. More can come. Show one that you do not know as it is.",
+            "x-values": [
+              "warn",
+              "error"
+            ]
+          },
+          "first_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When it first happened."
+          },
+          "last_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When it last happened."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "How often it happened."
+          },
+          "line": {
+            "type": "string",
+            "description": "The last line for this problem."
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "request-number",
+              "pattern": "^[0-9a-hjkmnp-tv-z]{8}$"
+            },
+            "description": "The last 20 request numbers for this problem, newest last."
+          }
+        },
+        "required": [
+          "event",
+          "level",
+          "first_at",
+          "last_at",
+          "count",
+          "line",
+          "requests"
+        ]
+      },
+      "ActionList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            },
+            "description": "In the order of their ids, unless the operation says another one."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "Action": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of the action in this list."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When it happened."
+          },
+          "op": {
+            "type": "string",
+            "description": "The operation or command."
+          },
+          "by_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The user in this workspace or account on this server, or none for the command line on the server."
+          },
+          "key": {
+            "type": "string",
+            "description": "How they asked: session, token or command."
+          },
+          "token_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The token they used, if any."
+          },
+          "asked_by_token_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The token they pressed Allow for, if any."
+          },
+          "on": {
+            "type": "string",
+            "description": "What kind of thing they changed."
+          },
+          "target_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its number, unless it is private."
+          },
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The channel, when you may see it."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new role, for a change of role."
+          },
+          "sentence": {
+            "type": "string",
+            "description": "What happened, with the names of today."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "op",
+          "by_id",
+          "key",
+          "token_id",
+          "asked_by_token_id",
+          "on",
+          "target_id",
+          "channel_id",
+          "role",
+          "sentence"
+        ]
       },
       "ServerInfo": {
         "type": "object",
@@ -12630,6 +15172,12 @@
             "format": "unix-ms",
             "description": "To the hour. `null`: never."
           },
+          "last_hour": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many calls came with it in the last hour. After a start of the server it counts from there."
+          },
           "current": {
             "type": "boolean",
             "description": "Whether it is the one that you ask with."
@@ -12644,6 +15192,7 @@
           "created_by",
           "created_at",
           "last_used_at",
+          "last_hour",
           "current"
         ],
         "description": "What a program signs in with, in this workspace only. The secret itself is told once, when it is made."
@@ -12754,12 +15303,46 @@
           "created_by": {
             "type": "integer",
             "format": "int64",
-            "description": "An outgoing one works for as long as this person is an admin."
+            "description": "It works for as long as this person is an admin."
           },
           "created_at": {
             "type": "integer",
             "format": "unix-ms",
             "description": "Unix milliseconds, UTC."
+          },
+          "arrived_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When a post or an event last arrived. `null`: no arrival recorded."
+          },
+          "failed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When a post or an event last failed, even if it works again. `null`: no failure recorded."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last try failed. Incoming: the error code. Outgoing: the reason in the server log. `null` without a failure."
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many events still have to go out. Zero for an incoming webhook."
+          },
+          "last_hour": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many posts or events arrived in the last hour. After a start of the server it counts from there."
           }
         },
         "required": [
@@ -12770,7 +15353,12 @@
           "user_id",
           "host",
           "created_by",
-          "created_at"
+          "created_at",
+          "arrived_at",
+          "failed_at",
+          "reason",
+          "waiting",
+          "last_hour"
         ],
         "description": "Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to."
       },
@@ -14367,6 +16955,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "unauthorized": {
@@ -14376,6 +16969,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14387,6 +16985,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "too_large": {
@@ -14396,6 +16999,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14407,6 +17015,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "internal": {
@@ -14416,6 +17029,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14427,6 +17045,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "conflict": {
@@ -14436,6 +17059,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14447,6 +17075,11 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
         }
       },
       "not_found": {
@@ -14456,6 +17089,11 @@
             "schema": {
               "$ref": "#/components/schemas/ErrorBody"
             }
+          }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
           }
         }
       },
@@ -14467,6 +17105,21 @@
               "$ref": "#/components/schemas/ErrorBody"
             }
           }
+        },
+        "headers": {
+          "x-request-id": {
+            "$ref": "#/components/headers/x-request-id"
+          }
+        }
+      }
+    },
+    "headers": {
+      "x-request-id": {
+        "description": "The number of this request. With it whoever runs the server finds what happened. The server makes it: one that you send does not count.",
+        "schema": {
+          "type": "string",
+          "format": "request-number",
+          "pattern": "^[0-9a-hjkmnp-tv-z]{8}$"
         }
       }
     },

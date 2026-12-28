@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.8.0 (2026-12-28)
+
 ### When you upgrade
 
 - **Nobody has to change anything.** The variables, `/etc/moot.env`, `~/.homebrew/services/moot.env`, the unit for systemd that you have and `.moot/settings` in a project go on working.

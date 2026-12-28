@@ -2,7 +2,7 @@
 
 Team chat a small team hosts for itself.
 
-What works in version 0.7.0:
+What works in version 0.8.0:
 
 - **Talk.** Public and private channels, direct messages, threads, reactions, mentions and messages with Markdown. You see what is new
   and what is for you, and choose what you hear of each channel. In the browser, on a desktop and on a phone.
@@ -19,7 +19,8 @@ What works in version 0.7.0:
 - **From a terminal, a script or an agent.** Everything that you can do in the browser has a command, a tool for agents and an address for
   programs. You choose what a token may do, and what gives somebody power still asks you in the browser.
 - **Bots and webhooks.** A bot is an account for a program. A webhook lets another tool post into a channel, or tells it what happens.
-- **You decide who does what.** Owners and admins give roles, take somebody out and let them back in.
+- **You decide who does what.** Owners and admins give roles, take somebody out and let them back in. Admins can look up a year of changes.
+- **Look after the server.** Configure it in one file, check its health and look up errors by number. Prometheus can collect metrics on a separate port.
 
 [What comes when](work/queue.md) has the versions.
 
@@ -51,11 +52,11 @@ at the name where it was made.
    Or without Docker: download it, check it, unpack it, start it. It is one program, and runs on any Linux.
 
    ```sh
-   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.7.0/{moot-0.7.0-x86_64-linux.tar.gz,SHA256SUMS}"
+   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.8.0/{moot-0.8.0-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
-   tar -xzf moot-0.7.0-x86_64-linux.tar.gz
+   tar -xzf moot-0.8.0-x86_64-linux.tar.gz
    echo 'url = "https://chat.example.com"' > config.toml
-   moot-0.7.0-x86_64-linux/moot serve --config config.toml
+   moot-0.8.0-x86_64-linux/moot serve --config config.toml
    ```
 
    That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the lines at the
