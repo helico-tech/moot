@@ -11,9 +11,9 @@ How moot is built, released, installed and shown to the world. It expands
 
 ## 1. Versions
 
-| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.5 | M6 |
-|---|---|---|---|---|---|---|---|---|---|
-| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.8.0 | 1.0.0 |
+| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.3 | M5.5 | M6 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.8.0 | 0.9.0 | 1.0.0 |
 
 - Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
   release with something new raises the middle number.
@@ -1361,7 +1361,7 @@ At most two screens. It says only what works in the newest release.
 | Picture | `site/public/shots/conversation--thread-open--desktop`, light and dark with `<picture>` |
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
-| Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
+| Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.9.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
 | In a project folder | from 0.5.0: `moot init`, `moot start`, `moot stop`, what each does in half a line, and the three warnings of section 8, "A moot for one project". Until 0.7.0 also that commands which need a login, such as `moot message send`, come with 0.7.0 |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
 | Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; "From a program" with the `curl` line of the document and a link to `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |

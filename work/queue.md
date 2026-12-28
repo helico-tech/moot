@@ -12,13 +12,17 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, find any message they may read, and keep a moot in a project folder |
 | 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
-| 8 | [M5.5 Hosting](epics/M5.5-hosting.md) | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
-| 9 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
+| 8 | [M5.3 One configuration, logging and observability](epics/M5.3-observability.md) | 0.8.0 | put the settings of moot in one file, see how the server is and what is wrong, find an error by its number, and see who did what |
+| 9 | [M5.5 Hosting](epics/M5.5-hosting.md) | 0.9.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
+| 10 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
 M5-11 to M5-22 and M6-08 follow [the plan for the whole API](full-api.md), with [how its documentation is made](api-docs.md) and
 [the review behind it](api-review.md).
+
+M5.3 follows two plans: [the settings](config.md) and [the log](logging.md). Its stories are built in the order 10, 11, 01, 02, each alone; then 03, 04, 05 and 08 side by side;
+06 after 03 and 04, 07 after 04; 09 is the release.
 
 The epics decide what lands when. The design pages say what it is, and name the same milestones.
 
@@ -59,11 +63,12 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | [In a direct message the bell says "Mentions", and one hears of every message](issues/bell-in-a-direct-message.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
 | M5-09 | [The WebKit tests of 0.7.0 have never run](issues/webkit-first-run-m5.md) |
-| M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
+| M5.3-04 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
-| M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |
+| M5.3-04 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md). The part of the server |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
+| when somebody wants to know if pushes reach them | [A test push](issues/test-push.md) |
 | when somebody runs moot in such a network | [A server that reaches the internet only through a proxy cannot send webhooks](issues/webhooks-behind-a-proxy.md) |
 | M6-03 | [A webhook can reach an address that moot cannot see as its own](issues/addresses-that-moot-cannot-see.md) |
 | the next change of `ops/allow.rs` | [A `null` with a question can hide the answer from a token that has ended](issues/null-with-a-question.md) |

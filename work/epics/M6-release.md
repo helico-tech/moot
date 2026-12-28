@@ -91,7 +91,7 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 - [ ] `deploy/compose/docker-compose.yml` is that of release 7. `ci.yml` checks it: the last line of the job `docker`.
 - [ ] On a machine with a public name, the comment at the top of the file is all it takes to get a certificate, the setup link and a working chat.
       The owner lends the name.
-- [ ] The image is built from `main` on that machine, because the newest released one, 0.8.0, has no `moot backup`:
+- [ ] The image is built from `main` on that machine, because the newest released one, 0.9.0, has no `moot backup`:
       `docker build -f deploy/docker/Dockerfile -t ghcr.io/helico-tech/moot:next .`, and `.env` has `MOOT_VERSION=next`. On a Mac, where a
       command names the `moot` of Homebrew, `target/release/moot` from `main` takes its place.
 - [ ] Every other command of release 8 was run as written, or put right: the nightly backup with cron and with Docker, both restores, going
@@ -99,7 +99,7 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 - [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push,
       and the rate limit per
       visitor.
-- [ ] A server can have more than 10 open workspaces: moot asks for more open files at the start, and `MOST` in `ops/workspace.rs` goes up with that
+- [ ] A server can have more than 10 open workspaces: since M5.3-04 moot asks for more open files at the start, and now `MOST` in `ops/workspace.rs` goes up
       ([issue](../issues/open-files.md)).
 - [ ] Each point of the "Checklist for a host" is true and can be checked by a host.
 
@@ -145,7 +145,7 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 - [ ] README.md is that of release 10, at most two screens, with its pictures. Someone who follows it from an empty machine has a running
       moot.
 - [ ] Every sentence of both was checked against the product. No Homebrew command in either, as long as the tap is private.
-- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.8.0, and it has no `moot backup`.
+- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.9.0, and it has no `moot backup`.
 
 **Test**
 

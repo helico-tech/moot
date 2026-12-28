@@ -26,11 +26,11 @@ Deploy. They have no disk that stays, or only a network share, or start a second
 | For whom | Place | From | Tried by |
 |---|---|---|---|
 | wants to look | `docker run … serve --demo` | 0.1.0 | README |
-| has no server and wants none | Cloudflare: one button | 0.8.0 | M5.5-01 to 05 |
+| has no server and wants none | Cloudflare: one button | 0.9.0 | M5.5-01 to 05 |
 | has a Linux server with a name | the compose file with Caddy | 1.0.0 | M6-03 |
 | has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-06 |
 | has a machine at home or in an office | the same, or Docker, with Tailscale or a Cloudflare Tunnel in front | 1.0.0 | M6-03 |
-| has a Kubernetes cluster | the chart | 0.8.0 | M5.5-06 |
+| has a Kubernetes cluster | the chart | 0.9.0 | M5.5-06 |
 
 Railway, Render, Fly.io, Northflank, Sliplane, Zeabur, Coolify and Dokploy should run the image as it is. Nobody tried,
 so the page does not name them. Add one when somebody with an account there tries it. What is known about the first two is in

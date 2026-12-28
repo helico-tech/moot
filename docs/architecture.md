@@ -19,7 +19,7 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
   `moot.db` and `files/` (uploads). `moot backup` makes a whole copy while the server runs; with the server stopped, a copy
   of the folder is one too.
 - No other service: no Postgres, no Redis, no object store, no mail server.
-- From 0.8.0 the same server also runs on Cloudflare, in Durable Objects and without the binary
+- From 0.9.0 the same server also runs on Cloudflare, in Durable Objects and without the binary
   ([ADR 0005](adr/0005-hosts.md), [hosting](design/hosting.md)). This page is about the binary.
 
 ## Picture
