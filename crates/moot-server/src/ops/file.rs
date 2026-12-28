@@ -3,15 +3,15 @@ use base64::alphabet;
 use base64::engine::DecodePaddingMode;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
 use moot_api::{
-    ApiError, DeleteFile, Done, DownloadFile, ErrorCode, EventBody, File, FileDownload, FileUpload, OneFile, Role,
-    UploadFile, UserRef,
+    ApiError, DeleteFile, Done, DownloadFile, ErrorCode, EventBody, File, FileDownload, FileUpload, Limit, OneFile,
+    Role, UploadFile, UserRef,
 };
 
 use super::{Cx, invalid};
 use crate::addresses::Coming;
 use crate::auth::Caller;
 use crate::store::{self, Out, Sent, Transaction};
-use crate::{App, auth, files, limits, text};
+use crate::{App, auth, files, text};
 
 /// The most bytes in `content`: with that a call is still below the most of a request.
 const CONTENT: usize = 180_000;
@@ -42,7 +42,7 @@ pub async fn upload(app: &App, cx: &Cx, input: UploadFile) -> Result<FileUpload,
         return Ok(FileUpload { file: None, upload_url: Some(upload_url), expires_at: Some(until) });
     };
     if app.limits {
-        app.buckets.check(cx, limits::UPLOAD)?;
+        app.buckets.check(cx, Limit::Uploads)?;
     }
     let bytes = decoded(&content).map_err(|e| e.at("content"))?;
     let app = app.clone();

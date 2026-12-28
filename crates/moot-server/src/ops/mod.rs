@@ -33,7 +33,7 @@ use moot_api::{
     Boot, Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
     CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook,
     DeleteWorkspace, Done, DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish,
-    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts,
+    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, Limit, List, ListAccounts,
     ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, May, Me,
     Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing,
     OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson,
@@ -196,6 +196,9 @@ pub struct Row {
     pub who: Who,
     /// `None`: a step, whose handler says what it takes.
     right: Option<Right>,
+    limit: Limit,
+    /// The bucket for the calls that destroy or make something: `Op::limit_on_top`.
+    on_top: Option<Limit>,
     /// The line that says what it does.
     action: &'static str,
     /// `None`: only a browser can do it.
@@ -217,6 +220,8 @@ pub fn find(id: &str) -> Option<Row> {
         scope: op.scope,
         who: op.who,
         right: Some(op.right),
+        limit: op.limit(),
+        on_top: op.limit_on_top(),
         action: op.summary(),
         run,
         second: *second,
@@ -224,7 +229,7 @@ pub fn find(id: &str) -> Option<Row> {
     op.or_else(|| {
         let (step, run) = STEPS.iter().zip(STEP_HANDLERS).find(|(step, _)| step.id == id)?;
         let (id, scope, who, action) = (step.id, step.scope, step.who, step.summary());
-        Some(Row { id, scope, who, right: None, action, run, second: None })
+        Some(Row { id, scope, who, right: None, limit: step.limit(), on_top: None, action, run, second: None })
     })
 }
 
@@ -248,7 +253,7 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
         Who::Member | Who::Admin => {}
     }
     if shared.limits {
-        shared.buckets.check(cx, op.id)?;
+        shared.buckets.check(cx, op.limit)?;
     }
     if let Some(answer) = answered {
         return answer;

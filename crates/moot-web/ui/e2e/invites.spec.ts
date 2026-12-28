@@ -176,6 +176,8 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
     await page.keyboard.press("Enter");
     await expect(days).toHaveAccessibleDescription("Enter a number from 1 to 30.");
   }
+  await page.keyboard.type("4"); // in place of what was wrong, and not behind it
+  await expect(days).toHaveValue("4");
   await days.fill("30");
   await uses.fill("101");
   await page.keyboard.press("Enter");

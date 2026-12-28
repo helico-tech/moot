@@ -25,11 +25,11 @@ runs differed in nothing but five secrets and one time ([section 2](#2-the-examp
 | On the page of an operation | From |
 |---|---|
 | Name, first line, details, group | the row and `NOUNS` |
-| Input and output, defaults, maxima | the types. Each field needs a text: today 84 of 350 have none, 7 of them in inputs. M5-11 looks at the inputs, M5-18 at the rest |
+| Input and output, defaults, maxima | the types. Each field has a text, and a test holds it |
 | Who may call it | `Who` |
 | Which token | the scope and the word: "A token of the workspace that may write" |
 | Does it ask first | the word and the kind: `sure`, a passkey, or the browser |
-| Limit | **new:** `Op::limit()` in `moot-api`. Today the list is a `match` on names in `limits.rs`. The server then reads the same one |
+| Limit | `Op::limit()` and `Op::limit_on_top()` in `moot-api`. The server reads the same ones |
 | Errors | **new:** `!` lines in the row, below. What every row can answer follows from the row |
 | HTTP, CLI and MCP | the one example of the row |
 | The answer, and which events it wrote | the run on the demo |
@@ -51,13 +51,13 @@ runs differed in nothing but five secrets and one time ([section 2](#2-the-examp
 | Page | From |
 |---|---|
 | `/api/events` | `EventBody`: each type, its fields, and one that the run really wrote. Who gets it stands in the comment of the variant |
-| `/api/errors` | `ErrorCode`: the code, HTTP status, what it means, when to try again, the exit code of the CLI. The last three move from contract 1 to the enum, and `cli.rs` uses it. The page says first that more can come |
+| `/api/errors` | `ErrorCode`: the code, HTTP status, what it means, when to try again, the exit code of the CLI. `x-errors` in the document has them all, and `cli.rs` uses the same. The page says first that more can come |
 | `/api/types` | every type that an answer has, each with a link |
 
-The outgoing webhook sends an event, so it needs no text of its own. OpenAPI 3.1 has a field for it, `webhooks`: five lines in `openapi.rs`.
+The outgoing webhook sends an event, and beside it where that is from: the type `Delivered`. It is under `webhooks` in the document.
 
-**In `openapi.json`** goes all that is not an answer: `description`, one response for each error code of the row, and one block `x-moot` with `who`, `right`, `asks`, `limit`, `again`, `command`,
-`tool` and `step`. A list of values is a plain `string` in an answer, with today's values in `x-values`; the pages read them from there. The answers stay out of it, so the program does not grow.
+**In `openapi.json`** goes all that is not an answer: `description`, one response for each error code of the row (M5-22), and one block `x-moot` with `who`, `right`, `asks`, `limit`, `again`, `command` and
+`tool`. A step has `x-step-of`, and the ways that are no operation have no `operationId`: they get a page too, for files, the stream and the incoming webhook. [Contract 1](../docs/design/contract.md#the-document) has the list. A list of values is a plain `string` in an answer, with today's values in `x-values`; the pages read them from there. The answers stay out of it, so the program does not grow.
 
 **By hand**, six pages in `site/docs/*.md`: Start here · Sign in, and which token · Follow what happens · Make a bot · Webhooks · Files. Each is at most two screens. Running moot is at `/deploy`.
 

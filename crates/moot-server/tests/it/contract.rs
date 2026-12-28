@@ -3,12 +3,16 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request};
 use axum::response::Response;
-use moot_api::{About, Again, ChannelKind, Kind, May, OPS, Op, Right, STEPS, Scope, Who};
+use moot_api::{
+    About, Again, ChannelKind, Close, Kind, Limit, May, OPS, Op, PROMISE, ROUTES, Right, STEPS, Scope, Who,
+};
 use moot_server::store::newest_seq;
 use moot_server::{OURS, Server, Settings, VERSION, http};
 use moot_web::{Asset, answer};
@@ -20,7 +24,7 @@ use tower::ServiceExt;
 
 use crate::samples::sample;
 use crate::server::{Client, Options, TestServer};
-use crate::{events, mcp, provider};
+use crate::{events, mcp, provider, stays};
 
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -220,6 +224,148 @@ async fn routes_are_the_table_plus_the_list() {
         list.iter().map(String::as_str).collect(),
         "a user-visible action is a row in the operation table, not a route of its own"
     );
+}
+
+/// These of the router are in no document: the login provider sends a browser there, and the rest says 404.
+const NOT_FOR_PROGRAMS: [&str; 10] = [
+    "/oidc/start",
+    "/oidc/callback",
+    "/api",
+    "/api/",
+    "/api/{*rest}",
+    "/files",
+    "/files/",
+    "/files/{*rest}",
+    "/{workspace}/api",
+    "/{workspace}/api/",
+];
+
+/// The ways that are no operation: `ROUTES` against the router, what each answers, and the document.
+#[tokio::test]
+async fn the_routes_are_these() {
+    let s = TestServer::start().await;
+    let router = format!("{:?}", http::router(s.server.clone()));
+    let mut ours = routes(&router);
+    for path in
+        NOT_FOR_PROGRAMS.into_iter().chain(["/{workspace}/api/{*rest}", "/api/v1/{op}", "/{workspace}/api/v1/{op}"])
+    {
+        assert!(ours.remove(path), "the router has no {path} any more");
+    }
+    assert_eq!(ours, ROUTES.iter().map(|route| route.path).collect(), "the router and `ROUTES`");
+    assert_eq!(ours.len(), ROUTES.len(), "one of `ROUTES` is there twice");
+
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    let nobody = s.nobody();
+    for route in ROUTES {
+        let one = &document["paths"][route.path][route.method];
+        assert_eq!(one["summary"], route.summary, "{}", route.path);
+        // The client of the web app makes a call of each `operationId`.
+        assert!(one.get("operationId").is_none(), "{} is no operation", route.path);
+
+        let path = route.path.replace("{workspace}", "test").replace("{id}", "1").replace("{name}", "a.txt");
+        let path = path.replace("{token}", "not-a-real-token");
+        let ask = |method: Method| nobody.raw(nobody.request(method, &path));
+        let method = Method::from_bytes(route.method.to_uppercase().as_bytes()).unwrap();
+        assert_ne!(ask(method).await.status(), 405, "{} {}", route.method, route.path);
+        // MCP answers a `GET` in its own way.
+        if !path.ends_with("/mcp") {
+            let other = ask(if route.method == "get" { Method::POST } else { Method::GET }).await;
+            assert!(
+                matches!(other.status().as_u16(), 404 | 405),
+                "{} takes another method too: {}",
+                route.path,
+                other.status()
+            );
+        }
+    }
+}
+
+/// Why a stream ends: contract.md, section 5, "The stream", `Close`, and the document.
+#[test]
+fn the_close_codes_are_these() {
+    let page = doc("design/contract.md");
+    let table = page.split("| Close | Reason text | The client |\n").nth(1).unwrap();
+    let mut listed = BTreeSet::new();
+    for row in table.lines().skip(1).take_while(|line| line.starts_with('|')) {
+        let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
+        if let Ok(number) = cells[0].parse::<u16>() {
+            listed.extend(code(cells[1]).map(|reason| (number, reason)));
+        }
+    }
+    assert_eq!(listed, Close::ALL.iter().map(|close| (close.code, close.reason)).collect());
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    let shown = document["paths"]["/{workspace}/api/v1/events"]["get"]["x-close-codes"].as_array().unwrap();
+    assert_eq!(shown.len(), Close::ALL.len());
+}
+
+/// contract.md, section 6: the table against `Limit`, and who is in which bucket.
+#[test]
+fn the_limits_are_these() {
+    let page = doc("design/contract.md");
+    let table = page.split("| What | Counted per | Size | Refill |\n").nth(1).unwrap();
+    let rows: Vec<Vec<&str>> = (table.lines().skip(1).take_while(|line| line.starts_with('|')))
+        .map(|row| row.trim_matches('|').split(" | ").map(str::trim).collect())
+        .collect();
+    assert_eq!(rows.len(), Limit::ALL.len());
+    let mut left: Vec<_> = Limit::ALL.to_vec();
+    for row in rows {
+        let (many, each) = row[3].split_once(' ').unwrap();
+        let each = match each {
+            "a second" => 1000,
+            "a minute" => 60_000,
+            "every 10 seconds" => 10_000,
+            other => panic!("how long is {other}?"),
+        };
+        let every = Duration::from_millis(each / many.parse::<u64>().unwrap());
+        let mut names: BTreeSet<_> = code(row[0]).map(String::from).collect();
+        // All of these have the numbers of the row, and one of them is the row.
+        let is_same = |one: &Limit| one.per() == row[1] && one.size().to_string() == row[2] && one.every() == every;
+        let at = left.iter().position(|one| {
+            let ops = OPS.iter().filter(|op| op.limit() == *one || op.limit_on_top() == Some(*one));
+            let mut ours: BTreeSet<_> = match one {
+                // Too many to name.
+                Limit::Others => BTreeSet::new(),
+                Limit::Destroys => ops.filter(|op| !op.asks_for_sure()).map(|op| op.id.to_string()).collect(),
+                _ => ops.map(|op| op.id.to_string()).collect(),
+            };
+            if *one == Limit::Destroys {
+                names.remove("sure");
+            }
+            if *one != Limit::Others {
+                ours.extend(STEPS.iter().filter(|step| step.limit() == *one).map(|step| step.id.to_string()));
+            }
+            let routes = ROUTES.iter().filter(|route| route.limit == Some(*one));
+            ours.extend(routes.map(|route| format!("{} {}", route.method.to_uppercase(), route.path)));
+            is_same(one) && ours == names
+        });
+        let at = at.unwrap_or_else(|| panic!("no `Limit` is this row of contract.md, section 6: {row:?}"));
+        left.remove(at);
+    }
+}
+
+/// The `curl` line of the document does what it says, and README and contract.md have the same words as the document.
+#[tokio::test]
+async fn the_document_says_how_to_begin() {
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    let start = document["info"]["description"].as_str().unwrap();
+    let line = start.lines().find(|line| line.starts_with("curl ")).unwrap();
+    let readme = doc("../README.md");
+    assert!(readme.contains(line), "README.md, \"From a program\", has another line than the document:\n{line}");
+    let page = doc("design/contract.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(page.contains(PROMISE) && start.contains(PROMISE), "contract.md, section 1, \"What stays\"");
+    assert_eq!(document["info"]["license"]["identifier"], "MIT OR Apache-2.0");
+
+    let s = TestServer::start().await;
+    let bea = s.member("bea").await;
+    let token = bea.with_token().await;
+    let line = line.replace("https://chat.example.com/harbour-bikes", &format!("http://{}/test", s.addr));
+    let line = line.replace("moot_not-a-real-token", token.token());
+    let line = line.replacen("curl ", "curl -sS --noproxy '*' ", 1);
+    let run = tokio::task::spawn_blocking(|| Command::new("sh").arg("-c").arg(line).output()).await.unwrap().unwrap();
+    let said = String::from_utf8_lossy(&run.stdout).into_owned();
+    let message: Value =
+        serde_json::from_str(&said).unwrap_or_else(|_| panic!("{said}{}", String::from_utf8_lossy(&run.stderr)));
+    assert_eq!((&message["text"], &message["user_id"]), (&json!("Hello"), &json!(bea.id)), "{message}");
 }
 
 /// The pages of the web app that are not a workspace's: ui.md, section 3.
@@ -919,11 +1065,13 @@ fn closed(document: &Value) -> Vec<String> {
             all.as_object().unwrap().values().map(move |one| (path.as_str(), &one["responses"]))
         });
     let events = json!({"$ref": "#/components/schemas/Event"});
-    for (at, schema) in answers.chain([("events", &events)]) {
+    for (at, schema) in answers.chain([("events", &events), ("webhooks", &document["webhooks"])]) {
         look(at, schema, document, &mut seen, &mut wrong);
     }
     assert!(
-        ["Done", "ApiError", "MessageCreatedEvent", "OtherEvent", "Channel"].iter().all(|name| seen.contains(*name))
+        ["Done", "ApiError", "MessageCreatedEvent", "OtherEvent", "Channel", "Delivered"]
+            .iter()
+            .all(|name| seen.contains(*name))
     );
     wrong
 }
@@ -944,10 +1092,170 @@ fn no_list_is_closed() {
         ("/components/schemas/ReactionAddedEvent/properties/data/properties/emoji", list.clone()),
         ("/components/schemas/ApiError/properties/code", list),
         ("/components/schemas/Done", json!({"type": "object", "additionalProperties": false})),
+        ("/components/schemas/Delivered", json!({"type": "object", "additionalProperties": false})),
         ("/components/schemas/Channel/properties/kind", json!({"type": "string", "const": "public"})),
     ] {
         let mut broken = document.clone();
         *broken.pointer_mut(path).unwrap() = value;
         assert_eq!(closed(&broken).len(), 1, "{path}");
+    }
+}
+
+/// `0.7.0` as three numbers.
+fn numbers(version: &str) -> Vec<u32> {
+    version.split('.').map(|part| part.parse().unwrap()).collect()
+}
+
+/// contract.md, section 1, "What stays": the document against `docs/openapi-released.json`, that of the last release.
+#[test]
+fn nothing_was_taken_away() {
+    let docs = crates().parent().unwrap().join("docs");
+    let new: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    match fs::read_to_string(docs.join("openapi-released.json")) {
+        Ok(old) => {
+            let old: Value = serde_json::from_str(&old).unwrap();
+            let is_promised = numbers(old["info"]["version"].as_str().unwrap())[0] >= 1;
+            let changelog = fs::read_to_string(docs.join("../CHANGELOG.md")).unwrap();
+            let news = changelog.split("\n## Unreleased\n").nth(1).unwrap().split("\n## ").next().unwrap();
+            let said = news
+                .split("### Changed for programs\n")
+                .nth(1)
+                .and_then(|s| s.split("\n### ").next())
+                .unwrap_or_default();
+            let mut losses = stays::losses(&old, &new);
+            losses.retain(|loss| is_promised && !loss.is_step || !said.contains(&format!("`{}`", loss.name)));
+            let losses: Vec<_> = losses.iter().map(|loss| format!("`{}` {}", loss.name, loss.what)).collect();
+            let how = match is_promised {
+                true => "A program counts on it, so it has to stay: contract.md, section 1, \"What stays\"",
+                false => "Put it back, or name it in CHANGELOG.md, Unreleased, under \"### Changed for programs\"",
+            };
+            assert!(losses.is_empty(), "{how}:\n{}", losses.join("\n"));
+        }
+        // No program could sign in before 0.7.0, so nobody counts on what was there. The release script writes the first one.
+        Err(e) => {
+            assert!(numbers(VERSION) < vec![0, 7, 0], "docs/openapi-released.json: {e}. The release script writes it")
+        }
+    }
+
+    // It sees each of these, and nothing else in any of them.
+    let schemas = "/components/schemas";
+    let send = "/paths/~1{workspace}~1api~1v1~1message.send/post";
+    let search = "/paths/~1{workspace}~1api~1v1~1message.search/post";
+    let changed = |at: &str, change: &dyn Fn(&mut Value)| {
+        let mut other = new.clone();
+        change(other.pointer_mut(at).unwrap_or_else(|| panic!("there is no {at}")));
+        assert_ne!(other, new, "{at}");
+        other
+    };
+    let without = |at: &str, name: &str| changed(at, &|all| _ = all.as_object_mut().unwrap().remove(name));
+    let not_one_of = |at: &str, word: &str| {
+        changed(at, &|all| {
+            all.as_array_mut().unwrap().retain(|one| one != word && !one.to_string().contains(&format!("{word}\"")))
+        })
+    };
+    let set = |at: &str, value: Value| changed(at, &|one| *one = value.clone());
+    let more = |at: &str, value: Value| changed(at, &|all| all.as_array_mut().unwrap().push(value.clone()));
+    let field = |at: &str, name: &str, is_required: bool| {
+        changed(at, &|one| {
+            one["properties"][name] = json!({"type": "string"});
+            if is_required {
+                one["required"].as_array_mut().unwrap().push(json!(name));
+            }
+        })
+    };
+    let codes = format!("{schemas}/ApiError/properties/code/x-values");
+    let kinds = format!("{schemas}/Channel/properties/kind/x-values");
+    let limit = format!("{schemas}/SearchMessages/properties/limit");
+    let before = format!("{schemas}/ListMessages/properties/before");
+    let join = "/paths/~1{workspace}~1api~1v1~1channel.join/post/x-moot/again";
+    let ways = "/paths/~1{workspace}~1files~1{id}~1{name}/get/security";
+    for (names, broken) in [
+        // Gone.
+        (&["message.send"][..], without("/paths", "/{workspace}/api/v1/message.send")),
+        (&["push.key"], without("/paths", "/{workspace}/api/v1/push.key")),
+        (&["GET /{workspace}/files/{id}/{name}"], without("/paths", "/{workspace}/files/{id}/{name}")),
+        (&["Channel.topic"], without(&format!("{schemas}/Channel/properties"), "topic")),
+        (&["message.send.nonce"], without(&format!("{schemas}/SendMessage/properties"), "nonce")),
+        (&["reaction.added"], not_one_of(&format!("{schemas}/Event/oneOf"), "ReactionAddedEvent")),
+        (
+            &["reaction.added.data.emoji"],
+            without(&format!("{schemas}/ReactionAddedEvent/properties/data/properties"), "emoji"),
+        ),
+        (&["ApiError.code.gone"], not_one_of(&codes, "gone")),
+        (&["Channel.kind.dm"], not_one_of(&kinds, "dm")),
+        (&["channel.set_notify.notify.none"], not_one_of(&format!("{schemas}/Level/enum"), "none")),
+        (&["Delivered.missed"], without(&format!("{schemas}/Delivered/properties"), "missed")),
+        (
+            &["GET /{workspace}/api/v1/events.4408"],
+            not_one_of("/paths/~1{workspace}~1api~1v1~1events/get/x-close-codes", "too slow"),
+        ),
+        // Another type, or another meaning.
+        (&["Channel.created_at"], set(&format!("{schemas}/Channel/properties/created_at"), json!({"type": "string"}))),
+        (&["Message.text"], set(&format!("{schemas}/Message/properties/text/type"), json!(["string", "null"]))),
+        (&["Message.reply_count"], not_one_of(&format!("{schemas}/Message/required"), "reply_count")),
+        (
+            &["message.send.thread_id"],
+            set(&format!("{schemas}/SendMessage/properties/thread_id/type"), json!("string")),
+        ),
+        (&["message.search.limit"], set(&format!("{limit}/default"), json!(10))),
+        (&["message.list.before"], changed(&before, &|one| one["default"] = json!(5))),
+        (&["ApiError.code.conflict"], set("/x-errors/6/status", json!(400))),
+        (&["channel.join"], set(join, json!("another"))),
+        (&["EventPage.items"], not_one_of(&format!("{schemas}/EventPage/properties/items/items/anyOf"), "OtherEvent")),
+        // Asks for more.
+        (&["message.send.nonce"], more(&format!("{schemas}/SendMessage/required"), json!("nonce"))),
+        (&["message.send.mood"], field(&format!("{schemas}/SendMessage"), "mood", true)),
+        (&["message.search.limit"], set(&format!("{limit}/maximum"), json!(99))),
+        (&["message.search.limit"], set(&format!("{limit}/minimum"), json!(2))),
+        (
+            &["message.react.emoji", "message.unreact.emoji"],
+            changed(&format!("{schemas}/ReactToMessage/properties/emoji"), &|one| one["enum"] = json!(["🎉"])),
+        ),
+        (&["GET /{workspace}/files/{id}/{name}"], not_one_of(ways, "key")),
+        (&["message.send"], set(&format!("{send}/x-moot/right"), json!("manage"))),
+        (&["message.search"], set(&format!("{search}/x-moot/who"), json!("admin"))),
+        (&["message.send"], set(&format!("{send}/x-moot/asks"), json!("sure"))),
+        // An event that was stored before does not have it.
+        (&["Message.mood"], field(&format!("{schemas}/Message"), "mood", true)),
+        (&["typing.data.mood"], field(&format!("{schemas}/TypingEvent/properties/data"), "mood", true)),
+    ] {
+        let found = stays::losses(&new, &broken);
+        assert_eq!(found.iter().map(|loss| loss.name.as_str()).collect::<Vec<_>>(), names, "{found:?}");
+        assert_eq!(found.iter().any(|loss| loss.is_step), names == ["push.key"]);
+    }
+
+    // And whatever is only added, or asks for less, is right.
+    for wider in [
+        changed("/paths", &|all| {
+            all["/{workspace}/api/v1/message.pin"] = all["/{workspace}/api/v1/message.send"].clone()
+        }),
+        field(&format!("{schemas}/Message"), "mood", false),
+        field(&format!("{schemas}/SendMessage"), "mood", false),
+        // In no event.
+        field(&format!("{schemas}/Session"), "mood", true),
+        more(&codes, json!("needs_tea")),
+        more(&kinds, json!("call")),
+        more(&format!("{schemas}/Level/enum"), json!("some")),
+        changed(schemas, &|all| {
+            all["CallStartedEvent"] = all["TypingEvent"].clone();
+            all["CallStartedEvent"]["properties"]["type"]["const"] = json!("call.started");
+            let one = json!({"$ref": "#/components/schemas/CallStartedEvent"});
+            all["Event"]["oneOf"].as_array_mut().unwrap().push(one);
+        }),
+        set(&format!("{limit}/maximum"), json!(200)),
+        set(&format!("{send}/x-moot/right"), json!("read")),
+        set(ways, json!([])),
+        set("/paths/~1{workspace}~1api~1v1~1token.revoke/post/x-moot/again", json!("same")),
+        // Any text, where it was a list. And nobody left out what was needed, so a `default` for it changes nothing.
+        set(&format!("{schemas}/Level"), json!({"type": "string"})),
+        changed(&format!("{schemas}/ReactToMessage"), &|one| {
+            one["required"].as_array_mut().unwrap().retain(|field| field != "emoji");
+            one["properties"]["emoji"]["default"] = json!("👍");
+        }),
+        set("/paths/~1{workspace}~1api~1v1~1message.delete/post/x-moot/asks", json!(null)),
+        // Nobody promised a step.
+        set("/paths/~1{workspace}~1api~1v1~1push.key/post/responses", json!({})),
+    ] {
+        assert_eq!(stays::losses(&new, &wider), BTreeSet::new());
     }
 }

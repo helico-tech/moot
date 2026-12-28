@@ -770,6 +770,7 @@ back, so the next run finds a clean tree.
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
    cargo update --workspace --offline          # moot's own crates in Cargo.lock
    just gen                                    # the OpenAPI document carries the version
+   cp docs/openapi.json docs/openapi-released.json   # what the next version may not take away: contract.md, "What stays"
    sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak   # what it says to download
    UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.4.0/
    cargo test --quiet --workspace --locked     # a test may read the version, and step 2 had the old one
@@ -1362,7 +1363,7 @@ At most two screens. It says only what works in the newest release.
 | Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
 | In a project folder | from 0.5.0: `moot init`, `moot start`, `moot stop`, what each does in half a line, and the three warnings of section 8, "A moot for one project". Until 0.7.0 also that commands which need a login, such as `moot message send`, come with 0.7.0 |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
-| Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
+| Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; "From a program" with the `curl` line of the document and a link to `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
 | Work on it | `just dev`, `just ci`, then AGENTS.md and architecture.md |
 | Status | the version, what is coming (work/queue.md), CHANGELOG.md |

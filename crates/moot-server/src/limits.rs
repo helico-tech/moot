@@ -1,46 +1,17 @@
-//! How often somebody may ask: token buckets in memory. The table is in contract.md, section 6.
+//! How often somebody may ask: token buckets in memory. How many, and for whom: `moot_api::Limit`.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use moot_api::{ApiError, ErrorCode};
+use moot_api::{ApiError, ErrorCode, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
 use crate::auth;
 use crate::auth::{Asks, Caller, SignedIn};
 use crate::ops::Cx;
-
-/// A bucket holds `size`, and gets one back each `every`.
-#[derive(Debug, Clone, Copy)]
-struct Rate {
-    size: u32,
-    every: Duration,
-}
-
-const fn rate(size: u32, every: Duration) -> Rate {
-    Rate { size, every }
-}
-
-/// What asks for a passkey, for the secret of a link, or for the way to the login provider.
-const LINK: Rate = rate(120, Duration::from_secs(1));
-/// What one person writes, from all their browsers and tokens.
-const MESSAGES: Rate = rate(30, Duration::from_secs(1));
-/// What one person uploads, in the same way.
-const FILES: Rate = rate(60, Duration::from_secs(1));
-/// What one person searches, in the same way: a search takes longer than any other question.
-const SEARCHES: Rate = rate(20, Duration::from_millis(500));
-/// What one incoming webhook posts.
-const HOOK: Rate = rate(30, Duration::from_secs(1));
-/// What one session or token destroys. Beside the bucket that the call counted in already.
-const DESTROYS: Rate = rate(30, Duration::from_secs(10));
-/// What one person makes for everybody, from all their browsers and tokens. Beside that bucket too.
-const MAKES: Rate = rate(30, Duration::from_secs(60));
-/// The workspaces that one account makes: each is a folder, also for 14 days after it was deleted.
-const WORKSPACES: Rate = rate(10, Duration::from_secs(60));
-const OTHER: Rate = rate(300, Duration::from_millis(50));
 
 /// Whose bucket it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -72,54 +43,37 @@ enum Key {
     Nobody(IpAddr),
 }
 
-/// What an upload is called here: it is no operation.
-pub const UPLOAD: &str = "files";
-
 #[derive(Debug, Default)]
 pub struct Limits(Mutex<Buckets>);
 
 impl Limits {
-    /// Takes one from the bucket that this call counts in, or says how long to wait.
-    pub fn check(&self, cx: &Cx, op: &str) -> Result<(), ApiError> {
+    /// Takes one from this bucket of whoever calls, or says how long to wait.
+    pub fn check(&self, cx: &Cx, limit: Limit) -> Result<(), ApiError> {
         let from = cx.address;
         let Asks { account, caller } = &cx.asks;
-        let (key, rate) = match op {
-            "setup.start"
-            | "setup.finish"
-            | "auth.start"
-            | "auth.finish"
-            | "auth.use_link"
-            | "auth.use_provider"
-            | "passkey.start"
-            | "passkey.finish"
-            | "provider.start"
-            | "provider.again"
-            | "allow.show"
-            | "allow.answer"
-            | "invite.show"
-            | "invite.start"
-            | "invite.finish"
-            | "invite.use_provider"
-            | "invite.join" => (Key::Link(from), LINK),
-            "workspace.create" if let Some(me) = account => (Key::WorkspaceMaker(me.id), WORKSPACES),
-            "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
-            "message.search" if let Some(caller) = caller => (Key::Searcher(caller.workspace, caller.id), SEARCHES),
-            UPLOAD if let Some(caller) = caller => (Key::Uploader(caller.workspace, caller.id), FILES),
-            _ => {
-                let whose = match (account, caller) {
-                    (Some(me), _) => key_of(me, Key::Session, Key::AccountToken),
-                    (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
-                    _ => Key::Nobody(from),
-                };
-                (whose, OTHER)
-            }
+        let own = match (limit, account, caller) {
+            (Limit::Links, ..) => Some(Key::Link(from)),
+            (Limit::Workspaces, Some(me), _) => Some(Key::WorkspaceMaker(me.id)),
+            (Limit::Messages, _, Some(caller)) => Some(Key::Writer(caller.workspace, caller.id)),
+            (Limit::Searches, _, Some(caller)) => Some(Key::Searcher(caller.workspace, caller.id)),
+            (Limit::Uploads, _, Some(caller)) => Some(Key::Uploader(caller.workspace, caller.id)),
+            _ => None,
         };
-        self.take(key, rate)
+        if let Some(key) = own {
+            return self.take(key, limit);
+        }
+        // Also for who is not in the workspace: they hear that next.
+        let whose = match (account, caller) {
+            (Some(me), _) => key_of(me, Key::Session, Key::AccountToken),
+            (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
+            _ => Key::Nobody(from),
+        };
+        self.take(whose, Limit::Others)
     }
 
     /// The same for what comes in through a webhook.
     pub fn check_hook(&self, workspace: i64, webhook: i64) -> Result<(), ApiError> {
-        self.take(Key::Hook(workspace, webhook), HOOK)
+        self.take(Key::Hook(workspace, webhook), Limit::Hook)
     }
 
     /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
@@ -130,17 +84,17 @@ impl Limits {
             (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::TokenDestroys(*workspace, *id),
             _ => Key::Nobody(cx.address),
         };
-        self.take(key, DESTROYS)
+        self.take(key, Limit::Destroys)
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
     pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
-        self.take(Key::Maker(workspace, user), MAKES)
+        self.take(Key::Maker(workspace, user), Limit::Makes)
     }
 
-    fn take(&self, key: Key, rate: Rate) -> Result<(), ApiError> {
+    fn take(&self, key: Key, limit: Limit) -> Result<(), ApiError> {
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        buckets.take(key, rate, Instant::now()).map_err(too_many)
+        buckets.take(key, limit, Instant::now()).map_err(too_many)
     }
 }
 
@@ -210,10 +164,10 @@ struct Buckets {
 
 impl Buckets {
     /// Or says how long until there is one. A refused try takes nothing.
-    fn take(&mut self, key: Key, rate: Rate, now: Instant) -> Result<(), Duration> {
-        let full_at = self.full_at.get(&key).map_or(now, |at| now.max(*at)) + rate.every;
+    fn take(&mut self, key: Key, limit: Limit, now: Instant) -> Result<(), Duration> {
+        let full_at = self.full_at.get(&key).map_or(now, |at| now.max(*at)) + limit.every();
         // An empty bucket is full again after `size` times `every`. This one would need longer.
-        let wait = (full_at - now).saturating_sub(rate.every * rate.size);
+        let wait = (full_at - now).saturating_sub(limit.every() * limit.size());
         if !wait.is_zero() {
             return Err(wait);
         }
@@ -236,7 +190,7 @@ mod tests {
     #[test]
     fn a_bucket_fills_up_again() {
         let (mut buckets, start) = (Buckets::default(), Instant::now());
-        let mut take = |at| buckets.take(Key::Writer(1, 2), MESSAGES, at);
+        let mut take = |at| buckets.take(Key::Writer(1, 2), Limit::Messages, at);
         for _ in 0..30 {
             assert_eq!(take(start), Ok(()));
         }
@@ -254,7 +208,7 @@ mod tests {
         }
         assert_eq!(take(later), Err(SECOND));
         // Somebody else has another one.
-        assert_eq!(buckets.take(Key::Writer(2, 2), MESSAGES, later), Ok(()));
+        assert_eq!(buckets.take(Key::Writer(2, 2), Limit::Messages, later), Ok(()));
     }
 
     #[test]
@@ -262,7 +216,7 @@ mod tests {
         let (mut buckets, start) = (Buckets::default(), Instant::now());
         for i in 0..10_000_u32 {
             let from = IpAddr::from(i.to_be_bytes());
-            buckets.take(Key::Nobody(from), OTHER, start + SECOND * i).unwrap();
+            buckets.take(Key::Nobody(from), Limit::Others, start + SECOND * i).unwrap();
             assert!(buckets.full_at.len() <= 1001);
         }
     }

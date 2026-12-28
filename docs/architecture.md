@@ -46,7 +46,7 @@ in the table in `moot-api`, which also says whether it belongs to the **server**
 | Surface | Shape |
 |---|---|
 | HTTP | `POST /<workspace>/api/v1/message.send`; one of the server is `POST /api/v1/passkey.list`. JSON body in, JSON out |
-| OpenAPI | one path per operation in `docs/openapi.json` (3.1, checked in) |
+| OpenAPI | one path per operation in `docs/openapi.json` (3.1, checked in), and what else a program needs: [contract, The document](design/contract.md#the-document) |
 | MCP | tool `message_send`, input schema from the same type, hints from the kind |
 | CLI | `moot message send general "hi"` |
 | Web UI | `call("message.send", input)`, typed from `openapi.json`; it knows the workspace from the page's address |
@@ -69,7 +69,7 @@ fails when another appears.
 
 | Crate | Job | May depend on |
 |---|---|---|
-| `moot-api` | The operation table, input and output types, event types, error codes, the OpenAPI document. No I/O. | serde, schemars |
+| `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
 | `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider) |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
 | `moot` | The binary: `serve`, `init`, `start`, `stop`, `status`, `logs`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
@@ -252,7 +252,8 @@ What a page of moot and the browser say to each other on the way. HTTP only, no 
 
 ## Routes outside the table
 
-The whole list. A test compares the router to the tables plus this list.
+The whole list. A test compares the router to the tables plus this list. Those that a program can use are in the document too, from `ROUTES` in
+`moot-api`.
 
 | Route | Why it is not an operation |
 |---|---|

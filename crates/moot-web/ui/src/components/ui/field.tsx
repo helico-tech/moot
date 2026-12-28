@@ -67,6 +67,7 @@ export function Form({ onSubmit, className, children }: { onSubmit: OnSubmit; cl
     const wrong = sent.current && firstControl(form.current?.querySelector("[data-slot=field][data-invalid]"));
     if (!wrong) return;
     wrong.focus();
+    if (wrong.inputMode === "numeric") (wrong as HTMLInputElement).select(); // it can have the focus already, and then the next digit would stand behind the wrong number
     wrong.closest("[data-slot=field]")?.scrollIntoView({ block: "nearest" }); // on a small phone the error below it can be out of view
     sent.current = false;
   });

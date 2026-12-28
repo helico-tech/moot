@@ -5,6 +5,7 @@ use schemars::generate::SchemaSettings;
 use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
+use crate::limits::{Limit, limit_of};
 use crate::{
     Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot,
     Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook,
@@ -87,6 +88,7 @@ macro_rules! operations {
                 /// $ moot account revoke-token 3
                 account.revoke_token(token_id): Destructive, Account, manage, refused, RevokeAccountToken => Done;
                 /// List the browsers where you are signed in
+                /// The one that was used last comes first.
                 /// $ moot auth list-sessions
                 auth.list_sessions(): Query, Account, read, same, Nothing => List<Session>;
                 /// Sign one of your browsers out
@@ -98,6 +100,7 @@ macro_rules! operations {
                 /// $ moot auth logout
                 auth.logout(): Edit, Account, read, refused, Nothing => Done;
                 /// List your passkeys
+                /// The one that was used last comes first.
                 /// $ moot passkey list
                 passkey.list(): Query, Account, read, same, Nothing => List<Passkey>;
                 /// Make one more passkey
@@ -261,7 +264,7 @@ macro_rules! operations {
                 /// $ moot user reactivate priya
                 user.reactivate(user): Edit, Admin, manage, same, OneUser => User;
                 /// List the invites that still work
-                /// You see your own. An admin sees those of everyone.
+                /// You see your own. An admin sees those of everyone. The newest comes first.
                 /// $ moot invite list
                 invite.list(): Query, Member, read, same, Nothing => List<Invite>;
                 /// Create a link that lets people in
@@ -322,6 +325,7 @@ macro_rules! operations {
                 /// $ moot push subscribe
                 push.subscribe(): Edit, Member, browser, same, OnlyQuestion => Done;
                 /// Send no more notifications to your browsers
+                /// Without an address it is for all of them: each stays off until you turn them on there.
                 /// $ moot push unsubscribe
                 push.unsubscribe(): Edit, Member, write, same, UnsubscribePush => Done;
             }
@@ -477,6 +481,11 @@ impl Op {
         self.id.split_once('.').unwrap_or((self.id, ""))
     }
 
+    /// `moot message send`, without what it takes.
+    pub fn command(&self) -> String {
+        format!("moot {}", self.id.replace('.', " ").replace('_', "-"))
+    }
+
     // A doc comment reaches the macro with the space after `///`.
     fn lines(&self) -> impl Iterator<Item = &'static str> {
         self.texts.iter().map(|text| text.trim())
@@ -525,6 +534,10 @@ impl Step {
     /// What it does, without a full stop.
     pub fn summary(&self) -> &'static str {
         self.text.trim()
+    }
+
+    pub fn limit(&self) -> Limit {
+        limit_of(self.id)
     }
 
     pub fn input_schema(&self) -> Map<String, Value> {
@@ -780,9 +793,45 @@ mod tests {
         }
     }
 
+    /// Every field, parameter and header that is somewhere in an answer, an event or a route. Those of an input have a form of their own.
+    fn check_answers(at: &str, schema: &Value) {
+        let check = |name: &str, one: &Value| {
+            let text = one["description"].as_str().unwrap_or_else(|| panic!("{at}: {name} has no text"));
+            assert!(text.ends_with('.') || text == "`ok`", "{at}: {name}: whole sentences: {text}");
+            let own = text.split(" Today: ").next().unwrap_or_default();
+            assert!((1..=160).contains(&own.chars().count()), "{at}: {name}: at most 160 characters: {own}");
+            // A list of values that is not closed.
+            assert!(one.get("x-values").is_none() || text.contains("do not know"), "{at}: {name}: {text}");
+        };
+        if schema["additionalProperties"] == false {
+            return;
+        }
+        match schema {
+            Value::Object(all) => {
+                for (name, one) in
+                    ["properties", "headers"].iter().filter_map(|key| all.get(*key)?.as_object()).flatten()
+                {
+                    check(name, one);
+                }
+                for one in all.get("parameters").and_then(Value::as_array).into_iter().flatten() {
+                    check(one["name"].as_str().unwrap_or_default(), one);
+                }
+                all.iter().for_each(|(key, one)| check_answers(&format!("{at}/{key}"), one));
+            }
+            Value::Array(all) => all.iter().for_each(|one| check_answers(at, one)),
+            _ => {}
+        }
+    }
+
     /// Contract.md, section 1, "The texts".
     #[test]
     fn every_text_has_the_form() {
+        let document: Value = serde_json::from_str(&crate::openapi()).unwrap();
+        check_answers("", &document);
+        for (path, one) in document["paths"].as_object().unwrap() {
+            let one = one.as_object().unwrap().values().find(|one| one.is_object()).unwrap();
+            check_line(path, one["summary"].as_str().unwrap());
+        }
         for op in OPS {
             let (id, line, (_, verb)) = (op.id, op.summary(), op.parts());
             check_line(id, line);
@@ -793,9 +842,8 @@ mod tests {
             assert!(op.lines().all(|text| !text.is_empty()), "{id} has an empty line");
             let details = op.details();
             assert!(details.is_empty() || details.ends_with('.'), "{id}: whole sentences: {details}");
-            let command = format!("moot {}", id.replace('.', " ").replace('_', "-"));
             let example = op.examples().next().unwrap_or_else(|| panic!("{id} has no example"));
-            assert!(example.starts_with(&command), "{id}: the first example is of this operation: {example}");
+            assert!(example.starts_with(&op.command()), "{id}: the first example is of this operation: {example}");
             check_fields(id, &op.input_schema());
         }
         for step in STEPS {

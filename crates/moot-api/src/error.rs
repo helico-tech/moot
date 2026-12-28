@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use crate::Time;
 
-/// What went wrong. Whoever does not know the code goes by the HTTP status and shows the message.
+/// What went wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -23,20 +23,57 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// The HTTP status.
-    pub fn status(self) -> u16 {
+    pub const ALL: [Self; 12] = [
+        Self::Invalid,
+        Self::Unauthorized,
+        Self::NeedsPerson,
+        Self::Forbidden,
+        Self::NotFound,
+        Self::NoOperation,
+        Self::Conflict,
+        Self::Gone,
+        Self::TooLarge,
+        Self::RateLimited,
+        Self::Internal,
+        Self::Unavailable,
+    ];
+
+    /// All that there is to know of each: the HTTP status, how the command line exits, whether the same call may work later, and what it
+    /// means.
+    #[rustfmt::skip]
+    const fn about(self) -> (u16, u8, bool, &'static str) {
         match self {
-            Self::Invalid => 400,
-            Self::Unauthorized => 401,
-            Self::NeedsPerson | Self::Forbidden => 403,
-            Self::NotFound | Self::NoOperation => 404,
-            Self::Conflict => 409,
-            Self::Gone => 410,
-            Self::TooLarge => 413,
-            Self::RateLimited => 429,
-            Self::Internal => 500,
-            Self::Unavailable => 503,
+            Self::Invalid => (400, 2, false, "The input is wrong, or makes no sense for this thing. `field` says which part of it."),
+            Self::Unauthorized => (401, 3, false, "No token or session came along, or one that does not work here."),
+            Self::NeedsPerson => (403, 7, false, "A person has to say yes to it in the browser, at `open_url`. Then send the same again, with `question`."),
+            Self::Forbidden => (403, 3, false, "You are known, and may not do this. With `open_url` it is only the token that may not."),
+            Self::NotFound => (404, 4, false, "It is not there, or you may not know that it is."),
+            Self::NoOperation => (404, 2, false, "This server has no such operation, has it at another address, or wants `POST`."),
+            Self::Conflict => (409, 5, false, "Something stands in the way: a name is taken, a channel is archived, a `nonce` was used for another message."),
+            Self::Gone => (410, 4, false, "A link, an address for a file or a question that has ended."),
+            Self::TooLarge => (413, 2, false, "The request or the file is over the limit."),
+            Self::RateLimited => (429, 6, true, "Too much at once. Wait `retry_after` seconds."),
+            Self::Internal => (500, 1, false, "A mistake in moot. The log of the server says more."),
+            Self::Unavailable => (503, 6, true, "The server is busy or stopping, or its disk is full. Try again later."),
         }
+    }
+
+    pub fn status(self) -> u16 {
+        self.about().0
+    }
+
+    /// How the command line ends with it.
+    pub fn exit(self) -> u8 {
+        self.about().1
+    }
+
+    /// Whether the same call may work later.
+    pub fn is_for_now(self) -> bool {
+        self.about().2
+    }
+
+    pub fn meaning(self) -> &'static str {
+        self.about().3
     }
 }
 
@@ -46,13 +83,13 @@ pub struct ApiError {
     pub code: ErrorCode,
     /// One plain sentence that a person can act on.
     pub message: String,
-    /// The input at fault.
+    /// The input at fault. `null` when it is about none.
     pub field: Option<String>,
-    /// Whole seconds to wait.
+    /// Whole seconds to wait before the next try.
     pub retry_after: Option<u32>,
     /// The page where a person can solve it.
     pub open_url: Option<Box<str>>,
-    /// What to send back to hear what a person said to it.
+    /// What to send back, with the same input, to hear what a person said to it.
     pub question: Option<Box<str>>,
     /// When the question is over.
     pub expires_at: Option<Time>,
@@ -120,5 +157,6 @@ impl ApiError {
 /// The body of every answer that is not a 200.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ErrorBody {
+    /// What went wrong, and what to do.
     pub error: ApiError,
 }

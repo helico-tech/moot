@@ -12,13 +12,13 @@ export type Called = { what: string; on: string; fields: string[] };
 
 type Field = { default?: unknown };
 type Schema = { $ref?: string; properties?: Record<string, Field> };
-type Document = { paths: Record<string, { post?: { operationId: string; requestBody: { content: Record<string, { schema: Schema }> } } }>; components: { schemas: Record<string, Schema> } };
+type Document = { paths: Record<string, { post?: { operationId?: string; requestBody: { content: Record<string, { schema: Schema }> } } }>; components: { schemas: Record<string, Schema> } };
 
 /** Each operation and each step that moot has, with its fields. */
 export const OPERATIONS = (() => {
   const { paths, components } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../../docs/openapi.json"), "utf8")) as Document;
   return new Map(Object.values(paths).flatMap(({ post }) => {
-    if (!post) return [];
+    if (!post?.operationId) return []; // a way that is no operation, such as the bytes of a file
     const { schema } = post.requestBody.content["application/json"]!, name = schema.$ref?.split("/").at(-1);
     return [[post.operationId, (name ? components.schemas[name]! : schema).properties ?? {}] as const];
   }));

@@ -27,6 +27,7 @@ pub struct Done {}
 #[schemars(inline, extend("format" = "unix-ms"))]
 pub struct Time(pub i64);
 
+/// What somebody may do in a workspace. An admin runs it, and so does an owner, who also makes other owners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -35,6 +36,7 @@ pub enum Role {
     Member,
 }
 
+/// A person, or a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum UserKind {
@@ -42,6 +44,7 @@ pub enum UserKind {
     Bot,
 }
 
+/// Everyone in the workspace can read a public one, and only its members a private one and a direct message, `dm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ChannelKind {
@@ -83,6 +86,7 @@ pub struct Workspace {
     pub id: i64,
     /// What stands behind the server's address: `harbour-bikes`.
     pub address: String,
+    /// What people see.
     pub name: String,
     /// The channel where everyone starts.
     pub general_channel_id: i64,
@@ -91,6 +95,7 @@ pub struct Workspace {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ServerInfo {
+    /// Of moot, such as `0.7.0`.
     pub version: String,
     /// Whether nobody has an account yet: the setup link makes the first one.
     pub needs_setup: bool,
@@ -107,18 +112,24 @@ pub struct ServerInfo {
 pub struct DemoPerson {
     /// Of their `User` in the oldest of their workspaces, for the colour of the face.
     pub id: i64,
+    /// What `auth.demo` takes.
     pub handle: String,
+    /// What people see.
     pub name: String,
+    /// In the oldest of their workspaces.
     pub role: Role,
 }
 
 /// A person on this server. In each workspace that they are in they are a `User`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Account {
+    /// On the server. It is not that of a `User`.
     pub id: i64,
     /// The same in every workspace.
     pub handle: String,
+    /// What they are called in a workspace that they come into. In each one they can change it.
     pub name: String,
+    /// Whether they look after the server.
     pub server_admin: bool,
     pub created_at: Time,
 }
@@ -126,9 +137,11 @@ pub struct Account {
 /// A workspace that you are in, and whether something is new there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MyWorkspace {
+    /// On the server.
     pub id: i64,
     /// What stands behind the server's address: `harbour-bikes`.
     pub address: String,
+    /// What people see.
     pub name: String,
     /// `null` when it was deleted: only the workspace knows.
     pub role: Option<Role>,
@@ -147,8 +160,11 @@ pub struct MyWorkspace {
 /// A workspace as whoever runs the server sees it: not what is in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ServerWorkspace {
+    /// On the server.
     pub id: i64,
+    /// What stands behind the server’s address: `harbour-bikes`.
     pub address: String,
+    /// What people see.
     pub name: String,
     /// Bots are not counted.
     pub people_count: u32,
@@ -163,6 +179,7 @@ pub struct ServerWorkspace {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AccountShown {
+    /// Who you are on the server.
     pub account: Account,
     /// Whether you can sign in with the login provider of this server.
     pub connected: bool,
@@ -172,7 +189,9 @@ pub struct AccountShown {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SetupDone {
+    /// The first one, a server admin.
     pub account: Account,
+    /// The first one, with you as its owner.
     pub workspace: MyWorkspace,
 }
 
@@ -201,11 +220,13 @@ pub struct AllowShown {
     pub action: String,
     /// The name of the workspace. `null` when it is about the server.
     pub workspace_name: Option<String>,
+    /// What stands behind the server’s address: `harbour-bikes`. `null` when it is about the server.
     pub workspace_address: Option<String>,
     /// To whom or to what, in names. What others wrote stands between quotes.
     pub lines: Vec<String>,
     /// The token that asked. `null`: it was a browser where you are signed in.
     pub asked_with: Option<AskedWith>,
+    /// Over what it came.
     pub asked_how: AskedHow,
     /// The address that it came from.
     pub asked_from: String,
@@ -226,7 +247,9 @@ pub struct AllowShown {
 /// A token that asked for something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AskedWith {
+    /// Of the token, in its workspace or at the server.
     pub token_id: i64,
+    /// What the token is called.
     pub name: String,
     pub created_at: Time,
     /// Of the workspace where it is. `null`: it is one of the server.
@@ -257,6 +280,7 @@ pub enum AllowOutcome {
 /// What came of a yes or a no.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AllowDone {
+    /// What came of it.
     pub outcome: AllowOutcome,
     /// What the operation said, when it was refused.
     pub message: Option<String>,
@@ -265,7 +289,9 @@ pub struct AllowDone {
 /// One of your passkeys. moot has only its public half.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Passkey {
+    /// What `passkey.update` and `passkey.delete` take.
     pub id: i64,
+    /// What you called it.
     pub name: String,
     /// Whether this session was last opened with it.
     pub current: bool,
@@ -280,6 +306,7 @@ pub struct Passkey {
 /// A browser where you are signed in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Session {
+    /// What `auth.revoke_session` takes.
     pub id: i64,
     /// What the browser said it is, its first 300 characters.
     pub user_agent: String,
@@ -294,10 +321,13 @@ pub struct Session {
 /// An account as whoever runs the server sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ServerAccount {
+    /// On the server.
     pub id: i64,
     /// The same in every workspace.
     pub handle: String,
+    /// What they are called in a workspace that they come into.
     pub name: String,
+    /// Whether they look after the server.
     pub server_admin: bool,
     pub created_at: Time,
     /// Of the workspaces that they are in.
@@ -319,10 +349,15 @@ pub struct SignInLink {
 /// A person or a bot, as everyone sees them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct User {
+    /// In this workspace.
     pub id: i64,
+    /// A person, or a program.
     pub kind: UserKind,
+    /// What people type after `@`, without it.
     pub handle: String,
+    /// What stands above their messages.
     pub name: String,
+    /// What they may do in this workspace.
     pub role: Role,
     /// Empty when it is not set.
     pub status: String,
@@ -335,6 +370,7 @@ pub struct User {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Me {
+    /// Who you are in this workspace.
     pub user: User,
     /// The level for channels without their own.
     pub notify: Notify,
@@ -342,11 +378,15 @@ pub struct Me {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Channel {
+    /// In this workspace. Wherever a channel is asked for you can send it.
     pub id: i64,
+    /// Who can find and read it: everyone, or only who is in it.
     pub kind: ChannelKind,
     /// Without `#`. `null` for a direct message.
     pub name: Option<String>,
+    /// What it is for. Empty when it is not set.
     pub topic: String,
+    /// The user who made it.
     pub created_by: i64,
     pub created_at: Time,
     pub archived_at: Option<Time>,
@@ -368,7 +408,9 @@ pub struct Channel {
 /// Your own place in a channel. Nobody sees another person's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Membership {
+    /// The channel that this is about.
     pub channel_id: i64,
+    /// The last message that you have read; 0 when there was none.
     pub last_read_id: i64,
     /// `default`: the level of `Me`.
     pub notify: Level,
@@ -385,6 +427,7 @@ pub struct Membership {
 /// Somebody in a channel, as the others see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Member {
+    /// Who it is.
     pub user_id: i64,
     pub joined_at: Time,
 }
@@ -393,7 +436,9 @@ pub struct Member {
 pub struct Message {
     /// Also the order of messages.
     pub id: i64,
+    /// Where it stands.
     pub channel_id: i64,
+    /// Who wrote it.
     pub user_id: i64,
     /// Markdown. Empty when it was deleted, or when it is only files.
     pub text: String,
@@ -425,6 +470,7 @@ pub struct Message {
 pub struct ThreadState {
     /// The root message.
     pub id: i64,
+    /// The replies that are not deleted.
     pub reply_count: u32,
     pub last_reply_at: Option<Time>,
     /// Up to 3 people who replied, latest first.
@@ -433,6 +479,7 @@ pub struct ThreadState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Reaction {
+    /// One emoji, as text.
     pub emoji: String,
     /// In the order they reacted.
     pub user_ids: Vec<i64>,
@@ -440,16 +487,21 @@ pub struct Reaction {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct File {
+    /// In this workspace. `message.send` takes it in `file_ids`.
     pub id: i64,
+    /// Who uploaded it.
     pub user_id: i64,
     /// `null` until it is sent.
     pub message_id: Option<i64>,
+    /// With its ending: `plan.pdf`.
     pub name: String,
+    /// Such as `image/png`. moot looks at the file itself first.
     pub r#type: String,
     /// In bytes.
     pub size: u64,
-    /// Of an image, as it is shown.
+    /// Of a picture, in pixels, as it is shown. `null` when nobody said it.
     pub width: Option<u32>,
+    /// Of a picture, in pixels, as it is shown. `null` when nobody said it.
     pub height: Option<u32>,
     /// A path from the root of the server: `/harbour-bikes/files/12/plan.pdf`.
     pub url: String,
@@ -459,12 +511,15 @@ pub struct File {
 /// A part of a conversation, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MessagePage {
+    /// The messages, or the replies of a thread without its root.
     pub items: Vec<Message>,
     /// The length of `items`.
     pub count: u32,
     /// The most there could be.
     pub limit: u32,
+    /// Whether there are more before the first one.
     pub has_older: bool,
+    /// Whether there are more after the last one.
     pub has_newer: bool,
     /// The message that a thread hangs on. `null` for a channel.
     pub root: Option<Message>,
@@ -473,10 +528,13 @@ pub struct MessagePage {
 /// A link that lets people in. The link itself is told only once, to whoever makes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Invite {
+    /// What `invite.revoke` takes.
     pub id: i64,
+    /// The user who made it.
     pub created_by: i64,
     pub created_at: Time,
     pub expires_at: Time,
+    /// How many can join with it.
     pub max_uses: u32,
     /// How many have joined with it.
     pub uses: u32,
@@ -484,6 +542,7 @@ pub struct Invite {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NewInvite {
+    /// What `invite.list` shows of it.
     pub invite: Invite,
     /// The link to send. It is told only here.
     pub url: String,
@@ -492,14 +551,17 @@ pub struct NewInvite {
 /// What a program signs in with, in this workspace only. The secret itself is told once, when it is made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Token {
+    /// What `token.revoke` takes.
     pub id: i64,
     /// Whom it acts as.
     pub user_id: i64,
+    /// What it is for.
     pub name: String,
     /// What it may do now.
     pub may: May,
     /// Until then it may manage, and from then on it can write. `null` when it may not.
     pub manage_until: Option<Time>,
+    /// The user who made it. For a bot that is an admin.
     pub created_by: i64,
     pub created_at: Time,
     /// To the hour. `null`: never.
@@ -511,7 +573,9 @@ pub struct Token {
 /// What a program signs in with at the server, for your account. It opens no workspace. The secret itself is told once, when it is made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AccountToken {
+    /// What `account.revoke_token` takes.
     pub id: i64,
+    /// What it is for.
     pub name: String,
     /// What it may do now.
     pub may: May,
@@ -537,6 +601,7 @@ pub enum May {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NewToken {
+    /// What `token.list` shows of it.
     pub token: Token,
     /// What the program sends: `Authorization: Bearer moot_…`. It is told only here.
     pub secret: String,
@@ -544,6 +609,7 @@ pub struct NewToken {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NewAccountToken {
+    /// What `account.list_tokens` shows of it.
     pub token: AccountToken,
     /// What the program sends: `Authorization: Bearer moot_server_…`. It is told only here.
     pub secret: String,
@@ -560,8 +626,11 @@ pub enum WebhookKind {
 /// Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Webhook {
+    /// What `webhook.delete` takes.
     pub id: i64,
+    /// Which way the messages go.
     pub kind: WebhookKind,
+    /// What stands above its messages. An outgoing one is called after its host when nobody named it.
     pub name: String,
     /// Incoming: where it posts.
     pub channel_id: Option<i64>,
@@ -577,6 +646,7 @@ pub struct Webhook {
 /// What it is used with is told only here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NewWebhook {
+    /// What `webhook.list` shows of it.
     pub webhook: Webhook,
     /// Incoming: where the other tool posts `{"text": "…"}`.
     pub post_url: Option<String>,
@@ -584,9 +654,36 @@ pub struct NewWebhook {
     pub secret: Option<String>,
 }
 
+/// What an outgoing webhook sends beside the event: where that is from, and who it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Delivered {
+    /// Where it happened.
+    pub workspace: SentFrom,
+    /// Whether something before this event was not delivered. Then a copy that you keep is not whole: read again.
+    pub missed: bool,
+    /// The channel that the event is about, as it is now. `null` when it is about none.
+    pub channel: Option<Channel>,
+    /// The person or bot who wrote the message, reacted, joined or left, or made the channel, as they are now. `null` for the rest.
+    pub user: Option<User>,
+}
+
+/// The workspace that an outgoing webhook is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SentFrom {
+    /// On the server.
+    pub id: i64,
+    /// What stands behind the server's address: `harbour-bikes`.
+    pub address: String,
+    /// What people see.
+    pub name: String,
+    /// The whole address: `https://chat.example.com/harbour-bikes`. That of a file in `data` joins to it.
+    pub url: String,
+}
+
 /// What an invite link is for, as whoever has the link sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct InviteShown {
+    /// What people see.
     pub workspace_name: String,
     /// The name of the person who made it.
     pub invited_by_name: String,
@@ -608,6 +705,7 @@ pub enum Standing {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "{T}List")]
 pub struct List<T> {
+    /// In the order of their ids, unless the operation says another one.
     pub items: Vec<T>,
     /// The length of `items`.
     pub count: u32,
@@ -656,7 +754,9 @@ pub enum When {
 /// All that a client starts with, as it was at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Boot {
+    /// Who you are here, and what you hear of.
     pub me: Me,
+    /// Where you are.
     pub workspace: Workspace,
     /// Everyone, the deactivated too.
     pub users: Vec<User>,
@@ -1149,6 +1249,7 @@ pub struct DownloadFile {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FileDownload {
+    /// What moot knows of it.
     pub file: File,
     /// Gives the bytes of the file, and asks for no key.
     pub download_url: String,
@@ -1316,7 +1417,7 @@ fn ten() -> u32 {
 /// What a browser asks its push service with.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct PushKey {
-    /// In base64url: the `applicationServerKey`
+    /// In base64url: the `applicationServerKey`.
     pub key: String,
 }
 

@@ -20,5 +20,6 @@ mod second;
 mod server;
 mod sessions;
 mod signing_in;
+mod stays;
 mod upgrades;
 mod workspaces;

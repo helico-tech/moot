@@ -56,6 +56,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | [The page where one says yes does not say until when](issues/allow-says-until-when.md) |
 | M5-09 | [On a phone the arrow of the tokens of the server does not go back to Settings](issues/tokens-back-to-settings.md) |
 | M5-09 | ["Turn off on all my devices" does not hold where one signs in again](issues/off-after-signing-in-again.md) |
+| M5-09 | [In a direct message the bell says "Mentions", and one hears of every message](issues/bell-in-a-direct-message.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
 | M5-09 | [The WebKit tests of 0.7.0 have never run](issues/webkit-first-run-m5.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |

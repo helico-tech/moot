@@ -6,9 +6,11 @@ import { baseOf } from "@/lib/address";
 import { NEVER, type Place, PLACES, ROUTES } from "./places";
 
 type Schema = { $ref?: string; properties?: Record<string, unknown> };
-type Document = { paths: Record<string, { post?: { operationId: string; "x-step-of"?: string; requestBody: { content: Record<string, { schema: Schema }> } } }>; components: { schemas: Record<string, Schema> } };
+type Operation = { operationId: string; "x-step-of"?: string; requestBody: { content: Record<string, { schema: Schema }> } };
+/** What has no `operationId` is a way that is no operation, such as the bytes of a file. */
+type Document = { paths: Record<string, { get?: object; post?: Operation | Omit<Operation, "operationId"> }>; components: { schemas: Record<string, Schema> } };
 const { paths, components } = JSON.parse(readFileSync(new URL("../../../../../docs/openapi.json", import.meta.url), "utf8")) as Document;
-const operations = Object.values(paths).flatMap(({ post }) => post ?? []);
+const operations = Object.values(paths).flatMap(({ post }) => (post && "operationId" in post ? post : []));
 const steps = operations.filter((one) => one["x-step-of"]).map(({ operationId }) => operationId), rows = operations.map(({ operationId }) => operationId).filter((id) => !steps.includes(id));
 /** The fields that this row takes. */
 const fieldsOf = (row: string) => {
@@ -49,6 +51,12 @@ test("what comes in another way comes with a row, a step or a route", () => {
   expect(others.map(([row]) => row).sort()).toEqual([
     "event.list", "file.download", "file.show", "file.upload", "message.show", "passkey.create", "provider.connect", "push.subscribe", "user.list", "user.show",
   ]);
+});
+
+test("the ways that are no operation are in the document, for a workspace", () => {
+  const ways = Object.entries(paths).flatMap(([path, { get, post }]) => [...(get ? [`GET ${path}`] : []), ...(post && !("operationId" in post) ? [`POST ${path}`] : [])]);
+  const at = (way: string) => way.replace(/ \/\{workspace\}(\/api\/v1)?(\/\w+).*/, " $2");
+  expect(ROUTES.filter((route) => !ways.some((way) => way.includes("{workspace}") && at(way) === route))).toEqual([]);
 });
 
 test("only the pages of a list and the question of a program are left out, and only where they are", () => {

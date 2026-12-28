@@ -17,7 +17,7 @@ use axum::extract::{ConnectInfo, Query};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::{Frame, SizeHint};
-use moot_api::{ApiError, ErrorCode, File, May, Time};
+use moot_api::{ApiError, ErrorCode, File, Limit, May, Time};
 use sha2::{Digest, Sha256};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -494,7 +494,7 @@ async fn take(
         cx.account()?;
     }
     if app.limits {
-        app.buckets.check(cx, limits::UPLOAD)?;
+        app.buckets.check(cx, Limit::Uploads)?;
     }
     let caller = cx.caller()?;
     if caller.may < May::Write {

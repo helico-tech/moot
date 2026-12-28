@@ -549,7 +549,7 @@ impl Failure {
 
     /// Whether the same may work later.
     pub fn is_for_now(&self) -> bool {
-        self.exit() == 6
+        self.code().map_or_else(|| self.exit() == 6, ErrorCode::is_for_now)
     }
 
     /// The same, in words for a terminal.
@@ -560,7 +560,7 @@ impl Failure {
 
     /// contract.md, section 1, "Errors".
     fn exit(&self) -> u8 {
-        self.code().map_or_else(|| exit_of(self.status.unwrap_or_default()), exit)
+        self.code().map_or_else(|| exit_of(self.status.unwrap_or_default()), ErrorCode::exit)
     }
 
     pub fn print(mut self, as_json: bool) -> ExitCode {
@@ -583,19 +583,7 @@ impl Failure {
     }
 }
 
-fn exit(code: ErrorCode) -> u8 {
-    match code {
-        ErrorCode::Internal => 1,
-        ErrorCode::Invalid | ErrorCode::TooLarge | ErrorCode::NoOperation => 2,
-        ErrorCode::Unauthorized | ErrorCode::Forbidden => 3,
-        ErrorCode::NotFound | ErrorCode::Gone => 4,
-        ErrorCode::Conflict => 5,
-        ErrorCode::RateLimited | ErrorCode::Unavailable => 6,
-        ErrorCode::NeedsPerson => 7,
-    }
-}
-
-/// The same for a code of a newer server, by the HTTP status.
+/// How it ends with a code of a newer server: by the HTTP status.
 fn exit_of(status: u16) -> u8 {
     match status {
         400 | 413 => 2,
@@ -995,7 +983,7 @@ mod tests {
             let cells: Vec<_> = row.split('|').map(|cell| cell.trim().trim_matches('`')).collect();
             let code: ErrorCode = serde_json::from_value(cells[1].into()).unwrap();
             assert_eq!(
-                (code.status().to_string(), exit(code).to_string()),
+                (code.status().to_string(), code.exit().to_string()),
                 (cells[2].into(), cells[3].into()),
                 "{row}"
             );
