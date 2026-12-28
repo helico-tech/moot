@@ -19,6 +19,8 @@ What changed for people who use or host moot. Newest first.
 - A wrong setting ends `moot serve` with exit code 2, and all that is wrong is said at once. The new `moot.service` then does not start moot again and again. Take that file too, or add `RestartPreventExitStatus=2` to yours.
 - **The setup link is not in the log any more.** `moot setup-link` makes it, with Docker `docker exec moot moot setup-link`. A terminal in which you type `moot serve` still shows it, and so does `moot start`.
 - The log has other lines. A program that searches it needs the new words: [all of them](docs/design/log.md#11-the-events).
+- **With Homebrew the log has moved** to `$(brew --prefix)/var/log/moot/moot.log`. Once the new service writes there, remove the old `$(brew --prefix)/var/log/moot.log` and any `newsyslog` rule you made for it. If moot does not start, look in `$(brew --prefix)/var/log/moot.out.log`.
+- With `docker run`, add `--log-driver json-file --log-opt max-size=10m --log-opt max-file=5` when you make the new container. Without a limit Docker can fill the disk.
 - Going back to 0.7.0 with a project that this version made needs one more file: [Upgrades](docs/design/release.md#upgrades) has it.
 
 ### What is new
@@ -35,7 +37,9 @@ What changed for people who use or host moot. Newest first.
 - **An answer that takes over a second has a line**, with how long it was in the database, how long it waited for its turn, and for which operation. `log_slow = "200ms"` sets it lower. `log = "info,http=debug"` writes a line for each request, and not who asked.
 - **A script with an old token is told to wait** after 300 tries, and only it: whoever else is at the same address goes on, and can sign in. The log names the address after 20 tries.
 - The list of your tokens says how many calls came with each in the last hour. A token that writes over 200 messages in ten minutes is in the log: perhaps two bots answer each other.
-- The same problem again and again is one line with a count, so a log does not fill a disk, and nobody who writes to it holds up the chat.
+- The same problem again and again is one line with a count. Writing the log never holds up the chat.
+- **Log files stay small.** With Homebrew, in a project or with `log_file` in `config.toml`, moot keeps up to five files, 50 MB in all. Set `log_size` to change that. In a project the file is always `.moot/moot.log`.
+- **Search the log** with `moot logs 7k2m9xqd` or `moot logs --level warn --since 2h`, also in older files. `-f` follows it across a restart. [Where to look](docs/design/release.md#find-a-line-in-the-log) with each way to run moot.
 
 ## 0.7.0 (2026-12-28)
 

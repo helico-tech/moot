@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T11:41:28.919Z",
+  "updated": "2026-12-28T12:01:25.314Z",
   "phase": "build",
-  "now": "Keep the log small and make it searchable with moot logs.",
+  "now": "Background failures, browser reports and the history of admin actions.",
   "milestones": [
     {
       "id": "M0",
@@ -670,28 +670,28 @@
         {
           "id": "M5.3-03",
           "title": "Files that stay small, and `moot logs`",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "CI passed. A temporary server recovered from a read-only folder and reopened a moved log. Linux full-disk and Homebrew upgrade checks remain.",
           "ui": false
         },
         {
           "id": "M5.3-04",
           "title": "What happens in the background",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M5.3-05",
           "title": "What breaks in the web app",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
         {
           "id": "M5.3-08",
           "title": "Who did what",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -851,6 +851,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T12:01:25.290Z",
+      "text": "M5.3-08 doing"
+    },
+    {
+      "at": "2026-12-28T12:01:25.265Z",
+      "text": "M5.3-05 doing"
+    },
+    {
+      "at": "2026-12-28T12:01:25.239Z",
+      "text": "M5.3-04 doing"
+    },
+    {
+      "at": "2026-12-28T12:01:25.212Z",
+      "text": "M5.3-03 done: CI passed. A temporary server recovered from a read-only folder and reopened a moved log. Linux full-disk and Homebrew upgrade checks remain."
+    },
+    {
       "at": "2026-12-28T11:41:28.893Z",
       "text": "M5.3-03 doing"
     },
@@ -953,22 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.772Z",
       "text": "M5-14 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.747Z",
-      "text": "M5-13 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.722Z",
-      "text": "M5-12 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.697Z",
-      "text": "M5-11 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.671Z",
-      "text": "M5-10 done"
     }
   ]
 }

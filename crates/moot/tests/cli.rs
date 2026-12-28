@@ -35,6 +35,8 @@ mod samples;
 #[allow(dead_code)]
 mod small;
 
+#[path = "cli/logs.rs"]
+mod logs;
 #[path = "cli/private.rs"]
 mod private;
 
@@ -294,6 +296,24 @@ async fn sigterm() {
 }
 
 #[tokio::test]
+async fn a_second_start_cannot_shrink_a_running_log() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let log = home.path().join("moot.log");
+    let args = ["--data", data.to_str().unwrap(), "--log-file", log.to_str().unwrap()];
+    let first = Server::start_ready(home.path(), &args, &[]);
+    until("the log is ready", || fs::read_to_string(&log).unwrap_or_default().contains("server.ready"));
+    let line = fs::read_to_string(&log).unwrap();
+    let mut file = File::options().append(true).open(&log).unwrap();
+    file.write_all(line.repeat(1_000_000 / line.len() + 1).as_bytes()).unwrap();
+    let before = fs::read(&log).unwrap();
+    let out = must_end(moot(home.path()).arg("serve").args(args).args(["--log-size", "5MB"]));
+    assert!(text(out.stderr).contains("reason=in_use"));
+    assert!(fs::read(&log).unwrap() == before);
+    assert_eq!(first.healthz().await, "ok");
+}
+
+#[tokio::test]
 async fn one_server_per_folder() {
     let home = tempfile::tempdir().unwrap();
     // Without --data: the folder of the OS, made with its parents.
@@ -467,7 +487,7 @@ async fn a_folder_from_before_0_4_0() {
     assert!(!log.contains("before 0.4.0"), "it did something at the second start: {log}");
 }
 
-/// docs/design/log.md, sections 2 to 5: what each value of `log` and `log_format` does, and where they can stand.
+/// docs/design/log.md, section 2: what the settings of the log do, and where they can stand.
 #[tokio::test]
 async fn settings_of_the_log() {
     let home = tempfile::tempdir().unwrap();
@@ -518,6 +538,24 @@ async fn settings_of_the_log() {
     let out = child.wait_with_output().unwrap();
     assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(0), ""));
 
+    // A service sets the file in the environment. The reason is in that file, not in what the host wrote.
+    let file = home.join("config.toml");
+    fs::write(&file, "data = \"~/data\"\nlog_file = \"~/mine.log\"\n").unwrap();
+    let args = ["--config", file.to_str().unwrap()];
+    let server = Server::start_ready(home, &args, &[("MOOT_LOG_FILE", "service.log")]);
+    assert!(server.end("-TERM").await.2.is_empty());
+    let log = fs::read_to_string(home.join("service.log")).unwrap();
+    assert!(log.contains("MOOT_LOG_FILE counts, and not log_file in line 2 of ~/config.toml."), "{log}");
+    assert!(!home.join("mine.log").exists());
+    // Reading it needs neither the login provider's secret nor the other settings of the server.
+    let env = [
+        ("MOOT_CONFIG", file.to_str().unwrap()),
+        ("MOOT_LOG_FILE", "service.log"),
+        ("MOOT_OIDC_CLIENT_SECRET_FILE", "missing"),
+        ("MOOT_LOG_SIZE", "nothing"),
+    ];
+    assert_eq!(run_in(moot(home).arg("logs"), &env), (Some(0), log, String::new()));
+
     // In the file of a project too, and `moot start` still finds where it runs.
     let shop = Project::with_moot(home, "shop");
     let settings = format!("{}log = \"warn\"\nlog_format = \"json\"\n", shop.read("config.toml"));
@@ -537,6 +575,8 @@ async fn settings_of_the_log() {
         (["--log", "info,http=loud"], levels),
         (["--log", "info,mail=debug"], "There are server, http, auth, db, files, stream, push, hook, app, action"),
         (["--log-format", "xml"], "text or json"),
+        (["--log-size", "4999999"], "5MB to 100GB"),
+        (["--log-size", "101GB"], "5MB to 100GB"),
         (["--log-slow", "soon"], "200ms or 2s, or off"),
     ] {
         let (code, stdout, stderr) = run_in(moot(home).arg("serve").args(folder).args(args), &[]);
@@ -785,7 +825,8 @@ fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, Str
 async fn the_demo_is_in_memory() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
-    let mut server = Server::start_ready(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
+    let env = [("MOOT_DATA", data.to_str().unwrap()), ("MOOT_LOG_FILE", "real.log")];
+    let mut server = Server::start_ready(home.path(), &["--demo"], &env);
     let url = server.url();
     assert_eq!(server.line(), format!("Open {url} and pick somebody.\n"));
 
@@ -3103,7 +3144,6 @@ async fn project_folder() {
     );
     shop.fails(&["stop"], 4, &format!("{nothing} If Homebrew runs your moot: brew services stop moot"));
     shop.fails(&["status"], 4, &format!("{nothing} If Homebrew runs your moot: brew services info moot"));
-    shop.fails(&["logs"], 4, nothing);
     assert!(!shop.file("").exists(), "only init makes a .moot");
 
     let (code, made, note) = shop.run(&["init"]);
@@ -3141,6 +3181,8 @@ async fn project_folder() {
         ("MOOT_ADDR", "127.0.0.1:9"),
         ("MOOT_URL", "https://chat.example.com"),
         ("MOOT_MAX_UPLOAD", "nothing"),
+        ("MOOT_LOG_FILE", "elsewhere.log"),
+        ("MOOT_LOG_SIZE", "nothing"),
         ("MOOT_OIDC_NAME", "Harbour ID"),
     ];
     let (server, link) = shop.start_with(&env);
@@ -3175,10 +3217,13 @@ async fn project_folder() {
     assert!(!shop.file("stop").exists());
     assert!(lines.next().unwrap().ends_with(" INFO  server.stopping  moot stops. reason=told"));
     assert!(lines.next().unwrap().contains(" INFO  server.stopped   moot has stopped. ms="));
+    // A fifth of 5MB fits exactly. The first line of the next run turns the file.
+    shop.write("config.toml", &format!("{}log_size = \"5MB\"\n", shop.read("config.toml")));
     let mut long = fs::File::options().append(true).open(shop.file("moot.log")).unwrap();
-    writeln!(long, "{}", "x".repeat(1_000_000)).unwrap();
+    let fits = 1_000_000 - long.metadata().unwrap().len() as usize - 1;
+    writeln!(long, "{}", "x".repeat(fits)).unwrap();
     assert_eq!(shop.start().1, None, "it is set up");
-    assert_eq!(lines.next().unwrap().len(), 1_000_000);
+    assert_eq!(lines.next().unwrap().len(), fits);
     let next = lines.next().unwrap();
     assert!(shop.read("moot.log").starts_with(&format!("{next}\n")) && next != first, "{next}");
     assert!(shop.read("moot.log.1").starts_with(&first));
@@ -3374,8 +3419,9 @@ async fn project_folder_and_a_login_to_its_server() {
 async fn project_folder_and_the_server_there() {
     let home = tempfile::tempdir().unwrap();
     let shop = Project::with_moot(home.path(), "shop");
-    // One in a terminal, at an address that somebody typed.
-    let mut serve = shop.serve(&["--addr", "127.0.0.1:0"]);
+    // One in a terminal, at an address and with a log file that somebody typed.
+    let file = home.path().join("typed.log");
+    let mut serve = shop.serve(&["--addr", "127.0.0.1:0", "--log-file", file.to_str().unwrap()]);
     let mut line = String::new();
     BufReader::new(serve.stdout.take().unwrap()).read_line(&mut line).unwrap();
     let url = line.trim_end().strip_prefix("Listening on ").unwrap();
@@ -3386,6 +3432,8 @@ async fn project_folder_and_the_server_there() {
     shop.says(&["start"], &format!("moot already runs at {url}"));
     shop.says(&["stop"], "moot stopped.");
     assert_eq!(serve.wait().unwrap().code(), Some(0));
+    assert!(fs::read_to_string(file).unwrap().contains("server.stopped"));
+    assert!(!shop.file("moot.log").exists());
 
     // A `stop` for an earlier one that was left behind.
     shop.write("stop", "an earlier one\n");
@@ -3446,8 +3494,19 @@ async fn project_folder_with_its_port_taken() {
         let why = format!("Another program has port {first}. End that one, or change the port in ");
         assert!(stderr.lines().last().unwrap().starts_with(&why), "{addr}: {stderr}");
         assert!(stderr.contains(shop.file("config.toml").to_str().unwrap()), "{stderr}");
+        let log = shop.read("moot.log");
+        assert!(log.contains("server.not_started") && !log.contains(&why), "{log}");
         let out = must_end(&mut shop.moot(&["serve"]));
         assert!(out.status.code() == Some(1) && said_at_last(&text(out.stderr)).starts_with(&why), "{addr}");
+
+        // The reason still reaches the person who typed `start` when the log cannot be opened.
+        let file = shop.file("moot.log");
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        let (code, _, stderr) = shop.run(&["start"]);
+        assert_eq!(code, Some(1));
+        assert!(stderr.lines().last().unwrap().starts_with(&why) && !stderr.lines().any(is_line), "{stderr}");
+        fs::remove_dir(&file).unwrap();
 
         fs::remove_file(shop.file("config.toml")).unwrap();
         assert_eq!(shop.run(&["init"]).0, Some(0));
@@ -3553,6 +3612,7 @@ async fn a_strange_project_folder() {
     let port = shop.port();
     let away = [
         ("data", elsewhere.to_str().unwrap()),
+        ("log_file", elsewhere.to_str().unwrap()),
         ("url", "https://chat.example.com"),
         ("oidc_issuer", &issuer),
         ("oidc_client_id", "moot"),
@@ -4056,6 +4116,8 @@ async fn in_a_project() {
     assert_eq!((code, stderr), (Some(0), format!("{passes}\n{note}\n")));
     assert!(shown.starts_with(&format!("# {own}\n")) && shown.contains("  # line 1\n"), "{shown}");
     assert!(shown.contains(&format!("# data = \"{here}\" # always in a project\n")), "{shown}");
+    let log = shop.file("moot.log");
+    assert!(shown.contains(&format!("# log_file = \"{}\" # always in a project\n", log.display())), "{shown}");
     assert!(!shown.contains("chat.example.com"), "{shown}");
     let again = shop.home.join("again.toml");
     fs::write(&again, &shown).unwrap();
@@ -4093,12 +4155,13 @@ async fn in_a_project() {
     ];
     // At an address that nobody has here, so it ends.
     let out = must_end(shop.moot(&["serve", "--addr", "203.0.113.9:1"]).envs(env));
-    let log = text(out.stderr);
+    let stderr = text(out.stderr);
+    let log = shop.read("moot.log");
     let passes = "In a project variables do not count, so moot passes over MOOT_URL, MOOT_MAX_UPLOAD and \
                   MOOT_OIDC_CLIENT_SECRET. Type them: --url --max-upload --oidc-client-secret-file";
     assert!(log.contains(&format!(" what=\"{passes}\"\n")), "{log}");
-    assert!(said_at_last(&log).starts_with("Cannot listen on 203.0.113.9:1"), "{log}");
-    assert!(!log.contains("not-a-real-secret"), "{log}");
+    assert!(stderr.starts_with("Cannot listen on 203.0.113.9:1"), "{stderr}");
+    assert!(!log.contains("not-a-real-secret") && !stderr.contains("not-a-real-secret"));
 }
 
 /// What is wrong in a file is told at once, and by `serve` and `start` as by `config`.

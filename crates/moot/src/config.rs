@@ -41,6 +41,8 @@ pub enum For {
     Show,
     /// Where the server is.
     Link,
+    /// Where the log is, without opening any secret.
+    Logs,
 }
 
 /// The settings that `setup-link` and `sign-in-link` need.
@@ -132,7 +134,7 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
     let (file, lines, project) = match which {
         Which::File(file) => {
             let lines = read(Path::new(&file), &file, false)?;
-            if what != For::Link {
+            if matches!(what, For::Show | For::Serve) {
                 who_can_write(&file, notes);
             }
             (Some(file), lines, None)
@@ -143,18 +145,29 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
         }
         Which::None => (None, Lines::new(), None),
     };
-    if let Some(project) = project.as_ref().filter(|_| what != For::Link) {
+    if let Some(project) = project.as_ref().filter(|_| matches!(what, For::Show | For::Serve)) {
         passed_over(project, what, notes);
     }
     let seen = RefCell::new(notes);
     let from = Sources {
         typed: &|setting| typed(&setting.key()),
         env: &|name| env(name).filter(|_| project.is_none()),
-        wants: &|setting| what != For::Link || OF_A_LINK.contains(&setting.name),
+        wants: &|setting| match what {
+            For::Serve | For::Show => true,
+            For::Link => OF_A_LINK.contains(&setting.name),
+            For::Logs => setting.name == "log_file",
+        },
         whole: &whole,
         open: &|file, in_file| secret(file, in_file, what, &mut seen.borrow_mut()),
     };
-    let (config, shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    let (mut config, mut shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
+    if let Some(project) = &project
+        && let Some((text, settings::Source::Default)) = shown.get_mut("log_file")
+    {
+        let file = project.log();
+        *text = file.display().to_string();
+        config.log_file = Some(file);
+    }
     let notes = seen.into_inner();
     if let Some(file) = file.as_ref().filter(|_| what == For::Serve) {
         for (variable, key, line) in settings::beaten(&lines, &shown, whole) {
@@ -163,7 +176,7 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
         }
     }
     let data = match (&project, &config.data) {
-        _ if is_demo => PathBuf::new(),
+        _ if is_demo || what == For::Logs => PathBuf::new(),
         (Some(project), _) => project.data(),
         (None, Some(data)) => data.clone(),
         (None, None) => home()?.join(DATA),
@@ -232,7 +245,7 @@ fn which(config: Option<String>, data: bool, what: For, notes: &mut Notes) -> Re
     if let Some(file) = hidden {
         notes.push(Own::says("moot may not look for {}, so it goes on without that file.", &[file]));
     }
-    if what != For::Link {
+    if matches!(what, For::Show | For::Serve) {
         in_the_other_place(found.as_deref(), notes);
     }
     Ok(found.map_or(Which::None, |file| Which::File(file.display().to_string())))

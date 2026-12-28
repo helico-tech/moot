@@ -690,6 +690,20 @@ For people an answer is a table, or one field per line; ids of people and channe
 `client.boot`), a time as `2026-03-12 14:30Z`. A message has its files below its text, each with the number that `moot download` takes:
 `[file 12: plan.pdf]`, and above them `(edited)` and the reactions, `[👍 2, 🎉 1]`. A list that goes on says on stderr which flag gives the rest.
 
+### Reading the server log
+
+`moot logs` reads the [log](log.md#2-the-settings) on this machine. In a project it reads `.moot/moot.log`. Elsewhere it reads
+`log_file` from the settings. With no file set it says where to look instead. `--file <path>` names another file and `--file -`
+reads a pipe. It reads the older files too, `moot.log.4` first, and shows the last 200 matching lines in order.
+
+- `moot logs 7k2m9xqd` looks for a request. `moot logs push.failed workspace=1` looks for both, in text or JSON.
+- `--level warn` shows warnings and errors. `--since 2h` looks back two hours. For a line that counts, either its time or its
+  `since` can be in that time. A line that moot cannot read is shown only without filters.
+- `-n 50` shows the last 50 matches. `-f` or `--follow` goes on until Ctrl+C, over new files and restarts. The server does not notice.
+
+The lines go to stdout. Control characters and signs that turn the direction are shown as escapes: the file may be somebody else's.
+With no matches it says “No line fits.” on stderr and exits 0. A missing file is exit 4.
+
 ### In a project folder
 
 From 0.5.0 ([M3-07](../../work/epics/M3-files-and-search.md#m3-07-moot-in-a-project-folder)). `moot init` makes the folder `.moot`
@@ -702,7 +716,7 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
   .gitignore          *        so git sees nothing of it, this file included
   config.toml         0600     addr = "127.0.0.1:20417"
   data/               0700     the data folder of section 2; the first start makes it
-  moot.log            0600     what the server says, and moot.log.1, the one before
+  moot.log            0600     what the server says, and moot.log.1 to moot.log.4, the older files
   stop                0600     which server has to stop; `moot stop` makes it
 ```
 
@@ -712,13 +726,13 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 | `moot start` | starts the server in the background, waits until it listens, prints `moot runs at http://localhost:20417`, and `Set up moot: <link>` while nobody has. When it runs already: `moot already runs at …`, and on stderr when that is another version, as `status` does | 0; 1 when it did not start, with what it said |
 | `moot stop` | stops it and waits for that. When none runs it says so | 0; 6 when it still runs after 15 seconds |
 | `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask: it prints the two lines without the version | 0; 6 when it does not run, is starting or stopping, or does not answer |
-| `moot logs` | prints `moot.log`; with `-f` it goes on until Ctrl+C, over restarts too. The server does not notice. Control characters are shown as escapes: the log may be somebody else's | 0; 4 when there is none yet |
+| `moot logs` | [reads the server log](#reading-the-server-log), here `moot.log` and the older files | 0; 4 when there is none yet |
 
 When `init` makes the folder it says on stderr: "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and
 network shares, and put .moot in .dockerignore." Two computers with one database damage it, and an image that somebody pushes would
 have every message in it.
 
-Without a `.moot` the last four say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
+Without a `.moot` the commands `start`, `stop` and `status` say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
 `start`, `stop` and `status` add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot"
 (`start`, `info`). They are for the `.moot` only and take no `--data`, `--addr`, `--url` or `--server`: with one they do nothing and exit
 2. Else `moot stop --server …` would stop another one than was said.
@@ -740,7 +754,7 @@ and nobody who can reach a server over the network should be able to stop it. Th
   is typed always counts. [settings.md, section 3](settings.md#3-the-order) has the whole order.
 - **When `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project,** nobody can say which server is meant, so the
   commands of the first column stop, exit 2: "This folder has a moot of its own, and MOOT_DATA names "/srv/team". Say which one you mean: --data
-  "/srv/team", or for this folder: env -u MOOT_DATA moot …". `init`, `start`, `stop`, `status` and `logs` are about the `.moot` only, and go on.
+  "/srv/team", or for this folder: env -u MOOT_DATA moot …". `init`, `start`, `stop`, `status` and `logs` go on: in a project they ignore those variables.
 - A [login provider](#a-login-provider) is not for a project. For a try, `serve` in the terminal has the options.
 - `serve` in such a folder runs its server in the terminal; `moot stop` and `moot status` work for that one too. One that was started
   with `--data .moot/data` is found as well, but does not hear `moot stop`. `serve --demo` does not look for a `.moot`.
@@ -787,8 +801,8 @@ in the same way just before it binds. When another program has the port it says 
 does `start`. moot never takes another one by itself.
 
 **How it starts.** `start` runs its own program (`std::env::current_exe`) as `moot serve` in the folder of `.moot`, without
-`MOOT_CONFIG` and the variables of the settings, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
-Rust, and enough for Ctrl+C and a closed terminal not to reach it. stdout is a pipe. `serve` writes `Listening on …` there when
+`MOOT_CONFIG` and the variables of the settings, with nothing on stdin, stdout and stderr together in a pipe, and `process_group(0)`: safe
+Rust, and enough for Ctrl+C and a closed terminal not to reach it. Only `serve` opens `moot.log`, after taking the data lock. It writes `Listening on …` to the pipe when
 every database is open and the port is its own: then `start` is done. When the pipe ends without that line, the process has ended,
 and `start` prints what it said to a person, without the lines of the log in front of it. There is no time limit, because a new version may have much to change in the data;
 Ctrl+C ends only the waiting. When another server holds the lock and has no address yet, `start` waits until it has one, or until the
@@ -805,8 +819,7 @@ somebody removed or moved the project, and perhaps made a new one there at once.
 goes on. Who only looks takes the lock as a shared one and lets go of it at once; so `serve` tries for a second before it says that
 another moot has the folder. The first line of the log, `server.starting`, has the number of the process, for a person whose server hangs.
 
-**The log.** `start` renames `moot.log` to `moot.log.1` when it is over 1 MB. `shortcut: only at a start, upgrade when a server
-that nobody restarts fills a disk`.
+**The log.** `serve` turns the files by size and by month, as it does outside a project ([log, section 2](log.md#2-the-settings)).
 
 **Versions.** `start` with a newer moot does what `serve` does: a copy, then the migrations ([release.md](release.md#upgrades)).
 With an older one it is refused, and `start` says why. A server that runs goes on with the program it was started with.

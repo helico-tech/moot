@@ -125,6 +125,10 @@ settings! {
     log: Levels, "level", "info", "info,push=debug", Yes;
     /// How a line of the log looks: text for people, json for a program that reads it
     log_format: Format, "text|json", "text", "json", Yes;
+    /// Where moot writes the log instead of stderr, or beside it at a terminal
+    log_file: Option<PathBuf>, "file", "", "/var/log/moot/moot.log", No;
+    /// How much room all five files of the log may take together, from 5MB to 100GB
+    log_size: LogSize, "size", "50MB", "100MB", Yes;
     /// From how long an answer takes the log says that it was slow: a time, or off
     log_slow: Slow, "time", "1s", "200ms", Yes;
 }
@@ -138,6 +142,9 @@ pub struct Url(pub String);
 /// In bytes.
 #[derive(PartialEq)]
 pub struct Size(pub u64);
+/// In bytes, for all five files together.
+#[derive(PartialEq)]
+pub struct LogSize(pub u64);
 #[derive(PartialEq)]
 pub struct Issuer(pub String);
 #[derive(PartialEq)]
@@ -207,6 +214,15 @@ impl Value for Size {
         };
         let size = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|n| *n > 0);
         size.map(Self).ok_or_else(|| "write it like 50MB, 2GB, or as a number of bytes".into())
+    }
+}
+
+impl Value for LogSize {
+    fn read(text: &str) -> Result<Self, String> {
+        match Size::read(text) {
+            Ok(Size(bytes @ 5_000_000..=100_000_000_000)) => Ok(Self(bytes)),
+            _ => Err("write a size from 5MB to 100GB".into()),
+        }
     }
 }
 
@@ -606,7 +622,7 @@ pub fn print(shown: &Shown, data: &Path, project: bool) -> String {
             _ => format!("{key} = {}", quoted(text)),
         };
         let from = match source {
-            _ if is_data && project => "always in a project".into(),
+            _ if project && (is_data || setting.name == "log_file") => "always in a project".into(),
             Source::Default if project && setting.project == No => "not in a project".into(),
             Source::Default if text.is_empty() && !is_data => "not set".into(),
             Source::Default => "default".into(),
@@ -713,7 +729,7 @@ mod tests {
             // Each with another text, so that it is really this one that counts.
             let texts = match one.form {
                 "host:port" => ["127.0.0.1:1", "127.0.0.1:2", "127.0.0.1:3"],
-                "size" => ["1MB", "2MB", "3MB"],
+                "size" => ["5MB", "10MB", "100GB"],
                 "folder" | "file" => ["/a", "/b", "/c"],
                 "url" => ["https://a.example", "https://b.example", "https://c.example"],
                 "level" => ["error", "warn", "debug"],
@@ -740,6 +756,8 @@ mod tests {
         assert_eq!(config.max_upload.0, crate::Settings::default().max_upload);
         assert_eq!((config.log, config.log_format), (Levels::default(), Format::Text));
         assert_eq!(config.log_slow.0, crate::log::Settings::default().slow);
+        assert_eq!(config.log_size.0, 50_000_000);
+        assert!(config.log_file.is_none());
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
     }
 
@@ -753,6 +771,9 @@ mod tests {
             ("max_upload", "50MB", "50000001", true),
             ("data", "~/moot", "/home/moot/", false),
             ("data", "~/moot", "/data", true),
+            ("log_file", "~/moot.log", "/home/moot.log", false),
+            ("log_file", "~/moot.log", "/var/log/moot/moot.log", true),
+            ("log_size", "50MB", "50000000", false),
             ("oidc_client_secret_file", "~/s", "/home/s", false),
             ("oidc_client_secret_file", "~/s", "/s", true),
         ] {
@@ -831,6 +852,11 @@ mod tests {
             ("log", &["\u{1b}[2J\u{202e}"], "\"\\u{1b}[2J\\u{202e}\" is no level. Write error, warn, info or debug"),
             ("log_format", &["yaml", "text json"], "write text or json"),
             (
+                "log_size",
+                &["0", "4MB", "4999999", "100000000001", "101GB", "1TB", "99999999999GB"],
+                "write a size from 5MB to 100GB",
+            ),
+            (
                 "log_slow",
                 &["1", "0s", "1m", "-1s", "never", "1.5s", "99999999999999999999s"],
                 "write it like 200ms or 2s, or off",
@@ -861,6 +887,9 @@ mod tests {
         }
         for (text, size) in [("100mb", 100_000_000), ("1 GB", 1_000_000_000), ("5Kb", 5_000), ("7", 7)] {
             assert_eq!(Size::read(text).ok().unwrap().0, size, "{text}");
+        }
+        for (text, size) in [("5mb", 5_000_000), ("5000001", 5_000_001), ("100 GB", 100_000_000_000)] {
+            assert_eq!(LogSize::read(text).unwrap().0, size, "{text}");
         }
         for addr in ["0.0.0.0:80", "[::1]:80", "localhost:0", "chat.example.com:8484"] {
             assert!(Addr::read(addr).is_ok(), "{addr}");
@@ -1004,8 +1033,7 @@ mod tests {
     #[test]
     fn did_you_mean() {
         // With those that are still to come: they must not get in the way of each other.
-        let log = ["log_file", "log_size", "metrics"].map(String::from);
-        let all: Vec<_> = ALL.iter().map(Setting::key).chain(log).collect();
+        let all: Vec<_> = ALL.iter().map(Setting::key).chain(["metrics".into()]).collect();
         let of = |name| near(name, &all).or_else(|| akin(name, &all)).map_or("", String::as_str);
         for (typed, meant) in [
             ("adress", "addr"),
@@ -1029,12 +1057,11 @@ mod tests {
             assert_eq!(of(typed), meant, "{typed}");
         }
         let all = "There are addr, data, url, max_upload, oidc_issuer, oidc_client_id, oidc_client_secret_file, oidc_name, \
-                   log, log_format, \
-                   log_slow";
+                   log, log_format, log_file, log_size, log_slow";
         assert_eq!(mistakes("port = 1", false), [format!(", line 1: \"port\" is no setting. {all}")]);
         assert_eq!(
             mistakes("port = 1", true),
-            [", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format, log_slow"]
+            [", line 1: \"port\" is no setting. There are addr, max_upload, log, log_format, log_size, log_slow"]
         );
     }
 
@@ -1060,6 +1087,7 @@ mod tests {
             ("url = \"\"", 1, "url is empty. Remove the line, or write something"),
             ("data = \"here\"", 1, &format!("data: {whole}")),
             ("data = \"~ben/moot\"", 1, &format!("data: {whole}")),
+            ("log_file = \"moot.log\"", 1, &format!("log_file: {whole}")),
             ("oidc_client_secret_file = \"secret\"", 1, &format!("oidc_client_secret_file: {whole}")),
             ("\"\\u001b[2J\\u202e\" = 1", 1, "\"\\u001B[2J\\u202E\" is no setting. "),
             ("MOOT_ADDR=127.0.0.1:20417", 1, "this is no TOML: "),
@@ -1098,7 +1126,7 @@ mod tests {
         let may: Vec<_> = ALL.iter().filter(|one| one.project != No).map(|one| one.name).collect();
         assert_eq!(
             may,
-            ["addr", "max_upload", "log", "log_format", "log_slow"],
+            ["addr", "max_upload", "log", "log_format", "log_size", "log_slow"],
             "one more: does it let such a file reach out of this machine?"
         );
         assert!(parse(b"addr = \"[::1]:20417\"", true).is_ok());

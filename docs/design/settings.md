@@ -73,6 +73,12 @@ one can copy: take the `#` away before a line and change it. Never by hand: `jus
 # How a line of the log looks: text for people, json for a program that reads it. Without it text. A project can have it.
 #log_format = "json"
 
+# Where moot writes the log instead of stderr, or beside it at a terminal.
+#log_file = "/var/log/moot/moot.log"
+
+# How much room all five files of the log may take together, from 5MB to 100GB. Without it 50MB. A project can have it.
+#log_size = "100MB"
+
 # From how long an answer takes the log says that it was slow: a time, or off. Without it 1s. A project can have it.
 #log_slow = "200ms"
 ```
@@ -80,13 +86,9 @@ one can copy: take the `#` away before a line and change it. Never by hand: `jus
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
 
-`log`, `log_format` and `log_slow`: what each value does is in [log.md](log.md#2-the-settings). Three more come with the log. The story that builds one adds its row and takes it out of this list:
+`log`, `log_format`, `log_file`, `log_size` and `log_slow`: what each value does is in [log.md](log.md#2-the-settings). Without `log_file` the log goes to stderr, or to `.moot/moot.log` in a project. With `--demo` it goes only to stderr.
 
-| Key | Default | In a project | From |
-|---|---|---|---|
-| `log_file` | none | no: `.moot/moot.log` | M5.3-03 |
-| `log_size` | `50MB` | yes | M5.3-03 |
-| `metrics` | none | on this machine | M5.3-07 |
+`metrics` comes with M5.3-07. It is off by default. In a project it needs an address of this machine.
 
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
 - `serve` has every option. `config`, `setup-link`, `sign-in-link`, and later `status` (M5.3-06) and `backup` (M6), have `--config` and `--data`; the two links also `--addr` and `--url`.
@@ -140,7 +142,7 @@ Everywhere: an empty `MOOT_URL` or `MOOT_MAX_UPLOAD` was an error and is now "no
 
 | Installed with | File | What we set |
 |---|---|---|
-| Homebrew; by hand on Mac and Linux | `~/.config/moot/config.toml` | the formula: `MOOT_LOG_FILE` (M5.3-03) |
+| Homebrew; by hand on Mac and Linux | `~/.config/moot/config.toml` | the formula: `MOOT_LOG_FILE` |
 | systemd | `/etc/moot/config.toml` | the unit: `MOOT_DATA`, as today |
 | Docker | `/etc/moot/config.toml`, mounted | the image: `MOOT_ADDR` and `MOOT_DATA`, as today |
 | Kubernetes (M5.5) | the same, from a ConfigMap | the chart mounts it |

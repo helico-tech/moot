@@ -37,7 +37,80 @@ fn open(levels: &str, json: bool, minute: Duration) -> (Arc<Log>, Page) {
     let page = Page::default();
     let settings = Settings { levels: Levels::read(levels).unwrap(), json, ..Settings::default() };
     let form = Form { colour: false, journal: false, minute };
-    (Log::new(settings, form, Box::new(page.clone())).unwrap(), page)
+    (Log::new(settings, form, Output::new(Box::new(page.clone()), None, false)).unwrap(), page)
+}
+
+#[test]
+fn log_files_keep_whole_lines_from_eight_threads() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("moot.log");
+    let form = Form { colour: false, journal: false, minute: MINUTE };
+    let output = Output::new(Box::new(io::sink()), Some(LogFile { path: path.clone(), size: 25_000 }), false);
+    let settings = Settings { json: true, levels: Levels::read("debug").unwrap(), ..Settings::default() };
+    let log = Log::new(settings, form, output).unwrap();
+    thread::scope(|scope| {
+        for worker in 0..8 {
+            let log = &log;
+            scope.spawn(move || {
+                for n in 0..100 {
+                    event::stream::closed { reason: "done", seconds: 1, sent: worker * 100 + n }.to(log);
+                }
+            });
+        }
+    });
+    log.flush(Duration::from_secs(5));
+    let mut last = [None; 8];
+    for suffix in [".4", ".3", ".2", ".1", ""] {
+        let file = home.path().join(format!("moot.log{suffix}"));
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.len() <= 5_000 && text.ends_with('\n'));
+        for line in text.lines() {
+            let row = serde_json::from_str::<Json>(line).unwrap();
+            let n = row["sent"].as_u64().unwrap() as usize;
+            let previous = last[n / 100].replace(n);
+            assert!(previous.is_none_or(|p| p + 1 == n));
+        }
+    }
+    for n in last.into_iter().flatten() {
+        assert_eq!(n % 100, 99);
+    }
+    assert!(!home.path().join("moot.log.5").exists());
+}
+
+#[test]
+fn a_log_that_goes_away_and_comes_back() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("moot.log");
+    let (log, stderr) = open("info", true, MINUTE);
+    let mut out = Output::new(Box::new(stderr.clone()), Some(LogFile { path: path.clone(), size: 50_000 }), false);
+    let now = SystemTime::now();
+    out.check(&log, now);
+    out.put("before\n");
+    std::fs::remove_file(&path).unwrap();
+    out.check(&log, now);
+    out.put("after\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "after\n");
+    // A folder in its place fails even when the test runs as root.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    out.check(&log, now);
+    for n in 0..205 {
+        out.put(&format!("{n}\n"));
+    }
+    out.check(&log, now);
+    assert_eq!(stderr.lines().len(), 206);
+    std::fs::remove_dir(&path).unwrap();
+    out.check(&log, now);
+    out.put("back\n");
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines = text.lines();
+    let note: Json = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(note["event"], "server.log_away");
+    assert_eq!(note["since"], Stamp(now, false).to_string());
+    for n in 5..205 {
+        assert_eq!(lines.next().unwrap(), n.to_string());
+    }
+    assert_eq!(lines.collect::<Vec<_>>(), ["back"]);
 }
 
 fn of(workspace: i64, user: i64) -> Request {
@@ -193,7 +266,7 @@ fn colour_and_the_journal() {
         let page = Page::default();
         let settings = Settings { json, ..Settings::default() };
         let form = Form { colour, journal, minute: MINUTE };
-        let log = Log::new(settings, form, Box::new(page.clone())).unwrap();
+        let log = Log::new(settings, form, Output::new(Box::new(page.clone()), None, false)).unwrap();
         event::server::lines_lost { lines: 2 }.to(&log);
         log.flush(MINUTE);
         page.lines().concat()
@@ -385,7 +458,7 @@ fn a_full_queue() {
     let (page, (let_go, wait)) = (Page::default(), channel());
     let settings = Settings { levels: Levels::read("debug").unwrap(), ..Settings::default() };
     let form = Form { colour: false, journal: false, minute: MINUTE };
-    let log = Log::new(settings, form, Box::new(Shut(page.clone(), wait))).unwrap();
+    let log = Log::new(settings, form, Output::new(Box::new(Shut(page.clone(), wait)), None, false)).unwrap();
     let began = Instant::now();
     let more = 20_000;
     (0..more).for_each(|_| event::push::skipped { reason: "looking" }.to(&log));
@@ -435,9 +508,9 @@ fn a_library_speaks() {
 #[test]
 #[ignore = "a_panic_and_a_library runs it, alone: it takes over what a panic does"]
 fn a_panic_in_a_process_of_its_own() {
-    start(Settings::default()).unwrap();
+    start(Settings::default(), None).unwrap();
     // A second one changes nothing.
-    start(Settings { json: true, ..Settings::default() }).unwrap();
+    start(Settings { json: true, ..Settings::default() }, None).unwrap();
     let text = String::from("private words");
     assert!(thread::spawn(|| panic!("a word of ours")).join().is_err());
     assert!(thread::spawn(move || panic!("cannot read {text}")).join().is_err());

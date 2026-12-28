@@ -89,7 +89,16 @@ impl Site {
             ("MOOT_OIDC_CLIENT_SECRET", SECRET),
             ("MOOT_OIDC_NAME", &format!("{MARK} ID")),
         ];
-        let server = Server::start(home, &["--data", data.to_str().unwrap()], &env);
+        // Exercise both destinations: JSON on stderr, text in a file. The child gets only this temporary folder.
+        let file = home.join("moot.log");
+        let mut env = env.to_vec();
+        if format == "text" {
+            env.push(("MOOT_LOG_FILE", file.to_str().unwrap()));
+        }
+        let mut server = Server::start(home, &["--data", data.to_str().unwrap()], &env);
+        if format == "text" {
+            server.log = file;
+        }
         let http = reqwest::Client::builder().redirect(Policy::none()).build().unwrap();
         let link = server.setup_link.clone().unwrap().split_once('#').unwrap().1.to_string();
         let start = json!({
@@ -627,6 +636,11 @@ async fn nothing_private(format: &str) {
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
     has_nothing_private(&log, &secrets, home.path());
+    if format == "text" {
+        let stderr = fs::read_to_string(home.path().join("log")).unwrap();
+        has_nothing_private(&stderr, &secrets, home.path());
+        assert!(!stderr.contains("server.ready"), "the log was written twice");
+    }
 
     // A log that says nothing would pass too. So each thing that happened has its line, and nearly every operation did what it is for:
     // the others need a link of their own, or come first in `put_back`.

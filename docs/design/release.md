@@ -616,8 +616,9 @@ class Moot < Formula
   service do
     run [opt_bin/"moot", "serve"]
     keep_alive true
-    log_path var/"log/moot.log"
-    error_log_path var/"log/moot.log"
+    environment_variables MOOT_LOG_FILE: "#{var}/log/moot/moot.log"
+    log_path var/"log/moot.out.log"
+    error_log_path var/"log/moot.out.log"
   end
 
   test do
@@ -645,9 +646,11 @@ How it works:
   folder. So both lockfiles are committed, no `build.rs` downloads anything, and nothing is read from
   outside the source tree. `std_cargo_args` adds `--locked` and `--offline`.
 - Rust and Node are needed to build only. `brew autoremove` may remove them afterwards.
-- `brew services start` starts moot now and at each sign-in to the Mac, and starts it again if it stops. It listens
+- `brew services run moot` runs moot now, not at each sign-in to the Mac. launchd starts it again if it stops. It listens
   on `127.0.0.1:8484`. It keeps its data where `moot serve` by hand does, `~/Library/Application Support/moot`, so
   `moot setup-link` and `moot backup` find it without `--data`.
+- The service sets `MOOT_LOG_FILE`. It beats `log_file` in `config.toml`, and moot says so at the start. A terminal does not see that
+  variable, so give `moot logs` the file by name. launchd catches stdout and stderr in `moot.out.log`, including the reason a start failed.
 - The last two lines of the test fit 0.3.0 and 0.4.0: a page at `127.0.0.1` goes to `localhost` from 0.4.0 on, and `moot.db` is
   then no longer at the top. So the tap gets them before the release of 0.4.0 (M2.5-08), as a commit of its own, and the release
   script goes on changing two lines only.
@@ -660,11 +663,11 @@ How it works:
 |---|---|
 | `moot --version` | prints `moot 0.2.0` |
 | `moot serve` | makes the data folder when it is missing, with mode 0700, and its files with 0600. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
-| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is), flushed at once, because stdout is a file here. In a terminal also `Set up moot: http://…/setup#<token>` before setup: anywhere else that would be a link in a log. With `log_format = "json"` stdout stays empty where nobody looks. [The log](log.md) goes to stderr |
+| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is), flushed at once, because stdout is a file here. In a terminal also `Set up moot: http://…/setup#<token>` before setup: anywhere else that would be a link in a log. With `log_format = "json"` stdout stays empty where nobody looks |
 | The file | without `--config`, `--data` and `MOOT_CONFIG`: `~/.config/moot/config.toml`, else `/etc/moot/config.toml` ([settings.md](settings.md#3-the-order)). What the image and the unit set beats it |
 | A wrong setting | `serve` ends with exit code 2 before it opens anything, and says all that is wrong |
 | `setup-link` | the link starts with `url`; without it with `http://localhost:` and the port |
-| stderr of `serve` | [the log](log.md). Its first line names the file with the settings and the data folder. It says so when others will need HTTPS, when the passkeys are of another host name than `url`, when something [looks wrong with the settings](settings.md#4-moot-config), and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
+| [The log](log.md) of `serve` | stderr unless a file is set. In a terminal with a file, both. Its first line names the file with the settings and the data folder. It says so when others will need HTTPS, when the passkeys are of another host name than `url`, when something [looks wrong with the settings](settings.md#4-moot-config), and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
 | `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url`, their variables and a `.moot` like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
@@ -677,7 +680,7 @@ Install and start, the first time. The tap is private, so git must be signed in 
 ```sh
 brew tap helico-tech/tap https://github.com/helico-tech/homebrew-tap.git
 brew install helico-tech/tap/moot
-brew services start moot
+brew services run moot
 moot setup-link                       # open the link it prints
 ```
 
@@ -689,14 +692,14 @@ Upgrade, at any milestone:
 ```sh
 brew update
 brew upgrade helico-tech/tap/moot
-brew services restart moot
+brew services stop moot && brew services run moot
 ```
 
 | To | Type |
 |---|---|
 | See if it runs | `brew services info moot` |
-| Read the log | `tail -f "$(brew --prefix)/var/log/moot.log"` |
-| When moot does not start, look here | `tail "$(brew --prefix)/var/log/moot.log"`. launchd tries again every 10 seconds, so the reason is there many times |
+| Read the log | `moot logs -f --file "$(brew --prefix)/var/log/moot/moot.log"` |
+| When moot does not start, look here | `tail "$(brew --prefix)/var/log/moot.out.log"`. launchd tries again every 10 seconds, so the reason is there many times |
 | See the settings | `moot config` |
 | Stop it | `brew services stop moot` |
 | Look at the demo | `moot serve --demo --addr 127.0.0.1:8585` |
@@ -713,7 +716,7 @@ url = "https://chat.example.com"
 After a change, a line that leaves alone what runs when something in the file is wrong:
 
 ```sh
-moot config --config ~/.config/moot/config.toml > /dev/null && brew services restart moot
+moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot
 ```
 
 After another `url` everybody needs a passkey for the new name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
@@ -725,7 +728,8 @@ terminal needs `--url`: else the link, and the passkey made there, are for `loca
 
 ### Updating the tap
 
-Step 9 of the release does this. By hand it is the same:
+**Before releasing 0.8.0**, put the `service do` block above in the tap's `Formula/moot.rb` in a separate commit. Step 9 of the
+release changes only `tag` and `revision`. By hand it is the same:
 
 ```sh
 rm -rf target/homebrew-tap
@@ -738,7 +742,7 @@ git commit -am "Update moot to $version" && git push origin main
 ```
 
 `$commit` is `git rev-parse "v$version^{commit}"`: the commit, not the tag object. When a release needs
-another change to the formula (a build dependency, a path), make it in the tap in the same commit.
+another change to the formula (a build dependency, a path), make it in the tap before that step.
 
 ### A private tap, and other people
 
@@ -946,8 +950,8 @@ rust-toolchain.toml
 | User 10001, `/data` with mode 0700 | the server never runs as root. A folder of the host mounted on `/data` must belong to 10001 |
 | `/data` is the only place it writes | so `--read-only --tmpfs /tmp` works, and the smoke test runs it that way |
 
-Try it: `docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open
-the link of `docker exec <the container> moot setup-link`.
+Try it: `docker run --rm --name moot --log-driver json-file --log-opt max-size=10m --log-opt max-file=5 -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open
+the link of `docker exec moot moot setup-link` in another terminal.
 
 `deploy/docker/smoke.sh`, used by both workflows:
 
@@ -1084,6 +1088,11 @@ services:
     read_only: true
     tmpfs: [/tmp]
     stop_grace_period: 30s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
 
   caddy:
@@ -1095,6 +1104,7 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - caddy-data:/data   # the certificate
+    logging: *logging
     restart: unless-stopped
 
 volumes:
@@ -1132,7 +1142,7 @@ Where it can run, and what each place needs, is in [hosting.md](hosting.md). Thi
 
 | Installed with | Data | Log |
 |---|---|---|
-| Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot.log` (not rotated) |
+| Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot/moot.log` |
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 | `moot.service` (0.5.0) | `/var/lib/moot` | `journalctl -u moot` |
@@ -1145,6 +1155,31 @@ folder is which workspace, the server's settings and `moot backup` say; `sqlite3
 does too.
 The folder must be on a local disk, not on a network share or in a synced folder.
 
+### Find a line in the log
+
+When somebody gives you the number under an error, look for it on the machine that runs moot:
+
+| Where | Find the number |
+|---|---|
+| A project | `moot logs 7k2m9xqd` |
+| Homebrew | `moot logs --file "$(brew --prefix)/var/log/moot/moot.log" 7k2m9xqd` |
+| systemd | `journalctl -u moot -o cat \| grep 7k2m9xqd` |
+| Docker Compose | `docker compose logs --no-log-prefix moot \| grep 7k2m9xqd` |
+| `docker run --name moot` | `docker logs moot 2>&1 \| grep 7k2m9xqd` |
+| Kubernetes (from 0.9.0) | `kubectl logs moot-0 \| grep 7k2m9xqd`. After a restart try again with `--previous`. Each shows only the newest file, usually 10 MB at most |
+
+By hand, `moot serve` writes to the terminal. With `log_file` in `config.toml`, `moot logs` reads that file and the older ones.
+In a project the file is always `.moot/moot.log`. With Homebrew, [the service](#5-homebrew) sets the file. In all three cases
+moot keeps up to five files, 50 MB together unless you set `log_size`. It begins a new one at a fifth of that size or a new month,
+and removes files last written more than 60 days ago.
+
+**Docker's default log can grow without limit.** With `docker run` add `--log-driver json-file --log-opt max-size=10m --log-opt max-file=5`.
+[The compose file](#7-docker) does the same for moot and Caddy. With systemd, Kubernetes and Cloudflare, choose how long to keep logs
+in the journal, the kubelet or Cloudflare, respectively.
+
+`moot logs --level warn --since 2h` shows recent warnings and errors. It reads text and JSON, also from a pipe with `--file -`.
+[More examples](log.md#moot-logs) and [what to do about each line](log.md#11-the-events).
+
 ### The settings
 
 They are in one file, `config.toml`. The commands beside the server, such as `moot sign-in-link`, read it too.
@@ -1156,7 +1191,7 @@ max_upload = "100MB"
 
 | Installed with | The file | After a change |
 |---|---|---|
-| Homebrew | `~/.config/moot/config.toml` | `moot config --config ~/.config/moot/config.toml > /dev/null && brew services restart moot` |
+| Homebrew | `~/.config/moot/config.toml` | `moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot` |
 | Docker | `/etc/moot/config.toml` in the container, mounted | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
 | By hand | `~/.config/moot/config.toml` | start it again |
 | `moot.service` | `/etc/moot/config.toml` | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
@@ -1227,7 +1262,7 @@ brew services stop moot
 cd ~/Library/"Application Support"
 mv moot moot-old
 cp -R ~/backups/moot-2026-12-30 moot
-brew services start moot
+brew services run moot
 ```
 
 ```sh

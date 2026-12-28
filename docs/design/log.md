@@ -146,7 +146,7 @@ When no answer came back there is no number, and the app does not make one up.
 
 ## 2. The settings
 
-Six rows of [the table of settings](settings.md#2-the-table). `log`, `log_format` and `log_slow` are built. The other three come with M5.3-03 (`log_file`, `log_size`) and M5.3-07 (`metrics`). Each is an option of `serve`, a variable and a line in `config.toml`, in that order.
+Six rows of [the table of settings](settings.md#2-the-table). All but `metrics` are built. That comes with M5.3-07. Each is an option of `serve`, a variable and a line in `config.toml`, in that order.
 
 | Key | Values | Default |
 |---|---|---|
@@ -161,7 +161,7 @@ So `log_slow` is also `--log-slow` and `MOOT_LOG_SLOW`.
 
 - The table reads them and checks sizes, times and levels. A wrong word ends `serve` with exit 2 and says what is allowed. Never silence: `"pish" is no part. There are server, http, …`.
 - **`.moot/config.toml`** takes `log`, `log_format`, `log_size`, `log_slow`, and `metrics` with a loopback address. In a project the variables of the shell do not count. An option does.
-  **Not `log_file`:** the file is always `.moot/moot.log`. A `.moot` that came with somebody else's project must not make moot write elsewhere.
+  **Not `log_file`:** the file is `.moot/moot.log` unless you type `serve --log-file` yourself. A `.moot` that came with somebody else's project must not make moot write elsewhere.
 - `RUST_LOG` is not read. It would reach the libraries.
 - At the start there is a `server.setting` warning when something looks wrong, such as metrics on an address that the whole internet reaches, a variable that beats a line in the file, a secret that others can read, or a variable that is nearly a setting ([settings 3 and 5](settings.md#3-the-order)). Not for `0.0.0.0`: in a container that is the right one, and a warning that is always there teaches people not to read warnings.
 
@@ -169,12 +169,12 @@ So `log_slow` is also `--log-slow` and `MOOT_LOG_SLOW`.
 
 ### Where it goes, and how it stays small
 
-This is M5.3-03. Until then every line goes to stderr: in a `.moot` that is `.moot/moot.log`, which `moot start` puts aside when it is over 1 MB. The part on the setup link is built.
+Without a file every line goes to stderr. `serve --demo` always uses stderr, even when the real server has a file.
 
 With a file, moot writes `moot.log`, and `moot.log.1` to `.4`: each a fifth of the size, mode 0600, in a folder that moot makes with 0700. The chat never waits for the log: a thread of its own writes.
 
 - **A new file at a fifth of the size, and with each new month.** A file that nobody has written in for 60 days goes. **So no line is older than three months**, on a quiet server too. Without that 50 MB would be ten years on a small team, with everybody's sign-ins in it.
-- **What is there at the start counts.** The oldest go until all fit, and a file that others could read gets 0600.
+- **What is there at the start counts.** When a file is too large, moot keeps the newest whole lines that fit. A file that others could read gets 0600. Give the log a name of its own: moot refuses links and files that do not look like moot logs.
 - **When the file cannot be written**, moot says so once on stderr, goes on there, and tries again each minute. It keeps the last 200 lines. When there is room again it writes `server.log_away since=…`, then those 200. Half a line is cut off, so no line is broken.
   With Homebrew stderr is a file on the same disk, so there the 200 lines are what is left of that evening.
 - **When somebody removes the file**, the first thing people do on a full disk, moot sees within a minute that it is another file than its own, lets go of it, and makes a new one. The space comes back.
@@ -194,8 +194,6 @@ With a file, moot writes `moot.log`, and `moot.log.1` to `.4`: each a fifth of t
 With `json`, no terminal and no project, `Listening on …` is not printed either, so that each line is JSON. Only a start that fails ends with a sentence for a person, after its line.
 
 ### `moot logs`
-
-Today it prints the log of a project, and `-f` follows it. All else here is M5.3-03.
 
 It reads the files of this project, the older ones too. Without a project it reads `log_file`, when `config.toml` names one. `--file <path>` reads any other, and `--file -` reads what another program pipes in.
 

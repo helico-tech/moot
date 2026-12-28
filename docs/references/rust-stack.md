@@ -1322,7 +1322,7 @@ tracing::subscriber::set_global_default(Libraries)   // once for a process, befo
 - `std::panic::set_hook` hears a panic on every thread, also one that tokio catches. `info.payload()` is a `&'static str` only when the text
   stands in the code as it is; one that was put together is a `String`.
 
-`rustix` 1.1.7, Apache-2.0 or MIT, features `fs` and `process`: ADR 0009 accepts it for the free disk (`statvfs`) and the limit of open files (`getrlimit`, `setrlimit`).
+`rustix` 1.1.7, Apache-2.0 or MIT, features `fs` and `process`: ADR 0009 accepts it for opening logs (`OFlags::NOFOLLOW | OFlags::NONBLOCK` with `OpenOptionsExt::custom_flags`), the free disk (`statvfs`) and the limit of open files (`getrlimit`, `setrlimit`).
 It gets into `Cargo.toml` with its first use, in M5.3-04. Until then only the tests bring it.
 
 What is generic over each query of the store is in the program some hundred times. `task_local!`'s `sync_scope` there, and a second branch without

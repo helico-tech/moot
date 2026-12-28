@@ -13,6 +13,9 @@ made=(/usr/local/bin/moot "$unit" /etc/moot /etc/moot.env /var/lib/moot /var/lib
 for one in "${made[@]}"; do
   [ ! -e "$one" ] || { echo "smoke: $one is there already, so this machine has a moot" >&2; exit 1; }
 done
+if [[ ${GITHUB_ACTIONS:-} = true ]]; then
+  unshare --mount --propagation private bash "$here/smoke/full-log.sh" "$program"
+fi
 work="$(mktemp -d)"
 cleanup() {
   status=$?

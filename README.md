@@ -25,10 +25,12 @@ What works in version 0.7.0:
 
 ## Look at it
 
-With Docker. It prints a link: open that to name your workspace, choose its address and make your account.
+With Docker. Run the second command in another terminal. Open the link it prints to name your workspace, choose its address and make your account.
 
 ```sh
-docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot
+docker run --rm --name moot --log-driver json-file --log-opt max-size=10m --log-opt max-file=5 \
+  -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot
+docker exec moot moot setup-link
 ```
 
 ## Run it for your team
@@ -42,8 +44,8 @@ at the name where it was made.
 
    ```sh
    echo 'url = "https://chat.example.com"' > config.toml
-   docker run --detach --name moot --restart unless-stopped -p 127.0.0.1:8484:8484 -v moot-data:/data \
-     -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot
+   docker run --detach --name moot --restart unless-stopped --log-driver json-file --log-opt max-size=10m --log-opt max-file=5 \
+     -p 127.0.0.1:8484:8484 -v moot-data:/data -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot
    ```
 
    Or without Docker: download it, check it, unpack it, start it. It is one program, and runs on any Linux.

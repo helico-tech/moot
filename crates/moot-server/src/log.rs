@@ -13,6 +13,7 @@
 //! moot_server::log::event::push::failed { workspace, service: Some(&text), reason: "gone", status, cause }.log();
 //! ```
 
+mod files;
 mod request;
 mod table;
 mod values;
@@ -32,6 +33,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use moot_api::Number;
 
 use crate::time::{DAY, civil};
+use files::Output;
+pub use files::{LogFile, read_file};
 pub use request::{
     HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, via, whole, within,
 };
@@ -255,16 +258,19 @@ impl Default for Settings {
 
 static LOG: OnceLock<Arc<Log>> = OnceLock::new();
 
-/// Starts the log of this program, on stderr. Before it every line is dropped. A second start does nothing.
+/// Without a file, or at a terminal, lines go to stderr. A second start does nothing.
 #[allow(clippy::disallowed_methods)] // One of the two places where moot writes to stderr.
-pub fn start(settings: Settings) -> io::Result<()> {
+pub fn start(settings: Settings, file: Option<LogFile>) -> io::Result<()> {
     let is_terminal = io::stderr().is_terminal();
     let form = Form {
-        colour: is_terminal && !settings.json && std::env::var_os("NO_COLOR").is_none_or(|no| no.is_empty()),
-        journal: is_the_journal(),
+        colour: file.is_none()
+            && is_terminal
+            && !settings.json
+            && std::env::var_os("NO_COLOR").is_none_or(|no| no.is_empty()),
+        journal: file.is_none() && is_the_journal(),
         minute: Duration::from_secs(60),
     };
-    if !start_to(settings, form, Box::new(io::stderr()))? {
+    if !start_to(settings, form, Output::new(Box::new(io::stderr()), file, is_terminal))? {
         return Ok(());
     }
     // It fails when there is an ear already, and there is none.
@@ -281,11 +287,17 @@ pub fn start(settings: Settings) -> io::Result<()> {
 /// The same, to elsewhere, and without what a panic says. For a test, which looks what was written.
 pub fn start_in_a_test(settings: Settings, out: Box<dyn Write + Send>) -> io::Result<()> {
     let form = Form { colour: false, journal: false, minute: Duration::from_secs(60) };
-    start_to(settings, form, out).map(drop)
+    start_to(settings, form, Output::new(out, None, false)).map(drop)
 }
 
 /// Whether it is the first one.
-fn start_to(settings: Settings, form: Form, out: Box<dyn Write + Send>) -> io::Result<bool> {
+fn start_to(settings: Settings, form: Form, out: Output) -> io::Result<bool> {
+    // A second writer would turn the same files, even if it lost the race to set LOG.
+    static START: Mutex<()> = Mutex::new(());
+    let _guard = START.lock().unwrap_or_else(PoisonError::into_inner);
+    if LOG.get().is_some() {
+        return Ok(false);
+    }
     Ok(LOG.set(Log::new(settings, form, out)?).is_ok())
 }
 
@@ -314,14 +326,25 @@ pub fn is_line(text: &str) -> bool {
         let is_word = |word: &str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
         event.and_then(|event| event.split_once('.')).is_some_and(|(part, name)| PARTS.contains(&part) && is_word(name))
     };
-    if text.starts_with(r#"{"time":""#) {
-        return true;
-    }
-    let mut words = text.split_ascii_whitespace();
-    let is_time = words.next().is_some_and(|day| day.len() == 10 && day.as_bytes()[4] == b'-')
-        && words.next().is_some_and(|time| time.len() == 13 && time.ends_with('Z'));
-    let is_level = words.next().is_some_and(|word| Level::ALL.iter().any(|one| one.word().to_uppercase() == word));
-    is_time && is_level && of(words.next())
+    // The writer reads just the header before deciding whether it may rotate a file.
+    let (stamp, level, event) = if let Some(json) = text.strip_prefix(r#"{"time":""#) {
+        let Some((stamp, rest)) = json.split_once(r#"","level":""#) else { return false };
+        let Some((level, rest)) = rest.split_once(r#"","event":""#) else { return false };
+        (stamp, Some(level), rest.split_once(r#"","message":""#).map(|(event, _)| event))
+    } else {
+        let Some((stamp, rest)) = text.split_at_checked(24) else { return false };
+        let mut words = rest.split_ascii_whitespace();
+        (stamp, words.next(), words.next())
+    };
+    let pattern = b"0000-00-00T00:00:00.000Z";
+    stamp.len() == pattern.len()
+        && stamp.bytes().zip(pattern).all(|(byte, expected)| match expected {
+            b'0' => byte.is_ascii_digit(),
+            b'T' => matches!(byte, b' ' | b'T'),
+            _ => byte == *expected,
+        })
+        && level.is_some_and(|word| Level::ALL.iter().any(|one| one.word().eq_ignore_ascii_case(word)))
+        && of(event)
 }
 
 /// The variable alone does not say it: a program inherits it, also when its stderr goes elsewhere.
@@ -341,7 +364,7 @@ struct Form {
 
 impl Log {
     /// With a thread of its own, so that nobody waits for whoever reads the lines.
-    fn new(settings: Settings, form: Form, out: Box<dyn Write + Send>) -> io::Result<Arc<Self>> {
+    fn new(settings: Settings, form: Form, out: Output) -> io::Result<Arc<Self>> {
         let (to, take) = sync_channel(ROOM);
         let Form { colour, journal, minute } = form;
         let log = Arc::new(Self {
@@ -532,14 +555,20 @@ impl Log {
     }
 
     /// The thread that writes.
-    fn write_all(&self, take: &Receiver<Line>, mut out: Box<dyn Write + Send>) {
+    fn write_all(&self, take: &Receiver<Line>, mut out: Output) {
         let often = self.minute / 60;
         let mut looked = Instant::now();
-        // When nobody reads it any more, there is nobody to tell.
-        let mut put = |line: &str| drop(out.write_all(line.as_bytes()));
+        let mut check = Instant::now();
         loop {
-            // With nothing held back only what comes in can bring work, so a server where nothing happens sleeps.
-            let wait = if self.held().same.is_empty() && self.lost.load(Relaxed) == 0 { Duration::MAX } else { often };
+            let mut wait =
+                if self.held().same.is_empty() && self.lost.load(Relaxed) == 0 { Duration::MAX } else { often };
+            if out.has_file() {
+                if Instant::now() >= check {
+                    out.check(self, SystemTime::now());
+                    check = Instant::now() + self.minute;
+                }
+                wait = wait.min(check.saturating_duration_since(Instant::now()));
+            }
             let next = match wait {
                 Duration::MAX => take.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 wait => take.recv_timeout(wait),
@@ -547,7 +576,7 @@ impl Log {
             let end = match next {
                 Ok(Line::Text(line)) => {
                     self.waiting.fetch_sub(1, Relaxed);
-                    put(&line);
+                    out.put(&line);
                     None
                 }
                 Ok(Line::End(done)) => Some(done),
@@ -556,13 +585,13 @@ impl Log {
             };
             if end.is_some() || looked.elapsed() >= often {
                 looked = Instant::now();
-                self.due(end.is_some()).iter().for_each(|line| put(line));
+                self.due(end.is_some()).iter().for_each(|line| out.put(line));
                 // Straight out, and taken off the count only then.
                 let lost = self.lost.load(Relaxed);
                 if lost > 0 {
                     let lines = i64::try_from(lost).unwrap_or(i64::MAX);
                     let (row, fields) = event::server::lines_lost { lines }.parts();
-                    put(&self.whole(row, &self.all(&fields, self.json)));
+                    out.put(&self.whole(row, &self.all(&fields, self.json)));
                     self.lost.fetch_sub(lost, Relaxed);
                 }
             }

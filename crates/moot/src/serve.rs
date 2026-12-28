@@ -95,12 +95,19 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
             log::Settings { levels: *log, json: *log_format == Format::Json, slow: log_slow.0 }
         },
     );
+    // Even when the environment names real data and a real log, the demo touches neither.
+    let real = found.as_ref().ok().filter(|_| !args.get_flag("demo"));
+    // A second start must not trim or turn the running server's log, even with a smaller --log-size.
+    let lock = real.map(|found| Lock::take(&found.place.data));
+    let file = real.filter(|_| matches!(lock, Some(Ok(_)))).and_then(|found| {
+        let path = found.config.log_file.clone()?;
+        Some(log::LogFile { path, size: found.config.log_size.0 })
+    });
     // Without a log it does not run: nobody would know why anything is wrong.
-    log::start(form).map_err(|e| failed(format!("Cannot start the log: {e}")))?;
-    // Also with a data folder in the environment, as in the Docker image: the demo never touches it.
-    let data = found.as_ref().ok().filter(|_| !args.get_flag("demo")).map(|found| Own::folder(&found.place.data));
+    log::start(form, file).map_err(|e| failed(format!("Cannot start the log: {e}")))?;
+    let data = real.map(|found| Own::folder(&found.place.data));
     let done = match found {
-        Ok(found) => with(found, notes, args.get_flag("demo"), began),
+        Ok(found) => with(found, notes, lock, began),
         Err(failure) => {
             tell_of(notes);
             Err(NotStarted { reason: "settings", failure })
@@ -128,10 +135,10 @@ fn tell_of(notes: Notes) {
     notes.into_iter().for_each(|what| event::server::setting { what }.log());
 }
 
-fn with(found: Found, notes: Notes, is_demo: bool, began: Instant) -> Result<(), NotStarted> {
+fn with(found: Found, notes: Notes, lock: Option<Result<Lock, NotStarted>>, began: Instant) -> Result<(), NotStarted> {
     let Found { config, place, file, .. } = found;
     let (addr, url, max_upload) = (place.addr.clone(), place.url.clone(), config.max_upload.0);
-    let place = (!is_demo).then_some(place);
+    let place = lock.as_ref().map(|_| place);
     // Whoever looks for a setting that does nothing sees whether moot read their file. The number is for whose server hangs.
     let parts = [file.as_deref().map(Path::new), place.as_ref().map(|place| place.data.as_path())];
     let sentence = match parts {
@@ -145,7 +152,7 @@ fn with(found: Found, notes: Notes, is_demo: bool, began: Instant) -> Result<(),
     let provider = config.provider().map_err(because("settings"))?;
 
     // Until this function ends, so also while the last write finishes.
-    let lock = place.as_ref().map(|place| Lock::take(&place.data)).transpose()?.map(Arc::new);
+    let lock = lock.transpose()?.map(Arc::new);
     let runtime = tokio::runtime::Runtime::new().map_err(because("other"))?;
     // Each line of the output is one of the log then, and a program reads it.
     let is_quiet = config.log_format == Format::Json;
