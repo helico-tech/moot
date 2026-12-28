@@ -30,7 +30,7 @@ test("the command line and the browser talk to each other", async ({ server }) =
   const hers = await mia.open("/"), his = await ben.open("/");
   const token = await signIn(his, server);
   await his.reload();
-  await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopWrite · Last used today/]);
+  await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopWrite · 1 call in the last hour/]);
   expect(await his.content(), "the token shows once").not.toContain(token);
 
   const watch = server.follow(["watch", "--mentions"]);
@@ -128,7 +128,7 @@ test("E4-02 bot @webkit", async ({ server }) => {
 
   // Another token, and the first one stops.
   await page.reload();
-  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenWrite · Last used today/]);
+  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenWrite · 3 calls in the last hour/]);
   await button(page, "New token for Stock bot").click();
   const dialog = page.getByRole("dialog", { name: "New token for Stock bot" });
   await expect(field(page, "Name")).toHaveValue("");
@@ -143,7 +143,7 @@ test("E4-02 bot @webkit", async ({ server }) => {
   await expect(dialog).toHaveCount(0);
   await expect(button(page, "New token for Stock bot")).toBeFocused();
   await expect(tokens(page, "Stock bot")).toHaveCount(2);
-  await button(page, "Revoke First token of Stock bot, Write · Last used today").click();
+  await page.getByRole("button", { name: /^Revoke First token of Stock bot, Write · \d+ calls in the last hour$/ }).click();
   await page.getByRole("alertdialog", { name: "Revoke “First token”?" }).getByRole("button", { name: "Revoke" }).click();
   await expect(tokens(page, "Stock bot")).toHaveText([/^night countRead · Not used yet/]);
   await expect(button(page, "New token for Stock bot")).toBeFocused();

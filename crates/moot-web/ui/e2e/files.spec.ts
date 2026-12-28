@@ -70,7 +70,7 @@ test("E3-05 a file is as private as its channel", async ({ server }) => {
   await shown(picture(his, "chain.webp"));
   const status = async (page: Page) => (await page.goto(address))!.status(), gone = (page: Page) => page.getByRole("heading", { name: "That file is gone" });
   // What a program is told, which is what the server says about it.
-  const words = async (page: Page, url = address) => { const answer = await page.request.get(server.at(url)); return [answer.status(), await answer.text()] as const; };
+  const words = async (page: Page, url = address) => { const answer = await page.request.get(server.at(url)); return [answer.status(), (await answer.text()).replace(/"request":"\w{8}"/, "")] as const; }; // each answer has a number of its own
   expect(await status(his)).toBe(200);
   expect(await status(hers)).toBe(404);
   await expect(gone(hers)).toBeVisible();
