@@ -1237,7 +1237,7 @@
           "operation": "server.info",
           "input": {},
           "output": {
-            "version": "0.6.0",
+            "version": "0.7.0",
             "needs_setup": false,
             "open_url": "https://chat.example.com",
             "provider": "Harbour ID",
@@ -7098,7 +7098,7 @@
               3
             ],
             "seq": 776,
-            "version": "0.6.0",
+            "version": "0.7.0",
             "max_message": 8000,
             "max_upload": 50000000
           }
