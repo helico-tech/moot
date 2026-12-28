@@ -16,6 +16,9 @@ export const channelIcon = (channel: Channel) => (isPrivate(channel) ? "lock" : 
 /** "1 person", "12 people" */
 export const people = ({ member_count: count }: { member_count: number }) => `${count} ${count === 1 ? "person" : "people"}`;
 
+/** Whether there is a bot that is not in #general, where all people are. */
+export const lacksBot = ({ member_count }: Channel, { users }: Boot) => member_count < users.filter(({ deactivated_at }) => deactivated_at === null).length;
+
 export const byName = (a: Channel, b: Channel) => (a.name ?? "").localeCompare(b.name ?? "");
 
 /** The ones of the sidebar, by name: those you are in. An archived one is found in the list of all channels. */

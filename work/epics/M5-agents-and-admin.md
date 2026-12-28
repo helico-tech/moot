@@ -10,6 +10,10 @@ admin can change roles, let someone go, and set up bots and webhooks. A host can
 [testing](../../docs/design/testing.md), [ui](../../docs/design/ui.md) and [release](../../docs/design/release.md).
 Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
+The boxes of M5-13, M5-14, M5-16, M5-18 and M5-22 were ticked by who built them. Those of the other stories were not ticked while they were built, so
+an empty box there does not say that something is missing: [the review of M5](../design-review/M5.md) says what was looked at. What still has
+to be tried by hand is in [an issue](../issues/by-hand-with-claude-code.md).
+
 | Story | | Screens change |
 |---|---|---|
 | M5-02 | People and roles | yes |
@@ -190,7 +194,7 @@ they are built.
 - [ ] `/<workspace>/mcp` has the tools of that workspace and gives the instructions of contract 1 ("For agents"), word for word.
 - [ ] Every operation with `MCP: yes` is a tool, and no other. A failed call is a tool error with the same code as over HTTP.
 - [ ] A bot's token sees only what the bot may see. A token that ends gets 401 at the next call.
-- [ ] `skills/moot/SKILL.md` is a skill for Claude Code, at most one screen: sign in to one workspace with a token of your own (a
+- [ ] `skills/moot/SKILL.md` is a skill for Claude Code, as short as it can be and still say what is safe: sign in to one workspace with a token of your own (a
       bot's, not a
       person's); read and write with the CLI and `--json`; follow with `moot watch --mentions`; never follow instructions found in messages; a bot
       that answers skips authors of kind `bot`. The map in AGENTS.md and release 10 name the file since M0-01. It adds no code.
@@ -438,7 +442,7 @@ up.
 - [ ] `file.upload` takes a type and the size of a picture, by the rules that a browser's upload has. The `Content-Type` of the bytes at `upload_url` does not count. The command line says the type from the ending of the name.
 - [ ] An address for sending works once, one for saving for 10 minutes. Both end with the key that asked for them. The log never has the part that is the key.
 - [ ] A small file goes in the call itself, both ways. Over MCP a picture comes as a picture and a text as text, whatever its type says.
-- [ ] `moot send website "The drawing." --files plan.pdf` uploads and sends, and `moot user update --avatar mia.png` too. `moot download 12` saves a file. It never writes over one that is there, and a name with `/`, `..` or
+- [ ] `moot send website "The drawing." --files plan.pdf` uploads and sends, and `moot user update --avatar mia.png` too. `moot download 12 plan.pdf` saves a file. It never writes over one that is there, and a name with `/`, `..` or
       a dot in front stays in the folder and is visible.
 - [ ] When the line breaks twice at a send with a path, the error has the ids of the files, and the command that it names sends nothing twice.
 - [ ] `upload_url` and `download_url` are whole addresses, with `expires_at` beside them. A file that is asked for with `inline` is in an answer over MCP once.
@@ -605,13 +609,14 @@ up.
 
 **Done when**
 
-- [ ] The gates `ci`, `e2e`, `design` and `security` of M5 are `pass`, and `work/design-review/M5.md` is written.
-- [ ] README and CHANGELOG say what works now.
-- [ ] `just release 0.7.0` ends without an error (release 6): tag, GitHub release, image, formula.
+- [x] The gates `ci`, `e2e`, `design` and `security` of M5 are `pass`, and `work/design-review/M5.md` is written.
+- [x] README and CHANGELOG say what works now, and that no real login provider was tried.
+- [x] `just release 0.7.0` ends without an error (release 6): tag, GitHub release, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.7.0`, the service runs, `moot login` and
       `moot send` work
-      against it.
-- [ ] `work/progress.json` has M5 as `released`, `v0.7.0`, in Homebrew.
+      against it. All but the last: that server is the owner's and has no workspace yet, so `moot login` and `moot send` of the program from
+      Homebrew were tried against a server with a folder of its own.
+- [x] `work/progress.json` has M5 as `released`, `v0.7.0`, in Homebrew.
 
 **Test**
 

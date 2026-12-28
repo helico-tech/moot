@@ -234,7 +234,7 @@ Vite proxies `^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `ci.yml` | pull requests, `main` | tests; publishes nothing |
+| `ci.yml` | pull requests, `main`, and a branch `try/**`: what is not on `main` yet, tried in Safari | tests; publishes nothing |
 | `release.yml` | a tag `v*` | the image, the programs to download, the GitHub release |
 
 A tag does not repeat the tests. `release.yml` refuses a commit whose `ci` run on `main` did not pass.
@@ -250,7 +250,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "try/**"]
   pull_request:
 
 permissions:
@@ -1336,6 +1336,7 @@ machine.
 
 People sign in with a passkey. If they have an account somewhere already, at Google, Microsoft, Keycloak, Authentik or whatever else
 speaks OpenID Connect, moot can let them in with that too. One provider per server, beside passkeys and never in their place.
+Nobody has tried it with a real provider yet, only the tests with made-up ones ([the issue](../../work/issues/a-real-login-provider.md)).
 
 1. Set `url` first: the provider sends people back to it.
 2. At the provider, register an application of the kind "web" with a secret. Its redirect address is

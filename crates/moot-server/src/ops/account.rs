@@ -261,8 +261,15 @@ pub mod asks {
             }
             let what = if input.server_admin { "a server admin from now on" } else { "no server admin any more" };
             let line = format!("@{}, {}: {what}", of.handle, text::quoted(&of.name));
+            // The web app says the same in its dialogs: `the_web_app_says_the_same`.
+            let means = if input.server_admin {
+                "Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as \
+                 anybody here."
+            } else {
+                "Every sign-in link that nobody has used yet stops working. Make new ones."
+            };
             // The account too: a handle can be somebody else's tomorrow, who is called the same.
-            Ok(Asked::new(input, Some(vec![line.clone()]))?.fixed(vec![line, of.id.to_string()]))
+            Ok(Asked::new(input, Some(vec![line.clone(), means.into()]))?.fixed(vec![line, of.id.to_string()]))
         });
         Ok(asked.await?)
     }

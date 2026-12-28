@@ -596,6 +596,12 @@ export const screens: Screen[] = [
   },
   { id: "conversation/thread-news", path: "/c/website", reach: threadNews },
   {
+    id: "conversation/people-bot",
+    path: "/c/general/people",
+    before: stockBot,
+    reach: async (page) => { for (const name of ["Workshop bot", "Add a bot"]) await page.getByRole("complementary", { name: "People in #general" }).getByText(name).waitFor(); },
+  },
+  {
     id: "conversation/people-menu",
     path: "/c/website",
     reach: async (page) => {
@@ -604,6 +610,7 @@ export const screens: Screen[] = [
       await page.getByRole("menu").waitFor();
     },
   },
+  { id: "conversation/people-remove-bot", path: "/c/deploys/people", reach: async (page) => { await about("Workshop bot", "Remove from channel")(page); await page.getByRole("alertdialog").waitFor(); }, allow: [/400/] },
   {
     id: "conversation/sending",
     path: "/c/general",
@@ -738,6 +745,7 @@ export const screens: Screen[] = [
       }
     },
   },
+  { id: "channel-add-people/bot", path: "/c/general", before: stockBot, reach: inMenu("Add a bot") },
   { id: "channel-add-people/everyone", path: "/c/random", reach: inMenu("Add people") },
   { id: "channel-leave/confirm", path: "/c/money", reach: inMenu("Leave channel") },
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
@@ -832,7 +840,9 @@ export const screens: Screen[] = [
   { id: "settings/people", path: "/settings/people" },
   { id: "settings/people-member", path: "/settings/people", as: PRIYA },
   { id: "settings/people-menu", path: "/settings/people", reach: about("Tom Becker") },
-  { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate") },
+  { id: "settings/people-make-member", path: "/settings/people", reach: about("Tom Becker", "Make member") },
+  { id: "settings/people-make-owner", path: "/settings/people", reach: about("Tom Becker", "Make owner") },
+  { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate"), allow: [/400/] }, // what it would do is asked for first
   {
     id: "settings/people-deactivated",
     path: "/settings/people",
@@ -843,6 +853,7 @@ export const screens: Screen[] = [
       await group.getByText("Tom Becker").waitFor();
       await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
     },
+    allow: [/400/],
   },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
@@ -927,7 +938,7 @@ export const screens: Screen[] = [
   { id: "settings/bots", path: "/settings/bots", before: stockBot },
   { id: "settings/bot-menu", path: "/settings/bots", before: stockBot, reach: about("Stock bot") },
   { id: "settings/bot-edit", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Edit") },
-  { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate") },
+  { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate"), allow: [/400/] },
   {
     id: "settings/bots-deactivated",
     path: "/settings/bots",
@@ -939,6 +950,7 @@ export const screens: Screen[] = [
       await group.getByText("Stock bot").waitFor();
       await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
     },
+    allow: [/400/],
   },
   { id: "settings/bots-empty", path: "/settings/bots", server: "empty", before: ownServer },
   {

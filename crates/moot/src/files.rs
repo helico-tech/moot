@@ -16,6 +16,7 @@ use moot_server::unseen;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::{Body, Response, Url};
 use serde_json::{Map, Value};
+use tokio::task::yield_now;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::args;
@@ -159,7 +160,7 @@ async fn send(
     let made = client.call("file.upload", &Value::Object(more)).await?;
     let to = client.behind_the_same(&made["upload_url"])?;
     let moved = Arc::new(Mutex::new(Moved { at: Instant::now(), left: size }));
-    let body = Body::wrap(Pieces { file, moved: Arc::clone(&moved) });
+    let body = Body::wrap(Pieces { file, moved: Arc::clone(&moved), looked: false });
     let request = client.without_a_clock()?.post(to).header(CONTENT_TYPE, "application/octet-stream").body(body);
     let mut sent = pin!(async { client.read(request.send().await.map_err(|e| client.away(&e))?).await });
     loop {
@@ -205,16 +206,24 @@ fn seen(moved: &Mutex<Moved>) -> MutexGuard<'_, Moved> {
 struct Pieces {
     file: fs::File,
     moved: Arc<Mutex<Moved>>,
+    /// Whether the line was looked at since the last piece.
+    looked: bool,
 }
 
 impl HttpBody for Pieces {
     type Data = Bytes;
     type Error = io::Error;
 
-    fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context) -> Poll<Option<io::Result<Frame<Bytes>>>> {
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<io::Result<Frame<Bytes>>>> {
         let left = seen(&self.moved).left;
         if left == 0 {
             return Poll::Ready(None);
+        }
+        // A line that takes everything would never be read before the end of the file. A server that refuses it has said so by then, and
+        // closed the line. After this the runtime looks at what came in, and wakes us.
+        self.looked = !self.looked;
+        if self.looked && pin!(yield_now()).poll(cx).is_pending() {
+            return Poll::Pending;
         }
         let mut piece = vec![0; left.min(PIECE as u64) as usize];
         // Nothing else runs in this program that would have to wait for the disk.
@@ -238,7 +247,7 @@ impl HttpBody for Pieces {
     }
 }
 
-/// `moot file download 12`: the answer of the operation, and where the file is now. `None`: it was printed.
+/// `moot file download 12 plan.pdf`: the answer of the operation, and where the file is now. `None`: it was printed.
 pub async fn download(client: &Client, op: &Op, input: Value, path: Option<&str>) -> Result<Option<Value>, Failure> {
     if path.is_none() && input["inline"] == true {
         return client.call(op.id, &input).await.map(Some);
@@ -284,6 +293,15 @@ pub async fn download(client: &Client, op: &Op, input: Value, path: Option<&str>
     half.path = None;
     output["path"] = shown.into();
     Ok(Some(output))
+}
+
+/// Nobody looks at the name before it is there: `CLAUDE.md` and `GNUmakefile` do something in the folder of a project.
+pub fn say_where(id: &Value) -> Failure {
+    let text = format!(
+        "Say where to save it, and under which name: moot download {id} <folder>/<name>. Its own name was given by somebody \
+         else, and a program could run a file with that name, or obey it."
+    );
+    Failure::here(ErrorCode::Invalid, text).at("path")
 }
 
 fn taken(path: &str) -> Failure {
@@ -343,6 +361,8 @@ fn own_name(given: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::future::poll_fn;
+
     use super::*;
 
     #[test]
@@ -376,6 +396,27 @@ mod tests {
             assert_eq!(own_name(given), name, "{given:?}");
             assert!(own_name(given).len() <= NAME);
         }
+    }
+
+    /// What a server says while a file goes to it is seen before the next piece goes, also when the line takes all of them at once.
+    #[tokio::test]
+    async fn the_line_is_looked_at_between_two_pieces() {
+        let whole = 10 * PIECE as u64;
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(whole).unwrap();
+        let moved = Arc::new(Mutex::new(Moved { at: Instant::now(), left: whole }));
+        let mut body = pin!(Pieces { file, moved: Arc::clone(&moved), looked: false });
+        let (mut server, line) = std::os::unix::net::UnixStream::pair().unwrap();
+        server.write_all(b"HTTP/1.1 413").unwrap();
+        line.set_nonblocking(true).unwrap();
+        let line = tokio::net::UnixStream::from_std(line).unwrap();
+        tokio::select! {
+            biased;
+            seen = line.readable() => seen.unwrap(),
+            () = async { while poll_fn(|cx| body.as_mut().poll_frame(cx)).await.is_some() {} } => {}
+        }
+        let left = seen(&moved).left;
+        assert!(left >= whole - PIECE as u64, "{left} of {whole} left");
     }
 
     #[test]

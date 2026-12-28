@@ -19,9 +19,9 @@ type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when
 /** So many messages. Until it is known how many, too. */
 const all = (n: number) => (n === 0 ? "what is written" : n === 1 ? "the one message" : `all ${n.toLocaleString("en-GB")} messages`);
 
-/** The dialog that puts people in a channel. `ref` opens it. */
+/** The dialog that puts people in a channel. All of them are in #general, so there it is for bots. `ref` opens it. */
 export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
-  const { id, name, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
+  const { id, name, member_count } = channel, { users, workspace } = useBoot(), bots = id === workspace.general_channel_id, { contains } = useFinder();
   const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false), waits = useStill(open);
   // What was pressed to open it: an item of a menu is gone by then. The dialog for a link takes the focus itself.
   const opener = useRef<Element>(null), goesOn = useRef(false);
@@ -32,7 +32,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   // In a private channel they read all at once what they could not, and nobody can take that back.
   const secret = isPrivate(channel), { data: shown } = useQuery({ queryKey: ["channel.show", id], queryFn: ({ signal }) => call("channel.show", { channel: id }, signal), enabled: open && secret, staleTime: 0 });
   const active = users.filter(({ deactivated_at }) => deactivated_at === null);
-  const options = active.filter((user) => !inside.has(user.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const options = active.filter((user) => !inside.has(user.id) && (!bots || user.kind === "bot")).sort((a, b) => a.name.localeCompare(b.name));
   const chosen = options.filter((user) => picked.includes(user.id));
 
   const ask: Ask = ({ currentTarget }) => {
@@ -49,7 +49,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const pick = (next: number[]) => { setPicked(next); setWrong(undefined); };
   const send = async () => {
     setFailure(undefined);
-    if (chosen.length === 0) { setWrong("Pick at least one person."); return false; }
+    if (chosen.length === 0) { setWrong(`Pick at least one ${bots ? "bot" : "person"}.`); return false; }
     setSending(true);
     const still = waits(); // else somebody has closed it, and what is open by now is not about these people
     let left = chosen.map((user) => user.id);
@@ -73,8 +73,8 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const reads = secret && [`They can then read ${all(shown?.message_count ?? 0)} in #${name}.`, chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."].filter(Boolean).join(" ");
   const nobody = (typed: string) => {
     const wanted = typed.trim(), one = active.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));
-    if (!wanted) return "You picked everyone.";
-    return !one ? `Nobody matches “${wanted}”` : `${one.name} is already ${picked.includes(one.id) ? "picked" : `in #${name}`}.`;
+    if (!wanted) return `You picked every${bots ? " bot" : "one"}.`;
+    return !one ? `${bots ? "No bot" : "Nobody"} matches “${wanted}”` : `${one.name} is already ${picked.includes(one.id) ? "picked" : `in #${name}`}.`;
   };
 
   return everyone ? (
@@ -88,7 +88,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
     />
   ) : (
     <Dialog
-      title="Add people"
+      title={bots ? "Add a bot" : "Add people"}
       open={open}
       onOpenChange={setOpen}
       onSubmit={send}
@@ -96,7 +96,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
       buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Add</Button></>}
     >
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
-      <Field label="People" error={wrong} hint={reads}>
+      <Field label={bots ? "Bots" : "People"} error={wrong} hint={reads}>
         <Combobox many options={options.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
       </Field>
     </Dialog>

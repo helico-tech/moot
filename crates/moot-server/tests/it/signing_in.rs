@@ -1154,7 +1154,8 @@ mod questions {
         }
         is(thief.fails("token.create", input.clone()).await, 401, "Sign in to go on.");
         assert_eq!(tokens(&s).await, 0);
-        // The database gives its id out again. That does not bring them back, and they are none of the new one's.
+        // That of the server gives an id out again, and here it is made to. That does not bring them back, and they are none of the new
+        // one's.
         s.app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM tokens")?)).await.unwrap();
         let mia = mia.at("test");
         let stolen = mia.with_token_that(May::Manage).await;
@@ -1164,8 +1165,17 @@ mod questions {
             asked.push(stolen.needs_a_yes("token.create", input.clone()).await);
         }
         mia.call("token.revoke", json!({"token_id": first})).await;
+        let again = first.clone();
+        s.app
+            .store
+            .write(move |tx, _| {
+                let before = format!("UPDATE sqlite_sequence SET seq = {first} - 1 WHERE name = 'tokens'");
+                Ok(tx.execute(&before, [])?)
+            })
+            .await
+            .unwrap();
         let new = mia.with_token_that(May::Manage).await;
-        assert_eq!(id().await, first);
+        assert_eq!(id().await, again);
         for one in &asked {
             is(mia.fails("allow.show", json!({"secret": secret_of(one)})).await, 410, PAGE_OVER);
         }

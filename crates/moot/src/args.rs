@@ -59,7 +59,7 @@ pub fn kebab(name: &str) -> String {
 }
 
 /// A flag is its field without `_id` or `_ids`: `thread_id` is `--thread`, `file_ids` is `--files`.
-fn flag(field: &str) -> String {
+pub fn flag(field: &str) -> String {
     match field.strip_suffix("_ids") {
         Some(one) => format!("{}s", kebab(one)),
         None => kebab(field.strip_suffix("_id").unwrap_or(field)),
@@ -70,7 +70,7 @@ fn flag(field: &str) -> String {
 fn kind(field: &str) -> String {
     match field {
         "text" | "topic" | "status" | "nonce" | "cursor" => "text".into(),
-        "limit" | "days" | "max_uses" | "width" | "height" => "n".into(),
+        "limit" | "days" | "max_uses" | "manage_days" | "width" | "height" => "n".into(),
         "content" => "base64".into(),
         "thread_id" | "before" | "after" | "around" => "message-id".into(),
         "file_ids" | "avatar_id" => "file".into(),
@@ -115,7 +115,9 @@ pub fn details(op: &Op) -> String {
         "client.boot" => Some("To see only who you are, use moot whoami."),
         "event.list" => Some("To follow along, use moot watch."),
         "file.upload" => Some("moot sends the file there itself."),
-        "file.download" => Some("moot saves it here under its own name, and never writes over a file that is there."),
+        "file.download" => Some(
+            "moot never writes over a file that is there. Its name was given by somebody else, so a program has to say where to save it, and under which name.",
+        ),
         _ => None,
     };
     let where_to = "This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com.";
@@ -138,6 +140,10 @@ pub fn uploads(input: &Map<String, Value>) -> Vec<String> {
         one => *one == Shape::Upload,
     };
     fields(input).filter(|(.., shape)| is_one(shape)).map(|(name, ..)| name.clone()).collect()
+}
+
+pub fn whole_number(typed: &str) -> Result<i64, &'static str> {
+    typed.parse().map_err(|_| "that is no whole number")
 }
 
 /// `17` is an id, and anything else is a path. `many`: `17,18` are two of them, as an error of `moot send` writes them.
@@ -171,7 +177,7 @@ pub fn from_schema(op: &str, input: &Map<String, Value>, positional: &[&str]) ->
                 .value_name("yes|no")
                 .hide_possible_values(true)
                 .value_parser(PossibleValuesParser::new(["yes", "no"]).map(|yes| Value::from(yes == "yes"))),
-            (Shape::Int, _) => arg.value_name(kind(name)).value_parser(|s: &str| s.parse::<i64>().map(Value::from)),
+            (Shape::Int, _) => arg.value_name(kind(name)).value_parser(|s: &str| whole_number(s).map(Value::from)),
             (Shape::Upload, _) => arg.value_name(kind(name)).value_parser(move |s: &str| upload(s, many)),
             (Shape::Choice(values), _) => arg
                 .value_name(values.join("|"))

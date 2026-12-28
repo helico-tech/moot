@@ -765,6 +765,23 @@ async fn closes_with_4401_while_it_still_sends_old_events() {
     assert!(last < 3000 && last % 500 == 0, "it ended after {last}");
 }
 
+/// The stream was behind when its token was revoked, and the token that somebody made next is another one.
+#[tokio::test]
+async fn closes_with_4401_also_when_there_is_a_new_token() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let made = ada.call("token.create", json!({"name": "agent"})).await;
+    let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
+    let long = "x".repeat(8000);
+    send(&s, (0..3000).map(|_| event(None, None, &long)).collect()).await;
+    let mut events = ada.clone().without("cookie").with("authorization", &bearer).events_since(0).await;
+    ada.call("token.revoke", json!({"token_id": made["token"]["id"]})).await;
+    ben.with_token().await;
+    let (last, why) = read_out(&mut events).await;
+    assert_eq!(why, close(4401, "signed out"));
+    assert!(last < 3000, "it ended after {last}");
+}
+
 #[tokio::test]
 async fn closes_with_4401_at_the_next_ping_when_nobody_said_so() {
     let s = quick_pings().await;

@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::net::{IpAddr, SocketAddr};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -40,7 +41,7 @@ const SHORT: [(&str, &str, &[&str]); 5] = [
         ],
     ),
     ("channels", "channel.list", &["moot channels"]),
-    ("download", "file.download", &["moot download 12", "moot download 12 plans/new.pdf"]),
+    ("download", "file.download", &["moot download 12 plan.pdf", "moot download 12 plans/new.pdf"]),
 ];
 
 fn op(id: &str) -> Option<&'static Op> {
@@ -83,7 +84,7 @@ fn command(op: &Op, name: &str, details: &str, examples: &[&str]) -> Command {
     let mut command = command.args(args::from_schema(op.id, &op.input_schema(), op.positional)).arg(as_json());
     // Where the file goes is of this computer, so the server does not know it.
     if op.id == "file.download" {
-        let text = "Where to save it. - prints it [default: its own name, in this folder]";
+        let text = "Where to save it. - prints it [default at a terminal: its own name, in this folder]";
         command = command.arg(Arg::new("path").index(op.positional.len() + 1).help(text));
     }
     help::page(command, details, examples, true)
@@ -116,6 +117,12 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
             "file.upload" if input["content"].is_null() => files::upload(&client, input).await?,
             "file.download" => {
                 let path = args.get_one::<String>("path").map(String::as_str);
+                // Whoever sent it gave it its name, and nobody here looks at that before the file is there.
+                let takes_its_name =
+                    path.map_or(input["inline"] != true, |path| path != "-" && Path::new(path).is_dir());
+                if takes_its_name && !at_a_terminal() {
+                    return Err(files::say_where(&input["file_id"]));
+                }
                 match files::download(&client, op, input, path).await? {
                     Some(output) => output,
                     None => return Ok((String::new(), None)),
@@ -160,7 +167,8 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
             note.into_iter().for_each(tell);
             ExitCode::SUCCESS
         }
-        Err(failure) => failure.print(as_json),
+        Err(failure) if as_json => failure.print(true),
+        Err(failure) => failure.typed(op).print(false),
     }
 }
 
@@ -561,6 +569,17 @@ impl Failure {
     /// Whether the same may work later.
     pub fn is_for_now(&self) -> bool {
         self.code().map_or_else(|| self.exit() == 6, ErrorCode::is_for_now)
+    }
+
+    /// The same, with a flag where the server names a field: `max_uses` is typed as `--max-uses`.
+    fn typed(self, op: &Op) -> Self {
+        let field = self.error.get("field").and_then(Value::as_str).filter(|field| !op.positional.contains(field));
+        let Some((field, flag)) = field.map(|field| (field, args::flag(field))) else { return self };
+        let message = match self.message().strip_prefix(&format!("{field} is ")) {
+            Some(rest) => format!("--{flag} is {rest}"),
+            None => self.message().replace("Send sure when", "Add --sure when"),
+        };
+        self.saying(message)
     }
 
     /// The same, in words for a terminal.

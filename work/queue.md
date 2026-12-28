@@ -30,7 +30,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 
 | When | What |
 |---|---|
-| M4-06 | Try moot on an iPhone, with a real push, before the release |
 | M5.5-03 | Lend the Cloudflare account again, for the tests that need the real thing |
 | M5.5-05 | Make the public repository `helico-tech/moot-cloudflare` that the button points to |
 | M5.5-07 | Make the chart's package public at GitHub |
@@ -64,7 +63,9 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | ["Turn off on all my devices" does not hold where one signs in again](issues/off-after-signing-in-again.md) |
 | M5-09 | [In a direct message the bell says "Mentions", and one hears of every message](issues/bell-in-a-direct-message.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
-| M5-09 | [The WebKit tests of 0.7.0 have never run](issues/webkit-first-run-m5.md) |
+| the next change of `webhooks` | [Nobody sees in the app that an outgoing webhook does not arrive](issues/webhook-that-does-not-arrive.md) |
+| M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
+| M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
 | M5.3-04 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |

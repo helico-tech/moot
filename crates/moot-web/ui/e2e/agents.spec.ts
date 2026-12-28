@@ -158,7 +158,7 @@ test("E4-07 a bot gets another name, handle, picture and status, is taken out, a
   await bot("channel.join", { channel: "general" });
   await bot("message.send", { channel: "general", text: "12 crates left" });
   const page = await mia.open("/settings/bots"), his = await ben.open("/c/general"), more = button(page, "More about Stock bot");
-  mia.expectErrors(/409/, /500/);
+  mia.expectErrors(/409/, /500/, /400/); // 400: what a deactivation would do is asked for first
   const edit = page.getByRole("dialog", { name: "Edit Stock bot" }), asks = page.getByRole("alertdialog", { name: "Deactivate Stock bot?" });
 
   await more.click();
@@ -219,7 +219,7 @@ test("E4-07 a bot gets another name, handle, picture and status, is taken out, a
   await expect(gone).toHaveCount(0);
   await expect(card(page, "Crate counter")).toContainText("@crates");
   await expect(card(page, "Crate counter").locator("img")).toBeVisible();
-  await expect(card(page, "Crate counter")).toContainText("No tokens yet");
+  await expect(card(page, "Crate counter").getByText("No tokens", { exact: true })).toBeVisible(); // it had one
   await expect(button(page, "More about Crate counter")).toBeFocused();
   expect((await bot("client.boot", {})).status).toBe(401);
   await button(page, "New token for Crate counter").click();
@@ -229,6 +229,74 @@ test("E4-07 a bot gets another name, handle, picture and status, is taken out, a
   await button(page, "Done").click();
   expect((await again("message.send", { channel: "general", text: "11 crates left" })).status).toBe(200);
   await expect(message(his, "11 crates left")).toHaveAccessibleName(/^Crate counter, /);
+});
+
+test("a bot goes into #general from the browser, and out of it", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await mia.open("/settings/bots"), his = await ben.open("/c/general/people");
+  const more = (page: Page) => page.getByRole("main").getByRole("button", { name: "More", exact: true });
+  await expect(his.getByRole("complementary").getByRole("listitem")).toHaveCount(3); // the first one invites people, and there is no bot to add
+  await button(page, "New bot").click();
+  await field(page, "Name").fill("Stock bot");
+  await button(page, "Create").click();
+  await expect(page.getByRole("dialog", { name: "New bot" })).toContainText("Stock bot is in no channel yet. To add it, open the channel, press ⋯ and choose “Add people”. In #general that is “Add a bot”.");
+  const bot = program(server.url, (await secret(page).textContent())!);
+  await button(page, "Done").click();
+
+  await page.goto("/c/general");
+  await more(page).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Invite people", "Add a bot", "Edit channel", "Copy link"]);
+  await page.getByRole("menuitem", { name: "Add a bot" }).click();
+  const add = page.getByRole("dialog", { name: "Add a bot" }), bots = add.getByRole("combobox", { name: "Bots" });
+  await add.getByRole("button", { name: "Add" }).click();
+  await expect(bots).toHaveAccessibleDescription("Pick at least one bot.");
+  await bots.fill("deploystock");
+  await expect(add.page().getByText("No bot matches “deploystock”")).toBeVisible();
+  await bots.fill("stock");
+  await bots.press("Enter");
+  await add.getByRole("button", { name: "Add" }).click();
+  await expect(add).toHaveCount(0);
+  expect((await bot("message.send", { channel: "general", text: "12 crates left" })).status).toBe(200);
+  await expect(message(page, "12 crates left")).toBeVisible();
+  // All of them are in it.
+  await more(page).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Invite people", "Edit channel", "Copy link"]);
+  await page.keyboard.press("Escape");
+
+  // An admin takes it out, and nobody else. A person stays: everyone is in it.
+  mia.expectErrors(/400/); // what that would do is asked for first
+  const people = (page: Page) => page.getByRole("complementary", { name: "People in #general" });
+  await expect(people(his).getByRole("listitem")).toHaveText([/Invite people/, /./, /./, /Stock bot/]);
+  await expect(people(his).getByRole("button", { name: /^More about/ })).toHaveCount(0);
+  await page.goto("/c/general/people");
+  await people(page).getByRole("listitem").filter({ hasText: "Stock bot" }).hover();
+  await expect(people(page).getByRole("button", { name: /^More about/ })).toHaveCount(1);
+  await button(page, "More about Stock bot").click();
+  await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+  for (const where of [page, his]) await expect(people(where).getByRole("listitem")).toHaveText([/Invite people/, /Add a bot/, /./, /./]);
+  expect((await bot("message.send", { channel: "general", text: "11 crates left" })).status).toBe(403);
+  // Anybody puts it back.
+  await people(his).getByRole("button", { name: "Add a bot" }).click();
+  await his.getByRole("combobox", { name: "Bots" }).fill("stock");
+  await his.getByRole("combobox", { name: "Bots" }).press("Enter");
+  await his.getByRole("dialog").getByRole("button", { name: "Add" }).click();
+  await expect.poll(async () => (await bot("message.send", { channel: "general", text: "11 crates left" })).status).toBe(200);
+
+  // One that a webhook posts with is not taken out before somebody has read that the webhook stops then.
+  const { post_url } = await mia.api("webhook.create", { kind: "incoming", name: "CI", channel: "general" });
+  const post = async () => (await fetch(post_url!, { method: "POST", body: JSON.stringify({ text: "built" }) })).status;
+  await button(page, "More about CI").click();
+  await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+  const asks = page.getByRole("alertdialog", { name: "Remove CI from #general?" });
+  await expect(asks).toHaveAccessibleDescription("Its webhook stops until somebody adds the bot again.");
+  await asks.getByRole("button", { name: "Cancel" }).click();
+  await expect(button(page, "More about CI")).toBeFocused();
+  expect(await post()).toBe(200);
+  await button(page, "More about CI").click();
+  await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+  await asks.getByRole("button", { name: "Remove" }).click();
+  await expect(button(page, "More about CI")).toHaveCount(0);
+  expect(await post()).toBe(403);
 });
 
 test("a new token shows also when the list of them fails meanwhile", async ({ server }) => {
@@ -266,7 +334,7 @@ test("a bot needs a name, and a handle that nobody has", async ({ server }) => {
   await button(page, "Create").click();
   await expect(page.getByText("Ben is there, but it has no token. Make one with “New token”.")).toBeVisible();
   await expect(page.getByRole("dialog", { name: "New bot" })).toHaveCount(0);
-  await expect(card(page, "Ben")).toContainText("No tokens yet");
+  await expect(card(page, "Ben")).toContainText("No tokens");
 });
 
 test.describe("a session that is not fresh @clock", () => {
@@ -304,13 +372,13 @@ test.describe("in the demo", () => {
     await expect(page.getByRole("heading", { name: "Can’t load the bots" })).toBeVisible();
     await page.unroute("**/api/v1/token.list");
     await button(page, "Try again").tap();
-    await expect(card(page, "Stock bot")).toContainText("No tokens yet");
+    await expect(card(page, "Stock bot")).toContainText("No tokens");
     await mia.api("token.create", { name: "deploys", user: "stock-bot" });
     await page.reload();
     await button(page, "More about deploys of Stock bot, Write · Not used yet").tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     await page.getByRole("alertdialog", { name: "Revoke “deploys”?" }).getByRole("button", { name: "Revoke" }).tap();
-    await expect(card(page, "Stock bot")).toContainText("No tokens yet");
+    await expect(card(page, "Stock bot")).toContainText("No tokens");
 
     // That of a webhook posts for it, and nothing else.
     const its = card(page, "Workshop bot");
@@ -431,7 +499,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await field.fill(url);
     await page.keyboard.press("Enter");
     await expect(shown(page, "Signing secret")).toHaveText(/^whsec_[\w+/]{43}=$/);
-    await expect(dialog(page, "outgoing")).toContainText("the headers webhook-id, webhook-timestamp and webhook-signature, and the body as it came");
+    await expect(dialog(page, "outgoing")).toContainText("this secret, the body as it came, and three headers:webhook-id webhook-timestamp webhook-signature");
     await expect(page.getByRole("link", { name: "What Standard Webhooks is" })).toHaveAttribute("href", "https://www.standardwebhooks.com");
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();

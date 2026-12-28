@@ -86,7 +86,7 @@ macro_rules! operations {
                 /// ! forbidden
                 account.sign_in_link(account): Edit, Account, passkey, another, MakeSignInLink => SignInLink;
                 /// Make somebody a server admin, or take that away
-                /// Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
+                /// Only server admins can. One creates and deletes workspaces, and creates sign-in links, with which one can sign in as anybody. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
                 /// $ moot account set-admin tom yes
                 /// ! not_found: moot account set-admin nobody yes
                 /// ! conflict: moot account set-admin mia no
@@ -288,7 +288,7 @@ macro_rules! operations {
                 /// ! conflict: moot dm open noor tom
                 dm.open(users): Edit, Member, write, same, OpenDm => Channel;
                 /// Show the name, type, size and address of a file
-                /// To get the file itself, use file.download.
+                /// To get the file itself, download it.
                 /// $ moot file show 12
                 /// ! not_found: moot file show 99
                 file.show(file_id): Query, Member, read, same, OneFile => File;
@@ -298,9 +298,9 @@ macro_rules! operations {
                 file.upload(name): Edit, Member, write, another, UploadFile => FileUpload;
                 /// Get a file
                 /// The answer has an address that gives the file, for 10 minutes. The id of a file stands with it in its message.
-                /// $ moot file download 12
+                /// $ moot file download 12 plan.pdf
                 /// $ moot file download 12 plans/new.pdf
-                /// ! not_found: moot file download 99
+                /// ! not_found: moot file download 99 plan.pdf
                 file.download(file_id): Query, Member, read, same, DownloadFile => FileDownload;
                 /// Delete a file for everyone
                 /// Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back.
@@ -331,15 +331,15 @@ macro_rules! operations {
                 /// ! forbidden: moot user update --user tom --name "Tom"
                 /// ! conflict: moot user update --user workshop-bot --handle tom
                 user.update(): Edit, Member, write, same, UpdateUser => Me;
-                /// Make somebody an owner, an admin or a member
-                /// Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on.
+                /// Change somebody’s role
+                /// An owner, an admin or a member. Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on. Whoever becomes a member also loses the tokens that they made for bots, for good, and their webhooks stop.
                 /// $ moot user set-role priya admin
                 /// ! not_found: moot user set-role nobody admin
                 /// ! forbidden
                 /// ! conflict: moot user set-role mia member
                 user.set_role(user, role): Edit, Admin, passkey, same, SetRole => User;
                 /// Take somebody out of the workspace
-                /// Only admins can. What they wrote stays. Their tokens stop working, and so does every open invite.
+                /// Only admins can. What they wrote stays. Their tokens stop working, also those that they made for bots, and so do their webhooks and every open invite. A server admin stays one, and can still get in with a sign-in link: take that away first.
                 /// $ moot user deactivate priya
                 /// ! not_found: moot user deactivate nobody
                 /// ! forbidden
@@ -395,7 +395,7 @@ macro_rules! operations {
                 /// $ moot webhook list
                 webhook.list(): Query, Admin, manage, same, Nothing => List<Webhook>;
                 /// Create a webhook
-                /// Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. Without a server admin, moot sends to public addresses only.
+                /// Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. One that no server admin made goes to public addresses only.
                 /// $ moot webhook create incoming --name Deploys --channel deploys
                 /// $ moot webhook create outgoing --url https://status.example.com/moot
                 /// ! not_found: moot webhook create incoming --name Deploys --channel nowhere

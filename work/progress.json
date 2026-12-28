@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T21:33:53.022Z",
+  "updated": "2026-12-28T10:36:22.490Z",
   "phase": "build",
-  "now": "M4: what the review of 0.6.0 found is fixed",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -411,13 +411,16 @@
       "id": "M4",
       "title": "Notifications",
       "version": "0.6.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.6.0",
+        "brew": true
+      },
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -458,8 +461,8 @@
         {
           "id": "M4-06",
           "title": "Release 0.6.0",
-          "status": "todo",
-          "note": "",
+          "status": "done",
+          "note": "Not tried on Android yet",
           "ui": false,
           "release": true
         }
@@ -469,8 +472,166 @@
       "id": "M5",
       "title": "Agents and admin",
       "version": "0.7.0",
+      "status": "released",
+      "release": {
+        "tag": "v0.7.0",
+        "brew": true
+      },
+      "gates": {
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
+      },
+      "stories": [
+        {
+          "id": "M5-02",
+          "title": "People and roles",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-04",
+          "title": "Access tokens and the CLI",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-05",
+          "title": "Read the events: `event.list` and `moot watch`",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-06",
+          "title": "Bots",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-07",
+          "title": "Webhooks",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-08",
+          "title": "MCP and the Claude skill",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-10",
+          "title": "Sign in with a login provider",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-19",
+          "title": "Names and shapes that can stay",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-11",
+          "title": "One table for the web app, the command line and agents",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-20",
+          "title": "Errors that a program can act on, and a second try that is safe",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-21",
+          "title": "Outgoing webhooks that one can rely on",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-12",
+          "title": "What a token may do",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-17",
+          "title": "A person says yes in the browser",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-15",
+          "title": "Files from a terminal and for agents",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-13",
+          "title": "The server from a terminal and for agents",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-14",
+          "title": "Delete a workspace",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-16",
+          "title": "Everything is in the web app too",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-18",
+          "title": "The document is whole, and what is in it stays",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-22",
+          "title": "Every example has worked",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-09",
+          "title": "Release 0.7.0",
+          "status": "done",
+          "note": "Not tried: a real login provider, Android, Claude Code by hand",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M5.3",
+      "title": "One configuration, logging and observability",
+      "version": "0.8.0",
       "status": "todo",
-      "release": null,
       "gates": {
         "ci": "pending",
         "e2e": "pending",
@@ -479,57 +640,78 @@
       },
       "stories": [
         {
-          "id": "M5-02",
-          "title": "People and roles",
-          "status": "review",
-          "note": "",
-          "ui": true
-        },
-        {
-          "id": "M5-04",
-          "title": "Access tokens and the CLI",
-          "status": "review",
-          "note": "",
-          "ui": true
-        },
-        {
-          "id": "M5-05",
-          "title": "Read the events: `event.list` and `moot watch`",
-          "status": "review",
+          "id": "M5.3-10",
+          "title": "One table of settings, and config.toml",
+          "status": "todo",
           "note": "",
           "ui": false
         },
         {
-          "id": "M5-06",
-          "title": "Bots",
-          "status": "review",
-          "note": "",
-          "ui": true
-        },
-        {
-          "id": "M5-07",
-          "title": "Webhooks",
-          "status": "review",
-          "note": "",
-          "ui": true
-        },
-        {
-          "id": "M5-08",
-          "title": "MCP and the Claude skill",
-          "status": "review",
+          "id": "M5.3-11",
+          "title": "The file wherever moot runs",
+          "status": "todo",
           "note": "",
           "ui": false
         },
         {
-          "id": "M5-10",
-          "title": "Sign in with a login provider",
-          "status": "review",
+          "id": "M5.3-01",
+          "title": "One table of events",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.3-02",
+          "title": "Every request has a number",
+          "status": "todo",
           "note": "",
           "ui": true
         },
         {
-          "id": "M5-09",
-          "title": "Release 0.7.0",
+          "id": "M5.3-03",
+          "title": "Files that stay small, and `moot logs`",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.3-04",
+          "title": "What happens in the background",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5.3-05",
+          "title": "What breaks in the web app",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.3-08",
+          "title": "Who did what",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5.3-06",
+          "title": "How the server is",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5.3-07",
+          "title": "Metrics",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.3-09",
+          "title": "Release 0.8.0",
           "status": "todo",
           "note": "",
           "ui": false,
@@ -540,7 +722,7 @@
     {
       "id": "M5.5",
       "title": "Hosting",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "status": "todo",
       "gates": {
         "ci": "pending",
@@ -593,7 +775,7 @@
         },
         {
           "id": "M5.5-07",
-          "title": "Release 0.8.0",
+          "title": "Release 0.9.0",
           "status": "todo",
           "note": "",
           "ui": false,
@@ -669,124 +851,124 @@
   ],
   "log": [
     {
-      "at": "2026-12-27T19:46:23.314Z",
-      "text": "M4-05 done"
+      "at": "2026-12-28T10:36:22.490Z",
+      "text": "M5-09 done: Not tried: a real login provider, Android, Claude Code by hand"
     },
     {
-      "at": "2026-12-27T19:46:23.291Z",
-      "text": "M4-04 done"
+      "at": "2026-12-28T10:35:38.805Z",
+      "text": "M5 released as v0.7.0, in Homebrew"
     },
     {
-      "at": "2026-12-27T19:46:23.267Z",
-      "text": "M4-03 done"
+      "at": "2026-12-28T09:38:42.803Z",
+      "text": "M5 e2e pass"
     },
     {
-      "at": "2026-12-27T19:46:23.241Z",
-      "text": "M4-02 done"
+      "at": "2026-12-28T09:26:28.158Z",
+      "text": "M5 ci pass"
     },
     {
-      "at": "2026-12-27T19:46:23.216Z",
-      "text": "M4-01 done"
+      "at": "2026-12-28T09:19:49.579Z",
+      "text": "M5 e2e pass"
     },
     {
-      "at": "2026-12-27T19:46:23.192Z",
-      "text": "M4 review"
+      "at": "2026-12-28T09:06:34.292Z",
+      "text": "M5 ci pass"
     },
     {
-      "at": "2026-12-27T19:17:23.841Z",
-      "text": "M3-05 done"
+      "at": "2026-12-28T09:03:07.507Z",
+      "text": "M5 security pass"
     },
     {
-      "at": "2026-12-27T19:15:31.570Z",
-      "text": "M3-05 done"
+      "at": "2026-12-28T09:03:07.472Z",
+      "text": "M5 design pass"
     },
     {
-      "at": "2026-12-27T19:14:41.457Z",
-      "text": "M3 released as v0.5.0, in Homebrew"
+      "at": "2026-12-28T09:00:15.955Z",
+      "text": "M5-09 doing"
     },
     {
-      "at": "2026-12-27T17:52:43.787Z",
-      "text": "M3 e2e pass"
+      "at": "2026-12-28T09:00:15.932Z",
+      "text": "M5 doing"
     },
     {
-      "at": "2026-12-27T17:41:59.982Z",
-      "text": "M3 ci pass"
+      "at": "2026-12-28T08:46:37.973Z",
+      "text": "M5-22 done"
     },
     {
-      "at": "2026-12-27T17:24:13.672Z",
-      "text": "M3 e2e pass"
+      "at": "2026-12-28T08:46:37.948Z",
+      "text": "M5-21 done"
     },
     {
-      "at": "2026-12-27T17:14:46.597Z",
-      "text": "M3 ci pass"
+      "at": "2026-12-28T08:46:37.923Z",
+      "text": "M5-20 done"
     },
     {
-      "at": "2026-12-27T17:03:37.260Z",
-      "text": "M3 e2e fail"
+      "at": "2026-12-28T08:46:37.897Z",
+      "text": "M5-19 done"
     },
     {
-      "at": "2026-12-27T16:50:06.570Z",
-      "text": "M3 ci pass"
+      "at": "2026-12-28T08:46:37.872Z",
+      "text": "M5-18 done"
     },
     {
-      "at": "2026-12-27T16:48:05.458Z",
-      "text": "M3-05 doing"
+      "at": "2026-12-28T08:46:37.848Z",
+      "text": "M5-17 done"
     },
     {
-      "at": "2026-12-27T16:48:05.420Z",
-      "text": "M3 design pass"
+      "at": "2026-12-28T08:46:37.824Z",
+      "text": "M5-16 done"
     },
     {
-      "at": "2026-12-27T16:19:16.685Z",
-      "text": "M3 security pass"
+      "at": "2026-12-28T08:46:37.798Z",
+      "text": "M5-15 done"
     },
     {
-      "at": "2026-12-27T16:19:16.643Z",
-      "text": "M3 design fail"
+      "at": "2026-12-28T08:46:37.772Z",
+      "text": "M5-14 done"
     },
     {
-      "at": "2026-12-27T15:49:24.891Z",
-      "text": "M3 e2e pass"
+      "at": "2026-12-28T08:46:37.747Z",
+      "text": "M5-13 done"
     },
     {
-      "at": "2026-12-27T15:44:01.463Z",
-      "text": "M3 ci pass"
+      "at": "2026-12-28T08:46:37.722Z",
+      "text": "M5-12 done"
     },
     {
-      "at": "2026-12-27T15:28:25.733Z",
-      "text": "M3 e2e fail"
+      "at": "2026-12-28T08:46:37.697Z",
+      "text": "M5-11 done"
     },
     {
-      "at": "2026-12-27T15:22:48.790Z",
-      "text": "M3 ci pass"
+      "at": "2026-12-28T08:46:37.671Z",
+      "text": "M5-10 done"
     },
     {
-      "at": "2026-12-27T14:27:04.463Z",
-      "text": "M3 e2e pass"
+      "at": "2026-12-28T08:46:37.646Z",
+      "text": "M5-08 done"
     },
     {
-      "at": "2026-12-27T14:22:01.770Z",
-      "text": "M3 ci pass"
+      "at": "2026-12-28T08:46:37.621Z",
+      "text": "M5-07 done"
     },
     {
-      "at": "2026-12-27T14:20:20.833Z",
-      "text": "M3 review"
+      "at": "2026-12-28T08:46:37.597Z",
+      "text": "M5-06 done"
     },
     {
-      "at": "2026-12-27T14:10:21.927Z",
-      "text": "M3 doing"
+      "at": "2026-12-28T08:46:37.572Z",
+      "text": "M5-05 done"
     },
     {
-      "at": "2026-12-27T14:10:05.683Z",
-      "text": "M3-07 done"
+      "at": "2026-12-28T08:46:37.546Z",
+      "text": "M5-04 done"
     },
     {
-      "at": "2026-12-27T14:10:05.650Z",
-      "text": "M3-06 done"
+      "at": "2026-12-28T08:46:37.521Z",
+      "text": "M5-02 done"
     },
     {
-      "at": "2026-12-27T14:10:05.618Z",
-      "text": "M3-04 done"
+      "at": "2026-12-28T08:34:18.230Z",
+      "text": "M4-06 done: Not tried on Android yet"
     }
   ]
 }

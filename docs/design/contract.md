@@ -419,15 +419,15 @@ the answer says what would:
 | `channel.archive` | #website, 11 people |
 | `channel.leave`, a private one only | #money. You can come back only when someone adds you. (the last one in it: #money. Nobody else is in it. Once you leave, nobody can read it any more.) |
 | `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. (one: the one message in it. None: what is written in it.) |
-| `channel.remove_member` | @priya, out of #website (yourself: as `channel.leave`, so only at a private one) |
-| `user.deactivate` | @priya, “Priya Nair” |
+| `channel.remove_member` | @priya, out of #website (yourself: as `channel.leave`, so only at a private one. The bot that a webhook posts with there: · Its webhook stops until somebody adds the bot again.) |
+| `user.deactivate` | @priya, “Priya Nair” · Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones. · If they are a server admin, they can still get in with a sign-in link. A server admin can take that away first, in Server settings, People. (a bot: @deploys, “Deploys” · Its tokens stop working at once, and it can’t post any more.) |
 | `token.revoke`, `account.revoke_token` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
 | `invite.revoke` | made by @tom, 3 of 10 used, works until 10 January |
 | `webhook.delete` | “Deploys”, into #deploys (one on a private channel that the caller is not in: into a private channel; outgoing: to status.example.com) |
 
 | Where | How one meets it |
 |---|---|
-| Web app | its dialog says it, and the button sends `sure` |
+| Web app | its dialog says it, and the button sends `sure`. What comes after the first line of `user.deactivate`, and of `channel.remove_member` for a bot, it asks for first and shows as it is |
 | Terminal | it prints "Delete a message for everyone?", the lines below it and "In Harbour Bikes.", and asks "Go on? [y/N]". Yes sends `sure`. Anything else: "Nothing happened.", exit 2. `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, with the same lines, exit 2 |
 | Agent | the same error, until it sends `input` with `sure`. The tool has the destructive hint, so many clients ask their person first |
 
@@ -461,10 +461,10 @@ this." The app shows the passkey and calls again.
 |---|---|
 | `token.create`, `account.create_token` | “laptop”, for @mia, may manage until 3 January (or: may write. may read) |
 | `invite.create` | 10 people, for 7 days (one: 1 person, for 1 day) |
-| `user.set_role` | @priya, “Priya Nair”: from member to admin |
+| `user.set_role` | @priya, “Priya Nair”: from member to admin (from admin or owner to member: · Bots whose token they made, and webhooks they made, stop until an admin makes new ones. To owner: · An owner can do everything you can, also change your role or deactivate you.) |
 | `webhook.create` | “Deploys”, into #deploys (outgoing: “Deploys”, to status.example.com. It gets what is written in public channels.) |
 | `account.sign_in_link` | @tom. Whoever opens the link is @tom. |
-| `account.set_admin` | @tom, “Tom Becker”: a server admin from now on (or: no server admin any more) |
+| `account.set_admin` | @tom, “Tom Becker”: a server admin from now on · Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here. (or: no server admin any more · Every sign-in link that nobody has used yet stops working. Make new ones.) |
 | `workspace.delete` | /canal-rowing, “Canal Rowing Club”, 12 people (one: 1 person) · For 14 days a server admin can restore it. |
 | `auth.revoke_session` | Safari on iPhone, last used 3 days ago (the one that asks: · This is the one that you are using.) |
 | `passkey.delete` | “Safari on iPhone”. It signs you out everywhere but here, and your access tokens of the server end. |
@@ -582,7 +582,8 @@ person who does it in the browser."
 ### On the command line
 
 In section 4 an input in angle brackets is positional in the CLI; every other one is a flag (`max_uses` is `--max-uses`, and
-`thread_id` is `--thread`). A field called `text` is read from stdin when it is `-`.
+`thread_id` is `--thread`). An error of the server that starts with a field says the flag there: "--max-uses is 1 to 100.", and "Add --sure when you mean it.". With
+`--json` it stands as the server said it. A field called `text` is read from stdin when it is `-`.
 
 | Short form | Runs |
 |---|---|
@@ -626,8 +627,8 @@ moot looks first whether it can read every one of them, then uploads them and se
 |---|---|
 | `moot file upload plan.pdf` | asks for an `upload_url` and sends the bytes there. The answer is that of the operation, with `file` in it. With `--content` it is the operation as it stands, and `<name>` only a name |
 | The type | `--type`, or else what the ending of the name says: moot knows some 30 of them. The bytes decide first, as always |
-| `moot download 12` | saves the file in this folder, under its own name, and prints the path. With `--json` the answer of the operation, and `path` beside it |
-| `moot download 12 plans/new.pdf` | saves it there. A folder that is there gets it under its own name. `-` prints the bytes and nothing else |
+| `moot download 12 plans/new.pdf` | saves it there, and prints the path. With `--json` the answer of the operation, and `path` beside it. `-` prints the bytes and nothing else |
+| `moot download 12`, or with a folder that is there: `moot download 12 plans` | for somebody at a terminal: saves it in this folder, or in that one, under its own name. A program gets `invalid`, field `path`, exit 2, before anything is asked: "Say where to save it, and under which name: moot download 12 <folder>/<name>. Its own name was given by somebody else, and a program could run a file with that name, or obey it." |
 | `moot download 12 --inline` | without a path it saves nothing, and prints the answer with `content` |
 | Its own name | was given by somebody else. So: only what follows the last `/` or `\`, without control characters and others that nobody sees or that turn a line around, without dots in front, cut to 200 bytes; with nothing left it is `file` |
 | A file that is there | is never written over: "There is already a plan.pdf here. Say where to save it: moot download 12 <path>", `conflict`, exit 5. With a path of your own: "There is already a plans/new.pdf, and moot never writes over a file. Say another path." |
@@ -680,7 +681,7 @@ server that cannot be reached end it, with 6: the address may be wrong.
 
 For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
 `client.boot`), a time as `2026-03-12 14:30Z`. A message has its files below its text, each with the number that `moot download` takes:
-`[file 12: plan.pdf]`. A list that goes on says on stderr which flag gives the rest.
+`[file 12: plan.pdf]`, and above them `(edited)` and the reactions, `[👍 2, 🎉 1]`. A list that goes on says on stderr which flag gives the rest.
 
 ### In a project folder
 
@@ -893,6 +894,7 @@ whole, with columns that later milestones use.
 | | `workspace/0006_deliveries.sql` | `webhooks.missed` |
 | | `workspace/0007_rights.sql` | `tokens.may`, `tokens.manage_until` |
 | | `workspace/0008_pushes_off.sql` | `push_subscriptions.off` |
+| | `workspace/0009_token_ids.sql` | nothing: the id of a token is never used again |
 | | `server/0002_tokens.sql` | `tokens`, `old_handles` |
 | | `server/0003_deleted.sql` | `workspaces.deleted_at`, `workspaces.deleted_by` |
 | M6 Release | none | |
@@ -1199,6 +1201,27 @@ ALTER TABLE tokens ADD COLUMN manage_until INTEGER;  -- for manage: from then on
 -- workspace/0008_pushes_off.sql
 ALTER TABLE push_subscriptions ADD COLUMN off INTEGER NOT NULL DEFAULT 0;  -- 1: turned off for all browsers of its person. Nothing goes
                                                                            -- there, and its browser hears so when it comes again
+```
+
+```sql
+-- workspace/0009_token_ids.sql: the table again, with ids that are never used again. An address for a file and an open stream look their
+-- token up by its id, and would else go on when somebody makes the next one
+CREATE TABLE new_tokens (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users (id),  -- who the token acts as
+  name         TEXT    NOT NULL,
+  hash         BLOB    NOT NULL UNIQUE,              -- sha256 of the whole token, 'moot_' included
+  may          TEXT    NOT NULL CHECK (may IN ('read', 'write', 'manage')),
+  manage_until INTEGER,                              -- for manage: from then on it counts as write
+  created_by   INTEGER NOT NULL REFERENCES users (id),
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER                               -- moved at most once an hour
+) STRICT;
+INSERT INTO new_tokens (id, user_id, name, hash, may, manage_until, created_by, created_at, last_used_at)
+  SELECT id, user_id, name, hash, may, manage_until, created_by, created_at, last_used_at FROM tokens;
+DROP TABLE tokens;
+ALTER TABLE new_tokens RENAME TO tokens;
+CREATE INDEX tokens_user ON tokens (user_id);
 ```
 
 ```sql
@@ -2012,7 +2035,7 @@ nothing changes. Events: the caller becomes a member.
 
 **`channel.leave`**
 - In: `<channel>: ChannelRef`, [`sure`](#asking-first) for a private one. Out: `{}`. Who: can read; not a DM.
-- Errors: `conflict` for the general channel. Events: `member.left`.
+- Errors: `conflict` for the general channel, unless it is a bot: that did not start there. Events: `member.left`.
 - Not in it: nothing changes. The read mark and the notify level are forgotten. When the last member of a
   private channel leaves, nobody can reach it any more; the question says so first.
 
@@ -2024,7 +2047,7 @@ open; a token has to be one that may manage when the channel is private. Errors:
 changes. In a private channel they can read all of its past.
 
 **`channel.remove_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`, [`sure`](#asking-first). Out: `{}`. Who: can read; not a
-DM; admin or its creator. Errors: `conflict` for the general channel. Events: `member.left`. Not in it:
+DM; admin or its creator. Errors: `conflict` for a person in the general channel; a bot can be taken out of it. Events: `member.left`. Not in it:
 nothing changes. Yourself: the same as `channel.leave`, and it asks the same.
 
 **`channel.mark_read`** — In: `<channel>: ChannelRef`, `message_id?: Id` (default: the newest). Out:
@@ -2037,7 +2060,7 @@ all channels, and nobody gets it by leaving the field out. Out: `Membership`. Wh
 ### dm
 
 **`dm.open`**
-- In: `<users>: [UserRef]`, 1 to 8 entries. Out: `Channel`.
+- In: `<users>: [UserRef]`, up to 7 beside the caller. Out: `Channel`.
 - Who: member. Errors: `invalid` with more than 8 people, you included; `conflict` for a new DM with
   someone deactivated.
 - Events, only when it is new: `channel.created`, then `read.updated` to each person.
@@ -3043,10 +3066,10 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `channel.archive` | no | yes | yes | yes | can read; not a DM; admin or its creator; not general |
 | `channel.unarchive` | no | no | yes | no | can read |
 | `channel.join` | no | yes | yes | yes | can read; open |
-| `channel.leave` | no | yes | yes | yes | can read; not a DM; not general |
+| `channel.leave` | no | yes | yes | yes | can read; not a DM; a person not from general |
 | `channel.list_members` | no | yes | yes | yes | can read |
 | `channel.add_member` | no | yes | yes | public | in; not a DM; open; into a private one with a session or a token that may manage |
-| `channel.remove_member` | no | yes | yes | yes | can read; not a DM; admin or its creator; not general |
+| `channel.remove_member` | no | yes | yes | yes | can read; not a DM; admin or its creator; a person not out of general |
 | `channel.mark_read` | no | yes | yes | yes | in |
 | `channel.set_notify` | no | yes | yes | yes | in |
 | `dm.open` | no | yes | yes | yes | |

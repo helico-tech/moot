@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Content } from "./Content";
 
 /** What those of this workspace are for. */
-export const useAbout = () => `A token lets the CLI, a script or an agent act as you. For ${useBoot().workspace.name} only.`;
+export const useAbout = () => `A token lets the command line, a script or an agent act as you. For ${useBoot().workspace.name} only.`;
 
 export const AboutTokens = ({ children }: { children: ReactNode }) => <p className="mb-4 text-sm text-pretty text-muted-foreground">{children}</p>;
 

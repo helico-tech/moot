@@ -120,6 +120,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0006_deliveries.sql"),
                 include_str!("../../migrations/workspace/0007_rights.sql"),
                 include_str!("../../migrations/workspace/0008_pushes_off.sql"),
+                include_str!("../../migrations/workspace/0009_token_ids.sql"),
             ],
         }
     }

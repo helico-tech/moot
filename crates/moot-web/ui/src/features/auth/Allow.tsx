@@ -121,7 +121,7 @@ function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
   return (
     <Card title={`${by ? short(by.name) : "A browser where you are signed in"} asks: ${action}`}>
       <div className="flex flex-col gap-4 text-sm">
-        {changed && !goes && <div key={changed.times} ref={notice}><FormNotice kind="error">{changed.text}</FormNotice></div>}
+        {changed && !goes && <div key={changed.times} ref={notice}><FormNotice kind="warn" now>{changed.text}</FormNotice></div>}
         {(workspace_name || lines.length > 0) && (
           <div className="flex flex-col gap-1 rounded-lg border bg-card px-4 py-3 text-pretty wrap-anywhere">
             {workspace_name && <p className="text-muted-foreground">In {workspace_name}</p>}
@@ -140,8 +140,8 @@ function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
   );
 }
 
-/** On a phone each has half of the width, or all of it below each other when one is `long`. */
-const Buttons = ({ long = false, children }: { long?: boolean; children: ReactNode }) => <div className={cn("flex gap-2 pt-2 sm:justify-end", long ? "max-sm:flex-col" : "max-sm:*:flex-1")}>{children}</div>;
+/** On a phone each has half of the width, or all of it when one is `long`: then the primary one is above the other, as in a sheet. */
+const Buttons = ({ long = false, children }: { long?: boolean; children: ReactNode }) => <div className={cn("flex gap-2 pt-2 sm:justify-end", long ? "max-sm:flex-col-reverse" : "max-sm:*:flex-1")}>{children}</div>;
 
 type DoesProps = Omit<AskedProps, "goes" | "mine">;
 /** The question is another one than the page showed. `times`: the same words again are said again. */
@@ -231,6 +231,7 @@ function Goes({ mine, ...does }: DoesProps & { mine: Mine | undefined }) {
   return (
     <>
       {notice}
+      <p>You said yes. One step is left.</p>
       {why && <FormNotice kind={why === "blocked" ? "warn" : "info"}>{WHY[why]}</FormNotice>}
       <Buttons long>
         <Button size="lg" wraps loading={busy !== undefined && !yes} disabled={waits || (busy !== undefined && yes)} onClick={refuse}>No</Button>

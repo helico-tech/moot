@@ -1483,6 +1483,27 @@ impl Drop for Watch {
     }
 }
 
+/// contract.md, section 1, "On the command line": the server says `max_uses`, and here that is typed as `--max-uses`.
+#[tokio::test]
+async fn a_wrong_number() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, there) = signed_in(home).await;
+    let input = json!({"name": "manages", "may": "manage"}).to_string();
+    let made: Value = post(&server, "token.create", &cookie, input).await.json().await.unwrap();
+    assert_eq!(login(home, &there, made["secret"].as_str().unwrap()).0, Some(0));
+    for (args, says) in [
+        (&["invite", "create", "--max-uses", "0"][..], "--max-uses is 1 to 100.\n"),
+        (&["message", "list", "general", "--limit", "0"], "--limit is 1 or more.\n"),
+        (
+            &["message", "list", "general", "--before", "x"],
+            "Invalid value 'x' for '--before <message-id>': that is no whole number. moot message list --help shows how.\n",
+        ),
+    ] {
+        assert_eq!(run(home, args), (Some(2), String::new(), says.into()));
+    }
+}
+
 /// What destroys something shows what it hits, and asks the person at a terminal. A program hears it, and does it with `--sure`.
 #[tokio::test]
 async fn asks_first() {
@@ -1507,7 +1528,7 @@ async fn asks_first() {
     let id = sent().await;
     let (code, stdout, stderr) = run_with(home, &["message", "delete", &id], "y\n");
     assert_eq!((code, stdout.as_str()), (Some(2), ""));
-    let says = "Delete a message for everyone? Nothing happened yet. Send sure when you mean it.\n";
+    let says = "Delete a message for everyone? Nothing happened yet. Add --sure when you mean it.\n";
     assert!(stderr.starts_with(says), "{stderr}");
     below(&stderr);
     let (code, _, stderr) = run(home, &["message", "delete", &id, "--json"]);
@@ -2061,9 +2082,10 @@ async fn watch_since() {
         assert_eq!(texts(&watch.until("@mia five")), ["@mia five"], "{more:?}");
     }
 
-    for wrong in ["-1", "yesterday"] {
-        let (code, _, stderr) = run(home, &["watch", "--since", wrong]);
-        assert_eq!(code, Some(2), "{stderr}");
+    for (wrong, why) in [("-1", "the least is 0"), ("yesterday", "that is no whole number")] {
+        let (code, _, stderr) = run(home, &["watch", &format!("--since={wrong}")]);
+        let says = format!("Invalid value '{wrong}' for '--since <seq>': {why}. moot watch --help shows how.\n");
+        assert_eq!((code, stderr), (Some(2), says));
     }
 }
 
@@ -2484,13 +2506,39 @@ async fn a_file_there_and_back() {
         assert!(shown.contains(&format!("[file {plan_id}: plan.pdf]")), "{shown}");
     }
 
-    // Here, with its own name; elsewhere; in a folder; and on stdout.
-    assert_eq!(ok(&["download", &plan_id]), "plan.pdf\n");
+    // A program says where, for what comes into a project with a name of somebody else can be run or obeyed there: `CLAUDE.md`.
+    for name in ["CLAUDE.md", "GNUmakefile"] {
+        let id = json(&["file", "upload", name, "--content", "aGk="])["file"]["id"].to_string();
+        for args in [
+            &["download", &id][..],
+            &["file", "download", &id],
+            &["download", &id, "."],
+            &["download", &id, "./"],
+            &["download", &id, "work"],
+            &["download", &id, "work", "--inline"],
+        ] {
+            let (code, stdout, stderr) = run(home, args);
+            let says = format!(
+                "Say where to save it, and under which name: moot download {id} <folder>/<name>. Its own name was given by \
+                 somebody else, and a program could run a file with that name, or obey it.\n"
+            );
+            assert_eq!((code, stdout.as_str(), stderr), (Some(2), "", says));
+        }
+        let (_, _, stderr) = run(home, &["download", &id, "--json"]);
+        let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+        assert_eq!((&error["code"], &error["field"]), (&json!("invalid"), &json!("path")));
+        assert!(!home.join(name).exists() && !work.join(name).exists());
+    }
+
+    // Somebody at a terminal gets it here, with its own name. Elsewhere; in a folder; and on stdout.
+    let (code, shown) = at_a_terminal(home, &["download", &plan_id], "");
+    assert_eq!((code, shown.as_str()), (Some(0), "plan.pdf\n"));
     assert!(fs::read(home.join("plan.pdf")).unwrap() == plan);
     let saved = json(&["file", "download", &plan_id, "work/new.pdf"]);
     assert_eq!((&saved["path"], &saved["file"]["id"]), (&json!("work/new.pdf"), &files[0]["id"]));
     assert!(fs::read(work.join("new.pdf")).unwrap() == plan);
-    assert_eq!(ok(&["download", &files[2]["id"].to_string(), "work"]), "work/12\n");
+    let in_work = |id: &str| at_a_terminal(home, &["download", id, "work"], "");
+    assert_eq!(in_work(&files[2]["id"].to_string()), (Some(0), "work/12\n".into()));
     let out = moot(home).args(["download", &plan_id, "-"]).output().unwrap();
     assert!(out.status.success() && out.stdout == plan && out.stderr.is_empty());
     let inline = json(&["download", &notes_id, "--inline"]);
@@ -2500,13 +2548,13 @@ async fn a_file_there_and_back() {
     fs::write(home.join("plan.pdf"), "mine").unwrap();
     std::os::unix::fs::symlink(home.join("elsewhere"), home.join("link")).unwrap();
     let there = format!("There is already a plan.pdf here. Say where to save it: moot download {plan_id} <path>\n");
-    assert_eq!(run(home, &["download", &plan_id]), (Some(5), String::new(), there));
+    assert_eq!(at_a_terminal(home, &["download", &plan_id], ""), (Some(5), there));
+    assert_eq!(at_a_terminal(home, &["download", &plan_id, "."], "").0, Some(5));
     for path in ["plan.pdf", "link", "work/plan.pdf"] {
         let (code, _, stderr) = run(home, &["download", &plan_id, path]);
         let says = format!("There is already a {path}, and moot never writes over a file. Say another path.\n");
         assert_eq!((code, stderr), (Some(5), says));
     }
-    assert_eq!(run(home, &["download", &plan_id, "."]).0, Some(5));
     assert_eq!(fs::read_to_string(home.join("plan.pdf")).unwrap(), "mine");
     assert!(!home.join("elsewhere").exists());
     assert_eq!(run(home, &["download", &plan_id, "nowhere/x.pdf"]).0, Some(2));
@@ -2515,8 +2563,7 @@ async fn a_file_there_and_back() {
     fs::write(home.join(".zshrc"), "mine too").unwrap();
     for (name, here) in [("../x", "x"), (".zshrc", "zshrc"), ("..", "file")] {
         let id = json(&["file", "upload", name, "--content", "aGk="])["file"]["id"].to_string();
-        let shown = ok(&["download", &id, "work"]);
-        assert_eq!(shown, format!("work/{here}\n"), "{name}");
+        assert_eq!(in_work(&id), (Some(0), format!("work/{here}\n")), "{name}");
         assert_eq!(fs::read_to_string(work.join(here)).unwrap(), "hi");
     }
     assert!(!home.join("x").exists());
@@ -2625,7 +2672,7 @@ fn a_slow_file() {
     let whole = slow(10);
     let (code, _, stderr, took) = run(&whole, &["file", "upload", "up.bin"]);
     assert!(code == Some(0) && took > STILL * 2, "{took:?} {stderr}");
-    let (code, stdout, stderr, took) = run(&whole, &["download", "1"]);
+    let (code, stdout, stderr, took) = run(&whole, &["download", "1", "big.bin"]);
     assert!(code == Some(0) && took > STILL * 2, "{took:?} {stderr}");
     assert_eq!(stdout, "big.bin\n");
     assert!(fs::read(home.join("big.bin")).unwrap() == fs::read(home.join("up.bin")).unwrap());
@@ -2633,7 +2680,7 @@ fn a_slow_file() {
     fs::remove_file(home.join("big.bin")).unwrap();
     let stops = slow(3);
     let says = format!("The line to moot at {stops}/test stopped: nothing moved for 1 seconds.\n");
-    for args in [&["file", "upload", "up.bin"][..], &["download", "1"]] {
+    for args in [&["file", "upload", "up.bin"][..], &["download", "1", "big.bin"]] {
         let (code, stdout, stderr, took) = run(&stops, args);
         assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(6), "", says.as_str()));
         assert!(took < STILL * 20, "{took:?}");

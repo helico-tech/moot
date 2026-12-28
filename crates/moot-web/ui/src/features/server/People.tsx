@@ -72,9 +72,9 @@ export default function People() {
           <Menu align="end" trigger={<IconButton id={`account-${id}`} icon="more" label={`More about ${name}`} size="sm" />}>
             {phone && <MenuTitle title={name} text={`@${handle} · ${where}`} />}
             <MenuItem icon="link" onClick={asks("link")}>Make a sign-in link</MenuItem>
-            {!server_admin ? <MenuItem icon="settings" onClick={asks("admin")}>Make server admin</MenuItem>
+            {!server_admin ? <MenuItem icon="user" onClick={asks("admin")}>Make server admin</MenuItem>
               // Without one nobody could make another.
-              : admins !== 1 && <MenuItem icon="settings" onClick={asks("no admin")}>No longer server admin</MenuItem>}
+              : admins !== 1 && <MenuItem icon="user" onClick={asks("no admin")}>No longer server admin</MenuItem>}
           </Menu>
         }
       />
@@ -110,7 +110,7 @@ export default function People() {
           />
           <Ask
             title={`Make ${one.name} a server admin?`}
-            text="Server admins make workspaces and sign-in links."
+            text="Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as anybody here."
             verb="Make server admin"
             safe
             open={ask === "admin"}

@@ -551,7 +551,7 @@ Today the bytes go over two routes, and no operation says so. A terminal cannot 
 | | Send plan.pdf | Save file 12 |
 |---|---|---|
 | Web app | + in the box, or drop it. The page sends the bytes with its session, in one go | Download |
-| Terminal | `moot send website "The drawing." --files plan.pdf`, or `moot file upload plan.pdf` | `moot download 12` |
+| Terminal | `moot send website "The drawing." --files plan.pdf`, or `moot file upload plan.pdf` | `moot download 12 plan.pdf` |
 | Agent with a shell | `file_upload`, then `curl --data-binary @plan.pdf '<upload_url>'`, then `message_send` with the id | `file_download`, then `curl -o plan.pdf '<download_url>'` |
 | Agent without a shell | `file_upload` with `content` | `file_download` with `inline` |
 
@@ -936,14 +936,14 @@ moot dm open mia
 | upload | `--type <type>` | Its type, such as image/png. The file itself decides first. *moot takes it from the ending of the name* |
 | upload | `--width <n>`, `--height <n>` | The size of a picture in pixels, so that it gets its place before it is there |
 | download | `--inline` | Put the file in the answer too: a picture of at most 1 MB, or 40,000 characters of anything else |
-| download | `[path]` | *Only here:* Where to save it. - prints it [default: its own name, in this folder] |
+| download | `[path]` | *Only here:* Where to save it. - prints it [default at a terminal: its own name, in this folder] |
 | delete | `--only-unsent` | Only when it was not sent yet |
 | delete | `--sure` | Yes, do it. Without it the answer says what would happen, and nothing does |
 
 ```sh
 moot file show 12
 moot file upload plan.pdf
-moot file download 12
+moot file download 12 plan.pdf
 moot file download 12 plans/new.pdf
 moot file delete 12
 ```
@@ -1299,7 +1299,7 @@ moot login https://chat.example.com/harbour-bikes < file-with-the-token
 moot logout
 moot whoami
 moot watch --mentions
-moot download 12
+moot download 12 plan.pdf
 moot serve
 moot serve --url https://chat.example.com
 moot serve --demo

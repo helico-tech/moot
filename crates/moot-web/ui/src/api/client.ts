@@ -29,6 +29,8 @@ export class ApiError extends Error {
   /** What the server wants to have seen just before it does this. */
   readonly prove: Schema<"ApiError">["prove"] | null;
   readonly retryAfter: number | null;
+  /** What it would do, when it is asked for without `sure`. */
+  readonly about: Schema<"ApiError">["about"] | null;
   constructor(status: number, error?: Schema<"ApiError">) {
     super(error?.message ?? "The server did not answer.");
     this.status = status;
@@ -36,6 +38,7 @@ export class ApiError extends Error {
     this.field = error?.field ?? null;
     this.prove = error?.prove ?? null;
     this.retryAfter = error?.retry_after ?? null;
+    this.about = error?.about ?? null;
   }
 }
 
@@ -87,6 +90,15 @@ export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal,
   signal: signal ?? null,
   keepalive: op === "presence.set", // the last one goes out while the page closes
 }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); }), op !== "auth.finish" && op !== "allow.answer"); // to those it is a passkey that moot does not know
+
+/** What a person has to know before this is done, in the words that a terminal and an agent get too. Without `sure` nothing happens. */
+export async function warnings<O extends Op>(op: O, input: Input<O>) {
+  try { await call(op, input); } catch (error) {
+    if (!(error instanceof ApiError && error.about)) throw error;
+    return error.about.lines.slice(1); // the first one says whom it hits, and so does the title
+  }
+  return []; // nothing would change
+}
 
 /** The width and the height of a picture as it is shown, turned the way the photo says. Nothing for what this browser cannot show. */
 async function measured(file: Blob): Promise<Record<string, string>> {

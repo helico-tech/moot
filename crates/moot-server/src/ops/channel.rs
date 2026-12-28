@@ -1,7 +1,7 @@
 use moot_api::{
     ApiError, ArchiveChannel, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody,
     LeaveChannel, List, ListChannels, ListMembers, MarkRead, May, Member, Membership, NewChannelKind, OneChannel,
-    OneChat, OneMember, Role, SetNotify, Time, UpdateChannel, User, UserRef,
+    OneChat, OneMember, Role, SetNotify, Time, UpdateChannel, User, UserKind, UserRef,
 };
 
 use super::{Cx, Page, invalid};
@@ -99,7 +99,7 @@ fn removable(tx: &Transaction, input: &OneMember, caller: &Caller) -> store::Res
     if user.id != caller.id {
         runs(&channel, &name, caller)?;
     }
-    can_be_left(tx, channel.id, &name)?;
+    can_be_left(tx, channel.id, &name, user.id)?;
     Ok((channel, name, user))
 }
 
@@ -125,7 +125,7 @@ pub mod asks {
         let me = cx.caller()?.id;
         let asked = app.store.read(move |tx| {
             let (channel, name) = named(tx, &input.channel, me)?;
-            can_be_left(tx, channel.id, &name)?;
+            can_be_left(tx, channel.id, &name, me)?;
             Asked::new(LeaveChannel { channel: ChannelRef::Id(channel.id), ..input }, leaving(&channel, &name))
         });
         Ok(asked.await?)
@@ -170,7 +170,12 @@ pub mod asks {
                 leaving(&channel, &name)
             } else {
                 let is_in = store::member(tx, channel.id, user.id)?.is_some();
-                is_in.then(|| vec![format!("@{}, out of #{name}", user.handle)])
+                let posts = store::webhooks(tx)?
+                    .iter()
+                    .any(|hook| (hook.user_id, hook.channel_id) == (Some(user.id), Some(channel.id)));
+                let stops = posts.then(|| "Its webhook stops until somebody adds the bot again.".into());
+                let line = format!("@{}, out of #{name}", user.handle);
+                is_in.then(|| std::iter::once(line).chain(stops).collect())
             };
             Asked::new(member(&channel, &user, input.sure), lines)
         });
@@ -344,7 +349,7 @@ fn exit(
     user_id: i64,
     by_user_id: i64,
 ) -> store::Result<()> {
-    can_be_left(tx, channel_id, name)?;
+    can_be_left(tx, channel_id, name, user_id)?;
     if store::member(tx, channel_id, user_id)?.is_none() {
         return Ok(());
     }
@@ -358,9 +363,11 @@ fn exit(
     Ok(())
 }
 
-/// Fails for the channel that everyone is in.
-fn can_be_left(tx: &Transaction, channel_id: i64, name: &str) -> store::Result<()> {
-    if channel_id == store::workspace(tx)?.general_channel_id {
+/// Fails for the channel that everyone is in. A bot did not start there, so it can be taken out again.
+fn can_be_left(tx: &Transaction, channel_id: i64, name: &str, user_id: i64) -> store::Result<()> {
+    if channel_id == store::workspace(tx)?.general_channel_id
+        && store::user(tx, &UserRef::Id(user_id))?.kind != UserKind::Bot
+    {
         let text = format!("Everyone starts in #{name}. Nobody can leave it.");
         return Err(ApiError::new(ErrorCode::Conflict, text).into());
     }

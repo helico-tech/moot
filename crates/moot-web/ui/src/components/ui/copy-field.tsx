@@ -11,6 +11,8 @@ type Props = {
   /** What it is, for screen readers: "Invite link". */
   label: string;
   value: string;
+  /** It says above it what it is, where nothing else does. */
+  named?: boolean;
   /** For text of more than one line, or a long one that has to be read whole. */
   block?: boolean;
   /** Only the kit sets it, to show each state. Otherwise the button says what came of the last press. */
@@ -19,7 +21,7 @@ type Props = {
 };
 
 /** A text to take along, and the button that copies it. */
-export function CopyField({ label, value, block = false, says: shown, className }: Props) {
+export function CopyField({ label, value, named = false, block = false, says: shown, className }: Props) {
   const text = useRef<HTMLElement>(null);
   const [last, setLast] = useState<{ says: Says }>({ says: "copy" }); // an object, so that each press is a new one and starts the 2 seconds again
   const says = shown ?? last.says;
@@ -36,7 +38,7 @@ export function CopyField({ label, value, block = false, says: shown, className 
     setLast({ says: done ? "copied" : "press" });
   }
 
-  return (
+  const field = (
     <div
       role="group"
       aria-label={label}
@@ -62,4 +64,5 @@ export function CopyField({ label, value, block = false, says: shown, className 
       </code>
     </div>
   );
+  return named ? <div className="flex flex-col gap-1"><span aria-hidden className="text-xs font-medium">{label}</span>{field}</div> : field;
 }

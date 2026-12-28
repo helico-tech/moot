@@ -64,7 +64,7 @@ const revoke = (id: number) => call("token.revoke", { token_id: id, sure: true }
 function useHere(bot?: Schema<"User"> | "new"): Place {
   const { workspace } = useBoot(), of = bot === "new" ? undefined : bot;
   return {
-    key: TOKENS, about: useAbout(), short: `For ${workspace.name} only.`, empty: "A token lets the CLI, a script or an agent act as you.", address: `${location.origin}${base()}`, levels: levels(bot !== undefined),
+    key: TOKENS, about: useAbout(), short: `For ${workspace.name} only.`, empty: "A token lets the command line, a script or an agent act as you.", address: `${location.origin}${base()}`, levels: levels(bot !== undefined),
     list: (signal) => call("token.list", {}, signal), create: (one) => call("token.create", { ...one, user: of?.id ?? null }), revoke,
   };
 }
@@ -171,14 +171,18 @@ const levels = (isBots: boolean): Place["levels"] => [
 const intoView = (line: HTMLElement | null) => line?.scrollIntoView({ block: "nearest" });
 const LONGEST = 90; // days
 
-/** With an address in it, it is as long as the line, or longer. On a phone each is as wide as the line. */
-const Command = ({ children }: { children: string }) => <span className="my-1 inline-block max-w-full max-sm:block max-sm:*:w-full"><Code>{children}</Code></span>;
+/** On a line of its own, however short it is. On a phone it is as wide as the line. */
+const Command = ({ children }: { children: string }) => <span className="my-1 block max-sm:*:w-full"><Code>{children}</Code></span>;
 
 /** A new one of this workspace. */
-export const NewToken = ({ bot, ...open }: BotProps & OpenProps) => <TokenDialog of={useHere(bot)} bot={bot} {...open} />;
+export function NewToken({ bot, ...open }: BotProps & OpenProps) {
+  const { channels, workspace } = useBoot(), general = channels.find(({ id }) => id === workspace.general_channel_id)?.name;
+  const after = `is in no channel yet. To add it, open the channel, press ⋯ and choose “Add people”. In #${general} that is “Add a bot”.`;
+  return <TokenDialog of={useHere(bot)} bot={bot} after={bot === "new" && after} {...open} />;
+}
 
 /** Asks for a name and what it may do, and for a new bot also for its handle, and shows the new token once. When a passkey is asked for in between, that takes its place. */
-function TokenDialog({ of: { key, short, address, levels, create: createOne }, bot, open, setOpen, back }: { of: Place } & BotProps & OpenProps) {
+function TokenDialog({ of: { key, short, address, levels, create: createOne }, bot, after, open, setOpen, back }: { of: Place; /** What to do with a new bot, behind its name. */ after?: string | false } & BotProps & OpenProps) {
   const qc = useQueryClient(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id, { fresh, dialog } = usePasskeyAgain(account, back);
   const isNew = bot === "new", [name, setName] = useState(""), [typed, setTyped] = useState<string>(), handle = typed ?? handleFrom(name); // suggested from the name, until somebody types one
   const [may, setMay] = useState<May>("write"), [days, setDays] = useState("7");
@@ -240,10 +244,11 @@ function TokenDialog({ of: { key, short, address, levels, create: createOne }, b
         {failure && <FormNotice kind="error">{failure}</FormNotice>}
         {secret ? (
           <div ref={shown} className="flex flex-col gap-4">
-            <CopyField label="Access token" value={secret} />
+            <CopyField named label="Access token" value={secret} />
             <p>Copy it now. You won’t see it again.</p>
             <p className="border-t pt-4">On the command line, run this and paste the token: <Command>{`moot login ${address}`}</Command></p>
             <p>For an agent, the MCP address: <Command>{`${address}/mcp`}</Command></p>
+            {after && <p>{name} {after}</p>}
           </div>
         ) : (
           <>

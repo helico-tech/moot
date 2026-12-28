@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use clap::{Arg, ArgAction, ArgMatches, Command};
 use futures_util::StreamExt;
 use moot_api::{ErrorCode, Scope, Who};
 use moot_server::log::tell;
@@ -16,6 +16,7 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message, protocol::CloseFrame};
 
+use crate::args::whole_number;
 use crate::cli::{self, Client, Failure};
 use crate::help;
 use crate::show::{self, plain};
@@ -33,7 +34,7 @@ pub fn command() -> Command {
     let since = Arg::new("since")
         .long("since")
         .value_name("seq")
-        .value_parser(value_parser!(i64).range(0..))
+        .value_parser(|s: &str| whole_number(s).and_then(|seq| if seq < 0 { Err("the least is 0") } else { Ok(seq) }))
         .help("First what came after this event [default: from now on]");
     let command = Command::new("watch").about("Print what happens, as it happens");
     let command = command.arg(mentions).arg(since).arg(cli::as_json());

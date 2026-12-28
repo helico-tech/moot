@@ -200,14 +200,24 @@ pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
 
+    /// What somebody made as an admin ends when they are none any more, and does not come back with them.
+    const STOPS: &str = "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
+
     pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
         let asked = app.store.read(move |tx| {
             let user = who_changes(tx, &caller, &input, now)?;
             let (was, next) = (word(user.role), word(input.role));
             let line = format!("@{}, {}: from {was} to {next}", user.handle, text::quoted(&user.name));
+            // The web app says the same in its dialogs: `the_web_app_says_the_same`.
+            let means = match input.role {
+                Role::Owner => Some("An owner can do everything you can, also change your role or deactivate you."),
+                Role::Admin => None,
+                Role::Member => Some(STOPS),
+            };
+            let lines = std::iter::once(line).chain(means.map(Into::into)).collect();
             let input = SetRole { user: UserRef::Id(user.id), ..input };
-            if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(vec![line])) }
+            if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(lines)) }
         });
         Ok(asked.await?)
     }
@@ -218,7 +228,18 @@ pub mod asks {
             let user = removable(tx, &caller, &input.user, now)?;
             let is_in = user.deactivated_at.is_none();
             let line = format!("@{}, {}", user.handle, text::quoted(&user.name));
-            Asked::new(DeactivateUser { user: UserRef::Id(user.id), ..input }, is_in.then(|| vec![line]))
+            let lines = match user.kind {
+                UserKind::Bot => vec![line, "Its tokens stop working at once, and it can’t post any more.".into()],
+                UserKind::Human => vec![
+                    line,
+                    format!("Open invite links stop working, so make new ones. {STOPS}"),
+                    // Who is one is not for an admin of a workspace to know.
+                    "If they are a server admin, they can still get in with a sign-in link. A server admin can take that \
+                     away first, in Server settings, People."
+                        .into(),
+                ],
+            };
+            Asked::new(DeactivateUser { user: UserRef::Id(user.id), ..input }, is_in.then_some(lines))
         });
         Ok(asked.await?)
     }
