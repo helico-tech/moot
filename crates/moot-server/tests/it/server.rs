@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
@@ -164,11 +164,28 @@ impl TestServer {
         self.dir.path()
     }
 
-    /// Ends the server as SIGTERM does, and hands over its folder.
+    /// Ends the server as SIGTERM does, and hands over its folder. Its databases can still be open: see [`TestServer::close`].
     pub async fn stop(self) -> tempfile::TempDir {
         self.stop.send(()).unwrap();
         self.task.await.unwrap();
         self.dir
+    }
+
+    /// The same, and its databases are closed, as they are once the process has ended: all that was written is in them and
+    /// nothing in a `-wal`. What nobody waits for, such as looking up whom a message goes to, can hold them a little longer than
+    /// the server runs, and so does every [`Client`]: drop those first.
+    pub async fn close(self) -> tempfile::TempDir {
+        // The last one of each is here, so it closes here.
+        let mut stores = vec![self.server.accounts.clone(), self.server.at("").store];
+        stores.extend(self.server.workspaces().into_iter().map(|app| app.store));
+        let dir = self.stop().await;
+        let free = async {
+            while stores.iter().any(|store| Arc::strong_count(store) > 1) {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(SOON, free).await.expect("something still holds the databases open");
+        dir
     }
 
     /// The same folder, port and clock.

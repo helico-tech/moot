@@ -667,7 +667,7 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 /// What is asked there takes as long as at a real address: both have a file. Whatever is left of an older one goes.
 #[tokio::test]
 async fn where_nobody_is_has_a_database_too() {
-    let dir = TestServer::start().await.stop().await;
+    let dir = TestServer::start().await.close().await;
     let file = dir.path().join("nowhere.db");
     assert!(file.exists());
     fs::write(&file, "nonsense").unwrap();
@@ -684,7 +684,7 @@ async fn a_missing_database_stops_the_start() {
     let dir = tempfile::Builder::new().prefix("a #1? 100%20 ").tempdir().unwrap();
     let s = TestServer::on(dir, Options::default()).await;
     s.workspace("harbour-bikes").await;
-    let dir = s.stop().await;
+    let dir = s.close().await;
     let path = |name: &str| dir.path().join(name);
     let whole = files(dir.path());
     let gone = |file: &str| {
