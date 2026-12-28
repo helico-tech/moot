@@ -1,10 +1,11 @@
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { createRoutesFromElements, matchRoutes, Navigate, Route, Routes, useLocation } from "react-router";
+import type { Input } from "@/api/client";
 import { ListSkeleton } from "@/components/ui/list-row";
 import { CardSkeleton } from "@/features/auth/Card";
 import { Allow, Invite, Link, Login, Setup } from "@/features/auth/pages";
 import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
-import { People } from "@/features/people/People";
+import { PeoplePane } from "@/features/people/PeoplePane";
 import { Profile } from "@/features/people/Profile";
 import { People as Accounts, Tokens as ServerTokens, Workspaces } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
@@ -83,7 +84,7 @@ export const OfWorkspace = () => (
       <Route element={<Booted />}>
         <Route path="/" element={<Home />} />
         <Route path="/c/:channel" element={<Conversation />}>
-          <Route path="people" element={<People />} />
+          <Route path="people" element={<PeoplePane />} />
           <Route path="t/:root" element={<Thread />} />
           <Route path="u/:user" element={<Profile />} />
         </Route>
@@ -107,6 +108,14 @@ export const OfWorkspace = () => (
     </Route>
   </Routes>
 );
+
+/** Only the patterns in the route table, never the address, search, or any of the matched values. */
+export function pagePattern() {
+  const at = base(), routes = createRoutesFromElements((at ? OfWorkspace() : OfServer()).props.children);
+  const matches = matchRoutes(routes, location.pathname, at || "/");
+  const parts = matches?.map(({ route }) => route.path).filter(Boolean) ?? [];
+  return (`/${parts.join("/")}`.replace(/^\/\//, "/")) as Input<"client.report">["page"];
+}
 
 /** A page never goes from one to the other, or to another workspace, without being loaded again: `goTo`. */
 export function Pages() {

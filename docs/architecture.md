@@ -249,6 +249,7 @@ What a page of moot and the browser say to each other on the way. HTTP only, no 
 | `invite.use_provider` | anyone with the link | the way to the login provider, to make a new account with it | `invite.join` |
 | `push.key` | member | the public key of the workspace for Web Push | `push.subscribe` |
 | `push.keep` | member | keeps what the browser subscribed with | `push.subscribe` |
+| `client.report` | account | what broke in the web app, without the message or address | `/` |
 | `presence.set` | member | `active` or `away` | `/` |
 
 ## Routes outside the table

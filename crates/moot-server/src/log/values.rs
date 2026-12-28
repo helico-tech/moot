@@ -104,6 +104,11 @@ impl Own {
         Self(format!("{short}:{line}"))
     }
 
+    /// A file built into the web app, never a path from the request.
+    pub fn asset(file: &'static str, line: u32, column: u32) -> Self {
+        Self(format!("{file}:{line}:{column}"))
+    }
+
     /// The name of a setting, in one of its three forms, or nearly one.
     pub fn name(name: &str) -> Self {
         let is_of_one = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');

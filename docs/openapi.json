@@ -7820,6 +7820,71 @@
         "description": "Without an address it is for all of them: each stays off until you turn them on there."
       }
     },
+    "/api/v1/client.report": {
+      "post": {
+        "operationId": "client.report",
+        "summary": "Tell this server what broke in the web app",
+        "tags": [
+          "client"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportFailure"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "headers": {
+              "x-request-id": {
+                "$ref": "#/components/headers/x-request-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-of": "/",
+        "x-moot": {
+          "who": "account",
+          "limit": {
+            "per": "session or token, or the address when there is none",
+            "size": 300,
+            "every_ms": 50
+          }
+        }
+      }
+    },
     "/api/v1/setup.start": {
       "post": {
         "operationId": "setup.start",
@@ -11298,6 +11363,105 @@
             "description": "Only the browser with this address for notifications [default: all of yours]"
           }
         }
+      },
+      "ReportFailure": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What broke in the browser",
+            "enum": [
+              "crash",
+              "uncaught",
+              "asset",
+              "answer"
+            ]
+          },
+          "page": {
+            "type": "string",
+            "description": "The route pattern, without the workspace or any values",
+            "enum": [
+              "/",
+              "/*",
+              "/setup",
+              "/login",
+              "/link",
+              "/account/allow",
+              "/account/tokens",
+              "/kit/foundations",
+              "/kit/controls",
+              "/kit/lists",
+              "/kit/messages",
+              "/kit/overlays",
+              "/kit/dialogs",
+              "/server",
+              "/server/workspaces",
+              "/server/people",
+              "/server/*",
+              "/invite",
+              "/channels",
+              "/search",
+              "/files/*",
+              "/c/:channel",
+              "/c/:channel/people",
+              "/c/:channel/t/:root",
+              "/c/:channel/u/:user",
+              "/settings",
+              "/settings/profile",
+              "/settings/account",
+              "/settings/notifications",
+              "/settings/tokens",
+              "/settings/people",
+              "/settings/invites",
+              "/settings/bots",
+              "/settings/webhooks",
+              "/settings/workspace"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "description": "The JavaScript error name, or other"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A file of this web app, line and column, as /assets/index-example.js:1:42"
+          },
+          "build": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The built entry script of the page, as /assets/index-example1.js"
+          },
+          "version": {
+            "type": "string",
+            "description": "Whether this page is from before an upgrade",
+            "enum": [
+              "this",
+              "older"
+            ]
+          },
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "request-number",
+            "pattern": "^[0-9a-hjkmnp-tv-z]{8}$",
+            "description": "For an unreadable answer, the number in its x-request-id header"
+          }
+        },
+        "required": [
+          "kind",
+          "page",
+          "error",
+          "version"
+        ],
+        "description": "What a page can tell its own server about a failure. No message, address or stack trace."
       },
       "StartSetup": {
         "type": "object",

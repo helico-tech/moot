@@ -35,13 +35,18 @@ const all = (routes: RouteObject[], before = ""): string[] => routes.flatMap(({ 
 
 test("every row has a place, and a step has none: they are what a page says to its browser", () => {
   expect(places.map(([row]) => row).sort()).toEqual(rows.sort());
-  expect(steps.length).toBe(19);
+  expect(steps.length).toBe(20);
 });
 
 test("each place is a route of the app, of the server or of a workspace", async () => {
-  const { OfServer, OfWorkspace } = await import("@/app/routes"), of = (page: ReactElement<{ children?: React.ReactNode }>) => all(createRoutesFromElements(page.props.children));
+  const { OfServer, OfWorkspace, pagePattern } = await import("@/app/routes"), of = (page: ReactElement<{ children?: React.ReactNode }>) => all(createRoutesFromElements(page.props.children));
   const ofServer = of(OfServer()), ofWorkspace = of(OfWorkspace());
-  expect(ofWorkspace).toContain("/c/:channel/u/:user"); // they are read whole
+  const page = components.schemas.ReportFailure!.properties!.page as { enum: string[] };
+  expect(new Set(page.enum)).toEqual(new Set([...ofServer, ...ofWorkspace]));
+  location.pathname = "/test/c/private-channel/u/42";
+  expect(pagePattern()).toBe("/c/:channel/u/:user");
+  location.pathname = "/test/files/42/private-file";
+  expect(pagePattern()).toBe("/files/*");
   expect(places.filter(([, { at }]) => at.includes("*") || !(baseOf(at) ? ofWorkspace : ofServer).includes(at))).toEqual([]);
 });
 

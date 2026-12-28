@@ -1,11 +1,10 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Component, type ComponentType, createContext, type MouseEvent, type ReactNode, use, useEffect, useState } from "react";
 import { useLocation } from "react-router";
+import { report } from "@/api/report";
 import { UNSENT } from "@/api/unsent";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-
-type Load = () => Promise<{ default: ComponentType }>;
 
 /**
  * Somebody leaves the page. It is for all parts, and heard from the start: a part can be asked for, or shown anew, between the word
@@ -21,10 +20,10 @@ const Waiting = createContext<ReactNode>(null);
  * A part of the app that is loaded when it is first shown, in a `Pane`. `fetch` gets it before that. Not React's `lazy`: that
  * keeps a failure for good, and holds back for 300 ms what is there already.
  */
-export function late(load: Load) {
-  let Part: ComponentType | undefined;
+export function late<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  let Part: ComponentType<P> | undefined;
   const get = async () => { Part ??= (await load()).default; };
-  function Late() {
+  function Late(props: P) {
     const waiting = use(Waiting), [there, setThere] = useState(Part !== undefined), [failed, setFailed] = useState<{ why: unknown }>();
     useEffect(() => {
       if (there) return;
@@ -39,10 +38,10 @@ export function late(load: Load) {
           await come();
         }
       };
-      come().then(() => setThere(true), async (why: unknown) => { if (!(await renew())) setFailed({ why }); }); // else this page is on its way out
+      come().then(() => setThere(true), async (why: unknown) => { if (!(await renew(why))) setFailed({ why }); }); // else this page is on its way out
     }, [there]);
     if (failed) throw failed.why;
-    return there && Part ? <Part /> : waiting;
+    return there && Part ? <Part {...props} /> : waiting;
   }
   return Object.assign(Late, { fetch: () => void get().catch(() => {}) }); // whoever then shows it hears of a failure
 }
@@ -51,7 +50,8 @@ export function late(load: Load) {
  * After an upgrade of the server the parts of this app are gone: get the new app. Once for each app, or a part that never comes
  * reloads the page without end. And only when the server answers, or the browser's own error page takes the place of the app.
  */
-export async function renew() {
+export async function renew(why: unknown) {
+  report("asset", why);
   const app = import.meta.url; // its name changes with what is in it
   try {
     if (sessionStorage.getItem("moot.renewed") === app) return false;
@@ -77,6 +77,7 @@ type State = { at: string; broken: boolean };
 
 class Boundary extends Component<Props & { at: string; qc: QueryClient }, State> {
   state: State = { at: this.props.at, broken: false };
+  componentDidCatch(error: Error) { report("crash", error); }
   static getDerivedStateFromError = () => ({ broken: true });
   /** Another page is another try. */
   static getDerivedStateFromProps = ({ at }: { at: string }, state: State) => (at === state.at ? null : { at, broken: false });

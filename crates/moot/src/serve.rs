@@ -171,7 +171,8 @@ async fn serve(
     let (clock, limits) = clock_and_limits().map_err(because("settings"))?;
     // Nobody of the demo has an account anywhere else.
     let provider = provider.filter(|_| data.is_some());
-    let settings = Settings { clock, url, limits, max_upload, provider, ..Default::default() };
+    let asset = |path: &str| moot_web::ASSETS.iter().find(|file| file.path == path).map(|file| file.path);
+    let settings = Settings { clock, url, limits, max_upload, provider, asset, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await?,
         None => demo::server(settings).await?,

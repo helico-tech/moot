@@ -4,6 +4,7 @@ import { matchPath, useNavigate, useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, type Schema } from "@/api/client";
 import { sorry } from "@/api/failed";
 import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } from "@/api/events";
+import { markOutdated } from "@/api/report";
 import { toast } from "@/components/ui/toast";
 import { base, goTo, within } from "@/lib/address";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
@@ -107,6 +108,7 @@ export function useStart(): Start {
       live: (now) => {
         setRetryAt(undefined);
         setOutdated(now !== version);
+        markOutdated(now !== version);
         if (down) readFailed(qc);
         down = false;
       },

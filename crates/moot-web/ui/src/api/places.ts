@@ -14,7 +14,7 @@ export type Step =
   | "provider.start" | "provider.again"
   | "invite.start" | "invite.finish" | "invite.use_provider"
   | "push.key" | "push.keep"
-  | "presence.set";
+  | "presence.set" | "client.report";
 /** What somebody can do: a row of the table. */
 export type Row = Exclude<Op, Step>;
 /** The ways to moot that are no operation, in every workspace: the events as they happen, and the bytes of a file. */

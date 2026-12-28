@@ -1,6 +1,6 @@
 //! How often somebody may ask: token buckets in memory. How many, and for whom: `moot_api::Limit`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -47,7 +47,7 @@ enum Key {
 }
 
 #[derive(Debug, Default)]
-pub struct Limits(Mutex<Buckets>, Mutex<Guessed>);
+pub struct Limits(Mutex<Buckets>, Mutex<Guessed>, Mutex<Reports>);
 
 /// How many wrong keys from one address in ten minutes are a line in the log.
 const GUESSED: u32 = 20;
@@ -100,6 +100,18 @@ impl Limits {
             _ => Key::Nobody(from),
         };
         self.take(whose, Limit::Others, who(cx), cx.address)
+    }
+
+    /// A strict rolling hour, not a bucket that starts refilling at once. Only accepted reports take a place.
+    pub fn check_report(&self, account: i64, clock: &crate::Clock) -> Result<(), ApiError> {
+        let mut reports = self.2.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = clock.ran();
+        if let Err(until) = reports.take(account, now) {
+            drop(reports);
+            event::http::limited { limit: "reports", who: Who::Account(account), behind_proxy: None }.log();
+            return Err(too_many(Duration::from_millis((until - now) as u64)));
+        }
+        Ok(())
     }
 
     /// Takes one for a key that does not work, or a request from another site. `kind`: which of these.
@@ -214,6 +226,42 @@ fn too_many(wait: Duration) -> ApiError {
     ApiError { retry_after: Some(seconds), ..ApiError::new(ErrorCode::RateLimited, message) }
 }
 
+/// At most 1,000 accounts, each with at most 20 reports from the last hour.
+#[derive(Debug, Default)]
+struct Reports {
+    ends: HashMap<i64, Vec<i64>>,
+    /// When the last report of each account expires. No scan when there is no room.
+    expires: BTreeSet<(i64, i64)>,
+}
+
+impl Reports {
+    /// Or says when there is room again, without evicting an active account.
+    fn take(&mut self, account: i64, now: i64) -> Result<(), i64> {
+        if self.ends.len() >= 1000
+            && !self.ends.contains_key(&account)
+            && let Some(&(end, first)) = self.expires.first()
+        {
+            if end > now {
+                return Err(end);
+            }
+            self.expires.pop_first();
+            self.ends.remove(&first);
+        }
+        let ends = self.ends.entry(account).or_default();
+        if let Some(&last) = ends.last() {
+            if ends.len() >= 20 && ends[0] > now {
+                return Err(ends[0]);
+            }
+            self.expires.remove(&(last, account));
+            ends.retain(|&end| end > now);
+        }
+        let end = now + 3_600_000;
+        ends.push(end);
+        self.expires.insert((end, account));
+        Ok(())
+    }
+}
+
 /// The buckets that are not full, each with the moment at which it will be. A full one needs no place here.
 #[derive(Debug, Default)]
 struct Buckets {
@@ -283,6 +331,30 @@ mod tests {
             guessed.add(n.to_be_bytes().into(), start + SECOND * n);
             assert!(guessed.from.len() <= 1600);
         }
+    }
+
+    #[test]
+    fn a_full_report_limit_keeps_active_accounts() {
+        let limits = Limits::default();
+        let clock = crate::Clock::stopped_at(moot_api::Time(0));
+        for account in 0..1000 {
+            limits.check_report(account, &clock).unwrap();
+        }
+        clock.advance(SECOND);
+        for _ in 1..20 {
+            limits.check_report(0, &clock).unwrap();
+        }
+        for account in 1000..1100 {
+            let error = limits.check_report(account, &clock).unwrap_err();
+            assert_eq!((error.code, error.retry_after), (ErrorCode::RateLimited, Some(3599)));
+        }
+        assert_eq!(limits.check_report(0, &clock).unwrap_err().retry_after, Some(3599));
+        clock.advance(SECOND * 3599);
+        limits.check_report(1000, &clock).unwrap();
+        limits.check_report(0, &clock).unwrap();
+        assert_eq!(limits.check_report(0, &clock).unwrap_err().retry_after, Some(1));
+        let reports = limits.2.lock().unwrap();
+        assert_eq!((reports.ends.len(), reports.expires.len()), (1000, 1000));
     }
 
     #[test]

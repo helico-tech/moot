@@ -362,8 +362,6 @@ About 900 series if every operation ever gave every code, so far fewer in a real
 
 ## 4. What breaks in the web app
 
-This is M5.3-05.
-
 A step, `client.report`, beside `presence.set`: it is something that a page says by itself, so it is no operation. It is the 20th in the closed list. It becomes `app.failed`, `warn`, on the host's own server. Nothing goes to us or to a third party.
 
 | Field | What, and what the server lets in |
@@ -371,12 +369,13 @@ A step, `client.report`, beside `presence.set`: it is something that a page says
 | `kind` | `crash` (the error screen), `uncaught`, `asset` (a file did not load), `answer` (an answer that the app cannot read) |
 | `page` | the pattern of the route, from the list of the app's routes: `/c/:channel` |
 | `error` | the name of the error, one of the 8 of JavaScript, else `other`. **Never its message:** that can quote what somebody typed |
-| `at` | file, line and column, and the file must be one that is in this moot |
+| `location` | file, line and column when known, as `/assets/index-example.js:1:42`. The file must be in this moot. In the log this is `at` |
+| `build` | the name of the page's entry script, when built. Never logged. If it is from another build, the server drops `location` and says `older`, even before a tab reconnects |
 | `version` | `this` or `older`: a tab that is open since before an upgrade is the usual reason |
-| `request` | the number of the request, for `answer` |
+| `request` | the number of the request, for `answer`. In the log this is `answer_request`, beside the number of the report itself |
 
-At most 5 for a page and 20 an hour for a person. Without a session it is refused. The error screen says "Something broke here. Load again", as today.
-A failed request is not reported: the server knows it already. A lost connection is not one either: nobody could send it.
+Once per place in the code, at most 5 for a page and 20 in any hour for an account. Without a session it is refused. The error screen still says "Something broke here".
+A failed request is not reported: the server knows it already. A lost connection is not one either. A crash still gets one try when the browser says it is offline: moot can be on the same computer.
 
 ## 5. Who did what
 
@@ -562,7 +561,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `app.failed` | warn | The web app broke in a browser. | **`kind`**, `page`, `error`, **`at`**, `version` | `version=older`: a page from before the upgrade, nothing. Else report it | M5.3-05 |
+| `app.failed` | warn | The web app broke in a browser. | **`kind`**, `page`, `error`, **`at`**, `version`, `answer_request` | `version=older`: a page from before the upgrade, nothing. Else report it |  |
 
 ### `action`
 

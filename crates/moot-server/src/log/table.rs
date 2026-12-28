@@ -235,7 +235,10 @@ events! {
     }
     app {
         /// The web app broke in a browser.
-        failed: Warn per kind at { kind: &'static str, page: &'static str, error: &'static str, at: Option<Own>, version: &'static str }
+        failed: Warn per kind at {
+            kind: &'static str, page: &'static str, error: &'static str, at: Option<Own>, version: &'static str,
+            answer_request: Option<moot_api::Number>
+        }
     }
     action {
         /// Done.

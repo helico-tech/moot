@@ -109,6 +109,7 @@ pub fn sample(id: &str) -> Value {
         "file.show" | "file.download" | "file.delete" => json!({"file_id": 1}),
         // `%PDF-1.7`
         "file.upload" => json!({"name": "plan.pdf", "content": "JVBERi0xLjc="}),
+        "client.report" => json!({"kind": "crash", "page": "/c/:channel", "error": "TypeError", "version": "this"}),
         "presence.set" => json!({"state": "active"}),
         "push.keep" => Browser::at("https://fcm.googleapis.com/fcm/send/test").input(),
         "push.unsubscribe" => json!({"endpoint": "https://fcm.googleapis.com/fcm/send/test"}),
