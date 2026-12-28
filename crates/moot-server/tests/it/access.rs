@@ -810,10 +810,16 @@ async fn a_private_channel_leaves_no_trace() {
     ada.call("typing.start", json!({"channel": id})).await;
     let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.7 nobody").await;
     let input = json!({"channel": id, "text": "Nobody hears this", "file_ids": [file]});
-    let said = ada.call("message.send", input).await["id"].clone();
+    let message = ada.call("message.send", input).await;
+    assert_eq!(message["files"][0]["url"], format!("/test/files/{file}/merger.pdf"));
+    let said = message["id"].clone();
     ada.call("channel.add_member", json!({"channel": id, "user": dan.id})).await;
-    assert_eq!(download(&dan, file).await.0, 200);
+    assert_eq!(download(&dan, file).await, (200, "%PDF-1.7 nobody".into()));
+    let part = dan.clone().with("range", "bytes=9-14");
+    assert_eq!(download(&part, file).await, (206, "nobody".into()));
     ada.call("channel.remove_member", json!({"channel": id, "user": dan.id})).await;
+    let hidden = download(&part, file).await;
+    assert_eq!((hidden.0, &hidden), (404, &download(&part, 999).await));
     let input = json!({"channel": id, "text": "Nor this", "file_ids": [ada.upload("nobody.txt", "text/plain", b"nobody").await]});
     let second = ada.call("message.send", input).await;
     ada.call("file.delete", json!({"file_id": second["files"][0]["id"]})).await;

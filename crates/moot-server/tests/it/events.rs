@@ -289,6 +289,29 @@ async fn a_failed_operation_writes_nothing() {
 }
 
 #[tokio::test]
+async fn a_restart_replays_only_the_committed_message() {
+    let s = TestServer::start().await;
+    tell(&s, "before").await;
+    let since = s.owner().call("client.boot", nothing()).await["seq"].as_i64().unwrap();
+    let sent = s.owner().call("message.send", json!({"channel": "general", "text": "Keep this"})).await;
+
+    // Both rows are in the transaction when it fails.
+    let breaks = "CREATE TRIGGER breaks AFTER INSERT ON events BEGIN SELECT RAISE(ABORT, 'on purpose'); END";
+    sql(&s, breaks.into(), vec![]).await;
+    let failed = s.owner().fails("message.send", json!({"channel": "general", "text": "Not this"})).await;
+    assert_eq!(failed.status, 500);
+
+    let s = s.restart().await;
+    let listed = s.owner().call("message.list", json!({"channel": "general"})).await;
+    assert_eq!(listed["items"], json!([sent]));
+    let (events, place) = missed(&s.owner(), since).await;
+    assert_eq!((seqs(&events), place), (vec![since + 1], since + 1));
+    assert_eq!(events[0]["type"], "message.created");
+    assert_eq!(events[0]["data"]["message"], sent);
+    assert_eq!(missed(&s.owner(), place).await, (vec![], place));
+}
+
+#[tokio::test]
 async fn a_failed_write_leaves_no_event() {
     let s = TestServer::start().await;
     let mut events = s.member("ada").await.events().await;
