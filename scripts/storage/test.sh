@@ -29,7 +29,13 @@ one() {
 }
 one /cli --exact storage::sqlite_local
 one /postgres /cli --ignored --exact storage::postgres_local
-for provider in s3 azure; do
+provider_cases() (
+  local provider=$1
+  if [[ $provider == s3 ]]; then
+    unset TEST_MOOT_AZURE_CONTAINER TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME AZURE_STORAGE_ACCOUNT_KEY
+  else
+    unset TEST_MOOT_S3_BUCKET TEST_MOOT_AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  fi
   export TEST_MOOT_UPLOADS=$provider
   for db in sqlite postgres attachment; do
     export TEST_MOOT_STORAGE_CASE=${db}_$provider TEST_MOOT_UPLOAD_PREFIX=moot-test-$db
@@ -40,4 +46,6 @@ for provider in s3 azure; do
       attachment) one /it --ignored --exact files::private_attachment_on_a_remote_service ;;
     esac
   done
-done
+)
+provider_cases s3
+provider_cases azure

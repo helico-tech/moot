@@ -164,8 +164,13 @@ async fn round_trip(database: &str, uploads: &str) {
         assert_eq!(code, Some(0), "{args:?}");
         serde_json::from_str::<Value>(&stdout).unwrap()
     };
-    let bytes: &[u8] = b"%PDF-1.7\n\x00\xffHarbour Bikes\n";
-    fs::write(home.join("plan.pdf"), bytes).unwrap();
+    let mut bytes = b"%PDF-1.7\n\x00\xffHarbour Bikes\n".to_vec();
+    if remote {
+        // Cross the 8 MiB multipart boundary and verify the short final part too.
+        bytes.resize(8 * 1024 * 1024, 42);
+        bytes.extend_from_slice(b"end of plan");
+    }
+    fs::write(home.join("plan.pdf"), &bytes).unwrap();
     let sent = json(&["send", "general", "The new plan.", "--files", "plan.pdf"]);
     let message = sent["id"].as_i64().unwrap().to_string();
     let file = sent["files"][0]["id"].as_i64().unwrap().to_string();
@@ -176,7 +181,7 @@ async fn round_trip(database: &str, uploads: &str) {
         assert_eq!(shown["files"][0]["id"], sent["files"][0]["id"]);
         let saved = json(&["file", "download", &file, path]);
         assert_eq!(saved["file"]["id"], sent["files"][0]["id"]);
-        assert_eq!(fs::read(home.join(path)).unwrap(), bytes);
+        assert!(fs::read(home.join(path)).unwrap() == bytes, "download differs: {path}");
     };
     read_back("before.pdf");
     assert!(server.end("-TERM").await.0.success());
