@@ -202,7 +202,7 @@ test.describe("the workspace", () => {
   });
 
   test("is one step further on a phone, and back", async () => {
-    const page = await mia.open("/settings", { size: "phone" }), workspace = page.getByRole("link", { name: "Workspace" });
+    const page = await mia.open("/settings", { size: "phone" }), workspace = page.getByRole("link", { name: "Workspace Harbour Bikes", exact: true });
     await workspace.click();
     await expect(page.getByRole("main", { name: "Workspace" }).getByRole("textbox", { name: "Name" })).toHaveValue("Harbour Bikes");
     await button(page, "Back to settings").click();

@@ -1217,7 +1217,8 @@ fn in_a_terminal(
         script.args(["-q", "/dev/null", program]).args(args);
     } else {
         let quoted: Vec<_> = [program].iter().chain(args).map(|arg| format!("'{arg}'")).collect();
-        script.args(["-qec", &quoted.join(" "), "/dev/null"]);
+        // Replace the shell: otherwise Ctrl+C can make it report 130 even when moot exits cleanly.
+        script.args(["-qec", &format!("exec {}", quoted.join(" ")), "/dev/null"]);
     }
     script.env_clear().env("HOME", home).env("XDG_CONFIG_HOME", home.join(".config")).current_dir(home);
     script.envs(env.iter().copied());
@@ -4169,9 +4170,13 @@ async fn in_a_project() {
     let note = "A moot runs there. It can have other settings.";
     assert_eq!((code, stderr), (Some(0), format!("{passes}\n{note}\n")));
     assert!(shown.starts_with(&format!("# {own}\n")) && shown.contains("  # line 1\n"), "{shown}");
-    assert!(shown.contains(&format!("# data = \"{here}\" # always in a project\n")), "{shown}");
-    let log = shop.file("moot.log");
-    assert!(shown.contains(&format!("# log_file = \"{}\" # always in a project\n", log.display())), "{shown}");
+    // Short paths leave padding before the comment.
+    let fixed = |key: &str, path: &str| {
+        let setting = format!("# {key} = \"{path}\"");
+        shown.lines().any(|line| line.strip_suffix(" # always in a project").is_some_and(|s| s.trim_end() == setting))
+    };
+    assert!(fixed("data", &here), "{shown}");
+    assert!(fixed("log_file", shop.file("moot.log").to_str().unwrap()), "{shown}");
     assert!(!shown.contains("chat.example.com"), "{shown}");
     let again = shop.home.join("again.toml");
     fs::write(&again, &shown).unwrap();

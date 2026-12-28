@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T13:14:24.197Z",
+  "updated": "2026-12-28T13:15:37.011Z",
   "phase": "build",
   "now": "Checking 0.8.0: server health, metrics and release tests",
   "milestones": [
@@ -705,7 +705,7 @@
         {
           "id": "M5.3-07",
           "title": "Metrics",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T13:15:37.010Z",
+      "text": "M5.3-07 done"
+    },
+    {
       "at": "2026-12-28T13:14:24.196Z",
       "text": "M5.3 security pass"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T09:00:15.955Z",
       "text": "M5-09 doing"
-    },
-    {
-      "at": "2026-12-28T09:00:15.932Z",
-      "text": "M5 doing"
     }
   ]
 }
