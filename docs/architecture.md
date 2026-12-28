@@ -71,14 +71,14 @@ fails when another appears.
 | Crate | Job | May depend on |
 |---|---|---|
 | `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
-| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them). | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml |
+| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them), `log` (the table of its events). | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml, tracing |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
 | `moot` | The binary: `serve`, `config`, `init`, `start`, `stop`, `status`, `logs`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both, 0002, 0004, 0006 and 0010 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
+ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
 
 ## Stack
 
@@ -302,8 +302,8 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 
 ## Signing in
 
-- **First start.** With no account the server prints a setup link (`/setup#<token>`); `moot setup-link` makes a new one, and the
-  earlier one stops working. The page names the first workspace and its address, and makes its owner, who is also the first server
+- **First start.** With no account the server prints a setup link (`/setup#<token>`) when it runs in a terminal. Else its log says that
+  `moot setup-link` makes one, and the earlier one stops working. The page names the first workspace and its address, and makes its owner, who is also the first server
   admin.
 - **No passwords.** People sign in with a passkey: one button, no handle to type, and their finger, face or PIN. The server
   keeps only the public half ([ADR 0004](adr/0004-passkeys.md)).
@@ -405,6 +405,7 @@ start which file it read and what looks wrong.
 | `url` | none | from the request. Needed as soon as others use it: `https://` and a name |
 | `max_upload` | in its `config.toml` | 50 MB |
 | the login provider, `oidc_…`: all four or none | none | none |
+| `log`, `log_format` | in its `config.toml` | `info`, `text` |
 
 A project folder is one with a `.moot`, made by `moot init`, and all folders below it. It has a `config.toml` of its own, and no variable counts
 there. A typed `--config` or `--data` comes before it, and then nothing in it counts. `moot serve --demo` runs a made-up team in memory, for
@@ -415,6 +416,10 @@ The places where it can run, and their settings, are in [hosting.md](design/host
 The data folder is made with mode 0700, and the files in it with 0600, for a folder that was there before and
 is open to others. `SIGTERM` closes the streams with 1001, which tells clients to
 come back, and the process ends with exit 0 within 10 seconds.
+
+**The log** goes to stderr: text for people, or JSON. One table in `moot-server/src/log/table.rs` has each line that moot can write, and a field
+cannot hold what somebody wrote ([ADR 0009](adr/0009-log.md)). [log.md](design/log.md) says what to do about each. A thread of its own writes, so
+nobody waits for it, and the same again is counted, so a stranger cannot fill it.
 
 A data folder from before 0.4.0 is never changed or removed. `serve` moves what is in it to `before-0.4.0/` in the same folder,
 says so, and starts as a new server ([contract](design/contract.md#a-folder-from-before-040)).

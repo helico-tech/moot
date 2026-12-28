@@ -59,6 +59,9 @@ no service to start.
 - **A setting is a row** in `moot-server/src/settings.rs`: the option, the variable, the line in `config.toml`, the help and the page come from it
   ([ADR 0010](docs/adr/0010-settings.md)). No other code reads a `MOOT_` variable. What somebody with the stolen session of an admin must not
   change is a setting; everything else is an operation.
+- **A line of the log is a row** in `moot-server/src/log/table.rs`: its level, its sentence and its fields ([ADR 0009](docs/adr/0009-log.md)). No
+  text that somebody typed fits in a field: no message, name, handle, path of a request or sentence of an error, only ids and words of ours. A
+  new row gets a line in [log.md](docs/design/log.md) that says what to do about it. A command speaks to a person with `log::tell`.
 - **Only `store` has SQL.** User input reaches SQL only as bound parameters.
 - **Never crash.** No `unwrap`, `expect` or `panic!` outside tests; `unsafe` is forbidden. Request
   bodies, files, links, tokens and message text are hostile.
@@ -77,7 +80,7 @@ no service to start.
 - **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.
 - **Times are UTC, Unix milliseconds. Ids are integers.**
 - **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001,
-  0002, 0004, 0005, 0006 and 0010.
+  0002, 0004, 0005, 0006, 0009 and 0010.
   Rust versions live in the workspace manifest, web ones in the one `package.json`.
 - **Not on the list, not in the product.** [docs/vision.md](docs/vision.md) says what moot does not
   build. Do not add it; write an issue.

@@ -4,6 +4,8 @@
 code of 0.7.0 and [the plan for the whole API](full-api.md), and none of it is built yet. [The plan for the settings](config.md) is built before it, and what that changes is
 in here. The stories are in [the epic](epics/M5.3-observability.md).
 
+**Since M5.3-01 [docs/design/log.md](../docs/design/log.md) is what counts.** This page says why.
+
 **[tried]** means: seen in a small program that was made for this plan, or on a server that was started for it. That program is not in the repository.
 
 **In short**

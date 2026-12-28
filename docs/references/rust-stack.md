@@ -46,6 +46,7 @@ tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "s
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
 toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }   # config.toml (ADR 0010)
 tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
+tracing = { version = "0.1.45", default-features = false, features = ["release_max_level_warn", "std"] }   # what libraries warn of (ADR 0009)
 web-push-native = "0.6.0"
 openidconnect = { version = "4.1.0", default-features = false }   # a login provider (ADR 0006)
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys (ADR 0004)
@@ -68,7 +69,7 @@ strip = "symbols"
 | Crate | Uses |
 |---|---|
 | `moot-api` | schemars, serde, serde_json |
-| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, strsim, tokio, toml, web-push-native, webauthn-rs, webauthn-rs-proto |
+| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, strsim, tokio, toml, tracing, web-push-native, webauthn-rs, webauthn-rs-proto |
 | `moot-server`, tests | futures-util, tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
 | `moot-web` | axum |
 | `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, serde_json, tokio, tokio-tungstenite |
@@ -79,7 +80,7 @@ token in `moot login`, and does not show it) and `tempfile = "3.27.0"` (tests). 
 accepts this list; another crate needs an ADR of its own.
 
 - Each crate has `[lints] workspace = true` and takes every dependency with `workspace = true`.
-- `clippy.toml`: `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, `allow-panic-in-tests = true`.
+- `clippy.toml`: `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, `allow-panic-in-tests = true`, and what would go around the log ([below](#the-log)).
 - `rustfmt.toml`: `max_width = 120`, `use_small_heuristics = "Max"`.
 - rusqlite's `bundled` brings SQLite 3.55.0, with FTS5 on.
 - `web-push-native`, not `web-push`: `web-push` 0.11.0 links OpenSSL (from Homebrew on a Mac), so the binary
@@ -1298,6 +1299,33 @@ for (key, value) in table.into_inner() {
 - Everything behind `[section]` is inside that table.
 - `strsim` 0.11.1: `damerau_levenshtein` finds typing mistakes, `jaro_winkler` words that begin alike. Neither is enough alone for `log_level` or
   `upload`: look also whether one is a part of the other. It was in the program already, through clap.
+
+## The log
+
+As `moot-server/src/log.rs` uses it ([ADR 0009](../adr/0009-log.md)).
+
+`tracing` 0.1.45, MIT, only `std` and `release_max_level_warn`. axum, rmcp and webauthn-rs bring it in any case.
+
+```rust
+impl tracing::Subscriber for Libraries {
+    fn enabled(&self, about: &Metadata<'_>) -> bool { about.is_event() && *about.level() <= Level::WARN }   // `<=`: ERROR is the smallest
+    fn max_level_hint(&self) -> Option<LevelFilter> { Some(LevelFilter::WARN) }    // else it asks `enabled` for each `trace!`
+    fn event(&self, event: &Event<'_>) { … event.metadata().target() … }          // never `event.record`: that has the words
+    …
+}
+tracing::subscriber::set_global_default(Libraries)   // once for a process, before anything else speaks
+```
+
+- `release_max_level_warn` takes all below `warn` out of every crate when `debug_assertions` are off. One crate that says it is enough. A dev build has them.
+- `target()` is the path of the module, `&'static str`, and `line()` is there for each event of the macros. `file()` has the folder of the builder.
+- What a library says through the crate `log` (`tungstenite`, `rustls-platform-verifier`) does not come here without `tracing-log`, and that takes its words along.
+- `std::panic::set_hook` hears a panic on every thread, also one that tokio catches. `info.payload()` is a `&'static str` only when the text
+  stands in the code as it is; one that was put together is a `String`.
+
+`rustix` 1.1.7, Apache-2.0 or MIT, features `fs` and `process`: ADR 0009 accepts it for the free disk (`statvfs`) and the limit of open files (`getrlimit`, `setrlimit`).
+It gets into `Cargo.toml` with its first use, in M5.3-04. Until then only the tests bring it.
+
+`clippy.toml` has `disallowed-macros` and `disallowed-methods`. Both count in tests and in build scripts too, so those few places have an `#[allow]`.
 
 ## Build numbers
 
