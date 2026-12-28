@@ -143,6 +143,10 @@ pub fn tell(app: &App, message_id: i64) {
             (whose, Push { app: app.clone(), message_id, to })
         });
         let dropped = app.post.turns.add(app.id, all);
+        if app.is_closed() {
+            // It was deleted meanwhile, and what waits would keep it open.
+            return forget_all(&app);
+        }
         if dropped > 0 {
             log(format_args!(
                 "Pushes of /{} that were not sent, because {WAITING} newer ones wait: {dropped}",
@@ -153,12 +157,18 @@ pub fn tell(app: &App, message_id: i64) {
     });
 }
 
+/// Nothing more goes out for a workspace that was deleted.
+pub fn forget_all(app: &App) {
+    app.post.turns.forget(app.id);
+}
+
 /// Sends what has its turn now. Each that is done makes a place for another one.
 fn send(post: &Arc<Post>) {
     while let Some((turn, push)) = post.turns.next() {
         let post = post.clone();
         tokio::spawn(async move {
-            if let Err(why) = attempt(&push).await {
+            let done = tokio::select! { done = attempt(&push) => done, () = push.app.closed() => Ok(()) };
+            if let Err(why) = done {
                 log(failed(&push.to.endpoint, &why));
             }
             drop(turn);

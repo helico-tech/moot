@@ -46,6 +46,7 @@ pub fn sample(id: &str) -> Value {
         "passkey.delete" => json!({"passkey_id": 1}),
         "invite.start" | "invite.use_provider" => json!({"token": "nothing", "handle": "ben", "name": "Ben Okafor"}),
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
+        "workspace.delete" | "workspace.restore" => json!({"address": "dock"}),
         // The name it has: nothing changes.
         "workspace.update" => json!({"name": "Test"}),
         "user.list" => json!({"limit": 2}),

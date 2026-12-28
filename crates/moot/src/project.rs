@@ -127,10 +127,15 @@ impl Project {
         }
     }
 
-    /// The addresses of the workspaces in it. From its database: no server tells that to somebody who is not signed in.
+    /// The addresses of the workspaces in it, without those that were deleted. From its database: no server tells that to somebody who is not signed in.
     pub fn workspaces(&self) -> Result<Vec<String>, Failure> {
         let all = self.look(store::workspaces_in)?;
-        Ok(all.unwrap_or_default().into_iter().filter(|one| one.ready).map(|one| one.address).collect())
+        Ok(all
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|one| one.ready && !one.is_deleted)
+            .map(|one| one.address)
+            .collect())
     }
 
     /// Whether somebody has set it up: a server can have people and no workspace.

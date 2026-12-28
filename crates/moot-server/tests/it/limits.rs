@@ -234,6 +234,23 @@ async fn waits(client: &Client, op: &str, input: Value, most: u64) {
     assert!((2..=most).contains(&e.retry_after.unwrap()), "{op}: {:?}", e.retry_after);
 }
 
+/// Each is a folder, also for 14 days after it was deleted: ten at once, and then one a minute for each server admin.
+#[tokio::test]
+async fn making_workspaces_has_a_bucket_per_account() {
+    let s = counting(Options::default()).await;
+    let (olga, root) = (s.owner(), s.outside("root", true).await);
+    // Refused ones count too. Two browsers are still one account.
+    let taken = json!({"name": "Test", "address": "test"});
+    for i in 0..10 {
+        let client = if i % 2 == 0 { &olga } else { &olga.with_session().await };
+        assert_eq!(client.fails("workspace.create", taken.clone()).await.status, 409);
+    }
+    let e = olga.fails("workspace.create", taken.clone()).await;
+    assert_eq!((e.status, e.retry_after), (429, Some(60)));
+    assert_eq!(root.fails("workspace.create", taken).await.status, 409);
+    olga.call("workspace.list", nothing()).await;
+}
+
 /// A program that goes wrong, or a thief, does not empty a workspace.
 #[tokio::test]
 async fn what_destroys_has_a_bucket_for_each_key() {

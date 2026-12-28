@@ -17,6 +17,7 @@ mod show {
         let mine = |id: i64, address: &str, name: &str, role: &str, unread: bool, mentions: i64| {
             json!({
                 "id": id, "address": address, "name": name, "role": role, "unread": unread, "mention_count": mentions,
+                "deleted_at": null, "gone_at": null, "deleted_by_handle": null,
             })
         };
         let shown = ada.call("account.show", nothing()).await;

@@ -143,15 +143,9 @@ impl Files {
     }
 
     /// Puts the bytes in their place, and then writes the row. When that fails the bytes go again.
-    async fn keep(
-        &self,
-        store: &Arc<Store>,
-        part: Part,
-        user_id: i64,
-        file: NewFile,
-        now: Time,
-    ) -> Result<File, ApiError> {
-        let _turn = self.turn.lock().await;
+    async fn keep(&self, app: &App, part: Part, user_id: i64, file: NewFile, now: Time) -> Result<File, ApiError> {
+        let (_turn, store) = (self.turn.lock().await, &app.store);
+        app.still_open()?;
         let sha256 = file.sha256.clone();
         match (&self.folder, part.file) {
             (Some(folder), Some(temp)) => {
@@ -532,7 +526,12 @@ async fn take(
 
     let mut part = app.files.begin().await?;
     // A large file takes its time on a slow line: it is between two pieces that nobody waits for long.
-    while let Some(data) = timeout(app.times.body, frame(body)).await.unwrap_or_else(|_| Err(broke_off()))? {
+    loop {
+        let next = tokio::select! {
+            next = timeout(app.times.body, frame(body)) => next.unwrap_or_else(|_| Err(broke_off()))?,
+            () = app.closed() => return Err(auth::no_workspace()),
+        };
+        let Some(data) = next else { break };
         if part.size + data.len() as u64 > limit {
             return Err(too_big());
         }
@@ -575,7 +574,7 @@ async fn keep(
     let shown = shown.filter(|_| kind.starts_with("image/"));
     let (part, sha256) = part.end().await?;
     let file = NewFile { name, kind, size, sha256, shown };
-    app.files.keep(&app.store, part, me, file, app.clock.now()).await
+    app.files.keep(app, part, me, file, app.clock.now()).await
 }
 
 /// The same for a file that is in memory already: one that came with a call, or that somebody in the made-up team has.
@@ -649,7 +648,10 @@ pub async fn download(
         }
     };
     let place = match app.limits {
-        true => Some(app.files.going.wait(me, limits::DOWNLOADS, app.times.body).await?),
+        true => Some(tokio::select! {
+            place = app.files.going.wait(me, limits::DOWNLOADS, app.times.body) => place?,
+            () = app.closed() => return Err(auth::no_workspace().into()),
+        }),
         false => None,
     };
     let body = app.files.read(&sha256, start, count, place).await.map_err(|e| {

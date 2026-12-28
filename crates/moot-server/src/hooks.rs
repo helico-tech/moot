@@ -89,10 +89,15 @@ impl Senders {
     /// Those that are there when the server starts.
     pub async fn start_all(&self, server: &Server) {
         for app in server.workspaces() {
-            match app.store.read(store::outgoing).await {
-                Ok(ids) => ids.into_iter().for_each(|id| self.start(&app, id)),
-                Err(e) => log(format_args!("The webhooks of /{} send nothing: {e}", app.address)),
-            }
+            self.start_in(&app).await;
+        }
+    }
+
+    /// Those of one workspace. They go on where they stopped.
+    pub async fn start_in(&self, app: &App) {
+        match app.store.read(store::outgoing).await {
+            Ok(ids) => ids.into_iter().for_each(|id| self.start(app, id)),
+            Err(e) => log(format_args!("The webhooks of /{} send nothing: {e}", app.address)),
         }
     }
 
@@ -103,7 +108,7 @@ impl Senders {
         }
         let (key, app) = ((app.id, id), app.clone());
         let task = tokio::spawn(async move {
-            tokio::select! { () = app.stopped() => {}, () = send_all(&app, id) => {} }
+            tokio::select! { () = app.ended() => {}, () = send_all(&app, id) => {} }
         });
         self.lock().insert(key, task);
     }

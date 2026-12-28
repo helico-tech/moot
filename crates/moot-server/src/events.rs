@@ -49,6 +49,8 @@ pub struct Times {
     pub push: Duration,
     /// Between two clean-ups, and before the first.
     pub clean_up: Duration,
+    /// How long restoring a workspace waits for whoever is still at work in the one that was deleted.
+    pub close: Duration,
     /// How long a stop waits for open requests and streams. With what `moot serve` adds it is under 10 seconds.
     pub stop: Duration,
     /// For the answer of whoever gets the events of an outgoing webhook.
@@ -69,6 +71,7 @@ impl Default for Times {
             leave: Duration::from_secs(10),
             push: Duration::from_secs(10),
             clean_up: Duration::from_secs(60 * 60),
+            close: Duration::from_secs(10),
             stop: Duration::from_secs(8),
             hook: Duration::from_secs(10),
             hook_tries: [5, 30, 2 * 60, 10 * 60, 30 * 60].map(Duration::from_secs),
@@ -245,44 +248,54 @@ pub async fn stream(
                 return follow(app, account, who, since, socket).await;
             }
         };
-        close(&app, &mut socket, why).await;
+        let write = app.times.write;
+        drop(app);
+        close(write, &mut socket, why).await;
     }))
 }
 
 async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<i64>, mut socket: WebSocket) {
     // Held until the client has the close: a stop waits for that.
-    let Some(open) = app.streams.open(who.id) else { return close(&app, &mut socket, TOO_MANY).await };
+    let write = app.times.write;
+    let Some(open) = app.streams.open(who.id) else { return close(write, &mut socket, TOO_MANY).await };
     app.active();
     let (account, used_at) = (account.as_ref(), who.used_at);
     let mut stream = Stream { app: &app, account, who: &who, used_at, socket: &mut socket };
     let why = tokio::select! {
         why = stream.run(since) => why,
         () = app.stopped() => Ok(RESTARTING),
+        () = app.closed() => Ok(DEACTIVATED),
     };
+    if app.is_closed() {
+        // Its database closes without waiting for this client.
+        drop(app);
+        return close(write, &mut socket, DEACTIVATED).await;
+    }
     if let Ok(why) = why {
         if why == SIGNED_OUT {
             // Before the close, which waits for the client: their pushes go to their other devices from now on.
             app.streams.unsay(&who);
             app.active();
         }
-        close(&app, &mut socket, why).await;
+        close(write, &mut socket, why).await;
     }
     drop((open, socket));
-    // Unless they have come back by then. Nobody hears it when the server stops.
-    tokio::select! { () = sleep(app.times.leave) => drop(app.active()), () = app.stopped() => {} }
+    // Unless they have come back by then. Nobody hears it when the server stops, or the workspace is deleted.
+    tokio::select! { () = sleep(app.times.leave) => drop(app.active()), () = app.ended() => {} }
 }
 
-async fn put(app: &App, socket: &mut WebSocket, message: Message) -> Result<(), Gone> {
-    match timeout(app.times.write, socket.send(message)).await {
+/// `most`: how long the client may take.
+async fn put(most: Duration, socket: &mut WebSocket, message: Message) -> Result<(), Gone> {
+    match timeout(most, socket.send(message)).await {
         Ok(Ok(())) => Ok(()),
         _ => Err(Gone),
     }
 }
 
-async fn close(app: &App, socket: &mut WebSocket, (code, reason): Close) {
-    if put(app, socket, Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await.is_ok() {
+async fn close(most: Duration, socket: &mut WebSocket, (code, reason): Close) {
+    if put(most, socket, Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await.is_ok() {
         // Wait for the answer, else the client sees a broken connection and not the code.
-        let _ = timeout(app.times.write, async { while let Some(Ok(_)) = socket.recv().await {} }).await;
+        let _ = timeout(most, async { while let Some(Ok(_)) = socket.recv().await {} }).await;
     }
 }
 
@@ -434,6 +447,6 @@ impl Stream<'_> {
     }
 
     async fn put(&mut self, message: Message) -> Result<(), Gone> {
-        put(self.app, self.socket, message).await
+        put(self.app.times.write, self.socket, message).await
     }
 }

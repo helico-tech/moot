@@ -83,7 +83,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MyWorkspace"
+                  "$ref": "#/components/schemas/ServerWorkspace"
                 }
               }
             }
@@ -100,6 +100,90 @@
           }
         },
         "description": "Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace. Needs a token that may manage."
+      }
+    },
+    "/api/v1/workspace.delete": {
+      "post": {
+        "operationId": "workspace.delete",
+        "summary": "Delete a workspace, with everything in it",
+        "tags": [
+          "workspace"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerWorkspace"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "Only server admins can. It closes for everyone at once, and its people see that you did it. For 14 days it can be restored, and after that nobody can bring it back. Needs a token that may manage, and a person who says yes in the browser with a passkey."
+      }
+    },
+    "/api/v1/workspace.restore": {
+      "post": {
+        "operationId": "workspace.restore",
+        "summary": "Bring a deleted workspace back",
+        "tags": [
+          "workspace"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerWorkspace"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "Only server admins can, within 14 days. Its people, messages, files and tokens are there again. Needs a token that may manage."
       }
     },
     "/api/v1/invite.show": {
@@ -4351,6 +4435,39 @@
           "address"
         ]
       },
+      "DeleteWorkspace": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "A workspace: its address"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
+          }
+        },
+        "required": [
+          "address"
+        ]
+      },
+      "RestoreWorkspace": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "A deleted workspace: its address"
+          }
+        },
+        "required": [
+          "address"
+        ]
+      },
       "InviteLink": {
         "type": "object",
         "additionalProperties": false,
@@ -6716,6 +6833,29 @@
             "type": "integer",
             "format": "unix-ms",
             "description": "Unix milliseconds, UTC."
+          },
+          "deleted_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "`null`: it is there. Else it was deleted, and nobody can open it."
+          },
+          "gone_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Until then it can be restored."
+          },
+          "deleted_by_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server admin who deleted it."
           }
         },
         "required": [
@@ -6723,53 +6863,12 @@
           "address",
           "name",
           "people_count",
-          "created_at"
+          "created_at",
+          "deleted_at",
+          "gone_at",
+          "deleted_by_handle"
         ],
         "description": "A workspace as whoever runs the server sees it: not what is in it."
-      },
-      "MyWorkspace": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "address": {
-            "type": "string",
-            "description": "What stands behind the server's address: `harbour-bikes`."
-          },
-          "name": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string",
-            "description": "Today: `owner`, `admin`, `member`. More can come.",
-            "x-values": [
-              "owner",
-              "admin",
-              "member"
-            ]
-          },
-          "unread": {
-            "type": "boolean",
-            "description": "Whether one of your channels has something new, but for those of which you hear nothing."
-          },
-          "mention_count": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0,
-            "description": "The messages for you in the same channels. 100 means \"100 or more\"."
-          }
-        },
-        "required": [
-          "id",
-          "address",
-          "name",
-          "role",
-          "unread",
-          "mention_count"
-        ],
-        "description": "A workspace that you are in, and whether something is new there."
       },
       "InviteShown": {
         "type": "object",
@@ -6803,6 +6902,84 @@
           "me"
         ],
         "description": "What an invite link is for, as whoever has the link sees it."
+      },
+      "MyWorkspace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "address": {
+            "type": "string",
+            "description": "What stands behind the server's address: `harbour-bikes`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Today: `owner`, `admin`, `member`. More can come.",
+                "x-values": [
+                  "owner",
+                  "admin",
+                  "member"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` when it was deleted: only the workspace knows."
+          },
+          "unread": {
+            "type": "boolean",
+            "description": "Whether one of your channels has something new, but for those of which you hear nothing."
+          },
+          "mention_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The messages for you in the same channels. 100 means \"100 or more\"."
+          },
+          "deleted_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "`null`: it is there. Else it was deleted, and nobody can open it."
+          },
+          "gone_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Until then a server admin can restore it."
+          },
+          "deleted_by_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server admin who deleted it."
+          }
+        },
+        "required": [
+          "id",
+          "address",
+          "name",
+          "role",
+          "unread",
+          "mention_count",
+          "deleted_at",
+          "gone_at",
+          "deleted_by_handle"
+        ],
+        "description": "A workspace that you are in, and whether something is new there."
       },
       "ServerAccountList": {
         "type": "object",
@@ -6909,7 +7086,7 @@
             "items": {
               "$ref": "#/components/schemas/MyWorkspace"
             },
-            "description": "Those that you are in, by name."
+            "description": "Those that you are in, by name. One that was deleted stays among them until it is gone."
           }
         },
         "required": [

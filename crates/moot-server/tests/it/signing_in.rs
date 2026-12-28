@@ -88,7 +88,7 @@ pub fn secret_of(asked: &Value) -> String {
 }
 
 /// The input of `allow.answer` for a yes, once the page has shown the question.
-async fn yes(client: &Client, key: &Passkey, asked: &Value) -> Value {
+pub async fn yes(client: &Client, key: &Passkey, asked: &Value) -> Value {
     let shown = client.call("allow.show", json!({"secret": secret_of(asked)})).await;
     assert_eq!((&shown["prove"], &shown["outcome"]), (&json!("passkey"), &json!(null)), "{shown}");
     let credential = key.show(&shown["start"], &origin(client));
@@ -343,11 +343,13 @@ async fn an_older_session_has_to_show_a_passkey_again() {
             ("user.set_role", json!({"user": "ben", "role": "admin"})),
             ("webhook.create", sample("webhook.create")),
             ("auth.revoke_session", json!({"session_id": lost})),
+            ("workspace.delete", json!({"address": "dock"})),
         ];
         let known =
             OPS.iter().filter(|op| op.right == Right::Passkey && op.id != "provider.disconnect").map(|op| op.id);
         assert_eq!(known.collect::<BTreeSet<_>>(), all[1..].iter().map(|(op, _)| *op).collect::<BTreeSet<_>>());
         // Else these would refuse her for another reason.
+        drop(s.workspace("dock").await);
         s.outside("ada", true).await;
         s.app
             .store
@@ -1338,6 +1340,11 @@ async fn a_passkey_that_goes_while_it_is_checked_lets_nobody_in() {
 #[tokio::test]
 async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
     let s = TestServer::start().await;
+    for address in ["dock", "zoo"] {
+        drop(s.workspace(address).await);
+    }
+    s.owner().call("workspace.delete", json!({"address": "zoo"})).await;
+    let all = json!([0, 0, 1]);
     for (handle, op) in [
         ("ada", "passkey.finish"),
         ("ben", "passkey.delete"),
@@ -1346,6 +1353,8 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
         ("eve", "account.update"),
         ("fay", "auth.revoke_session"),
         ("gus", "workspace.create"),
+        ("jan", "workspace.delete"),
+        ("kim", "workspace.restore"),
         ("ida", "account.create_token"),
     ] {
         let ada = s.member(handle).await;
@@ -1361,10 +1370,12 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
             "account.update" => json!({"handle": "somebody"}),
             "account.create_token" => json!({"name": "laptop"}),
             "workspace.create" => json!({"name": "Harbour", "address": "harbour"}),
+            "workspace.delete" => json!({"address": "dock"}),
+            "workspace.restore" => json!({"address": "zoo"}),
             "auth.revoke_session" => json!({"session_id": count(&s, "SELECT json(max(id)) FROM sessions").await}),
             _ => nothing(),
         };
-        if ["account.set_admin", "workspace.create"].contains(&op) {
+        if op.starts_with("workspace.") || op == "account.set_admin" {
             s.outside(handle, true).await;
         }
         let had = count(&s, PASSKEYS).await;
@@ -1372,15 +1383,16 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
         assert_eq!(count(&s, PASSKEYS).await, had, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM tokens").await, 0, "{op}");
-        assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1, "{op}");
+        let there = s.ask_server("SELECT json_group_array(deleted_at IS NOT NULL) FROM workspaces").await;
+        assert_eq!(there, all, "{op}");
     }
 
-    // The role alone. Nobody can take a workspace away again, and it holds its address for ever.
+    // The role alone.
     let (hal, input) = (s.outside("hal", true).await, json!({"name": "Harbour", "address": "harbour"}));
     let e =
         meanwhile(&s.server.accounts, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = 0").await;
     is(e, 403, "Only a server admin can do this.");
-    assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1);
+    assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 3);
 }
 
 /// Else one member, or somebody with one address, could keep all others from signing in: the oldest attempt goes first.

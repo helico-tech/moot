@@ -85,8 +85,9 @@ pub use webhooks::{
     passed_over, remove_webhook, webhook, webhook_behind, webhooks,
 };
 pub use workspaces::{
-    Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_membership,
-    set_memberships, workspaces, workspaces_in, workspaces_of, workspaces_of_session,
+    Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
+    deleted_workspaces_of, make_ready, open_workspaces, remove_deleted, remove_unready, restore_workspace,
+    set_membership, set_memberships, workspace_at, workspaces, workspaces_in, workspaces_of, workspaces_of_session,
 };
 
 /// Which of the two kinds of database: contract.md, section 2.
@@ -105,6 +106,7 @@ impl Kind {
             Self::Server => &[
                 include_str!("../../migrations/server/0001_start.sql"),
                 include_str!("../../migrations/server/0002_tokens.sql"),
+                include_str!("../../migrations/server/0003_deleted.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),

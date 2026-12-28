@@ -323,6 +323,7 @@ async fn clean_up(server: &Server) {
     if let Err(e) = server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
         log(format_args!("The clean-up failed: {e}"));
     }
+    server.end_deleted().await;
     push::end_old(server).await;
     for app in server.workspaces() {
         let done = match app.store.write(move |tx, _| store::clean_up(tx, now)).await {

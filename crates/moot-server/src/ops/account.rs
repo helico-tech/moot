@@ -21,16 +21,17 @@ const MOST_OLD_HANDLES: usize = 5;
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
     let me = cx.account()?;
-    let id = me.id;
+    let (id, soonest) = (me.id, server.soonest());
     let issuer = server.provider.as_ref().map(|one| one.issuer());
-    let (account, places, connected) = server
+    let (account, places, deleted, connected) = server
         .accounts
         .read(move |tx| {
             let connected = issuer.is_some() && store::connected_to(tx, id)? == issuer;
-            Ok((store::account(tx, id)?, store::workspaces_of(tx, id)?, connected))
+            let deleted = store::deleted_workspaces_of(tx, id, soonest)?;
+            Ok((store::account(tx, id)?, store::workspaces_of(tx, id)?, deleted, connected))
         })
         .await?;
-    let mut items = Vec::new();
+    let mut items = deleted;
     for app in server.workspaces().into_iter().filter(|app| places.contains(&app.id)) {
         items.extend(mine(&app, me.uid).await?);
     }
@@ -349,7 +350,9 @@ pub async fn mine(app: &App, uid: store::Uid) -> Result<Option<MyWorkspace>, Api
         let (unread, mentions) =
             heard.fold((false, 0), |(unread, sum), me| (unread || me.unread_count > 0, sum + me.mention_count));
         let name = store::workspace(tx)?.name;
-        Ok(Some(MyWorkspace { id, address, name, role, unread, mention_count: mentions.min(100) }))
+        let (role, mention_count) = (Some(role), mentions.min(100));
+        let (deleted_at, gone_at, deleted_by_handle) = (None, None, None);
+        Ok(Some(MyWorkspace { id, address, name, role, unread, mention_count, deleted_at, gone_at, deleted_by_handle }))
     });
     Ok(mine.await?)
 }

@@ -199,7 +199,7 @@ pub async fn let_in(
 ) -> Result<Account, ApiError> {
     let ((session, opening), app) = (Opening::of(app, cx)?, app.clone());
     let account = auth::to_the_end(async move {
-        let _turn = app.turn.clone().lock_owned().await;
+        let _turn = app.my_turn().await?;
         // It took a while to get here: somebody else may have had the last use, or the handle.
         works(&app, token).await?;
         no_bot(&app, &handle).await?;
@@ -223,7 +223,7 @@ pub async fn let_in(
 pub async fn join(server: &Server, cx: &Cx, input: InviteLink) -> Result<MyWorkspace, ApiError> {
     let (me, (app, token)) = (cx.account()?.clone(), behind(server, cx, &input.url)?);
     auth::to_the_end(async move {
-        let _turn = app.turn.clone().lock_owned().await;
+        let _turn = app.my_turn().await?;
         let (id, uid, now) = (me.id, me.uid, app.clock.now());
         let account = app.accounts.read(move |tx| {
             auth::still_there(tx, &me, now)?;

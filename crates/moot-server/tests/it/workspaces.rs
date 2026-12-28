@@ -9,17 +9,21 @@ use std::time::Duration;
 
 use axum::http::Method;
 use moot_api::{Role, Time, UserRef};
+use moot_server::events::Times;
 use moot_server::store::{self, NewUser, newest_seq};
-use moot_server::{Server, Settings};
+use moot_server::{Clock, Server, Settings};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::access::NO_WORKSPACE;
+use crate::hooks;
 use crate::ops::types;
 use crate::server::{Client, Options, TestServer, Workspace, names, nothing, sure};
 use crate::signing_in::{self, come_in, new_person, with_link};
+
+const DAY: Duration = Duration::from_secs(86_400);
 
 /// Two workspaces with the same ids in both: person 2, channel 2, message 5. An id that is looked up in the wrong place finds
 /// something. Ada is in the first only, and Ben in the second.
@@ -278,6 +282,16 @@ async fn workspaces_of(client: &Client) -> Vec<String> {
     all.map(|one| one["address"].as_str().unwrap().to_string()).collect()
 }
 
+/// Waits until this is so.
+async fn until(so: impl AsyncFn() -> bool) {
+    let soon = async {
+        while !so().await {
+            sleep(Duration::from_millis(10)).await;
+        }
+    };
+    timeout(Duration::from_secs(10), soon).await.expect("it is not so after 10 s");
+}
+
 mod between_two_databases {
     use super::*;
 
@@ -416,6 +430,65 @@ mod between_two_databases {
             assert_eq!(s.ask_server(places).await, json!([1, 2]));
             assert_eq!(olga.call("user.reactivate", user).await["deactivated_at"], Value::Null);
         }
+    }
+
+    #[tokio::test]
+    async fn deleting_a_workspace() {
+        let input = json!({"address": "dock"});
+        // It is closed in the list of the server, and still open.
+        let s = TestServer::start().await;
+        let ada = s.workspace("dock").await.member("ada").await;
+        let olga = s.owner();
+        let s = stopped(s, &olga, "workspace.delete", &input, 1).await;
+        assert_eq!(ada.fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+        assert_eq!(folders(&s), ["1", "2"]);
+        assert_eq!(olga.call("workspace.delete", input.clone()).await["deleted_by_handle"], "olga");
+        olga.call("workspace.restore", input).await;
+        assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada");
+    }
+
+    #[tokio::test]
+    async fn restoring_a_workspace() {
+        let input = json!({"address": "dock"});
+        // Its database is open and right; the list of the server has it.
+        for step in 1..=2 {
+            println!("after step {step}");
+            let s = TestServer::start().await;
+            let ada = s.workspace("dock").await.member("ada").await;
+            let olga = s.owner();
+            olga.call("workspace.delete", input.clone()).await;
+            ada.call("account.update", json!({"handle": "ada-l"})).await;
+            let s = stopped(s, &olga, "workspace.restore", &input, step).await;
+            if step == 1 {
+                assert_eq!(ada.fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+                assert_eq!(workspaces_of(&ada).await, ["dock"], "she sees that it was deleted");
+            }
+            assert_eq!(olga.call("workspace.restore", input.clone()).await["deleted_at"], Value::Null);
+            assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada-l");
+            assert_eq!(s.server.workspaces().len(), 2);
+        }
+    }
+
+    /// The folder is gone, and its row is not.
+    #[tokio::test]
+    async fn a_deleted_one_goes() {
+        let times = Times { clean_up: Duration::from_millis(20), ..Default::default() };
+        let s = TestServer::with(Options { times, ..Default::default() }).await;
+        let ada = s.workspace("dock").await.member("ada").await;
+        let (olga, input) = (s.owner(), json!({"address": "dock"}));
+        olga.call("workspace.delete", input.clone()).await;
+        s.server.stop_after.store(1, Ordering::SeqCst);
+        s.clock().advance(15 * DAY);
+        until(async || s.server.stop_after.load(Ordering::SeqCst) == 0).await;
+        assert_eq!(folders(&s), ["1"]);
+        assert_eq!(workspaces_of(&ada).await, ["dock"]);
+
+        let s = s.restart().await;
+        assert_eq!(olga.fails("workspace.restore", input).await.status, 409);
+        s.clock().advance(DAY);
+        until(async || workspaces_of(&ada).await.is_empty()).await;
+        assert_eq!(olga.call("workspace.list", nothing()).await["count"], 1);
+        olga.call("workspace.create", json!({"name": "Dock", "address": "dock"})).await;
     }
 
     /// The server did not hear of it, and goes on running: then who presses again is in the list.
@@ -642,4 +715,235 @@ async fn a_missing_database_stops_the_start() {
     assert!(files(dir.path()) == whole);
     let server = Server::open(dir.path(), Settings::default()).await.unwrap();
     assert_eq!(server.workspaces().len(), 2);
+}
+
+/// What becomes of a deleted workspace: contract.md, section 2, "A deleted workspace".
+mod deleted {
+    use super::*;
+
+    /// A server that cleans up all the time, with a workspace at `/dock` that was deleted, and somebody who was in it.
+    async fn server() -> (TestServer, Client) {
+        let times = Times { clean_up: Duration::from_millis(20), ..Default::default() };
+        let s = TestServer::with(Options { times, ..Default::default() }).await;
+        let ada = s.workspace("dock").await.member("ada").await;
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        s.owner().call("workspace.delete", dock()).await;
+        (s, ada)
+    }
+
+    fn dock() -> Value {
+        json!({"address": "dock"})
+    }
+
+    /// Long enough for some clean-ups: as many as there were have ended.
+    async fn cleaned_up() {
+        sleep(Duration::from_millis(200)).await;
+    }
+
+    async fn is_whole(s: &TestServer, ada: &Client) {
+        s.owner().call("workspace.restore", dock()).await;
+        assert_eq!(ada.call("message.list", json!({"channel": "general"})).await["items"][0]["text"], "Hello");
+    }
+
+    async fn gone_at(s: &TestServer) -> i64 {
+        let list = s.owner().call("workspace.list", nothing()).await;
+        let one = list["items"].as_array().unwrap().iter().find(|one| one["address"] == "dock").unwrap().clone();
+        one["gone_at"].as_i64().unwrap() - s.clock().now().0
+    }
+
+    fn hours(of: i64) -> i64 {
+        of * 3_600_000
+    }
+
+    #[tokio::test]
+    async fn on_day_13_it_comes_back() {
+        let (s, ada) = server().await;
+        s.clock().advance(13 * DAY);
+        cleaned_up().await;
+        assert_eq!(gone_at(&s).await, hours(24));
+        is_whole(&s, &ada).await;
+        // Then it stays.
+        s.clock().advance(30 * DAY);
+        cleaned_up().await;
+        assert_eq!(s.server.workspaces().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn on_day_14_it_goes() {
+        let (s, ada) = server().await;
+        s.clock().advance(14 * DAY);
+        until(async || workspaces_of(&ada).await.is_empty()).await;
+        assert_eq!(folders(&s), ["1"]);
+        for op in ["workspace.delete", "workspace.restore"] {
+            assert_eq!(s.owner().fails(op, dock()).await.message, "There is no workspace at this address.");
+        }
+    }
+
+    /// A backup of day 5 is put back on day 30: a server that has only just started takes nothing away.
+    #[tokio::test]
+    async fn a_backup_that_was_put_back() {
+        let (s, ada) = server().await;
+        s.clock().advance(5 * DAY);
+        let s = s.restart().await;
+        s.clock().jump(25 * DAY);
+        let s = s.restart().await;
+        cleaned_up().await;
+        assert_eq!(gone_at(&s).await, hours(24));
+        s.clock().advance(Duration::from_secs(3600));
+        cleaned_up().await;
+        assert_eq!(gone_at(&s).await, hours(23));
+        is_whole(&s, &ada).await;
+    }
+
+    /// The clock of the machine was wrong, or is now. It never ran for the month that it says.
+    #[tokio::test]
+    async fn a_clock_that_jumps() {
+        let (s, ada) = server().await;
+        s.clock().advance(3 * DAY);
+        s.clock().jump(30 * DAY);
+        cleaned_up().await;
+        assert_eq!(gone_at(&s).await, hours(24));
+        s.clock().advance(DAY / 2);
+        cleaned_up().await;
+        assert_eq!(folders(&s), ["1", "2"]);
+        is_whole(&s, &ada).await;
+    }
+
+    /// Somebody removed the folder by hand.
+    #[tokio::test]
+    async fn without_its_folder() {
+        let (s, ada) = server().await;
+        fs::remove_dir_all(s.dir().join("workspaces/2")).unwrap();
+        s.clock().advance(14 * DAY);
+        until(async || workspaces_of(&ada).await.is_empty()).await;
+    }
+
+    /// Whoever has something that led into the old one gets nowhere in the new one.
+    #[tokio::test]
+    async fn the_next_one_at_the_same_address() {
+        let times = Times { clean_up: Duration::from_millis(20), ..Default::default() };
+        // It ends today: else the clean-up takes a new file for one that was left behind, by the time that the disk says.
+        let now = Some(Clock::default().now().0 - hours(14 * 24));
+        let s = TestServer::with(Options { times, now, ..Default::default() }).await;
+        let old = s.workspace("dock").await;
+        let (ada, bot) = (old.admin("ada").await, old.bot("scout").await);
+        let token = ada.with_token().await;
+        let invite = old.link(&ada.invite(nothing()).await);
+        let file = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+        ada.call("message.send", json!({"channel": "general", "file_ids": [file]})).await;
+        let link =
+            ada.call("file.download", json!({"file_id": file})).await["download_url"].as_str().unwrap().to_string();
+        let link = &link[link.find("/dock/").unwrap()..];
+        assert_eq!(s.nobody().raw(s.nobody().request(Method::GET, link)).await.status(), 200);
+        let (hook, _) = hooks::incoming(&ada, json!("general")).await;
+        hooks::post(&s, &hook, r#"{"text": "built"}"#).await.unwrap();
+        drop(old);
+        s.owner().call("workspace.delete", dock()).await;
+        s.clock().advance(14 * DAY);
+        until(async || workspaces_of(&ada).await.is_empty()).await;
+
+        let olga = s.owner();
+        let made = olga.call("workspace.create", json!({"name": "Dry Dock", "address": "dock"})).await;
+        assert_eq!(made["id"], 3, "an id is used once");
+        let file = olga.at("dock").upload("new.pdf", "application/pdf", b"%PDF-1.7 new").await;
+        olga.at("dock").call("message.send", json!({"channel": "general", "file_ids": [file]})).await;
+        assert_eq!(ada.fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+        for client in [&token, &bot] {
+            assert_eq!(client.fails("client.boot", nothing()).await.status, 401);
+        }
+        assert_eq!(ada.fails("invite.join", invite).await.message, "This invite link doesn’t work.");
+        assert_ne!(s.nobody().raw(s.nobody().request(Method::GET, link)).await.status(), 200);
+        assert_eq!(hooks::post(&s, &hook, r#"{"text": "built"}"#).await.unwrap_err().status, 404);
+        assert_eq!(workspaces_of(&ada).await, [""; 0]);
+    }
+
+    /// Whoever waits for their turn behind it finds that it is gone, and writes nothing.
+    #[tokio::test]
+    async fn whoever_waits_behind_it() {
+        let s = TestServer::start().await;
+        let old = s.workspace("dock").await;
+        let (ada, token) = (old.admin("ada").await, old.owner().invite(json!({"max_uses": 5})).await);
+        let (ben, link) = (s.outside("ben", false).await, old.link(&token));
+        let nobody = s.nobody().at("dock");
+        let input = json!({"token": token, "handle": "cara", "name": "Cara"});
+        let (_, made) = new_person(&nobody, "invite", input).await;
+        drop(old);
+
+        // The four have found the workspace, and wait for their turn behind the deletion.
+        let turn = s.server.turn.clone().lock_owned().await;
+        let ask = async |client: &Client, op: &'static str, input: Value| {
+            let (request, body) = (client.request(Method::POST, &client.path(op)), sure(op, input));
+            let call = tokio::spawn(async move {
+                let res = request.json(&body).send().await.unwrap();
+                (res.status().as_u16(), res.json::<Value>().await.unwrap())
+            });
+            sleep(Duration::from_millis(100)).await;
+            assert!(!call.is_finished(), "{op}");
+            // Not awaited here: it waits.
+            [call]
+        };
+        let [deleting] = ask(&s.owner(), "workspace.delete", dock()).await;
+        let waiting = [
+            ask(&ben, "invite.join", link).await,
+            ask(&nobody, "invite.finish", made).await,
+            ask(&ada, "user.create_bot", json!({"handle": "robot", "name": "Robot"})).await,
+            ask(&ada, "webhook.create", json!({"kind": "incoming", "name": "Deploys", "channel": "general"})).await,
+        ];
+        drop(turn);
+        assert_eq!(deleting.await.unwrap().0, 200);
+        for one in waiting.into_iter().flatten() {
+            let (status, body) = one.await.unwrap();
+            assert_eq!((status, &body["error"]["message"]), (404, &json!(NO_WORKSPACE)));
+        }
+        s.owner().call("workspace.restore", dock()).await;
+        let people = ada.call("user.list", nothing()).await;
+        assert_eq!(people["count"], 2, "{people}");
+        assert_eq!(ada.call("webhook.list", nothing()).await["count"], 0);
+        assert_eq!(workspaces_of(&ben).await, [""; 0]);
+    }
+
+    /// Half of a file is there when it closes, and the rest never comes. It keeps nobody from restoring it.
+    #[tokio::test]
+    async fn an_upload_under_way() {
+        let s = TestServer::start().await;
+        let ada = s.workspace("dock").await.member("ada").await;
+        let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+        let head = format!(
+            "POST /dock/api/v1/files?name=plan.pdf HTTP/1.1\r\nhost: {}\r\ncookie: {}\r\nsec-fetch-site: same-origin\r\n\
+             content-length: 1000\r\n\r\nhalf of it",
+            ada.header("host"),
+            ada.header("cookie"),
+        );
+        tcp.write_all(head.as_bytes()).await.unwrap();
+        sleep(Duration::from_millis(200)).await;
+        let olga = s.owner();
+        olga.call("workspace.delete", dock()).await;
+        olga.call("workspace.restore", dock()).await;
+        let mut got = vec![0; 4096];
+        let count = timeout(Duration::from_secs(2), tcp.read(&mut got)).await.unwrap().unwrap();
+        let got = String::from_utf8_lossy(&got[..count]);
+        assert!(got.starts_with("HTTP/1.1 404 ") && got.contains(NO_WORKSPACE), "{got}");
+        assert_eq!(ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await, 1);
+        let left: Vec<_> =
+            files(&s.dir().join("workspaces/2/files")).into_iter().filter(|(_, is)| !is.is_empty()).collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+    }
+
+    /// Somebody who does not let go: it says so, and stays deleted. The clean-up leaves it alone too.
+    #[tokio::test]
+    async fn one_that_is_still_open() {
+        let times =
+            Times { clean_up: Duration::from_millis(20), close: Duration::from_millis(200), ..Default::default() };
+        let s = TestServer::with(Options { times, ..Default::default() }).await;
+        let held = s.workspace("dock").await;
+        let olga = s.owner();
+        olga.call("workspace.delete", dock()).await;
+        let e = olga.fails("workspace.restore", dock()).await;
+        assert_eq!((e.status, e.message.as_str()), (503, "This workspace is still closing. Try again."));
+        s.clock().advance(14 * DAY);
+        cleaned_up().await;
+        assert_eq!(folders(&s), ["1", "2"]);
+        drop(held);
+        until(async || folders(&s) == ["1"]).await;
+    }
 }

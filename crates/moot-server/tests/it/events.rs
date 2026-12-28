@@ -831,8 +831,9 @@ async fn the_close_of_a_client_is_answered() {
 async fn mute(s: &TestServer, client: &Client) -> TcpStream {
     let mut tcp = TcpStream::connect(s.addr).await.unwrap();
     let request = format!(
-        "GET /test/api/v1/events HTTP/1.1\r\nhost: {}\r\nauthorization: {}\r\nconnection: upgrade\r\nupgrade: websocket\r\n\
+        "GET /{}/api/v1/events HTTP/1.1\r\nhost: {}\r\nauthorization: {}\r\nconnection: upgrade\r\nupgrade: websocket\r\n\
          sec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        client.address,
         s.addr,
         client.header("authorization")
     );
@@ -846,6 +847,31 @@ async fn mute(s: &TestServer, client: &Client) -> TcpStream {
     timeout(Duration::from_secs(2), ping).await.expect("no ping for 2 s");
     assert!(got.starts_with(b"HTTP/1.1 101"), "{}", String::from_utf8_lossy(&got));
     tcp
+}
+
+/// It closes for everybody at once, also for a client that takes nothing, and its database is let go: else nobody could restore it.
+#[tokio::test]
+async fn closes_with_4401_when_the_workspace_is_deleted() {
+    let s = TestServer::start().await;
+    let dock = s.workspace("dock").await;
+    let (ada, bot) = (dock.member("ada").await, dock.bot("scout").await);
+    let mut open = [ada.events().await, ada.events().await, bot.events().await];
+    // This one never answers the close.
+    let _mute = mute(&s, &ada.with_token().await).await;
+    let mut elsewhere = s.owner().events().await;
+    // One that has just gone: nobody hears that they left.
+    drop(ada.events().await);
+    drop(dock);
+    let start = Instant::now();
+    s.owner().call("workspace.delete", json!({"address": "dock"})).await;
+    for stream in &mut open {
+        assert_eq!(stream.closed().await, (4401, "deactivated".into()));
+    }
+    s.owner().call("workspace.restore", json!({"address": "dock"})).await;
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    ada.events().await;
+    tell(&s, "still here").await;
+    elsewhere.next("workspace.updated").await;
 }
 
 #[tokio::test]

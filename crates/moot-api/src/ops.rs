@@ -8,16 +8,16 @@ use serde_json::{Map, Value};
 use crate::{
     Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot,
     Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook,
-    CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, DownloadFile,
-    EditMessage, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink, InviteShown,
-    KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages,
-    ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace,
-    NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage,
-    OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeAccountToken, RevokeInvite,
-    RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
-    SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup,
-    ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
-    UploadFile, UseProvider, UseSignInLink, User, Webhook, Workspace,
+    CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, DeleteWorkspace, Done,
+    DownloadFile, EditMessage, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink,
+    InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers,
+    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember,
+    OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RestoreWorkspace,
+    RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount,
+    ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow,
+    SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
+    UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -38,7 +38,15 @@ macro_rules! operations {
                 /// Create a workspace, with you as its owner
                 /// Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace.
                 /// $ moot workspace create "Paint Shop" paint-shop
-                workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => MyWorkspace;
+                workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => ServerWorkspace;
+                /// Delete a workspace, with everything in it
+                /// Only server admins can. It closes for everyone at once, and its people see that you did it. For 14 days it can be restored, and after that nobody can bring it back.
+                /// $ moot workspace delete canal-rowing
+                workspace.delete(address): Destructive, ServerAdmin, passkey, same, DeleteWorkspace => ServerWorkspace;
+                /// Bring a deleted workspace back
+                /// Only server admins can, within 14 days. Its people, messages, files and tokens are there again.
+                /// $ moot workspace restore canal-rowing
+                workspace.restore(address): Edit, ServerAdmin, manage, same, RestoreWorkspace => ServerWorkspace;
                 /// Show which workspace an invite link is for
                 /// $ moot invite show "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
                 invite.show(url): Query, Anyone, read, same, InviteLink => InviteShown;
@@ -686,8 +694,9 @@ mod tests {
 
     /// What a first line can start with. A new one says what somebody does.
     const VERBS: &[&str] = &[
-        "Add", "Archive", "Change", "Choose", "Connect", "Create", "Delete", "End", "Find", "Forget", "Get", "Join",
-        "Leave", "Let", "List", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take", "Tell", "Upload",
+        "Add", "Archive", "Bring", "Change", "Choose", "Connect", "Create", "Delete", "End", "Find", "Forget", "Get",
+        "Join", "Leave", "Let", "List", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take", "Tell",
+        "Upload",
     ];
     /// What the word after the dot can start with.
     const SECOND: &[&str] = &[
@@ -709,6 +718,7 @@ mod tests {
         "react",
         "reactivate",
         "remove",
+        "restore",
         "revoke",
         "search",
         "send",

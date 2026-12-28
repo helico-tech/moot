@@ -682,6 +682,37 @@ async fn one_that_hangs_delays_nothing_else() {
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
 }
 
+/// Nothing goes out of a workspace that was deleted, and one that hangs does not keep it open. Restored, it goes on where it was.
+#[tokio::test]
+async fn it_stops_with_its_workspace() {
+    let s = trying_after([50; 5]).await;
+    let dock = s.workspace("dock").await;
+    let ben = dock.admin("ben").await;
+    s.runs_the_server(&ben, true).await;
+    drop(dock);
+    let (mut stuck, mut there) = (Receiver::start().await, Receiver::start().await);
+    stuck.answer(&[0; 100]);
+    outgoing(&ben, &stuck.url).await;
+    outgoing(&ben, &there.url).await;
+    send(&ben, json!("general"), "one").await;
+    assert_eq!((stuck.next().await.text(), there.next().await.text()), ("one".into(), "one".into()));
+    there.answer(&[500; 10_000]);
+    send(&ben, json!("general"), "two").await;
+    assert_eq!(there.next().await.text(), "two");
+    let start = Instant::now();
+    s.owner().call("workspace.delete", json!({"address": "dock"})).await;
+    // What was on its way is there.
+    sleep(Duration::from_millis(50)).await;
+    while there.got.try_recv().is_ok() {}
+    assert!(there.is_quiet().await);
+    there.answers.lock().unwrap().clear();
+    s.owner().call("workspace.restore", json!({"address": "dock"})).await;
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    assert_eq!(there.next().await.text(), "two");
+    send(&ben, json!("general"), "three").await;
+    assert_eq!(there.next().await.text(), "three");
+}
+
 /// They know the address, and need nothing else to post: contract.md, section 8.
 #[tokio::test]
 async fn an_incoming_one_stops_with_its_maker() {

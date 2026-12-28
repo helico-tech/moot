@@ -38,6 +38,8 @@ const HOOK: Rate = rate(30, Duration::from_secs(1));
 const DESTROYS: Rate = rate(30, Duration::from_secs(10));
 /// What one person makes for everybody, from all their browsers and tokens. Beside that bucket too.
 const MAKES: Rate = rate(30, Duration::from_secs(60));
+/// The workspaces that one account makes: each is a folder, also for 14 days after it was deleted.
+const WORKSPACES: Rate = rate(10, Duration::from_secs(60));
 const OTHER: Rate = rate(300, Duration::from_millis(50));
 
 /// Whose bucket it is.
@@ -65,6 +67,8 @@ enum Key {
     AccountTokenDestroys(i64),
     /// The workspace, and the user in it who makes something.
     Maker(i64, i64),
+    /// The account that makes a workspace.
+    WorkspaceMaker(i64),
     Nobody(IpAddr),
 }
 
@@ -97,6 +101,7 @@ impl Limits {
             | "invite.finish"
             | "invite.use_provider"
             | "invite.join" => (Key::Link(from), LINK),
+            "workspace.create" if let Some(me) = account => (Key::WorkspaceMaker(me.id), WORKSPACES),
             "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
             "message.search" if let Some(caller) = caller => (Key::Searcher(caller.workspace, caller.id), SEARCHES),
             UPLOAD if let Some(caller) = caller => (Key::Uploader(caller.workspace, caller.id), FILES),

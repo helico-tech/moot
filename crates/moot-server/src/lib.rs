@@ -22,17 +22,21 @@ mod text;
 pub mod time;
 mod turns;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Display;
 use std::io::Write;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
+use std::time::Duration;
 
-use tokio::sync::{Mutex, watch};
+use moot_api::{ApiError, Time};
+use tokio::sync::{Mutex, OwnedMutexGuard, watch};
+use tokio::time::{Instant, sleep};
 
 pub use clock::Clock;
+use clock::Running;
 use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;
@@ -104,6 +108,8 @@ pub struct Shared {
     pub stop_after: Arc<AtomicUsize>,
     /// What sends the pushes.
     post: Arc<push::Post>,
+    /// For how long this server runs.
+    running: Arc<Running>,
     /// True once the server stops: every stream then closes.
     pub stopping: watch::Sender<bool>,
 }
@@ -120,6 +126,7 @@ impl Shared {
     pub fn new(accounts: Arc<Store>, settings: Settings) -> Self {
         Self {
             accounts,
+            running: Arc::new(Running::new(&settings.clock)),
             settings,
             buckets: Default::default(),
             sites: Default::default(),
@@ -149,6 +156,11 @@ impl Shared {
         let _ = self.stopping.subscribe().wait_for(|stopping| *stopping).await;
     }
 
+    /// Before this moment no deleted workspace goes for good: contract.md, section 2, "A deleted workspace".
+    fn soonest(&self) -> Time {
+        self.running.a_day_over()
+    }
+
     /// Stands between two steps of a write that needs both databases, or a folder too. A test can let it wait here for ever:
     /// what is on disk then is what a process that died here leaves behind.
     async fn step(&self) {
@@ -166,6 +178,8 @@ pub struct Server {
     /// By address. More can come while it runs.
     // shortcut: every workspace is open from the start, upgrade when a server has hundreds
     workspaces: Arc<RwLock<BTreeMap<String, App>>>,
+    /// The databases of those that were deleted since the start, by the id: as long as somebody holds one it is open.
+    closing: Arc<std::sync::Mutex<HashMap<i64, Weak<Store>>>>,
     /// Stands at every address that nobody has. Nobody is in it and it has no invite, so all that it answers is what a workspace
     /// answers to somebody who is not in it. Its database is of the same kind as theirs, a file too: else the time that an answer
     /// takes would say which addresses there are.
@@ -191,9 +205,10 @@ impl Server {
             streams: Default::default(),
             files: Default::default(),
             look_ups: Default::default(),
+            closed: watch::Sender::new(false),
             shared: shared.clone(),
         };
-        Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder }
+        Self { shared, workspaces: Default::default(), closing: Default::default(), nowhere: Arc::new(nowhere), folder }
     }
 
     /// A server that is gone when it stops, for the made-up team. Nothing else makes one of those.
@@ -222,6 +237,34 @@ impl Server {
         all.insert(app.address.to_string(), app);
     }
 
+    /// From now on nobody has it. Whoever is at work in it hears that it is closed, and its files are closed once the last one let go.
+    fn remove(&self, address: &str) {
+        let mut all = self.workspaces.write().unwrap_or_else(PoisonError::into_inner);
+        let Some(app) = all.remove(address) else { return };
+        self.closing.lock().unwrap_or_else(PoisonError::into_inner).insert(app.id, Arc::downgrade(&app.store));
+        app.closed.send_replace(true);
+        push::forget_all(&app);
+    }
+
+    /// Whether nobody holds the workspace with this id any more, once it was deleted.
+    fn is_let_go(&self, id: i64) -> bool {
+        let mut closing = self.closing.lock().unwrap_or_else(PoisonError::into_inner);
+        closing.retain(|_, store| store.strong_count() > 0);
+        !closing.contains_key(&id)
+    }
+
+    /// The same, when that is so within a while.
+    async fn let_go(&self, id: i64) -> bool {
+        let start = Instant::now();
+        while !self.is_let_go(id) {
+            if start.elapsed() >= self.times.close {
+                return false;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+        true
+    }
+
     fn app(&self, id: i64, address: &str, store: Arc<Store>) -> App {
         let folder = self.folder.as_ref().map(|all| all.join(id.to_string()).join("files"));
         App {
@@ -231,6 +274,7 @@ impl Server {
             streams: Default::default(),
             files: Arc::new(Files::new(folder)),
             look_ups: Default::default(),
+            closed: watch::Sender::new(false),
             shared: self.shared.clone(),
         }
     }
@@ -247,6 +291,8 @@ pub struct App {
     /// The bytes that people uploaded.
     pub files: Arc<Files>,
     pub look_ups: hooks::LookUps,
+    /// True once it was deleted. One that comes back is another `App`.
+    closed: watch::Sender<bool>,
     pub shared: Shared,
 }
 
@@ -259,9 +305,35 @@ impl Deref for App {
 }
 
 impl App {
+    /// Whether it was deleted since whoever asks has it.
+    fn is_closed(&self) -> bool {
+        *self.closed.borrow()
+    }
+
+    /// Fails when it was deleted: for whoever waited, before they write.
+    fn still_open(&self) -> Result<(), ApiError> {
+        if self.is_closed() { Err(auth::no_workspace()) } else { Ok(()) }
+    }
+
+    /// Waits until it is deleted.
+    async fn closed(&self) {
+        let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
+    }
+
+    /// Waits until it is deleted or the server stops.
+    async fn ended(&self) {
+        tokio::select! { () = self.closed() => {}, () = self.stopped() => {} }
+    }
+
+    /// The `turn`, for what is written in this workspace. It can have been deleted meanwhile.
+    async fn my_turn(&self) -> Result<OwnedMutexGuard<()>, ApiError> {
+        let turn = self.turn.clone().lock_owned().await;
+        self.still_open().map(|()| turn)
+    }
+
     /// Before a channel, a bot or a direct message is made: fails when this person made too many. In the transaction, once all else is
     /// right, so that nothing counts that was not made.
-    fn may_make(&self, user: i64) -> Result<(), moot_api::ApiError> {
+    fn may_make(&self, user: i64) -> Result<(), ApiError> {
         if self.limits { self.buckets.check_makes(self.id, user) } else { Ok(()) }
     }
 }

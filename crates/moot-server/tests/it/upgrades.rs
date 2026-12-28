@@ -191,3 +191,37 @@ async fn before_0_7_0() {
         assert_eq!(s.user(1).await.call("event.list", json!({"since": seq})).await["reset"], false);
     }
 }
+
+/// A workspace is deleted, and moot is upgraded before somebody restores it: its database is brought to the new version then.
+#[tokio::test]
+async fn a_deleted_workspace_from_before() {
+    let s = TestServer::start().await;
+    let dock = s.workspace("dock").await;
+    let ada = dock.member("ada").await;
+    ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+    // As the version before left it: today's, without its newest migration.
+    let back = "ALTER TABLE tokens DROP COLUMN may; ALTER TABLE tokens DROP COLUMN manage_until;
+                PRAGMA user_version = 6;";
+    let version = "SELECT json(user_version) FROM pragma_user_version";
+    let newest = dock.ask(version).await;
+    dock.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();
+    drop(dock);
+    let (olga, input) = (s.owner(), json!({"address": "dock"}));
+    olga.call("workspace.delete", input.clone()).await;
+
+    let s = s.restart().await;
+    // The start leaves it alone.
+    let file = s.dir().join("workspaces/2/moot.db");
+    let old = fs::read(&file).unwrap();
+    assert!(!s.dir().join("workspaces/2/moot.db-wal").exists());
+    olga.call("workspace.restore", input).await;
+    assert_eq!(ada.call("message.list", json!({"channel": "general"})).await["items"][0]["text"], "Hello");
+    let store = s.server.at("dock").store;
+    let now = store.read(move |tx| Ok(tx.query_row(version, [], |r| r.get::<_, String>(0))?));
+    assert_eq!(json!(now.await.unwrap().parse::<i64>().unwrap()), newest);
+    // And there is a copy from before, as at a start.
+    let copies =
+        fs::read_dir(s.dir().join("workspaces/2")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+    let copies: Vec<_> = copies.filter(|name| name.starts_with("moot.db.v")).collect();
+    assert_eq!((copies, old.is_empty()), (vec!["moot.db.v6".to_string()], false));
+}

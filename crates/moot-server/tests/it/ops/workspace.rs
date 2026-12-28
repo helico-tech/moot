@@ -27,7 +27,7 @@ mod list {
         s.server.accounts.write(move |tx, _| Ok(tx.execute(out, [])?)).await.unwrap();
 
         let at = s.clock().now();
-        let one = |id: i64, address: &str, name: &str, people: u32| json!({"id": id, "address": address, "name": name, "people_count": people, "created_at": at});
+        let one = |id: i64, address: &str, name: &str, people: u32| json!({"id": id, "address": address, "name": name, "people_count": people, "created_at": at, "deleted_at": null, "gone_at": null, "deleted_by_handle": null});
         let shown = root.call("workspace.list", nothing()).await;
         assert_eq!(
             shown,
@@ -72,7 +72,7 @@ mod create {
     use serde_json::{Value, json};
 
     use crate::ops::types;
-    use crate::server::{TestServer, nothing};
+    use crate::server::{ApiError, TestServer, nothing};
 
     /// The folders of the workspaces.
     fn folders(s: &TestServer) -> Vec<String> {
@@ -91,8 +91,8 @@ mod create {
         assert_eq!(
             made,
             json!({
-                "id": 2, "address": "the-dock2", "name": "The Dock", "role": "owner", "unread": false,
-                "mention_count": 0,
+                "id": 2, "address": "the-dock2", "name": "The Dock", "people_count": 1, "created_at": s.clock().now(),
+                "deleted_at": null, "gone_at": null, "deleted_by_handle": null,
             })
         );
 
@@ -111,7 +111,12 @@ mod create {
         // A setup link makes the same: `setup.finish` tests these events in full.
         assert!(here.up_to_now().await.is_empty(), "the other workspace is told");
         let shown = olga.call("account.show", nothing()).await;
-        assert!(shown["workspaces"].as_array().unwrap().contains(&made), "{shown}");
+        let mine = json!({
+            "id": 2, "address": "the-dock2", "name": "The Dock", "role": "owner", "unread": false, "mention_count": 0,
+            "deleted_at": null, "gone_at": null, "deleted_by_handle": null,
+        });
+        assert!(shown["workspaces"].as_array().unwrap().contains(&mine), "{shown}");
+        assert!(olga.call("workspace.list", nothing()).await["items"].as_array().unwrap().contains(&made));
 
         assert_eq!(folders(&s), ["1", "2"]);
         let mode = |path: &str| fs::metadata(s.dir().join(path)).unwrap().permissions().mode() & 0o777;
@@ -199,6 +204,293 @@ mod create {
         assert_eq!(s.ask_server("SELECT json_group_array(id) FROM workspaces").await, json!([1]));
         s.server.accounts.write(|tx, _| Ok(tx.execute_batch("DROP TRIGGER stuck")?)).await.unwrap();
         assert_eq!(olga.call("workspace.create", input).await["id"], 3);
+    }
+
+    /// Each holds files open, and a server has room for so many. A deleted one holds none, and still holds its address.
+    #[tokio::test]
+    async fn ten_at_most() {
+        let s = TestServer::start().await;
+        let olga = s.owner();
+        let make = |i: usize| json!({"name": "Dock", "address": format!("dock-{i}")});
+        for i in 2..=10 {
+            olga.call("workspace.create", make(i)).await;
+        }
+        let full = |e: ApiError| {
+            let words = "There are already 10 workspaces. Delete one first.";
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (409, "conflict", words));
+        };
+        full(olga.fails("workspace.create", make(11)).await);
+        assert_eq!(folders(&s).len(), 10);
+
+        olga.call("workspace.delete", json!({"address": "dock-2"})).await;
+        let e = olga.fails("workspace.create", make(2)).await;
+        let held = "A workspace that was deleted still has this address. Restore it, or pick another one.";
+        assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (409, "conflict", held));
+        assert_eq!(e.field.as_deref(), Some("address"));
+        olga.call("workspace.create", make(11)).await;
+        // Nor does one come back when its place is taken.
+        full(olga.fails("workspace.restore", json!({"address": "dock-2"})).await);
+        assert!(olga.call("workspace.list", nothing()).await.to_string().contains("deleted_at\":1"));
+        olga.call("workspace.delete", json!({"address": "dock-3"})).await;
+        olga.call("workspace.restore", json!({"address": "dock-2"})).await;
+        // As many are there after a restart.
+        let s = s.restart().await;
+        assert_eq!(s.server.workspaces().len(), 10);
+    }
+}
+
+mod delete {
+    use moot_api::May;
+    use serde_json::{Value, json};
+
+    use crate::access::NO_WORKSPACE;
+    use crate::ops::is;
+    use crate::server::{TestServer, nothing};
+    use crate::signing_in::{another, yes};
+
+    const DAY: i64 = 86_400_000;
+
+    /// A server admin who is not in it deletes it. Its people hear who it was, and another workspace hears nothing.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let dock = s.workspace("dock").await;
+        let (ada, tom, scout) = (dock.member("ada").await, dock.member("tom").await, dock.bot("scout").await);
+        s.member("tom").await;
+        dock.owner().call("workspace.update", json!({"name": "Dry Dock"})).await;
+        let (olga, root) = (s.owner(), s.outside("root", true).await);
+        let (mut here, mut there) = (olga.events().await, ada.events().await);
+        let before = olga.call("client.boot", nothing()).await;
+
+        let deleted = root.call("workspace.delete", json!({"address": " /Dock "})).await;
+        let now = s.clock().now().0;
+        let expected = json!({
+            "id": 2, "address": "dock", "name": "Dry Dock", "people_count": 3, "created_at": now, "deleted_at": now,
+            "gone_at": now + 14 * DAY, "deleted_by_handle": "root",
+        });
+        assert_eq!(deleted, expected);
+        assert_eq!(there.closed().await, (4401, "deactivated".into()));
+        // Nobody opens it any more: not its people, not its owner, not its bot, and it says no more than an address that was never one.
+        for client in [&ada, &tom, &dock.owner(), &root] {
+            assert_eq!(client.at("dock").fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+        }
+        assert_eq!(
+            scout.fails("client.boot", nothing()).await,
+            scout.at("nowhere").fails("client.boot", nothing()).await
+        );
+        // Who was in it sees that it is gone, and until when it can come back.
+        let mine = json!({
+            "id": 2, "address": "dock", "name": "Dry Dock", "role": null, "unread": false, "mention_count": 0,
+            "deleted_at": now, "gone_at": now + 14 * DAY, "deleted_by_handle": "root",
+        });
+        assert_eq!(ada.call("account.show", nothing()).await["workspaces"], json!([mine]));
+        let toms = tom.call("account.show", nothing()).await["workspaces"].clone();
+        assert_eq!((&toms[0], &toms[1]["address"], &toms[1]["role"]), (&mine, &json!("test"), &json!("member")));
+        assert_eq!(root.call("account.show", nothing()).await["workspaces"], json!([]));
+        assert_eq!(root.call("workspace.list", nothing()).await["items"][0], expected);
+
+        // Again: it is so already, and it stays with whoever was first.
+        s.clock().advance(std::time::Duration::from_secs(60));
+        assert_eq!(olga.call("workspace.delete", json!({"address": "dock"})).await, expected);
+        assert!(here.up_to_now().await.is_empty(), "the other workspace is told");
+        assert_eq!(olga.call("client.boot", nothing()).await["me"], before["me"]);
+
+        // Nothing of it is there after a restart either.
+        let s = s.restart().await;
+        assert_eq!(s.server.workspaces().len(), 1);
+        assert_eq!(ada.at("dock").fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+        assert_eq!(olga.call("workspace.list", nothing()).await["items"][0], expected);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let dock = s.workspace("dock").await;
+        for (client, status, message) in [
+            (s.nobody(), 401, "Sign in to go on."),
+            (dock.owner().with_token_that(May::Manage).await, 401, "Sign in to go on."),
+            // Its own owner: it is a thing of the server.
+            (dock.owner(), 403, "Only a server admin can do this."),
+            (s.admin("ben").await, 403, "Only a server admin can do this."),
+        ] {
+            for address in ["dock", "nowhere"] {
+                is(client.fails("workspace.delete", json!({"address": address})).await, status, message);
+            }
+        }
+        let keys = s.owner().with_server_token(May::Write).await;
+        assert_eq!(keys.fails("workspace.delete", json!({"address": "dock"})).await.status, 403);
+        assert_eq!(s.server.workspaces().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let olga = s.owner();
+        for address in ["nowhere", "", "..", "%74est", "api"] {
+            let e = olga.fails("workspace.delete", json!({"address": address})).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (404, "not_found", Some("address")));
+            assert_eq!(e.message, "There is no workspace at this address.");
+        }
+        for wrong in [nothing(), json!({"address": 1}), json!({"address": "test", "sure": true})] {
+            assert_eq!(olga.fails("workspace.delete", wrong).await.code, "invalid");
+        }
+        assert_eq!(s.server.workspaces().len(), 1);
+    }
+
+    /// An agent asks, and a person sees what it is and says yes.
+    #[tokio::test]
+    async fn a_person_says_yes() {
+        let s = TestServer::start().await;
+        let dock = s.workspace("dock").await;
+        let (key, _, olga) = another(&s.owner(), "Mine").await;
+        let agent = olga.with_server_token(May::Manage).await;
+        let input = json!({"address": "/dock"});
+        let asked = agent.needs_a_yes("workspace.delete", input.clone()).await;
+        assert_eq!(asked["about"]["lines"], json!(["/dock, “dock”, 1 person"]));
+        assert_eq!(asked["about"]["input"]["address"], "dock");
+        let pressed = yes(&olga, &key, &asked).await;
+        // Somebody joins while they look at it: it is still the same one.
+        dock.member("ada").await;
+        assert_eq!(s.server.workspaces().len(), 2, "it asks, and does it all the same");
+        let (told, _, olga) = olga.sign_in("allow.answer", pressed).await;
+        assert_eq!(told, json!({"outcome": "done", "message": null}));
+        assert_eq!(s.server.workspaces().len(), 1);
+        let again = json!({"address": "dock", "question": asked["question"]});
+        assert_eq!(agent.call("workspace.delete", again).await["deleted_by_handle"], "olga");
+        // It is so already, so nobody is asked.
+        assert_eq!(agent.call("workspace.delete", input).await["deleted_by_handle"], "olga");
+
+        // An address that somebody made another one of since is not what they said yes to.
+        drop(s.workspace("zoo").await);
+        let input = json!({"address": "zoo"});
+        let asked = agent.needs_a_yes("workspace.delete", input.clone()).await;
+        let pressed = yes(&olga, &key, &asked).await;
+        let other = "UPDATE workspaces SET address = 'old-zoo' WHERE address = 'zoo';
+                     INSERT INTO workspaces (address, name, created_at, ready) VALUES ('zoo', 'zoo', 0, 1)";
+        s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(other)?)).await.unwrap();
+        let e = olga.fails("allow.answer", pressed).await;
+        assert_eq!((e.status, e.code.as_str()), (409, "conflict"), "{e:?}");
+        assert_eq!(
+            s.ask_server("SELECT json(count(*)) FROM workspaces WHERE deleted_at IS NULL").await,
+            Value::from(3)
+        );
+    }
+}
+
+mod restore {
+    use moot_api::May;
+    use serde_json::{Value, json};
+
+    use crate::access::NO_WORKSPACE;
+    use crate::ops::is;
+    use crate::server::{Options, TestServer, nothing};
+
+    /// All of it is there again, and whoever changed their handle meanwhile has the new one.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let dock = s.workspace("dock").await;
+        let (ada, tom, owner) = (dock.member("ada").await, dock.member("tom").await, dock.owner());
+        let (hers, bots) = (ada.with_token().await, dock.bot("ada-l").await);
+        let file = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+        ada.call("message.send", json!({"channel": "general", "text": "Hello", "file_ids": [file]})).await;
+        owner.call("user.deactivate", json!({"user": "tom"})).await;
+        let invite = dock.link(&owner.invite(nothing()).await);
+        drop(dock);
+        let (olga, input) = (s.owner(), json!({"address": "dock"}));
+        olga.call("workspace.delete", input.clone()).await;
+        assert_eq!(hers.fails("client.boot", nothing()).await.status, 401);
+        ada.call("account.update", json!({"handle": "ada-l"})).await;
+
+        let agent = olga.with_server_token(May::Manage).await;
+        let restored = agent.call("workspace.restore", json!({"address": "/dock"})).await;
+        let same = json!({
+            "id": 2, "address": "dock", "name": "dock", "people_count": 2, "created_at": s.clock().now(),
+            "deleted_at": null, "gone_at": null, "deleted_by_handle": null,
+        });
+        assert_eq!(restored, same);
+        assert_eq!(hers.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada-l");
+        // A bot gives way to a person, as at a start.
+        assert_eq!(bots.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada-l-2");
+        assert_eq!(tom.fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+        let there = ada.call("message.list", json!({"channel": "general"})).await;
+        assert_eq!(there["items"][0]["text"], "Hello");
+        let res = ada.raw(ada.request(axum::http::Method::GET, &format!("/dock/files/{file}/plan.pdf"))).await;
+        assert_eq!(res.bytes().await.unwrap().as_ref(), b"%PDF-1.7");
+        assert_eq!(ada.call("account.show", nothing()).await["workspaces"][0]["role"], "member");
+        s.member("ben").await.call("invite.join", invite).await;
+        // It hears again what happens.
+        let mut events = ada.events().await;
+        owner.call("message.send", json!({"channel": "general", "text": "We are back"})).await;
+        assert_eq!(events.next("message.created").await["data"]["message"]["text"], "We are back");
+
+        // Again, and one that was never deleted: it is so already.
+        for address in ["dock", "test"] {
+            assert_eq!(olga.call("workspace.restore", json!({"address": address})).await["deleted_at"], Value::Null);
+        }
+        let s = s.restart().await;
+        assert_eq!(s.server.workspaces().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let owner = s.workspace("dock").await.owner();
+        s.owner().call("workspace.delete", json!({"address": "dock"})).await;
+        for (client, status, message) in [
+            (s.nobody(), 401, "Sign in to go on."),
+            (owner, 403, "Only a server admin can do this."),
+            (s.admin("ben").await, 403, "Only a server admin can do this."),
+        ] {
+            for address in ["dock", "nowhere"] {
+                is(client.fails("workspace.restore", json!({"address": address})).await, status, message);
+            }
+        }
+        let keys = s.owner().with_server_token(May::Write).await;
+        assert_eq!(keys.fails("workspace.restore", json!({"address": "dock"})).await.status, 403);
+        assert_eq!(s.server.workspaces().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let olga = s.owner();
+        for address in ["nowhere", "", ".."] {
+            let e = olga.fails("workspace.restore", json!({"address": address})).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (404, "not_found", Some("address")));
+            assert_eq!(e.message, "There is no workspace at this address.");
+        }
+        for wrong in [nothing(), json!({"address": 1}), json!({"address": "test", "sure": true})] {
+            assert_eq!(olga.fails("workspace.restore", wrong).await.code, "invalid");
+        }
+    }
+
+    /// Somebody removed its folder by hand, or put back a backup without it.
+    #[tokio::test]
+    async fn without_its_folder() {
+        let s = TestServer::start().await;
+        drop(s.workspace("dock").await);
+        let (olga, input) = (s.owner(), json!({"address": "dock"}));
+        olga.call("workspace.delete", input.clone()).await;
+        std::fs::remove_dir_all(s.dir().join("workspaces/2")).unwrap();
+        for _ in 0..2 {
+            let e = olga.fails("workspace.restore", input.clone()).await;
+            assert_eq!(e.code, "conflict");
+            is(e, 409, "The data of /dock is not there any more.");
+        }
+        // It is no reason not to start either.
+        let s = s.restart().await;
+        assert_eq!(s.server.workspaces().len(), 1);
+    }
+
+    /// The demo is in memory, and with the last who holds it it is gone.
+    #[tokio::test]
+    async fn in_the_demo() {
+        let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
+        let (root, input) = (s.outside("root", true).await, json!({"address": "canal-rowing"}));
+        root.call("workspace.delete", input.clone()).await;
+        let e = root.fails("workspace.restore", input).await;
+        is(e, 409, "The data of /canal-rowing is not there any more.");
     }
 }
 

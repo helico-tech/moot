@@ -47,6 +47,13 @@ async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Val
     };
     let input = match id {
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
+        "workspace.delete" | "workspace.restore" => {
+            drop(s.workspace("dock").await);
+            if id == "workspace.restore" {
+                olga.call("workspace.delete", json!({"address": "dock"})).await;
+            }
+            json!({"address": "dock"})
+        }
         "invite.join" => {
             return (s.outside("cara", false).await, s.link(&olga.invite(json!({"max_uses": 1})).await));
         }

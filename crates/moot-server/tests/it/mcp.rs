@@ -140,9 +140,9 @@ async fn an_agent_makes_a_workspace() {
     let made = tools.call_tool(CallToolRequestParams::new("workspace_create").with_arguments(input)).await.unwrap();
     assert_eq!(made.is_error, Some(false));
     let made = made.structured_content.unwrap();
-    assert_eq!((&made["address"], &made["role"]), (&json!("paint-shop"), &json!("owner")));
-    let there = s.owner().at("paint-shop");
-    assert_eq!(there.call("client.boot", nothing()).await["workspace"]["name"], "Paint Shop");
+    assert_eq!((&made["address"], &made["people_count"]), (&json!("paint-shop"), &json!(1)));
+    let boot = s.owner().at("paint-shop").call("client.boot", nothing()).await;
+    assert_eq!((&boot["workspace"]["name"], &boot["me"]["user"]["role"]), (&json!("Paint Shop"), &json!("owner")));
     let res = agent.raw(agent.request(Method::POST, "/paint-shop/mcp").json(&nothing())).await;
     assert_eq!(res.status(), 401);
 }

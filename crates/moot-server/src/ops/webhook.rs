@@ -72,7 +72,7 @@ async fn incoming(
     let (app, hash, now) = (app.clone(), auth::hash(&token), app.clock.now());
     let webhook = auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile: the bot gets none of those, also not of somebody who is not in here.
-        let _turn = app.turn.clone().lock_owned().await;
+        let _turn = app.my_turn().await?;
         let accounts = app.accounts.read(move |tx| store::handles(tx, now)).await?;
         let webhook = app.store.write(move |tx, out| {
             let me = may(tx, &caller, now)?;

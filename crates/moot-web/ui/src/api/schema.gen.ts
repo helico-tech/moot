@@ -44,6 +44,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete a workspace, with everything in it
+         * @description Only server admins can. It closes for everyone at once, and its people see that you did it. For 14 days it can be restored, and after that nobody can bring it back. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["workspace.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace.restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a deleted workspace back
+         * @description Only server admins can, within 14 days. Its people, messages, files and tokens are there again. Needs a token that may manage.
+         */
+        post: operations["workspace.restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invite.show": {
         parameters: {
             query?: never;
@@ -1808,6 +1848,16 @@ export interface components {
             /** @description Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later */
             address: string;
         };
+        DeleteWorkspace: {
+            /** @description A workspace: its address */
+            address: string;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
+        };
+        RestoreWorkspace: {
+            /** @description A deleted workspace: its address */
+            address: string;
+        };
         /** @description For what needs nothing but the invite link. */
         InviteLink: {
             /** @description The whole link that you got. Put it between quotes */
@@ -2806,23 +2856,18 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
-        };
-        /** @description A workspace that you are in, and whether something is new there. */
-        MyWorkspace: {
-            /** Format: int64 */
-            id: number;
-            /** @description What stands behind the server's address: `harbour-bikes`. */
-            address: string;
-            name: string;
-            /** @description Today: `owner`, `admin`, `member`. More can come. */
-            role: string;
-            /** @description Whether one of your channels has something new, but for those of which you hear nothing. */
-            unread: boolean;
             /**
-             * Format: uint32
-             * @description The messages for you in the same channels. 100 means "100 or more".
+             * Format: unix-ms
+             * @description `null`: it is there. Else it was deleted, and nobody can open it.
              */
-            mention_count: number;
+            deleted_at: number | null;
+            /**
+             * Format: unix-ms
+             * @description Until then it can be restored.
+             */
+            gone_at: number | null;
+            /** @description The server admin who deleted it. */
+            deleted_by_handle: string | null;
         };
         /** @description What an invite link is for, as whoever has the link sees it. */
         InviteShown: {
@@ -2836,6 +2881,35 @@ export interface components {
             expires_at: number;
             /** @description Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come. */
             me: string;
+        };
+        /** @description A workspace that you are in, and whether something is new there. */
+        MyWorkspace: {
+            /** Format: int64 */
+            id: number;
+            /** @description What stands behind the server's address: `harbour-bikes`. */
+            address: string;
+            name: string;
+            /** @description `null` when it was deleted: only the workspace knows. */
+            role: string | null;
+            /** @description Whether one of your channels has something new, but for those of which you hear nothing. */
+            unread: boolean;
+            /**
+             * Format: uint32
+             * @description The messages for you in the same channels. 100 means "100 or more".
+             */
+            mention_count: number;
+            /**
+             * Format: unix-ms
+             * @description `null`: it is there. Else it was deleted, and nobody can open it.
+             */
+            deleted_at: number | null;
+            /**
+             * Format: unix-ms
+             * @description Until then a server admin can restore it.
+             */
+            gone_at: number | null;
+            /** @description The server admin who deleted it. */
+            deleted_by_handle: string | null;
         };
         ServerAccountList: {
             items: components["schemas"]["ServerAccount"][];
@@ -2879,7 +2953,7 @@ export interface components {
             account: components["schemas"]["Account"];
             /** @description Whether you can sign in with the login provider of this server. */
             connected: boolean;
-            /** @description Those that you are in, by name. */
+            /** @description Those that you are in, by name. One that was deleted stays among them until it is gone. */
             workspaces: components["schemas"]["MyWorkspace"][];
         };
         /** @description A person on this server. In each workspace that they are in they are a `User`. */
@@ -3998,7 +4072,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyWorkspace"];
+                    "application/json": components["schemas"]["ServerWorkspace"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteWorkspace"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerWorkspace"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreWorkspace"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerWorkspace"];
                 };
             };
             /** @description Not done */

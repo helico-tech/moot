@@ -183,7 +183,8 @@ pub fn from_schema(op: &str, input: &Map<String, Value>, positional: &[&str]) ->
             Some(i) if many => arg.index(i + 1).num_args(1..).action(ArgAction::Append),
             Some(i) => arg.index(i + 1),
             None if many => arg.long(flag(name)).action(ArgAction::Append),
-            None => arg.long(flag(name)),
+            // One of these in 64 begins with a dash, and moot itself wrote the command that has it.
+            None => arg.long(flag(name)).allow_hyphen_values(name == "question"),
         }
     };
     fields(input).map(one).collect()
@@ -268,6 +269,14 @@ mod tests {
     }
 
     /// contract.md, section 1: digits are an id, and anything else is a path.
+    #[test]
+    fn a_question_can_begin_with_a_dash() {
+        let input = json!({"properties": {"question": {"type": "string"}}}).as_object().cloned().unwrap();
+        let command = Command::new("t").no_binary_name(true).args(from_schema("t", &input, &[]));
+        let typed = command.try_get_matches_from(["--question", "-Bx"]).unwrap();
+        assert_eq!(to_input(&input, &[], &typed), json!({"question": "-Bx"}));
+    }
+
     #[test]
     fn an_upload_is_an_id_or_a_path() {
         for (typed, input) in [

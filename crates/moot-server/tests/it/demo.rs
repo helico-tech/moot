@@ -29,7 +29,7 @@ async fn people(app: &App) -> Vec<String> {
 #[tokio::test]
 async fn the_other_workspace() {
     let server = server().await;
-    let all = server.accounts.read(store::all_workspaces).await.unwrap();
+    let all = server.accounts.read(move |tx| store::all_workspaces(tx, Time(0))).await.unwrap();
     let all: Vec<_> = all.iter().map(|one| (one.address.as_str(), one.name.as_str(), one.people_count)).collect();
     // Noor is in none any more, and the bot is no person.
     assert_eq!(all, [("harbour-bikes", "Harbour Bikes", 10), ("canal-rowing", "Canal Rowing Club", 3)]);

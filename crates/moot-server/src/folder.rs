@@ -6,11 +6,11 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use moot_api::{Account, EventBody, UserRef};
+use moot_api::{Account, ApiError, ErrorCode, EventBody, ServerWorkspace, UserRef};
 
 use crate::ops::first_things;
 use crate::store::{self, Error, Handles, Kind, Out, Result, Sent, Store, Transaction, Uid};
-use crate::{App, Server, Settings, Shared, log, push};
+use crate::{App, Server, Settings, Shared, log, push, time};
 
 /// The server's database.
 pub const SERVER_DB: &str = "server.db";
@@ -57,7 +57,23 @@ impl Server {
         let nowhere = named(&nowhere, Store::open(&nowhere, Kind::Workspace, settings.clock.clone()))?;
         let server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)), nowhere);
         server.repair().await?;
+        server.what_goes().await?.into_iter().for_each(log);
         Ok(server)
+    }
+
+    /// A line for each deleted workspace: when it goes for good.
+    async fn what_goes(&self) -> Result<Vec<String>> {
+        let (now, soonest) = (self.clock.now(), self.soonest());
+        let deleted = self.accounts.read(move |tx| store::deleted_workspaces(tx, soonest)).await?;
+        let line = |one: ServerWorkspace| {
+            let when = match one.gone_at.filter(|at| *at > soonest) {
+                Some(at) => format!("on {}", time::day(at, now)),
+                None => "in 24 hours".into(),
+            };
+            let day = time::day(one.deleted_at.unwrap_or(now), now);
+            format!("/{} was deleted on {day}. It goes {when}, unless a server admin restores it.", one.address)
+        };
+        Ok(deleted.into_iter().map(line).collect())
     }
 
     /// Before anybody can ask for anything: what is not ready is finished or goes, and what the server's database knows of each
@@ -84,41 +100,99 @@ impl Server {
         }
         let now = self.clock.now();
         let handles = Arc::new(self.accounts.read(move |tx| store::handles(tx, now)).await?);
-        for place in places {
-            let file = folder.join(place.id.to_string()).join(WORKSPACE_DB);
-            let app = self.app(
-                place.id,
-                &place.address,
-                named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?,
-            );
-            let (accounts, address) = (handles.clone(), place.address.clone());
-            let (people, name) = app
-                .store
-                .write(move |tx, out| {
-                    // From before 0.7.0: what stands in its events has other names, so nobody goes on with those.
-                    if store::set_place(tx, place.id, &address)? {
-                        store::start_over(tx)?;
-                    }
-                    settle(tx, out, &accounts, None)?;
-                    push::make_key(tx)?;
-                    Ok((store::people(tx)?, store::workspace(tx)?.name))
-                })
-                .await?;
-            let unknown: Vec<_> = people.iter().filter(|(uid, ..)| !handles.of.contains_key(uid)).collect();
-            if !unknown.is_empty() {
-                let who = unknown.iter().map(|(_, handle, _)| format!("@{handle}")).collect::<Vec<_>>().join(", ");
-                log(format_args!("In /{} there are people without an account on this server: {who}", place.address));
-            }
-            let active: Vec<_> = people.into_iter().filter(|(.., active)| *active).map(|(uid, ..)| uid).collect();
-            let id = place.id;
-            let copy = self.accounts.write(move |tx, _| {
-                store::set_memberships(tx, id, &active)?;
-                store::call_workspace(tx, id, &name)
-            });
-            copy.await?;
+        for place in places.into_iter().filter(|place| !place.is_deleted) {
+            let (app, says) = self.open_one(folder, place.id, &place.address, &handles).await?;
+            self.accounts.write(move |tx, _| says.note(tx, place.id)).await?;
             self.add(app);
         }
         Ok(())
+    }
+
+    /// Opens a workspace that is whole, brings it to this version and gives everybody in it the handle of their account. With it comes what
+    /// the server's database has to know of it.
+    async fn open_one(&self, folder: &Path, id: i64, address: &str, handles: &Arc<Handles>) -> Result<(App, Says)> {
+        let file = folder.join(id.to_string()).join(WORKSPACE_DB);
+        let app = self.app(id, address, named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?);
+        let (accounts, at) = (handles.clone(), address.to_string());
+        let (people, name) = app
+            .store
+            .write(move |tx, out| {
+                // From before 0.7.0: what stands in its events has other names, so nobody goes on with those.
+                if store::set_place(tx, id, &at)? {
+                    store::start_over(tx)?;
+                }
+                settle(tx, out, &accounts, None)?;
+                push::make_key(tx)?;
+                Ok((store::people(tx)?, store::workspace(tx)?.name))
+            })
+            .await?;
+        let unknown: Vec<_> = people.iter().filter(|(uid, ..)| !handles.of.contains_key(uid)).collect();
+        if !unknown.is_empty() {
+            let who = unknown.iter().map(|(_, handle, _)| format!("@{handle}")).collect::<Vec<_>>().join(", ");
+            log(format_args!("In /{address} there are people without an account on this server: {who}"));
+        }
+        let active = people.into_iter().filter(|(.., active)| *active).map(|(uid, ..)| uid).collect();
+        Ok((app, Says { active, name }))
+    }
+
+    /// Opens a deleted workspace again, as a start does. Whoever calls it holds the `turn`, and knows that nobody holds the old one. It is
+    /// there again once `end` is written with what it says; when that fails it stays deleted.
+    pub(crate) async fn reopen<T: Send + 'static>(
+        &self,
+        one: &ServerWorkspace,
+        end: impl FnOnce(&Transaction) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let folder = self.folder.as_ref().filter(|all| all.join(one.id.to_string()).join(WORKSPACE_DB).exists());
+        let Some(folder) = folder else {
+            let text = format!("The data of /{} is not there any more.", one.address);
+            return Err(ApiError::new(ErrorCode::Conflict, text).into());
+        };
+        let (id, now) = (one.id, self.clock.now());
+        let handles = Arc::new(self.accounts.read(move |tx| store::handles(tx, now)).await?);
+        let (app, says) = self.open_one(folder, id, &one.address, &handles).await?;
+        self.step().await;
+        let written = self.accounts.write(move |tx, _| {
+            says.note(tx, id)?;
+            store::restore_workspace(tx, id)?;
+            end(tx)
+        });
+        let done = written.await?;
+        self.step().await;
+        self.senders.start_in(&app).await;
+        self.add(app);
+        Ok(done)
+    }
+
+    /// Takes away for good the deleted workspaces whose time is over: contract.md, section 2, "A deleted workspace". What does not go now goes
+    /// the next time.
+    pub(crate) async fn end_deleted(&self) {
+        let _turn = self.turn.lock().await;
+        let (now, soonest) = (self.clock.now(), self.soonest());
+        let deleted = match self.accounts.read(move |tx| store::deleted_workspaces(tx, soonest)).await {
+            Ok(deleted) => deleted,
+            Err(e) => return log(format_args!("Cannot look for deleted workspaces: {e}")),
+        };
+        let is_over = |one: &ServerWorkspace| one.gone_at.is_some_and(|at| at <= now) && self.is_let_go(one.id);
+        for one in deleted.into_iter().filter(is_over) {
+            match self.end_one(one.id).await {
+                Ok(()) => log(format_args!("/{} is gone, and its address is free.", one.address)),
+                Err(e) => log(format_args!("Cannot remove /{}, which was deleted: {e}", one.address)),
+            }
+        }
+    }
+
+    async fn end_one(&self, id: i64) -> Result<()> {
+        if let Some(folder) = &self.folder {
+            let own = folder.join(id.to_string());
+            // First what makes it a workspace: nobody restores half of one.
+            match fs::remove_file(own.join(WORKSPACE_DB)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+            tokio::task::spawn_blocking(move || remove(&own)).await.map_err(|e| Error::Other(e.to_string()))??;
+            self.step().await;
+        }
+        self.accounts.write(move |tx, _| store::remove_deleted(tx, id)).await
     }
 
     /// Makes a workspace. Whoever calls it holds the `turn`, and goes on when the client has gone: contract.md, section 2, "When a
@@ -210,6 +284,20 @@ impl Server {
     }
 }
 
+/// What a workspace says about itself, for the server's database.
+struct Says {
+    /// Who is in it.
+    active: Vec<Uid>,
+    name: String,
+}
+
+impl Says {
+    fn note(&self, tx: &Transaction, id: i64) -> Result<()> {
+        store::set_memberships(tx, id, &self.active)?;
+        store::call_workspace(tx, id, &self.name)
+    }
+}
+
 /// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
 pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<()> {
     let changes = store::handle_changes(tx, accounts, coming)?;
@@ -233,7 +321,7 @@ fn look(data: &Path) -> Result<()> {
         let text = format!("{SERVER_DB} is missing in {}. Put it back from a backup.", data.display());
         return Err(Error::Other(text));
     };
-    for place in places {
+    for place in places.into_iter().filter(|place| !place.is_deleted) {
         let own = folder.join(place.id.to_string());
         let db = own.join(WORKSPACE_DB);
         if (place.ready || own.exists()) && !db.exists() {

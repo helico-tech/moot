@@ -578,6 +578,28 @@ mod sending {
         }
     }
 
+    /// Neither those under way nor those that wait for a place keep it open, and none of them goes out.
+    #[tokio::test]
+    async fn they_end_with_their_workspace() {
+        let s = TestServer::start().await;
+        let dock = s.workspace("dock").await;
+        let (ada, ben) = (dock.member("ada").await, dock.member("ben").await);
+        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        let service = Service { url, ..Service::start().await };
+        for i in 0..12 {
+            service.subscribe(&dock.app, &ada, &i.to_string()).await;
+        }
+        say(&ben, json!({"channel": "general", "text": "@ada"})).await;
+        // Four are under way, and the others wait.
+        let (mut first, _) = timeout(Duration::from_secs(5), silent.accept()).await.unwrap().unwrap();
+        first.read_u8().await.unwrap();
+        drop(dock);
+        s.owner().call("workspace.delete", json!({"address": "dock"})).await;
+        s.owner().call("workspace.restore", json!({"address": "dock"})).await;
+        assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada");
+    }
+
     /// A push service that takes the connection and says nothing.
     #[tokio::test]
     async fn nobody_waits_for_a_push_service() {

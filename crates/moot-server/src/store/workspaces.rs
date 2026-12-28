@@ -2,11 +2,14 @@
 
 use std::path::Path;
 
-use moot_api::{ApiError, ErrorCode, ServerWorkspace, Time};
+use moot_api::{ApiError, ErrorCode, MyWorkspace, ServerWorkspace, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::accounts::SESSION;
 use super::{Result, Uid, look_into, version};
+
+/// How long a deleted workspace can be restored, in milliseconds.
+const KEPT: i64 = 14 * 86_400_000;
 
 /// Where a workspace is.
 #[derive(Debug, Clone)]
@@ -18,12 +21,16 @@ pub struct Place {
     pub name: String,
     /// Not while it is being made.
     pub ready: bool,
+    /// Its folder is still there, or was: nobody opens it.
+    pub is_deleted: bool,
 }
 
-const PLACES: &str = "SELECT id, address, name, ready FROM workspaces ORDER BY id";
+const PLACES: &str = "SELECT id, address, name, ready, deleted_at IS NOT NULL FROM workspaces ORDER BY id";
+/// The same in a database from before `0003_deleted.sql`.
+const OLD_PLACES: &str = "SELECT id, address, name, ready, 0 FROM workspaces ORDER BY id";
 
 fn place(r: &Row) -> rusqlite::Result<Place> {
-    Ok(Place { id: r.get(0)?, address: r.get(1)?, name: r.get(2)?, ready: r.get(3)? })
+    Ok(Place { id: r.get(0)?, address: r.get(1)?, name: r.get(2)?, ready: r.get(3)?, is_deleted: r.get(4)? })
 }
 
 pub fn workspaces(tx: &Transaction) -> Result<Vec<Place>> {
@@ -34,33 +41,104 @@ pub fn workspaces(tx: &Transaction) -> Result<Vec<Place>> {
 /// tables.
 pub fn workspaces_in(file: &Path) -> Result<Option<Vec<Place>>> {
     let conn = look_into(file)?;
-    if version(&conn)? == 0 {
-        return Ok(None);
-    }
-    let mut all = conn.prepare(PLACES)?;
+    let places = match version(&conn)? {
+        ..1 => return Ok(None),
+        1..3 => OLD_PLACES,
+        _ => PLACES,
+    };
+    let mut all = conn.prepare(places)?;
     Ok(Some(all.query_map([], place)?.collect::<rusqlite::Result<_>>()?))
 }
 
-/// Those that are whole, with how many people are in each.
-pub fn all_workspaces(tx: &Transaction) -> Result<Vec<ServerWorkspace>> {
-    let sql = "SELECT id, address, name, created_at, (SELECT count(*) FROM memberships WHERE workspace_id = id)
-               FROM workspaces WHERE ready = 1";
-    let one = |r: &Row| {
-        Ok(ServerWorkspace {
-            id: r.get(0)?,
-            address: r.get(1)?,
-            name: r.get(2)?,
-            created_at: Time(r.get(3)?),
-            people_count: r.get(4)?,
-        })
+/// Those that are whole, with how many people are in each, and those that were deleted and are not gone. The first two parameters say when
+/// one is gone: `max` is null when one of its values is.
+const WORKSPACES: &str = "SELECT w.id, w.address, w.name, w.created_at,
+        (SELECT count(*) FROM memberships WHERE workspace_id = w.id),
+        w.deleted_at, max(w.deleted_at + ?1, ?2), (SELECT handle FROM accounts WHERE id = w.deleted_by)
+    FROM workspaces w WHERE w.ready = 1";
+
+fn server_workspace(r: &Row) -> rusqlite::Result<ServerWorkspace> {
+    let time = |at: usize| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(at)?.map(Time));
+    Ok(ServerWorkspace {
+        id: r.get(0)?,
+        address: r.get(1)?,
+        name: r.get(2)?,
+        created_at: Time(r.get(3)?),
+        people_count: r.get(4)?,
+        deleted_at: time(5)?,
+        gone_at: time(6)?,
+        deleted_by_handle: r.get(7)?,
+    })
+}
+
+/// All of them. `soonest`: before that no deleted one goes, whatever the time says.
+pub fn all_workspaces(tx: &Transaction, soonest: Time) -> Result<Vec<ServerWorkspace>> {
+    let mut all = tx.prepare_cached(WORKSPACES)?;
+    Ok(all.query_map([KEPT, soonest.0], server_workspace)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The one with this address, deleted or not.
+pub fn workspace_at(tx: &Transaction, address: &str, soonest: Time) -> Result<Option<ServerWorkspace>> {
+    let mut one = tx.prepare_cached(&format!("{WORKSPACES} AND w.address = ?3"))?;
+    Ok(one.query_row(params![KEPT, soonest.0, address], server_workspace).optional()?)
+}
+
+/// The deleted ones, those that go first in front.
+pub fn deleted_workspaces(tx: &Transaction, soonest: Time) -> Result<Vec<ServerWorkspace>> {
+    let mut all = tx.prepare_cached(&format!("{WORKSPACES} AND w.deleted_at IS NOT NULL ORDER BY w.deleted_at"))?;
+    Ok(all.query_map([KEPT, soonest.0], server_workspace)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The deleted ones that an account was in. Nobody looks into one, so there is nothing new in it.
+pub fn deleted_workspaces_of(tx: &Transaction, account_id: i64, soonest: Time) -> Result<Vec<MyWorkspace>> {
+    let sql = format!(
+        "{WORKSPACES} AND w.deleted_at IS NOT NULL
+         AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = w.id AND m.account_id = ?3)"
+    );
+    let mut all = tx.prepare_cached(&sql)?;
+    let all = all.query_map([KEPT, soonest.0, account_id], server_workspace)?;
+    let mine = |one: rusqlite::Result<ServerWorkspace>| {
+        let ServerWorkspace { id, address, name, deleted_at, gone_at, deleted_by_handle, .. } = one?;
+        let (role, unread, mention_count) = (None, false, 0);
+        Ok(MyWorkspace { id, address, name, role, unread, mention_count, deleted_at, gone_at, deleted_by_handle })
     };
-    Ok(tx.prepare_cached(sql)?.query_map([], one)?.collect::<rusqlite::Result<_>>()?)
+    all.map(mine).collect()
+}
+
+/// How many are open, or are being made.
+pub fn open_workspaces(tx: &Transaction) -> Result<u32> {
+    let sql = "SELECT count(*) FROM workspaces WHERE deleted_at IS NULL";
+    Ok(tx.prepare_cached(sql)?.query_row([], |r| r.get(0))?)
+}
+
+/// From here on it is there for nobody. Who was in it stays written down, so that they can be told.
+pub fn delete_workspace(tx: &Transaction, id: i64, by: i64, now: Time) -> Result<()> {
+    let sql = "UPDATE workspaces SET deleted_at = ?3, deleted_by = ?2 WHERE id = ?1";
+    tx.execute(sql, params![id, by, now.0])?;
+    Ok(())
+}
+
+/// And from here on it is there again.
+pub fn restore_workspace(tx: &Transaction, id: i64) -> Result<()> {
+    tx.execute("UPDATE workspaces SET deleted_at = NULL, deleted_by = NULL WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// The end of a deleted one, whose folder is gone: its address is free.
+pub fn remove_deleted(tx: &Transaction, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM memberships WHERE workspace_id = ?1", [id])?;
+    tx.execute("DELETE FROM workspaces WHERE id = ?1 AND deleted_at IS NOT NULL", [id])?;
+    Ok(())
 }
 
 /// Holds an address for a workspace that is being made. Its id is above every one that ever was, and above `above`.
 pub fn add_workspace(tx: &Transaction, above: i64, address: &str, name: &str, now: Time) -> Result<i64> {
-    if tx.prepare_cached("SELECT 1 FROM workspaces WHERE address = ?1")?.exists([address])? {
-        let text = "There is already a workspace at this address.";
+    let mut there = tx.prepare_cached("SELECT deleted_at IS NOT NULL FROM workspaces WHERE address = ?1")?;
+    if let Some(is_deleted) = there.query_row([address], |r| r.get(0)).optional()? {
+        let text = match is_deleted {
+            true => "A workspace that was deleted still has this address. Restore it, or pick another one.",
+            false => "There is already a workspace at this address.",
+        };
         return Err(ApiError::new(ErrorCode::Conflict, text).at("address").into());
     }
     tx.execute(
@@ -115,23 +193,24 @@ pub fn set_memberships(tx: &Transaction, workspace_id: i64, accounts: &[Uid]) ->
     Ok(())
 }
 
-/// Those that an account is in, for all that the server knows.
+/// Those that an account is in, for all that the server knows. The deleted ones too.
 pub fn workspaces_of(tx: &Transaction, account_id: i64) -> Result<Vec<i64>> {
     let mut all = tx.prepare_cached("SELECT workspace_id FROM memberships WHERE account_id = ?1")?;
     Ok(all.query_map([account_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The addresses of the same, by name.
+/// The addresses of those that are open, by name.
 pub(super) fn addresses_of(tx: &Transaction, account_id: i64) -> Result<Vec<String>> {
     let sql = "SELECT w.address FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
-               WHERE m.account_id = ?1 ORDER BY w.address";
+               WHERE m.account_id = ?1 AND w.deleted_at IS NULL ORDER BY w.address";
     let mut all = tx.prepare_cached(sql)?;
     Ok(all.query_map([account_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// How many workspaces the person of this session is in. `None`: it has ended.
+/// How many workspaces that are open the person of this session is in. `None`: it has ended.
 pub fn workspaces_of_session(tx: &Transaction, session: i64, now: Time) -> Result<Option<u32>> {
-    let sql = "SELECT (SELECT count(*) FROM memberships m WHERE m.account_id = s.account_id)
+    let sql = "SELECT (SELECT count(*) FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+                       WHERE m.account_id = s.account_id AND w.deleted_at IS NULL)
                FROM sessions s WHERE s.id = ?1 AND s.last_used_at > ?2";
     Ok(tx.prepare_cached(sql)?.query_row([session, now.0 - SESSION], |r| r.get(0)).optional()?)
 }

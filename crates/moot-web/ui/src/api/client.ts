@@ -16,7 +16,7 @@ const OF_SERVER: Record<ServerOp, true> = {
   "account.show": true, "account.update": true, "account.sign_in_link": true, "account.list": true, "account.set_admin": true, "account.list_tokens": true, "account.create_token": true, "account.revoke_token": true,
   "passkey.start": true, "passkey.finish": true, "passkey.create": true, "passkey.list": true, "passkey.update": true, "passkey.delete": true,
   "provider.connect": true, "provider.start": true, "provider.again": true, "provider.disconnect": true,
-  "workspace.list": true, "workspace.create": true,
+  "workspace.list": true, "workspace.create": true, "workspace.delete": true, "workspace.restore": true,
   "invite.show": true, "invite.join": true,
   "allow.show": true, "allow.answer": true,
 };

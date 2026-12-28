@@ -35,7 +35,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
     // What follows the first write is done too when whoever asks is gone by then.
     auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile, and of two new names the last one is the account's.
-        let _turn = if name.is_some() || handle.is_some() { Some(app.turn.clone().lock_owned().await) } else { None };
+        let _turn = if name.is_some() || handle.is_some() { Some(app.my_turn().await?) } else { None };
         let of_an_account = match handle.clone() {
             Some(handle) => !app.accounts.read(move |tx| store::handle_is_free(tx, &handle, None, now)).await?,
             None => false,
@@ -268,7 +268,7 @@ async fn move_out_or_in(
     let app = app.clone();
     auth::to_the_end(async move {
         // Whoever joins meanwhile writes the same two.
-        let _turn = app.turn.clone().lock_owned().await;
+        let _turn = app.my_turn().await?;
         let changed = app.store.write(move |tx, out| {
             let user = change(tx, out)?;
             Ok((store::uid_of(tx, user.id)?, user))
@@ -296,7 +296,7 @@ pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot) -> Result<User, Ap
     let (app, now, me) = (app.clone(), app.clock.now(), cx.caller()?.id);
     auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile: no bot gets one of those, also not of somebody who is not in here.
-        let _turn = app.turn.clone().lock_owned().await;
+        let _turn = app.my_turn().await?;
         let wanted = handle.clone();
         let of_an_account = !app.accounts.read(move |tx| store::handle_is_free(tx, &wanted, None, now)).await?;
         let room = app.clone();

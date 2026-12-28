@@ -130,11 +130,18 @@ pub struct MyWorkspace {
     /// What stands behind the server's address: `harbour-bikes`.
     pub address: String,
     pub name: String,
-    pub role: Role,
+    /// `null` when it was deleted: only the workspace knows.
+    pub role: Option<Role>,
     /// Whether one of your channels has something new, but for those of which you hear nothing.
     pub unread: bool,
     /// The messages for you in the same channels. 100 means "100 or more".
     pub mention_count: u32,
+    /// `null`: it is there. Else it was deleted, and nobody can open it.
+    pub deleted_at: Option<Time>,
+    /// Until then a server admin can restore it.
+    pub gone_at: Option<Time>,
+    /// The server admin who deleted it.
+    pub deleted_by_handle: Option<String>,
 }
 
 /// A workspace as whoever runs the server sees it: not what is in it.
@@ -146,6 +153,12 @@ pub struct ServerWorkspace {
     /// Bots are not counted.
     pub people_count: u32,
     pub created_at: Time,
+    /// `null`: it is there. Else it was deleted, and nobody can open it.
+    pub deleted_at: Option<Time>,
+    /// Until then it can be restored.
+    pub gone_at: Option<Time>,
+    /// The server admin who deleted it.
+    pub deleted_by_handle: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -153,7 +166,7 @@ pub struct AccountShown {
     pub account: Account,
     /// Whether you can sign in with the login provider of this server.
     pub connected: bool,
-    /// Those that you are in, by name.
+    /// Those that you are in, by name. One that was deleted stays among them until it is gone.
     pub workspaces: Vec<MyWorkspace>,
 }
 
@@ -854,6 +867,22 @@ pub struct CreateWorkspace {
     /// The name that people see
     pub name: String,
     /// Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteWorkspace {
+    /// A workspace: its address
+    pub address: String,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreWorkspace {
+    /// A deleted workspace: its address
     pub address: String,
 }
 

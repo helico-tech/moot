@@ -1428,6 +1428,71 @@ async fn asks_a_person() {
     }
 }
 
+/// A workspace goes with all that is in it, so a person says yes to that; to bring it back a token is enough.
+#[tokio::test]
+async fn deletes_a_workspace() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, there) = signed_in(home).await;
+    let at = async |op: &str, cookie: &str, input: Value| {
+        let res = post(&server, op, cookie, input.to_string()).await;
+        assert_eq!(res.status(), 200, "{op}");
+        let new = res.headers().get("set-cookie").map(|value| value.to_str().unwrap().split(';').next().unwrap());
+        (new.unwrap_or(cookie).to_string(), res.json::<Value>().await.unwrap())
+    };
+    let (_, start) = at("passkey.start", &cookie, json!({})).await;
+    let (key, credential) = passkey::Passkey::make(&start, &server.url());
+    let input = json!({"attempt": start["attempt"], "credential": credential});
+    let (cookie, _) = at("passkey.finish", &cookie, input).await;
+    let secret = server_token(&server, &cookie, "manage").await;
+    assert_eq!(login(home, &server.url(), &secret).0, Some(0));
+
+    let args = ["workspace", "delete", "harbour-bikes"];
+    let asks = || {
+        let (code, stdout, stderr) = run(home, &args);
+        assert_eq!((code, stdout.as_str()), (Some(7), ""), "{stderr}");
+        let about = "Delete a workspace, with everything in it?\n/harbour-bikes, “Harbour Bikes”, 1 person\n";
+        assert!(stderr.starts_with(about), "{stderr}");
+        let behind = |text: &str| stderr.lines().find_map(|line| line.split_once(text)).unwrap().1.trim().to_string();
+        (behind("/account/allow#"), behind("--question "))
+    };
+    // No, and nothing happened.
+    let (page, question) = asks();
+    at("allow.answer", &cookie, json!({"secret": page, "allow": false})).await;
+    let with = |question: &str| run(home, &[&args[..], &["--question", question]].concat());
+    let (code, _, stderr) = with(&question);
+    assert_eq!((code, stderr.as_str()), (Some(3), "Somebody said no to this in the browser.\n"));
+    assert_eq!(run(home, &["channels", "--server", &there]).0, Some(0));
+
+    // Allow, with her passkey.
+    let (page, question) = asks();
+    let (_, shown) = at("allow.show", &cookie, json!({"secret": page})).await;
+    let credential = key.show(&shown["start"], &server.url());
+    let input = json!({"secret": page, "allow": true, "attempt": shown["start"]["attempt"], "credential": credential});
+    let (_, done) = at("allow.answer", &cookie, input).await;
+    assert_eq!(done["outcome"], "done");
+    let (code, stdout, stderr) = with(&question);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains("harbour-bikes") && stdout.contains("mia"), "{stdout}");
+    assert_eq!(run(home, &["channels", "--server", &there]).0, Some(3));
+    assert!(run(home, &["workspace", "list"]).1.contains("mia"), "it says who deleted it");
+    // It is so already.
+    assert_eq!(run(home, &args).0, Some(0));
+
+    let (code, _, stderr) = run(home, &["workspace", "restore", "harbour-bikes"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(run(home, &["channels", "--server", &there]).0, Some(0));
+    let log = fs::read_to_string(&server.log).unwrap();
+    let asked = "workspace.delete address=\"harbour-bikes\", asked by token 1 of the server, allowed by account 1";
+    for line in [
+        "@mia deleted /harbour-bikes. It can come back until 20",
+        asked,
+        "@mia restored /harbour-bikes with token 1 of the server",
+    ] {
+        assert!(log.contains(line), "{log}");
+    }
+}
+
 #[tokio::test]
 async fn watch() {
     let home = tempfile::tempdir().unwrap();
@@ -2611,7 +2676,8 @@ async fn project_folder() {
     let mut follow = shop.moot(&["logs", "-f"]).stdout(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(follow.stdout.take().unwrap()).lines().map(Result::unwrap);
     let first = lines.next().unwrap();
-    assert_eq!(first, shop.read("moot.log").trim_end());
+    assert_eq!(lines.next().unwrap(), "@mia made /harbour-bikes");
+    assert_eq!(format!("{first}\n@mia made /harbour-bikes\n"), shop.read("moot.log"));
     assert!(first.contains(&format!(", process {}, ", shop.process())), "{first}");
     shop.says(&["stop"], "moot stopped.");
     shop.says(&["stop"], "moot does not run here.");
@@ -2793,10 +2859,14 @@ async fn project_folder_and_a_login_to_its_server() {
     assert_eq!(shop.run(&["workspace", "list"]).0, Some(0));
     shop.fails(&["logout"], 2, &format!("Say which workspace: moot logout {there}, or moot logout {url}/studio"));
 
-    // Without one. No operation takes a workspace away yet, so the test does.
-    let file = shop.file("data/server.db");
-    let store = Store::open(&file, Kind::Server, Clock::default()).unwrap();
-    store.write(|tx, _| Ok(tx.execute_batch("UPDATE workspaces SET ready = 0")?)).await.unwrap();
+    // With a deleted one beside it there is nothing to say, and with nothing but deleted ones there is none.
+    let delete = async |address: &str| {
+        let input = json!({"address": address}).to_string();
+        assert_eq!(post(&server, "workspace.delete", &cookie, input).await.status(), 200);
+    };
+    delete("studio").await;
+    shop.fails(&["channels"], 3, &format!("Sign in first: moot login {there}"));
+    delete("harbour-bikes").await;
     let none = format!("There is no workspace here. Sign in with moot login {url}, then run moot workspace create.");
     for command in [&["login"][..], &["channels"]] {
         shop.fails(command, 4, &none);
@@ -2806,7 +2876,6 @@ async fn project_folder_and_a_login_to_its_server() {
     assert_eq!(shop.run(&["logout"]), (Some(0), String::new(), format!("Signed out of {url}.\n")));
     shop.fails(&["logout"], 4, &none);
     assert_eq!(who(home.path())["current"]["problem"], Value::Null);
-    drop(store);
     shop.says(&["stop"], "moot stopped.");
 }
 

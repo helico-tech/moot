@@ -131,7 +131,8 @@ pub async fn line(place: &Place, cx: &Cx, op: &Row, asked: bool, input: &Value) 
 /// When, where, what, and to whom or to what.
 pub async fn what_it_hit(place: &Place, cx: &Cx, op: &Row, input: &Value) -> String {
     let (shared, app) = place.parts();
-    let is_id = |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle" | "account");
+    let is_id =
+        |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle" | "account" | "address");
     let mut hit = input.as_object().cloned().unwrap_or_default();
     if let (Some(app), Some(caller), Some(channel)) = (app, &cx.asks.caller, hit.get_mut("channel"))
         && let Some(name) = channel.as_str().map(String::from)

@@ -102,7 +102,7 @@ mod finish {
                 "account": {"id": 1, "handle": "mia", "name": "Mia Larsen", "server_admin": true, "created_at": now},
                 "workspace": {
                     "id": 1, "address": "harbour-bikes", "name": "Harbour Bikes", "role": "owner", "unread": false,
-                    "mention_count": 0,
+                    "mention_count": 0, "deleted_at": null, "gone_at": null, "deleted_by_handle": null,
                 },
             })
         );

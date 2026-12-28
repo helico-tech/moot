@@ -89,7 +89,8 @@ fn rule(id: &str) -> Rule {
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" => Rule::Account,
-        "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
+        "account.list" | "account.set_admin" => Rule::ServerAdmin,
+        "workspace.list" | "workspace.create" | "workspace.delete" | "workspace.restore" => Rule::ServerAdmin,
         "push.subscribe" => Rule::PersonInTheBrowser,
         "push.keep" => Rule::WithASession,
         "token.list" | "token.revoke" => Rule::OwnToken,
@@ -149,6 +150,12 @@ async fn every_operation_lets_in_who_may_call_it() {
     let owner = s.person("ola", Role::Owner).await;
     let elsewhere = s.workspace("elsewhere").await;
     let theirs = elsewhere.bot("scout").await;
+    // One that was deleted. Who was in it, and its bot, get there what they get where nothing ever was.
+    let deleted = s.workspace("deleted").await;
+    let ida = deleted.member("ida").await;
+    let was_in = [deleted.owner(), ida.with_token().await, ida, deleted.bot("ghost").await];
+    drop(deleted);
+    s.owner().call("workspace.delete", json!({"address": "deleted"})).await;
     let callers = [
         ("nobody", s.nobody()),
         ("foreign", theirs.at("test")),
@@ -182,6 +189,16 @@ async fn every_operation_lets_in_who_may_call_it() {
         let secret = s.private(&format!("secret-{}", op.id.replace('.', "_")), &ids).await;
         let of_message = sample(op.id).get("message_id").is_some();
         let of_file = sample(op.id).get("file_id").is_some();
+        for caller in was_in.iter().filter(|_| op.scope == Scope::Workspace && !matches!(rule, Rule::AnyoneWith(_))) {
+            let e = caller.fails(op.id, sample(op.id)).await;
+            assert_eq!(
+                caller.at("nowhere").fails(op.id, sample(op.id)).await,
+                e,
+                "{}: it says that it was there",
+                op.id
+            );
+            assert!([401, 404].contains(&e.status), "{}: {e:?}", op.id);
+        }
         for (name, caller) in &callers {
             println!("{} as {name}", op.id); // shown when the call below fails
             // What asks for a message gets a new one in each of them: a deleted one is gone for the next caller. The author
@@ -597,6 +614,13 @@ async fn a_token_of_the_server_does_what_its_level_may() {
                     "account.set_admin" => input["account"] = json!("ada"),
                     "account.update" => input["handle"] = json!(if admin { "olga" } else { "ada" }),
                     "workspace.create" => input["address"] = json!(format!("w-{worked}")),
+                    "workspace.delete" => input["address"] = json!("test"),
+                    // A deleted one. Without a yes this token does not delete it.
+                    "workspace.restore" if admin && may == May::Manage => {
+                        input["address"] = json!("elsewhere");
+                        drop(s.workspace("elsewhere").await);
+                        person.call("workspace.delete", input.clone()).await;
+                    }
                     _ => {}
                 }
                 let input = sure(op.id, input);

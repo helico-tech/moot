@@ -676,6 +676,7 @@ mod join {
         let joined = ben.call("invite.join", token.clone()).await;
         let workspace = json!({
             "id": 1, "address": "test", "name": "Test", "role": "member", "unread": false, "mention_count": 0,
+            "deleted_at": null, "gone_at": null, "deleted_by_handle": null,
         });
         assert_eq!(joined, workspace);
         // With the handle and the name of the account, and as a member in `general` only.

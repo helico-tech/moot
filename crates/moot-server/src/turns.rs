@@ -83,6 +83,11 @@ impl<T> Turns<T> {
         too_many
     }
 
+    /// Drops what waits in this workspace.
+    pub fn forget(&self, workspace: i64) {
+        self.lock().waiting.retain(|(whose, _)| whose.workspace != workspace);
+    }
+
     /// The oldest one for which there is a place. It is out until the first of the two is dropped.
     pub fn next(self: &Arc<Self>) -> Option<(Turn<T>, T)> {
         let mut line = self.lock();
@@ -163,6 +168,18 @@ mod tests {
     /// Everything that can go out now, by its number.
     fn all(turns: &Arc<Turns<usize>>) -> Vec<(Turn<usize>, usize)> {
         std::iter::from_fn(|| turns.next()).collect()
+    }
+
+    #[test]
+    fn what_is_forgotten_never_goes_out() {
+        let turns = Arc::new(Turns::default());
+        for workspace in [1, 2] {
+            turns.add(workspace, (0..6).map(|i| (whose("a", workspace, 1), i)));
+        }
+        let first = turns.next();
+        turns.forget(1);
+        assert!(first.is_some_and(|(turn, _)| turn.whose.workspace == 1));
+        assert!(all(&turns).iter().all(|(turn, _)| turn.whose.workspace == 2) && turns.lock().waiting.len() == 2);
     }
 
     #[test]
