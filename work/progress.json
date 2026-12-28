@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T09:41:08.536Z",
+  "updated": "2026-12-28T10:35:38.827Z",
   "phase": "build",
-  "now": "Releasing 0.7.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -472,8 +472,11 @@
       "id": "M5",
       "title": "Agents and admin",
       "version": "0.7.0",
-      "status": "doing",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.7.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -848,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T10:35:38.805Z",
+      "text": "M5 released as v0.7.0, in Homebrew"
+    },
+    {
       "at": "2026-12-28T09:38:42.803Z",
       "text": "M5 e2e pass"
     },
@@ -962,10 +969,6 @@
     {
       "at": "2026-12-28T08:33:49.713Z",
       "text": "M4 released as v0.6.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-28T07:55:26.419Z",
-      "text": "M4 e2e pass"
     }
   ]
 }
