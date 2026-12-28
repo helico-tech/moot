@@ -351,18 +351,7 @@ async fn whoever_tries_keys_is_told_to_wait_and_nobody_else() {
         assert_eq!(ask(&agent, Method::POST, "/test/api/v1/client.boot", nothing()).await.0, 200);
         ada.call("client.boot", nothing()).await;
         assert_eq!(post(&s, &hook, r#"{"text": "Hello"}"#).await.unwrap(), "ok");
-        for n in 0..50 {
-            let (status, _, answer) = ask(&s.nobody(), Method::POST, "/api/v1/server.info", nothing()).await;
-            assert_eq!(status, 200, "somebody who wants to sign in, {n}: {answer}");
-        }
-        // Nor one whose session has ended: only a 401 leads the web app to the page for signing in.
-        let ended = s.member("bob").await;
-        ended.call("auth.logout", nothing()).await;
-        for n in 0..50 {
-            let (status, _, answer) = ask(&ended, Method::POST, "/test/api/v1/client.boot", nothing()).await;
-            assert_eq!(status, 401, "{n}: {answer}");
-        }
-        // And the bucket is empty for each key that is wrong, wherever it is shown.
+        // Check the shared bucket before another hundred requests give it time to refill.
         if is_mcp {
             for (method, path) in [
                 (Method::POST, "/test/api/v1/client.boot"),
@@ -379,6 +368,19 @@ async fn whoever_tries_keys_is_told_to_wait_and_nobody_else() {
                 }
                 assert_eq!(last, 429, "{path}");
             }
+        }
+
+        let visitor = s.nobody().keeping();
+        for n in 0..50 {
+            let (status, _, answer) = ask(&visitor, Method::POST, "/api/v1/server.info", nothing()).await;
+            assert_eq!(status, 200, "somebody who wants to sign in, {n}: {answer}");
+        }
+        // Nor one whose session has ended: only a 401 leads the web app to the page for signing in.
+        let ended = s.member("bob").await.keeping();
+        ended.call("auth.logout", nothing()).await;
+        for n in 0..50 {
+            let (status, _, answer) = ask(&ended, Method::POST, "/test/api/v1/client.boot", nothing()).await;
+            assert_eq!(status, 401, "{n}: {answer}");
         }
 
         let of = async |event: &str| lines(|line| line["event"] == event && line["ip"] == from).await;

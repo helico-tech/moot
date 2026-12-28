@@ -46,6 +46,30 @@ test("How it is: copy the check, log more for a while, see it again and end it",
   await expect(page.getByText(/^Now:/)).toHaveText("Now: info · Slow requests: 300ms");
 });
 
+test("older problems and finding one by request number", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/server/workspaces");
+  const entry = await page.locator('script[src*="/assets/index-"]').first().getAttribute("src");
+  const script = new URL(entry!, server.url).pathname;
+  const numbers = [];
+  for (let line = 1; line <= 6; line++) {
+    const response = await page.request.post(`${server.url}/api/v1/client.report`, {
+      headers: { origin: server.url },
+      data: { kind: "crash", page: "/", error: "TypeError", version: "this", location: `${script}:${line}:1` },
+    });
+    expect(response.status()).toBe(200);
+    numbers.push(response.headers()["x-request-id"]!);
+  }
+  await page.getByRole("link", { name: "How it is" }).click();
+  const problems = page.getByRole("list", { name: "Problems" });
+  await expect(problems.getByRole("listitem")).toHaveCount(5);
+  await page.getByRole("button", { name: "Show older problems" }).click();
+  await expect(problems).toContainText(numbers[0]!);
+  await page.getByLabel("Request number").fill(numbers[0]!);
+  await page.getByRole("button", { name: "Filter" }).click();
+  await expect(problems.getByRole("listitem")).toHaveCount(1);
+  await expect(problems).toContainText(numbers[0]!);
+});
+
 test("a server warning reaches an admin on the phone, not a member", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await server.crash();
