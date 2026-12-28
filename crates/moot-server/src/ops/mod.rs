@@ -36,11 +36,12 @@ use moot_api::{
     ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
     May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook,
     Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession,
-    RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace,
-    Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite,
-    StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser,
-    UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
+    PickDemoPerson, PushKey, ReactToMessage, ReportFailure, RestoreWorkspace, RevokeAccountToken, RevokeInvite,
+    RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo,
+    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start,
+    StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey,
+    UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who,
+    Workspace,
 };
 use serde_json::Value;
 

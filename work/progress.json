@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T12:01:25.314Z",
+  "updated": "2026-12-28T12:25:49.601Z",
   "phase": "build",
   "now": "Background failures, browser reports and the history of admin actions.",
   "milestones": [
@@ -684,8 +684,8 @@
         {
           "id": "M5.3-05",
           "title": "What breaks in the web app",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "Session-only browser reports, with no error message or page address. CI and Chromium passed.",
           "ui": false
         },
         {
@@ -851,6 +851,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T12:25:49.601Z",
+      "text": "M5.3-05 done: Session-only browser reports, with no error message or page address. CI and Chromium passed."
+    },
+    {
       "at": "2026-12-28T12:01:25.290Z",
       "text": "M5.3-08 doing"
     },
@@ -965,10 +969,6 @@
     {
       "at": "2026-12-28T08:46:37.798Z",
       "text": "M5-15 done"
-    },
-    {
-      "at": "2026-12-28T08:46:37.772Z",
-      "text": "M5-14 done"
     }
   ]
 }

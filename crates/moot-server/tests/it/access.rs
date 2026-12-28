@@ -89,7 +89,7 @@ fn rule(id: &str) -> Rule {
         "passkey.update" | "passkey.delete" => Rule::AccountWith("You have no such passkey."),
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
-        "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" => Rule::Account,
+        "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" | "client.report" => Rule::Account,
         "account.list" | "account.set_admin" => Rule::ServerAdmin,
         "workspace.list" | "workspace.create" | "workspace.delete" | "workspace.restore" => Rule::ServerAdmin,
         "push.subscribe" => Rule::PersonInTheBrowser,

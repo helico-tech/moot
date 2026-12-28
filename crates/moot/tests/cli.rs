@@ -471,7 +471,7 @@ async fn a_folder_from_before_0_4_0() {
     }
     assert_eq!(fs::read_dir(&data).unwrap().count(), 1, "it made or moved something");
 
-    let server = Server::start(home.path(), &folder, &[]);
+    let server = Server::start(home.path(), &folder, &[("MOOT_LOG_SLOW", "off")]);
     let link = server.setup_link.clone().unwrap();
     assert_eq!(set_up(&server, &link).await.0, 200);
     let aside = data.join("before-0.4.0");

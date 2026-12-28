@@ -1,13 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
 import { call, type Schema, warnings } from "@/api/client";
 import { sorry, whyNone } from "@/api/failed";
 import { CHANNELS, MEMBERS } from "@/api/events";
 import { readAgain } from "@/api/messages";
 import { isAdmin, useBoot } from "@/app/boot";
 import { useAddPeople, useInvite } from "@/app/later";
-import { RightPane } from "@/app/RightPane";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,7 +17,7 @@ import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tag } from "@/components/ui/tag";
 import { Ask } from "@/features/channels/Ask";
-import { lacksBot, nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
+import { lacksBot, presenceOf } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
 import { onTouch, usePhone } from "@/lib/phone";
 import { useMembers } from "./members";
@@ -27,16 +25,9 @@ import { useMembers } from "./members";
 /** Up to this many one sees at a glance, without a field to look for somebody. */
 const FEW = 10;
 
-/** `/c/<channel>/people`: who is in it. */
-export function People() {
-  const boot = useBoot(), { channel } = useChannel(useParams().channel);
-  if (!channel) return null; // `Conversation` has said so
-  return <RightPane title="People" of={nameOf(channel, boot)} to={`/c/${channel.id}`}><List channel={channel} /></RightPane>;
-}
-
 type Person = Schema<"User">;
 
-function List({ channel }: { channel: Schema<"Channel"> }) {
+export function People({ channel }: { channel: Schema<"Channel"> }) {
   const boot = useBoot(), { users, workspace, me } = boot, { ask: invite, dialog, waits: inviting } = useInvite({}), { ask: add, dialog: adder, waits: adding } = useAddPeople({ channel, invite });
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
   const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), [warned, setWarned] = useState<string[]>([]), gone = useRef(false), phone = usePhone();

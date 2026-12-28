@@ -21,6 +21,44 @@ pub struct OnlyQuestion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Done {}
 
+/// What a page can tell its own server about a failure. No message, address or stack trace.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportFailure {
+    /// What broke in the browser
+    #[schemars(extend("enum" = ReportFailure::KINDS))]
+    pub kind: String,
+    /// The route pattern, without the workspace or any values
+    #[schemars(extend("enum" = ReportFailure::PAGES))]
+    pub page: String,
+    /// The JavaScript error name, or other
+    pub error: String,
+    /// A file of this web app, line and column, as /assets/index-example.js:1:42
+    pub location: Option<String>,
+    /// The built entry script of the page, as /assets/index-example1.js
+    pub build: Option<String>,
+    /// Whether this page is from before an upgrade
+    #[schemars(extend("enum" = ReportFailure::VERSIONS))]
+    pub version: String,
+    /// For an unreadable answer, the number in its x-request-id header
+    pub request: Option<crate::Number>,
+}
+
+impl ReportFailure {
+    pub const KINDS: &[&str] = &["crash", "uncaught", "asset", "answer"];
+    pub const VERSIONS: &[&str] = &["this", "older"];
+    /// Compared with the routes in the web app by places.test.ts.
+    #[rustfmt::skip]
+    pub const PAGES: &[&str] = &[
+        "/", "/*", "/setup", "/login", "/link", "/account/allow", "/account/tokens",
+        "/kit/foundations", "/kit/controls", "/kit/lists", "/kit/messages", "/kit/overlays", "/kit/dialogs",
+        "/server", "/server/workspaces", "/server/people", "/server/*", "/invite", "/channels", "/search", "/files/*",
+        "/c/:channel", "/c/:channel/people", "/c/:channel/t/:root", "/c/:channel/u/:user",
+        "/settings", "/settings/profile", "/settings/account", "/settings/notifications", "/settings/tokens",
+        "/settings/people", "/settings/invites", "/settings/bots", "/settings/webhooks", "/settings/workspace",
+    ];
+}
+
 /// Unix milliseconds, UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]

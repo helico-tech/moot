@@ -171,7 +171,8 @@ const NUMBERS: usize = 20;
 /// The longest text in a field, in characters.
 const LONGEST: usize = 2000;
 /// These say where something happened. A line that counts has one only when all that it counts happened there.
-const WHERE: [&str; 9] = ["op", "workspace", "webhook", "user", "account", "token", "file", "seq", "ip"];
+const WHERE: [&str; 11] =
+    ["op", "workspace", "webhook", "user", "account", "token", "file", "seq", "ip", "page", "answer_request"];
 
 /// The one that writes. Every program has one, and each test its own.
 pub struct Log {

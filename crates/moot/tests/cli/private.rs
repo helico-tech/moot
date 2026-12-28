@@ -224,6 +224,7 @@ impl Site {
         let mut input = sample(id);
         for (field, value) in input.as_object_mut().unwrap() {
             let new = match (field.as_str(), value.as_str()) {
+                ("error", _) if id == "client.report" => json!(self.mark()),
                 ("channel", _) => json!(channel),
                 ("user", _) => json!(ben),
                 ("account", _) => json!(self.ben),
@@ -678,6 +679,7 @@ async fn nothing_private(format: &str) {
         ("hook.failed", "reason=status"),
         ("hook.failed", "reason=connect"),
         ("push.failed", "reason=not_allowed"),
+        ("app.failed", "error=other"),
         ("action.done", "op=workspace.delete"),
     ];
     let known = known.map(|(event, field)| (event, field.to_string()));

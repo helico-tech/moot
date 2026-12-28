@@ -1558,6 +1558,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client.report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell this server what broke in the web app */
+        post: operations["client.report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup.start": {
         parameters: {
             query?: never;
@@ -3037,6 +3054,35 @@ export interface components {
         UnsubscribePush: {
             /** @description Only the browser with this address for notifications [default: all of yours] */
             endpoint?: string | null;
+        };
+        /** @description What a page can tell its own server about a failure. No message, address or stack trace. */
+        ReportFailure: {
+            /**
+             * @description What broke in the browser
+             * @enum {string}
+             */
+            kind: "crash" | "uncaught" | "asset" | "answer";
+            /**
+             * @description The route pattern, without the workspace or any values
+             * @enum {string}
+             */
+            page: "/" | "/*" | "/setup" | "/login" | "/link" | "/account/allow" | "/account/tokens" | "/kit/foundations" | "/kit/controls" | "/kit/lists" | "/kit/messages" | "/kit/overlays" | "/kit/dialogs" | "/server" | "/server/workspaces" | "/server/people" | "/server/*" | "/invite" | "/channels" | "/search" | "/files/*" | "/c/:channel" | "/c/:channel/people" | "/c/:channel/t/:root" | "/c/:channel/u/:user" | "/settings" | "/settings/profile" | "/settings/account" | "/settings/notifications" | "/settings/tokens" | "/settings/people" | "/settings/invites" | "/settings/bots" | "/settings/webhooks" | "/settings/workspace";
+            /** @description The JavaScript error name, or other */
+            error: string;
+            /** @description A file of this web app, line and column, as /assets/index-example.js:1:42 */
+            location?: string | null;
+            /** @description The built entry script of the page, as /assets/index-example1.js */
+            build?: string | null;
+            /**
+             * @description Whether this page is from before an upgrade
+             * @enum {string}
+             */
+            version: "this" | "older";
+            /**
+             * Format: request-number
+             * @description For an unreadable answer, the number in its x-request-id header
+             */
+            request?: string | null;
         };
         StartSetup: {
             /** @description What stands behind # in the setup link */
@@ -8274,6 +8320,41 @@ export interface operations {
             429: components["responses"]["rate_limited"];
             500: components["responses"]["internal"];
             503: components["responses"]["unavailable"];
+            /** @description Not done */
+            default: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "client.report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportFailure"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    "x-request-id": components["headers"]["x-request-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
             /** @description Not done */
             default: {
                 headers: {

@@ -35,6 +35,7 @@ What changed for people who use or host moot. Newest first.
 - `log = "info,push=debug"` sets how much is in it, for each part of moot. `log_format = "json"` makes every line an object, for a program that collects logs.
 - **When something goes wrong, there is a number to pass on.** "That didn’t work. Try again." has "Number 7k2m9xqd" under it in the web app, a press copies it, and the command line writes it too. Whoever runs the server searches the log for it and finds the one line that says what happened. A program finds it in `request` of every error, and in the header `x-request-id` of every answer.
 - **An answer that takes over a second has a line**, with how long it was in the database, how long it waited for its turn, and for which operation. `log_slow = "200ms"` sets it lower. `log = "info,http=debug"` writes a line for each request, and not who asked.
+- If the web app breaks, it tells your server which screen and which part of the code failed. It sends neither the address of the page nor the message of the error. Nothing goes to a third party.
 - **A script with an old token is told to wait** after 300 tries, and only it: whoever else is at the same address goes on, and can sign in. The log names the address after 20 tries.
 - The list of your tokens says how many calls came with each in the last hour. A token that writes over 200 messages in ten minutes is in the log: perhaps two bots answer each other.
 - The same problem again and again is one line with a count. Writing the log never holds up the chat.

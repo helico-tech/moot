@@ -55,7 +55,7 @@ export function EmojiPicker({ open, setOpen, onClosed, trigger, align, back, onP
 /** They come when somebody first needs them. After an upgrade of the server they are gone, and the page with them. */
 const load = async () => {
   try { return { ...(await import("@/lib/emoji")) }; } catch (why) {
-    if (await renew()) return new Promise<never>(() => {});
+    if (await renew(why)) return new Promise<never>(() => {});
     throw why;
   }
 };

@@ -56,6 +56,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Clone)]
 pub struct Settings {
     pub clock: Clock,
+    /// Finds the static path of a file built into this web app, for client.report.
+    pub asset: fn(&str) -> Option<&'static str>,
     /// The setting `url`: the address people open, without a slash at the end.
     pub url: Option<String>,
     /// Whether rate limits count. Only a test switches them off.
@@ -77,6 +79,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             clock: Clock::default(),
+            asset: |_| None,
             url: None,
             limits: true,
             times: Default::default(),

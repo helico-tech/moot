@@ -15,11 +15,11 @@ use crate::{
     ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
     MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile,
     OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
-    RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
-    ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook,
-    Workspace,
+    ReportFailure, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, SearchMessages,
+    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin,
+    SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush,
+    UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink,
+    User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -444,6 +444,8 @@ macro_rules! steps {
     ($with:ident) => {
         $with! {
             server {
+                /// Tell this server what broke in the web app
+                client.report: Account, ReportFailure => Done, of "/";
                 /// Give the browser what it needs to make the first passkey
                 setup.start: Anyone, StartSetup => Start, of "/setup";
                 /// Make the first account and workspace, and sign this browser in

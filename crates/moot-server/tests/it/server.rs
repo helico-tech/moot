@@ -357,6 +357,7 @@ async fn run(
     let mut settings = Settings {
         clock,
         limits: o.limits,
+        asset: |path| (path == "/assets/index-example1.js").then_some("/assets/index-example1.js"),
         times: o.times,
         any_push_service: !o.real_pushes,
         url: o.url.clone(),

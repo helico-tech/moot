@@ -26,9 +26,9 @@ pub use types::{
     ListUsers, MakeSignInLink, MarkRead, May, Me, Member, Membership, Message, MessagePage, MyWorkspace,
     NewAccountToken, NewChannelKind, NewInvite, NewToken, NewWebhook, Nothing, Notify, OneChannel, OneChat, OneFile,
     OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, Presence, PushKey, ReactToMessage,
-    Reaction, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Role, SearchMessages,
-    SendMessage, SentFrom, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole,
-    SetServerAdmin, SetupDone, ShowAllow, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time,
-    ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
+    Reaction, ReportFailure, RestoreWorkspace, RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Role,
+    SearchMessages, SendMessage, SentFrom, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
+    SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState,
+    Time, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
     UploadFile, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, WebhookKind, When, Workspace,
 };

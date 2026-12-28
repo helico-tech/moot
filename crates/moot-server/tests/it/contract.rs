@@ -452,6 +452,7 @@ async fn the_demo_is_only_the_demo() {
     // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
     let Settings {
         clock: _,
+        asset: _,
         url: _,
         limits: _,
         times: _,
@@ -648,7 +649,7 @@ fn the_steps_are_these() {
     let ours: BTreeSet<_> =
         STEPS.iter().map(|step| (step.id.to_string(), scope(step.scope).to_string(), step.of.to_string())).collect();
     assert_eq!(ours, listed, "contract.md, section 1, and `steps!`");
-    assert_eq!((ours.len(), STEPS.len()), (19, 19));
+    assert_eq!((ours.len(), STEPS.len()), (20, 20));
 
     let pages = fs::read_to_string(crates().join("moot-web/ui/src/app/routes.tsx")).unwrap();
     let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();

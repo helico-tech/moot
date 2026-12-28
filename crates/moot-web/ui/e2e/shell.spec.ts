@@ -139,6 +139,7 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   await expect(broken).toBeVisible();
   await expect(main.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
   expect(opened, "one reload, in case the server has a newer app").toBe(2);
+  await expect.poll(() => server.log()).toContain("kind=asset page=/settings/profile");
   await button(page, "Try again").click();
   await expect(main).toBeFocused();
   await expect(broken).toBeVisible();
@@ -401,9 +402,23 @@ test("what breaks says so in its own place, and the rest goes on @webkit", async
   const main = page.getByRole("main"), broken = page.getByRole("heading", { name: "Something broke here", level: 2 });
   // The messages: the header, the sidebar and the way to another page are still there.
   const LIST = "**/api/v1/message.list", BOOT = "**/api/v1/client.boot";
+  const report = page.waitForResponse("**/api/v1/client.report");
+  let reports = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/api/v1/client.report")) reports++; });
   await page.route(LIST, (route) => route.fulfill({ json: { messages: "none" } }));
   await page.goto("/c/1");
   await expect(main.getByRole("heading", { name: "Something broke here", level: 2 })).toBeVisible();
+  const failures = () => server.log().split("\n").filter((line) => line.includes(" app.failed "));
+  await expect.poll(failures).toHaveLength(1);
+  expect(failures()[0]).toContain("kind=crash page=/c/:channel error=TypeError");
+  const response = await report, request = response.request();
+  expect(response.status()).toBe(200);
+  expect(await request.headerValue("referer")).toBeNull();
+  expect(await request.headerValue("origin")).toBe(server.url);
+  expect(reports).toBe(1);
+  const build = await page.locator('script[type="module"]').getAttribute("src");
+  expect(build).toMatch(/^\/assets\/index-[\w-]{8}\.js$/);
+  expect(request.postDataJSON()).toMatchObject({ build, page: "/c/:channel", version: "this", location: expect.stringMatching(/^\/assets\/[^/]+\.js:\d+:\d+$/) });
   await expect(main.getByRole("heading", { name: "general", level: 1 })).toBeVisible();
   await page.unroute(LIST);
   await button(page, "Try again").click();

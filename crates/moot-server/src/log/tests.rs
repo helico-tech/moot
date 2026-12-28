@@ -306,6 +306,31 @@ fn the_same_again_is_counted() {
     assert!(problems[0].fields.contains("ms=1.0"), "{problems:?}");
 }
 
+#[test]
+fn a_count_of_app_failures_names_no_page_or_request() {
+    let (log, page) = open("info", false, MINUTE);
+    for (number, page) in [(1, "/"), (2, "/c/:channel"), (3, "/server/people")] {
+        event::app::failed {
+            kind: "answer",
+            page,
+            error: "SyntaxError",
+            at: Some(Own::asset("/assets/index-example1.js", 1, 2)),
+            version: "this",
+            answer_request: Some(Number::of(number)),
+        }
+        .to(&log);
+    }
+    log.flush(MINUTE);
+    let lines = page.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains(" page=/ ") && lines[0].contains(" answer_request="));
+    assert!(lines[1].contains(" kind=answer ") && lines[1].contains(" at=/assets/index-example1.js:1:2 "));
+    assert!(
+        lines[1].contains(" count=2 ") && !lines[1].contains("page=") && !lines[1].contains("request="),
+        "{lines:?}"
+    );
+}
+
 /// One that is slow does not hide behind another one, and what is not in the key is not in the line that counts.
 #[test]
 fn what_says_where_it_was_is_in_the_key() {

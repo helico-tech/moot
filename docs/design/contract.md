@@ -546,6 +546,7 @@ is an operation.
 | `invite.start`, `invite.finish`, `invite.use_provider` | workspace | `invite.join`, for who has no account yet |
 | `push.key`, `push.keep` | workspace | `push.subscribe` |
 | `allow.show`, `allow.answer` | server | the page `/account/allow`, for every row where [a person says yes](#a-person-says-yes). In a terminal: the same command again, with `--question` |
+| `client.report` | server | every open page: `/`. Only with a browser session |
 | `presence.set` | workspace | every open page of a workspace: `/`. No person chooses it, so nobody misses it elsewhere |
 
 ### The texts
@@ -1653,6 +1654,10 @@ person, which gives their open clients the `Membership`.
 Everything up to `workspace.create` is **of the server**: at `/api/v1/`, about accounts. It has no events.
 
 **`server.info`** — In: nothing. Out: `ServerInfo`. Who: anyone. It does not say which workspaces there are.
+
+**`client.report`** · Step of `/` — In: `kind`, `page` (route pattern), `error` (name), `version` (`this` or `older`), optional
+`build` (entry script), `location` (file:line:column) and, for an unreadable answer, its `request` number. Out: `{}`. Who: account with a session.
+Only the words and files of this app go into `app.failed`: [log 4](log.md#4-what-breaks-in-the-web-app).
 
 **A new passkey** is always two calls. `….start` checks everything and answers with `Start`; the browser asks the person;
 `….finish` takes `attempt: string` and `credential: object`, which is what the browser gave back. Both are steps. Until `finish` nothing is
@@ -2782,6 +2787,9 @@ The server has one set of buckets for all workspaces, so a browser with two work
 operation". `/oidc/…` has none: it asks nobody anything without an attempt, and that was counted. There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
 again is dropped, so made-up addresses do not fill the memory.
 
+On top of the usual bucket, `client.report` takes at most 20 reports from one account in any hour. A page sends at most five.
+When 1,000 accounts have reported in the last hour, a new one gets 429 until there is room.
+
 **A key that does not work** takes one from a bucket that its address has only for that kind of key, as large as that of "every other operation": a wrong or ended token or session, a link for an
 invite, for signing in or for the setup that does not work, and a wrong address of a webhook. So does a request from another site. It is asked after the look-up, and only
 then: a script with an old token gets `rate_limited` after 300 tries, and who sits beside it goes on, with a good key or on the way to sign in.
@@ -3037,6 +3045,7 @@ does what its account may do, when it may do at least what stands there. "no" is
 | `auth.logout` | no | yes | yes | read | |
 | `auth.list_sessions` | no | yes | yes | read | own |
 | `auth.revoke_session` | no | yes | yes | manage | says yes; own |
+| `client.report` | no | yes | yes | no | an open session |
 | `allow.show`, `allow.answer` | no | yes | yes | no | the secret of the link; the person whose key asked |
 | `account.show` | no | yes | yes | read | own |
 | `account.update` | no | yes | yes | write | own |

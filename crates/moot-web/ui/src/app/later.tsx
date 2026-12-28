@@ -44,7 +44,7 @@ export async function come(still: () => boolean) {
     await get();
     return still();
   } catch (why) {
-    if (still() && !(await renew())) sorry(why); // else this page is on its way out
+    if (still() && !(await renew(why))) sorry(why); // else this page is on its way out
     return false;
   }
 }
@@ -116,6 +116,8 @@ export const useChannelForm = dialog(({ ChannelForm }) => ChannelForm);
 /** Of the pictures of a message. */
 export const useImageViewer = dialog(({ ImageViewer }) => ImageViewer);
 
+/** In the pane that opens beside a conversation. */
+export const People = late(async () => ({ default: (await get()).People }));
 /** On `/channels`. */
 export const ChannelList = late(async () => ({ default: (await get()).ChannelList }));
 /** In the dialog with all keys. */

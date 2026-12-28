@@ -447,3 +447,33 @@ async fn a_token_that_writes_very_much_is_named() {
     s.clock().advance(Duration::from_secs(3540));
     assert_eq!(agent.call("token.list", nothing()).await["items"][0]["last_hour"], 4);
 }
+
+#[tokio::test]
+async fn an_unreadable_answer_has_its_number_beside_the_reports_own() {
+    let s = server().await;
+    let input = json!({"kind":"answer", "page":"/c/:channel", "version":"this", "error":"Not a name",
+        "build":"/assets/index-example1.js", "location":"/assets/index-example1.js:2:75", "request":"7k2m9xqd"});
+    let (status, number, _) = ask(&s.owner(), Method::POST, "/api/v1/client.report", input).await;
+    assert_eq!(status, 200);
+    let lines = lines_of(&number).await;
+    let line = lines.iter().find(|line| line["event"] == "app.failed").unwrap();
+    assert_eq!(line["answer_request"], "7k2m9xqd");
+    assert_eq!(line["error"], "other");
+    assert_eq!(line["at"], "/assets/index-example1.js:2:75");
+}
+
+#[tokio::test]
+async fn an_old_server_page_needs_no_socket_to_report_a_failure() {
+    let s = server().await;
+    let input = json!({"kind":"uncaught", "page":"/server/people", "version":"this", "error":"TypeError",
+        "build":"/assets/index-oldbuild.js", "location":"/assets/secret.js:secret:2"});
+    let (status, number, _) = ask(&s.owner(), Method::POST, "/api/v1/client.report", input).await;
+    assert_eq!(status, 200);
+    let lines = lines_of(&number).await;
+    let line = lines.iter().find(|line| line["event"] == "app.failed").unwrap();
+    assert_eq!(line["version"], "older");
+    assert_eq!(line["page"], "/server/people");
+    assert!(line.get("at").is_none());
+    let text = json!(lines).to_string();
+    assert!(!text.contains("oldbuild") && !text.contains("secret"), "{text}");
+}
