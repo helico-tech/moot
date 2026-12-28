@@ -1162,9 +1162,14 @@ max_upload = "100MB"
 | `moot.service` | `/etc/moot/config.toml` | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
 | `moot init` in a project | `.moot/config.toml` | `moot stop`, then `moot start` |
 
+**With `moot.service` it needs one line more: `data = "/var/lib/moot"`.** The unit tells that only to the service. Without the line
+`moot setup-link` and `moot sign-in-link`, as root, look in root's home folder and find no moot. Do not type `--data` in its place: then moot
+reads no file, and the link is for `localhost`.
+
 [Which file counts](settings.md#3-the-order) and [all that can be in it](settings.md#2-the-table). The first half of each line says what is
-wrong in the file, and then nothing is restarted. The first line of the log names the file, and the lines before it what looks wrong with the settings: a
-variable that beats a line, a name with a typing mistake, a secret that others can read.
+wrong in the file, and then nothing is restarted. At the start the log has a line that names the file: "moot 0.8.0, settings in …, data in …".
+The lines just before it say what looks wrong with the settings: a variable that beats a line, a name with a typing mistake, a secret that
+others can read.
 
 **The other way are variables:** `MOOT_URL` for `url`, `MOOT_MAX_UPLOAD` for `max_upload`. They stand in `~/.homebrew/services/moot.env`,
 in `/etc/moot.env`, or under `environment` in the compose file. A variable beats the file. Nobody who has them needs to move.
@@ -1351,7 +1356,8 @@ oidc_name = "Harbour ID"                         # the button: Sign in with Harb
 | `moot.service` | `/run/credentials/moot.service/oidc` | the secret in `/etc/moot/oidc-secret`, with `chmod 600`. Take the `#` away before `LoadCredential` in `/etc/systemd/system/moot.service`, then `systemctl daemon-reload` |
 
 As variables: `MOOT_OIDC_ISSUER` and the others, and `MOOT_OIDC_CLIENT_SECRET` with the secret itself. Then it is in the environment of the
-program, where a file is safer.
+program, where a file is safer. Whoever can read the file with the variables has the secret, and moot cannot warn you there. So close it:
+`chmod 600 /etc/moot.env` as root, for systemd reads it as root, or `chmod 600 ~/.homebrew/services/moot.env`.
 
 `<issuer>/.well-known/openid-configuration` must open in a browser, and `issuer` in it is what you write here. The server itself has
 to reach that address too. When it does not work, the log says why.

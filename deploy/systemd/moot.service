@@ -13,7 +13,8 @@
 # Does it start?   journalctl -u moot
 # Upgrade:         the first line again, with the new program, and systemctl restart moot
 #
-# Or as variables: one NAME=value on a line of /etc/moot.env. They beat the file, and only the service sees them.
+# Or as variables: one NAME=value on a line of /etc/moot.env. They beat the file, and a terminal does not know them.
+# With a secret in it: chmod 600 /etc/moot.env
 
 [Unit]
 Description=moot, team chat

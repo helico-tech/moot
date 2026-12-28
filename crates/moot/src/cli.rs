@@ -353,15 +353,16 @@ fn again(typed: impl Iterator<Item = String>, question: &str) -> String {
         match word.as_str() {
             "--question" => drop(typed.next()),
             _ if word.starts_with("--question=") => {}
-            _ => words.push(quoted(&word)),
+            _ => words.push(for_a_shell(&word)),
         }
     }
     let end = words.iter().position(|word| word == "--").unwrap_or(words.len());
-    words.splice(end..end, ["--question".into(), quoted(question)]);
+    words.splice(end..end, ["--question".into(), for_a_shell(question)]);
     words.join(" ")
 }
 
-fn quoted(word: &str) -> String {
+/// A word of a command that somebody pastes into a shell.
+pub fn for_a_shell(word: &str) -> String {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_=./:@,+%".contains(c);
     if !word.is_empty() && word.chars().all(is_plain) {
         word.into()

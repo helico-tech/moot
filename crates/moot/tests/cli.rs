@@ -3506,6 +3506,14 @@ fn what_the_start_says_of_the_settings() {
     );
     assert_eq!(start(&[], &[]), format!("{open}{first}"));
     assert_eq!(run(&home, &["config"]).2, open);
+    // The command is for a shell, whatever the folder is called.
+    let odd = home.join("bob's $(files)/moot.toml");
+    fs::create_dir(odd.parent().unwrap()).unwrap();
+    fs::copy(&file, &odd).unwrap();
+    let said = run_in(moot(&home).args(["config", "--config"]).arg(&odd), &[]).2;
+    let command = said.trim_end().split_once(" Type: ").unwrap().1;
+    assert!(Command::new("sh").args(["-c", command]).status().unwrap().success(), "{command}");
+    assert_eq!(fs::metadata(&odd).unwrap().permissions().mode() & 0o777, 0o644, "{command}");
     // A link is one line, for a script too.
     let (code, link, stderr) = run_in(moot(&home).arg("setup-link"), &env);
     assert_eq!((code, link.lines().count(), stderr.as_str()), (Some(0), 1, ""));
@@ -3743,6 +3751,16 @@ fn the_secret_of_the_login_provider() {
     let note =
         format!("Everybody on this machine can read {shown}, which has a secret in it. Type: chmod 600 {shown}\n");
     assert!(serve(&[]).starts_with(&note));
+    let odd = home.join("a secret");
+    fs::copy(&secret, &odd).unwrap();
+    let note = serve(&[("MOOT_OIDC_CLIENT_SECRET_FILE", odd.to_str().unwrap())]);
+    assert!(note.contains(&format!(" Type: chmod 600 '{}'\n", odd.display())), "{note}");
+    // Whoever types that for a folder cannot go into it any more.
+    let folder = home.join("open");
+    fs::create_dir(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let why = fails("serve", &[("MOOT_OIDC_CLIENT_SECRET_FILE", folder.to_str().unwrap())]);
+    assert!(why.contains(&format!("cannot read {}: ", folder.display())) && !why.contains("chmod"), "{why}");
 
     for (text, why) in [
         (&b" \n"[..], format!("{key}: {shown} is empty\n")),

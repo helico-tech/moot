@@ -11,7 +11,7 @@ use moot_api::ErrorCode;
 use moot_server::log;
 use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Sources, quoted, variable};
 
-use crate::cli::Failure;
+use crate::cli::{Failure, for_a_shell};
 use crate::help;
 use crate::project::{Project, Where, server_in};
 use crate::show::plain;
@@ -238,7 +238,8 @@ fn in_the_other_place(found: Option<&Path>) {
 fn who_can_write(file: &str) {
     if fs::metadata(file).is_ok_and(|about| about.permissions().mode() & 0o002 != 0) {
         log(plain(&format!(
-            "Everybody on this machine can write in {file}, which has the settings of moot. Type: chmod o-w {file}"
+            "Everybody on this machine can write in {file}, which has the settings of moot. Type: chmod o-w {}",
+            for_a_shell(file)
         )));
     }
 }
@@ -382,9 +383,12 @@ fn secret(file: &str, in_file: bool, what: For) -> settings::Opened {
     let shown = if in_file || is_there { file } else { "that file" };
     let read = || {
         let open = File::open(file)?;
-        if is_everybodys(file, open.metadata()?.permissions().mode()) {
+        let about = open.metadata()?;
+        // Not a folder that somebody named by mistake: its owner could not go into it any more.
+        if about.is_file() && is_everybodys(file, about.permissions().mode()) {
             log(plain(&format!(
-                "Everybody on this machine can read {file}, which has a secret in it. Type: chmod 600 {file}"
+                "Everybody on this machine can read {file}, which has a secret in it. Type: chmod 600 {}",
+                for_a_shell(file)
             )));
         }
         let mut text = Vec::new();
