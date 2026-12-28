@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T14:29:51.498Z",
+  "updated": "2026-12-28T15:38:43.898Z",
   "phase": "build",
-  "now": "Releasing 0.8.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -631,7 +631,7 @@
       "id": "M5.3",
       "title": "One configuration, logging and observability",
       "version": "0.8.0",
-      "status": "doing",
+      "status": "released",
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -712,12 +712,16 @@
         {
           "id": "M5.3-09",
           "title": "Release 0.8.0",
-          "status": "doing",
-          "note": "Verified f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Integrated in main.",
+          "status": "done",
+          "note": "Published v0.8.0 at bf0546c6. Verified downloads, both image architectures, Homebrew upgrade and isolated tests.",
           "ui": false,
           "release": true
         }
-      ]
+      ],
+      "release": {
+        "tag": "v0.8.0",
+        "brew": true
+      }
     },
     {
       "id": "M5.5",
@@ -858,6 +862,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-28T15:38:43.875Z",
+      "text": "M5.3 released as v0.8.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-28T15:38:43.843Z",
+      "text": "M5.3-09 done: Published v0.8.0 at bf0546c6. Verified downloads, both image architectures, Homebrew upgrade and isolated tests."
+    },
+    {
       "at": "2026-12-28T14:20:30.345Z",
       "text": "M5.3 e2e pass"
     },
@@ -968,14 +980,6 @@
     {
       "at": "2026-12-28T09:03:07.507Z",
       "text": "M5 security pass"
-    },
-    {
-      "at": "2026-12-28T09:03:07.472Z",
-      "text": "M5 design pass"
-    },
-    {
-      "at": "2026-12-28T09:00:15.955Z",
-      "text": "M5-09 doing"
     }
   ]
 }
