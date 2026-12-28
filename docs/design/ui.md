@@ -657,7 +657,7 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 | Add people | combobox of people and bots who are not in it, chips, "Add". For a private channel, under the field: how much they can then read, and with a bot picked "Admins can read what a bot can read." | `channel.show` for the number of messages, `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, not yourself, chips; "Open", which waits for the conversation as the palette does. With a bot picked: "Admins can read what a bot can read." | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough. What one types right behind the keys is for this dialog, also when it is slow to come, and never for the message box |
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
-| New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast |
+| New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast. With 10 there it says so above the fields |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
 | Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author (cut when it is long), time (on a phone the short one); for the uploader or an admin a bin, Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. The bin asks on top of it: Cancel and Esc go back to the same picture, with the focus on the bin. When the picture that shows is deleted, the next one takes its place; when none is left it closes | `file.delete` |
 
@@ -750,7 +750,7 @@ page or closes the tab, the browser asks in its own words.
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and ends in a chevron. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create` | address taken |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it. ⋯ on every row: Delete, which asks. Below them, when there is one, the group "Deleted": the name, who did it and when it is gone, and "Restore", which does it at once. While it does, that button is busy, and what went wrong is a toast. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create`, `workspace.delete`, `workspace.restore` | address taken, one that was deleted |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 #### Access tokens of the server, `/account/tokens`
@@ -785,11 +785,13 @@ minutes ago, as everywhere.
 ### 5.15 Your workspaces, `/`
 
 A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a
-pill as in the switcher, and a chevron. A press opens it. Where to go is decided once, when the page opens: later answers only
+pill as in the switcher, and a chevron. A press opens it. One that was deleted stays in the list until it is gone or back: `--text-3`, with who
+did it and until when it can come back, and it opens nothing. Where to go is decided once, when the page opens: later answers only
 change what the list says. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
 
 It shows only when there is something to choose: more than one, and none that this browser had before. So one sees it right after
-signing in. **In no workspace:** "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
+signing in. A deleted one is nothing to choose, and nobody is sent there. But when it is the one that this browser had last, the list shows
+too: whoever comes from "There's no workspace here for you" reads there what happened. **In no workspace,** or in deleted ones only, which then stand in it: "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
 a workspace, or ask somebody for an invite." and "New workspace".
 
 ### 5.16 Allow, `/account/allow`
@@ -994,9 +996,13 @@ archive, access token, incoming webhook, outgoing webhook.
 | Login provider, disconnect | Disconnect {Harbour ID}? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links and your access tokens of the server stop working too. Access tokens of a workspace go on working. Look at them in each workspace. · Disconnect |
 | Your workspaces | Your workspaces · Signed in as {Mia Larsen}. · Sign out |
 | In no workspace | You’re in no workspace · Ask somebody for an invite. (a server admin: Make a workspace, or ask somebody for an invite.) |
+| A deleted workspace, in your list | {Canal Rowing Club} was deleted by @{mia}. A server admin can restore it until {10 January}. |
 | Workspace not found | There’s no workspace here for you · The address may be wrong, or you were taken out of it. · Go to your workspaces |
 | Something new elsewhere, for screen readers | {Harbour Bikes}, something new in another workspace |
 | New workspace | New workspace · Name · Address · You’ll be its owner. Invite people from there. The address can’t be changed later. |
+| Delete a workspace | Delete {Canal Rowing Club}? · Its {12} people can’t open it any more, and they see that you deleted it. For 14 days a server admin can restore it. After that its messages and files are gone for good. (one: Its 1 person can’t open it any more, and sees that you deleted it. Only you in it, or nobody: Nobody can open it any more.) · Delete |
+| Deleted workspaces | Deleted · /{canal-rowing} · Deleted by @{mia} · Gone on {10 January} · Restore · {Canal Rowing Club} is back. |
+| Too many workspaces, a deleted one (the server) | There are already 10 workspaces. Delete one first. · A workspace that was deleted still has this address. Restore it, or pick another one. · This workspace is still closing. Try again. · The data of /{canal-rowing} is not there any more. |
 | Address, field errors | Enter an address. · Use small letters, numbers and dashes. · Start with a letter, and end with a letter or a number. · Use {2} to {32} characters. · moot needs this address itself. Choose another. · There is already a workspace at this address. |
 | Add a device | Add a device · Open this link on the other device. It signs you in there once, within one hour. · Send it only to yourself: whoever opens it is you. |
 | Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. It stops when you sign out. · Create link · then: Sign-in link for {Noor de Vries} · It works once, for one hour. Whoever opens it is signed in as {Noor}. · Give it to {Noor} and nobody else. |
@@ -1217,6 +1223,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `start/choose` | signed in as Mia, `/`, nothing kept in this browser | M2.5 |
 | `start/none` | signed in as somebody who was taken out of their only workspace, `/` | M2.5 |
 | `start/none-admin` | `/` as Mia, `account.show` answers without workspaces | M2.5 |
+| `start/deleted` | `/` as Mia, who had Canal Rowing Club open last, and it was deleted | M5 |
 | `signin/signed-out` | on a server that was set up: signed in on a page, session ended elsewhere | M1 |
 | `invite/empty` | signed out, a new invite link | M1 |
 | `invite/handle-taken` | join as `tom` | M1 |
@@ -1355,7 +1362,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/provider-disconnect` | connected, Disconnect | M5 |
 | `settings/provider-again` | connected, no passkey, Add a device, `account.sign_in_link` answers that the provider is needed first | M5 |
 | `account/allow` | the link that `webhook.create` answers to a token of Mia that may manage: “Deploys”, into `#deploys` | M5 |
-| `account/allow-agent` | the same of `token.create`, asked over MCP | M5 |
+| `account/allow-workspace` | the link that `workspace.delete` answers to a token of the server: Canal Rowing Club | M5 |
+| `account/allow-agent` | the same as `account/allow`, but `token.create`, asked over MCP | M5 |
 | `account/allow-browser` | the link of `push.subscribe` | M5 |
 | `account/allow-browser-yes` | then Allow: the button that does it | M5 |
 | `account/allow-changed` | Allow in `account/allow`, and `#deploys` got another name meanwhile | M5 |
@@ -1370,6 +1378,9 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `account/token-created` | New token, a name, Create | M5 |
 | `account/token-revoke` | Revoke on one | M5 |
 | `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |
+| `server/workspace-menu` | ⋯ on Canal Rowing Club | M5 |
+| `server/workspace-delete` | then Delete | M5 |
+| `server/workspaces-deleted` | `/server/workspaces`, Canal Rowing Club was deleted | M5 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |
@@ -1508,6 +1519,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | `invite.create`, `token.create`, `webhook.create` answer with the secret once; lists never do | "shown once" |
 | Limits: message length and upload size in `client.boot` | counter, hints |
 | `account.show`: my workspaces with address, name, whether something is unread, and how much is for me | switcher, the dot, `/` |
+| `account.show` and `workspace.list`: the deleted ones, by whom, and until when they can come back | `/`, Server settings |
 | `server.info`: `open_url`, when passkeys do not work at the address of the page | the signed-out pages |
 | `prove` in an error: `passkey` when a passkey is needed first, `provider` when it is the login provider | "Use your passkey again" and "Sign in with {Harbour ID} again", in one place |
 | `server.info`: `provider`, its name; `account.show`: `connected` | the signed-out pages, Account |
@@ -1516,7 +1528,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 
 ## 13. Not in v1
 
-A picture for a workspace · going to a workspace with a key · another address for a workspace · leaving or deleting a workspace · a push for all workspaces with one
+A picture for a workspace · going to a workspace with a key · another address for a workspace · leaving a workspace · a push for all workspaces with one
 switch · signing in through autofill ·
 Sound and a setting for it · `@here` · mark as unread · "also send to the channel" · emoji skin tones · syntax colours ·
 collapsing long messages · hiding the sidebar · panes one can resize · a pop-up for a new message · swipe gestures · a QR code for invites · "joined" and "left" lines in a conversation ·

@@ -177,7 +177,7 @@ event, which shows that no lock or writer died.
 | `boot_then_stream_misses_nothing` | 200 messages are sent while 20 clients boot and connect; each ends with all 200, once each |
 | `reset` | send 3 messages, move the clock 31 days, restart; `since=1` gets one frame of type `reset`, then a close with 1000 |
 | `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; a session's in both workspaces; the person's other streams stay, and after `user.deactivate` those in the other workspace |
-| `between_two_databases` | for each row of contract.md, "When a write needs both databases": stop after each step (a hook in the test build, one place), start again on the folder. Nobody is in who should not be, the person can do it again, and the switcher, the names and the handles are right. For a new workspace also with a folder `workspaces/7/` that no row names: the new one is 8, and 7 is byte for byte as it was. For the handle also with a bot, and with a user without an account, that has the new one: they give way, with `user.updated` |
+| `between_two_databases` | for each row of contract.md, "When a write needs both databases": stop after each step (a hook in the test build, one place), start again on the folder. Nobody is in who should not be, the person can do it again, and the switcher, the names and the handles are right. For a new workspace also with a folder `workspaces/7/` that no row names: the new one is 8, and 7 is byte for byte as it was. For the handle also with a bot, and with a user without an account, that has the new one: they give way, with `user.updated`. A workspace that somebody was deleting or restoring is all there or deleted, and one that was on its way out goes with the next clean-up |
 | `a_missing_database_stops_the_start` | no `server.db` but a workspace; a ready workspace without its folder, or without `moot.db` in it: `serve` says which file and ends with exit 1, and has made and changed nothing |
 | `before_0_4_0` | a folder with `v0.3.0.db` as `moot.db`, a `-wal`, a copy and a file: all of it is in `before-0.4.0/` byte for byte, one line says so, and the setup link works. The same when it stops after each rename and starts again. A second start moves nothing. When it stopped halfway and an older moot made a new `-wal`, that goes to the next folder and the first one stays. A `moot.db` that comes back later goes to `before-0.4.0-2/`, and the workspaces are untouched |
 | `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50 ms, 1 s and 100 ms: a very busy machine can stop a test for half a second, and then the client cannot have answered) |
@@ -476,6 +476,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-16 a person says yes | a program with a token of Mia that may manage asks for a webhook into `#general`; Mia opens the link, signs in, and presses Allow | the page says who asks for what, and "Done."; the program gets the address and posts with it; the secret is nowhere on the page |
 | E7-17 and says no | the same, and she presses Enter | "Nothing happened."; the program hears that somebody said no; there is no webhook |
 | E7-18 a token of the server | Ben, who is no server admin, comes to `/account/tokens` from Settings, Access tokens; makes one; `moot login` at the server; `moot account update --handle`; `moot workspace list`; revokes it | his new handle is on Mia's page live; the list is refused, "Only a server admin can do this."; after Revoke the next command says to sign in again |
+| E7-19 a workspace is deleted, and comes back | Mia deletes "Other" at `/server/workspaces`, with her passkey, while Ben has it open; then she restores it | Ben's page says that there is no workspace here for him, and `/` who deleted it and until when it can come back; after Restore he opens it, and every message is there |
 
 `e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
 Playwright's own does not: such a page loads again (ui.md, section 3).
@@ -1013,6 +1014,13 @@ looked up in the wrong place finds something.
 | `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_url` in `server.info` names the right address, and is null at the two that count |
 | `passkey.delete` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
+| a deleted workspace, for each who was in it, with a session and with a token: every operation and route | as an address that nobody has. Its streams have closed with 4401 `deactivated` |
+| an owner of A who is no server admin deletes A | 403; it is there |
+| joining, or making an account with an invite, while the workspace is deleted before it is their turn | 404; nobody is in it after it was restored, and there is no account |
+| an upload under way while it is deleted and restored | 404, and nothing is kept |
+| the same address made again after a deleted one is gone: tokens, invites, webhooks and addresses of files of the old one | nothing of it works, as if it never was |
+| a data folder of 25 days ago put back, with a workspace in it that was deleted then; a clock that jumps a month | it is there for 24 more hours, and can be restored |
+| `workspace.delete` and `workspace.create` in a loop, with one account and several tokens | the 11th in a row is `rate_limited` |
 
 ### 9.7 Questions
 

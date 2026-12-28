@@ -12,6 +12,9 @@ for as long as a byte comes every 30 seconds, and a download for as long as its 
 most 10 uploads and 20 downloads at the same time in a workspace, and with the 20 streams that is 80 files. Four members who mean it,
 or one who opens connection after connection and asks for little on each, still keep the others out.
 
+Since M5-14 a server has at most 10 open workspaces (`MOST` in `crates/moot-server/src/ops/workspace.rs`), so that this does not happen by itself. M6-03
+raises that together with the limit on files.
+
 **Do:** raise the limit. moot can do it itself at the start, up to the hard limit, with `setrlimit`: that is `unsafe`, so it needs a
 library such as rustix (an ADR). Or the formula does it: a service in Homebrew takes no such setting today, so look again. On Linux and in Docker the limit
 is far higher.

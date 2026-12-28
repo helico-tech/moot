@@ -423,6 +423,7 @@ this." The app shows the passkey and calls again.
 | `webhook.create` | “Deploys”, into #deploys (outgoing: “Deploys”, to status.example.com. It gets what is written in public channels.) |
 | `account.sign_in_link` | @tom. Whoever opens the link is @tom. |
 | `account.set_admin` | @tom, “Tom Becker”: a server admin from now on (or: no server admin any more) |
+| `workspace.delete` | /canal-rowing, “Canal Rowing Club”, 12 people (one: 1 person) |
 | `auth.revoke_session` | Safari on iPhone, last used 3 days ago (the one that asks: · This is the one that you are using.) |
 | `passkey.delete` | “Safari on iPhone”. It signs you out everywhere but here, and your access tokens of the server end. |
 | `provider.disconnect` | Harbour ID. It signs you out everywhere but here, and your access tokens of the server end. |
@@ -823,6 +824,7 @@ whole, with columns that later milestones use.
 | | `workspace/0006_deliveries.sql` | `webhooks.missed` |
 | | `workspace/0007_rights.sql` | `tokens.may`, `tokens.manage_until` |
 | | `server/0002_tokens.sql` | `tokens`, `old_handles` |
+| | `server/0003_deleted.sql` | `workspaces.deleted_at`, `workspaces.deleted_by` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -1143,6 +1145,12 @@ CREATE TABLE old_handles (                           -- kept for who had them
 ) STRICT, WITHOUT ROWID;
 ```
 
+```sql
+-- server/0003_deleted.sql
+ALTER TABLE workspaces ADD COLUMN deleted_at INTEGER;  -- null: it is there. Else it is closed, and goes 14 days later
+ALTER TABLE workspaces ADD COLUMN deleted_by INTEGER REFERENCES accounts (id);
+```
+
 **When the server opens a folder whose row does not say its id and its address,** it writes both and starts the events over, in one transaction
 ([below](#stored-events)). That is once, at the first start with 0.7.0. The types inside events changed with it.
 
@@ -1162,7 +1170,7 @@ CREATE TABLE old_handles (                           -- kept for who had them
 - **A handle that is in the way.** Somebody else in a workspace can have the handle that a person gets there: a bot, or a person
   whose copy is old. One function deals with it wherever a person's handle is written (`invite.finish`, `invite.join`,
   `account.update`, the repair below), in the same transaction. A bot gives way only to somebody who has the handle already, on the whole
-  server, and comes into its workspace: in `invite.join`, in `workspace.restore` (M5-14), and in the repair, where a crash or a backup left the two apart. A person gets the handle that their account has now, for which
+  server, and comes into its workspace: in `invite.join`, in `workspace.restore`, and in the repair, where a crash or a backup left the two apart. A person gets the handle that their account has now, for which
   somebody else may have to give way in turn. A bot, and a user whose account is not in the server's database, gets `-2`, `-3` and
   so on: the first that no account and nobody here has, made to fit the handle rule. Where people have each other's, a placeholder
   comes first. Each user that changed has a `user.updated`. These operations run one at a time in the process, so the handles of the
@@ -1181,6 +1189,9 @@ in who should not be, and that the same person can simply do it again.
 |---|---|---|
 | `setup.finish` | server: account (server admin), passkey, session; the setup row goes. Then as `workspace.create` | The person has an account and no workspace. They sign in with the passkey they just made and get "New workspace" |
 | `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed, `<id>.new/` is synced to disk, becomes `<id>/`, and `workspaces/` is synced. Only then server: `ready` 1 and the membership. So a power cut never leaves a ready workspace without its folder | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
+| `workspace.delete` | server: `deleted_at` and `deleted_by`. Then the workspace closes in memory. Its database is not touched | It is deleted. The next start does not open it |
+| `workspace.restore` | workspace: brought up to date, the handles of the accounts. Server: who is in it, and its name. Only then server: `deleted_at` and `deleted_by` go, in the same transaction | It is still deleted, and somebody restores it again |
+| the end of a deleted one, in the clean-up | the folder `<id>/`. Then server: its memberships and its row | It is still deleted, and cannot be restored. The next clean-up goes on |
 | `invite.finish` | server: account, passkey, session. Workspace: the invite's use, the user, `general`, events. Server: the membership | An account in no workspace can do nothing. They sign in, open the invite again and press "Join" |
 | `invite.join` | workspace: the use, the user, events. Server: the membership | They are in, and the switcher does not show it until they press "Join" again or the server starts |
 | `user.deactivate` | workspace: the user is out, with everything of section 4. Server: the membership goes | They are out. The switcher asks each workspace, so it does not show it |
@@ -1196,13 +1207,16 @@ empty one in its place:
 | `server.db`, while there is something in `workspaces/` | `server.db is missing in <folder>. Put it back from a backup.` |
 | the `moot.db` of a workspace that is `ready` | `The data of /harbour-bikes is missing: <folder>/workspaces/1/moot.db. Put it back from a backup.` |
 
+A workspace that is deleted is not opened, so a folder of it that is missing stops nothing.
+
 Only `workspace.create` makes a workspace's database, and `serve` makes a `server.db` only where there are no workspaces.
 
 **The repair at each start**, before the server listens: it finishes or removes what is not `ready`, as in the table; it makes
 `memberships` what the active users of each workspace say; it copies the name of each workspace; and it gives each user the handle of
 their account, by the rule [above](#accounts-and-users). A user whose account is not there, or a folder that no row names, comes from
 a backup of another moment: one line in the log. The folder is never opened, changed or removed, and the user only gives way with
-their handle.
+their handle. A deleted workspace has its row, so its folder is a known one. Nobody opens it, and nothing of it is repaired before somebody
+restores it.
 
 ### A folder from before 0.4.0
 
@@ -1224,7 +1238,7 @@ on it once."
 ### What is removed
 
 **What is really removed.** Accounts, users, channels and messages are never removed, only marked, so their ids
-stay valid. Passkeys, sessions, links, tokens, reactions, `mentions` and `members` rows, files, push subscriptions and
+stay valid. They go only with their whole workspace, 14 days after somebody [deleted](#a-deleted-workspace) it. Passkeys, sessions, links, tokens, reactions, `mentions` and `members` rows, files, push subscriptions and
 webhooks are removed.
 
 **Clean-up**, every hour, the first time one hour after the start. With a test clock
@@ -1241,6 +1255,36 @@ webhooks are removed.
 | sign-in links | when they have expired |
 | files with no message | 24 hours after the upload, unless they are someone's avatar |
 | bytes in `files/` that no row names, and parts of uploads in `files/tmp/` | older than an hour. A file with a name that moot does not give stays |
+| a deleted workspace: its folder, and then its memberships and its row | once its `gone_at` is over |
+
+### A deleted workspace
+
+| | At once | `workspace.restore` | After that |
+|---|---|---|---|
+| Its address | answers what one answers that nobody has | as before | free for another workspace |
+| Streams | close with 4401 `deactivated` | come back when somebody opens the page | |
+| Messages, people, channels | in the folder, and no file of it is open | all there | gone |
+| Files | nobody reaches them. A download that has begun goes on to its end | all there | gone |
+| Access tokens, bots, incoming webhooks | not known: 401 and 404 | work again | gone |
+| Invites | not known | work again, but for one that ended meanwhile | gone |
+| Outgoing webhooks | stop, also in the middle of a try | go on where they stopped | gone |
+| Pushes | none | go on, but for browsers that signed out meanwhile | gone |
+| Accounts, passkeys and sessions | stay: they are of the server | | stay |
+| In the lists | in `workspace.list`, and in `account.show` of its people. Not in `account.list` | as before | nowhere |
+
+- **`gone_at` is 14 days after the deletion, and never less than 24 hours after the server started.** So a data folder that was put back after
+  a month, or a server that was off for three weeks, does not take away what somebody came back for. The 24 hours are time that the server
+  ran, and not the time of day. When the time of day moves a day or more by itself, they start again.
+  `shortcut: a server that never runs for 24 hours keeps them, upgrade when somebody misses the space.` Restoring works meanwhile.
+- **At each start** the log says which ones go, and when: "/canal-rowing was deleted on 1 January. It goes on 15 January, unless a server admin
+  restores it." When that is within a day: "It goes in 24 hours, …".
+- **Whoever needs the disk today** removes `workspaces/<id>/` by hand after deleting. That is no error, at the start or later. The row goes
+  when its time is over.
+- **Whoever waited while it was deleted looks again.** What writes a handle or a membership waits for its turn, and an upload for its last
+  byte. After that, and before they write a row, they look whether the workspace is still open. Else it is `not_found`, "There is no workspace here, or you are
+  not in it." For `invite.finish` that is before the account is made.
+- The number of a workspace is never used again, and nothing that worked at the old one works at a new one with the same address.
+- In the demo it closes too, and cannot be restored: nothing is on disk.
 
 ## 3. Types
 
@@ -1270,12 +1314,19 @@ struct DemoPerson { id: Id, handle: String, name: String, role: Role }  // id: o
 struct Account { id: Id, handle: String, name: String, server_admin: bool, created_at: Time }
 
 struct MyWorkspace {
-  id: Id, address: String, name: String, role: Role,
+  id: Id, address: String, name: String,
+  role: Role?,                    // null when it was deleted: only the workspace knows
   unread: bool,                   // a channel of mine there is bold, by the rules of the sidebar
   mention_count: u32,             // over all my channels there that are not on `none`; stops at 100
+  deleted_at: Time?,              // these three are null while it is there. A deleted one has nothing new
+  gone_at: Time?,                 // until then a server admin can restore it
+  deleted_by_handle: String?,     // of the server admin, as it is now
 }
 
-struct ServerWorkspace { id: Id, address: String, name: String, people_count: u32, created_at: Time }
+struct ServerWorkspace {
+  id: Id, address: String, name: String, people_count: u32, created_at: Time,
+  deleted_at: Time?, gone_at: Time?, deleted_by_handle: String?,                // as in MyWorkspace
+}
 
 struct ServerAccount {
   id: Id, handle: String, name: String, server_admin: bool, created_at: Time,   // as in Account
@@ -1570,7 +1621,8 @@ What the page `/account/allow` and its server say to each other ([a person says 
 
 **`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace]}`, by name. Who: account.
 `connected` is whether the account is connected with the login provider that the server has now. It asks each
-workspace of the account's memberships whether the person is active there, and leaves out where not. The web app asks at the
+workspace of the account's memberships whether the person is active there, and leaves out where not. One that was deleted is in it until it is
+gone or back, with who did it and until when it can come back, and with nothing new in it. The web app asks at the
 start, when the tab is shown again, when the switcher opens, and once a minute while the tab is shown.
 
 **`account.update`**
@@ -1669,17 +1721,41 @@ All of them are `not_found`, "This server has no login provider.", without one.
 
 ### workspace, on the server
 
-**`workspace.list`** — In: nothing. Out: `List<ServerWorkspace>`, by name. Who: server admin. Names and counts only: it opens
+**`workspace.list`** — In: nothing. Out: `List<ServerWorkspace>`, by name, with the deleted ones. Who: server admin. Names and counts only: it opens
 none.
 
 **`workspace.create`**
-- In: `<name>: string`, `<address>: string`. Out: `MyWorkspace`. Who: server admin.
+- In: `<name>: string`, `<address>: string`. Out: `ServerWorkspace`. Who: server admin.
 - Errors: `invalid`, field `address`, for one that is refused ([addresses](#addresses)); `conflict`, field `address`, "There is
-  already a workspace at this address."
+  already a workspace at this address.", or "A workspace that was deleted still has this address. Restore it, or pick another one."; `conflict`,
+  "There are already 10 workspaces. Delete one first." Deleted ones do not count for that. `setup.finish` makes the first, so it never meets it.
 - Makes the folder and the database, the owner (the caller, with the name and handle of their account) and the public channel
   `general` with the owner in it. They are made one after the other, and when it is its turn it looks again whether the caller is
-  still signed in and a server admin: nobody can take a workspace away again. Its first events are `workspace.updated`, `user.created`, `channel.created`, `member.joined`,
+  still signed in and a server admin. Its first events are `workspace.updated`, `user.created`, `channel.created`, `member.joined`,
   `read.updated`.
+
+**`workspace.delete`**
+- In: `<address>: string`. Out: `ServerWorkspace`. Who: server admin, also one who is not in it. Its owner cannot: they ask one.
+- It takes the address and not the id: one types which one it is, and a number that is one off cannot hit another.
+- Errors: `not_found`, field `address`, "There is no workspace at this address."
+- One that is deleted already: nothing changes, and `gone_at` stays.
+- Does: `deleted_at` and `deleted_by`, in one transaction, in turn with everything that makes a workspace or writes a handle. Then it closes: from there
+  [its address answers as one that nobody has](#a-deleted-workspace). The last one can go too.
+
+**`workspace.restore`**
+- In: `<address>: string`. Out: `ServerWorkspace`, with `gone_at` null. Who: server admin.
+- Errors: `not_found`, field `address`, "There is no workspace at this address.", also once it is gone; `conflict`, "The data of /canal-rowing is not there any more.", when somebody
+  removed the folder; `conflict`, "There are already 10 workspaces. Delete one first."; `unavailable`, "This workspace is still closing. Try
+  again."
+- One that is not deleted: nothing changes.
+- It works for as long as the row and the folder are there, whatever the time says.
+- Does: waits, at most 10 seconds, until nobody holds the old one any more: an upload or a call can be on its way, and two would have the same folder.
+  Then it opens the workspace as a start does: brings the database up to date, gives everyone the handle of their account, and says in the server's
+  database who is in it. Somebody who has a bot's handle by now gets it, and the bot another one.
+
+The log has a line for each workspace that is made, deleted or restored, with who did it, and with which token: "@mia restored /canal-rowing with
+token 3 of the server." "@mia deleted /canal-rowing. It can come back until 2027-01-10." Which token asked for that stands in the line below it,
+[as for everything that somebody allowed](#asking-first).
 
 ### invite, on the server
 
@@ -2123,7 +2199,7 @@ What the server does, in this order:
 
 1. Accept the upgrade, at every address, also at one that nobody has. A browser cannot read the status of a refused one, so
    problems are close codes. Without a session or token that works here: 4401 `signed out`. With a session, but no active user here
-   or no workspace here: 4401 `deactivated`, the same for both.
+   or no workspace here: 4401 `deactivated`, the same for both. One that was deleted is no workspace here.
 2. Start listening to live events. Then look the session or token up again, so that a sign-out in between is
    not missed.
 3. `since` out of range: send `{"type":"reset","at":…,"data":{}}`, close with 1000. Out of range means
@@ -2141,6 +2217,7 @@ than the one that this socket came with. It does the same with every ping. A dat
 | What | Which sockets look |
 |---|---|
 | `auth.logout`, `auth.revoke_session`, `passkey.delete`, `passkey.finish`; `auth.finish` and `auth.use_link` when they give a session a new secret, or end the oldest of 50 | those of the account, **in every workspace** |
+| `workspace.delete` | every one of this workspace: 4401 `deactivated` |
 | `user.deactivate`, `token.revoke`, and `user.set_role` to member | those of the user, in this workspace; and those of the bots whose tokens went with it |
 
 `{"seq":812,"type":"ping","at":…,"data":{"version":"0.4.0"}}`: `seq` is as far as this socket has looked,
@@ -2562,6 +2639,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | `message.search` | user of a workspace | 20 | 2 a second |
 | uploads: `POST /api/v1/files`, and `file.upload` with `content` on top of its own bucket | user of a workspace | 60 | 1 a second |
 | `/hooks/{token}` | webhook | 30 | 1 a second |
+| `workspace.create` | account | 10 | 1 a minute |
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
 | what destroys: a row with [`sure`](#asking-first) where it was needed, but for `channel.add_member` in the web app, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
 | what makes something for everybody: `channel.create`, `user.create_bot`, and a direct message that is new | user of a workspace | 30 | 1 a minute |
@@ -2581,6 +2659,7 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 
 | At most | |
 |---|---:|
+| workspaces of a server that are open | 10, and those that were there before 0.7.0. `shortcut: 10, upgrade with M6-03, which raises the number of files` |
 | open invites of a workspace | 100 |
 | sessions of one account | 50, then the one used longest ago ends |
 | passkeys of one account | 20 |
@@ -2844,6 +2923,8 @@ does what its account may do, when it may do at least what stands there. "no" is
 | `provider.disconnect` | no | yes | yes | manage | says yes; own; a passkey that works here is left |
 | `workspace.list` | no | no | yes | manage | names and counts only |
 | `workspace.create` | no | no | yes | manage | |
+| `workspace.delete` | no | no | yes | manage | says yes |
+| `workspace.restore` | no | no | yes | manage | |
 | `invite.show` | yes | yes | yes | yes | invite link |
 | `invite.join` | no | yes | yes | manage | invite link; a user of that workspace or not; not deactivated |
 

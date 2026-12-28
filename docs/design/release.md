@@ -1127,6 +1127,9 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
   mv workspaces/3 ../moot-workspace-3
   sqlite3 server.db 'DELETE FROM memberships WHERE workspace_id = 3; DELETE FROM workspaces WHERE id = 3'
   ```
+
+  A workspace that was deleted after the upgrade is there again. When its folder is gone already, the old moot does not start and says
+  that its data is missing: the same second line takes its row out.
 - A database that is missing stops the start as well: moot never makes an empty one in its place
   ([contract.md](contract.md#when-a-write-needs-both-databases)).
 - A database from a newer moot is refused and not changed: `This data is from

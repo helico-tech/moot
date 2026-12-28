@@ -165,6 +165,8 @@ server, which belongs to an account; one of a workspace belongs to a user of it,
 | `provider.disconnect` | destructive | account | never without a passkey | passkey |
 | `workspace.list` | query | server admin | every workspace | manage |
 | `workspace.create` | edit | server admin | a new workspace; its maker is the owner | manage |
+| `workspace.delete` | destructive | server admin | closes it, and after 14 days it is gone | passkey |
+| `workspace.restore` | edit | server admin | brings back one that was deleted | manage |
 | `invite.show` | query | anyone with the link | workspace name, who invited | read |
 | `invite.join` | edit | account with the link | makes the user of the account I have | manage |
 

@@ -41,3 +41,19 @@ Not chosen:
 - `invite.show` and `invite.join` belong to the server: who joins is not in the workspace yet, and has no key for it.
 - **The server has tokens of its own** (M5-13), in a table of their own, for everybody with an account. A token opens one door: that of its workspace,
   or the server's. So one that leaks from a script in a workspace never reaches somebody's account.
+
+## A workspace can be deleted
+
+[ADR 0003](0003-workspaces.md) said that there is no way to delete a workspace, because nobody asked for it. Now somebody does: whoever makes one
+by mistake can make a second one from the command line too, and each holds about 12 files open. So from M5-14 on:
+
+- **A server admin deletes one,** in all three, with a passkey each time. Not its owner: who runs the server decides which workspaces there are, as
+  for making one. An owner asks them.
+- **It closes at once and is kept for 14 days,** in its folder, with no file of it open. Until then a server admin can restore it, with
+  everything in it. Its people see who deleted it. The 14 days are the guard against a stolen session and against an Allow that was
+  pressed too fast, so nothing that comes over the network makes them shorter.
+- **Then the folder goes, and the address is free.** Until 0.7.0 an address never led to another workspace. Now it can, after 14 days. Nothing of the old one works
+  there: its tokens, invites, webhooks and links were in its own database, and the number of a workspace is never used again.
+- **There are at most 10 at the same time,** because of the files that each holds open. M6-03 raises that.
+
+Not chosen: a workspace that is archived and can be read (a second word for nearly the same), and one that is gone at once.

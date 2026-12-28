@@ -37,6 +37,8 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
       `server.db`, which is always the last copy. It prints the folder, a line per workspace with the number of messages and
       files, and the size.
 - [ ] It refuses a folder that exists. A folder without `.part` is always a whole backup.
+- [ ] A [deleted workspace](../../docs/design/contract.md#a-deleted-workspace) is in the copy too, as a deleted one, and can be restored there. One whose folder is
+      gone already stops nothing.
 - [ ] The events of the copy are started over, as in contract 5. The code is that of the copy before a migration (M1-09).
 - [ ] A workspace that is made, and a person who joins, while it runs are whole in the copy or not in it.
 - [ ] Without a `server.db` it does what release 5 says.
@@ -97,6 +99,8 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 - [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push,
       and the rate limit per
       visitor.
+- [ ] A server can have more than 10 open workspaces: moot asks for more open files at the start, and `MOST` in `ops/workspace.rs` goes up with that
+      ([issue](../issues/open-files.md)).
 - [ ] Each point of the "Checklist for a host" is true and can be checked by a host.
 
 **Test**

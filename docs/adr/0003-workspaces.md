@@ -46,6 +46,6 @@ Not chosen:
 - A workspace's writes do not wait for those of another.
 - A folder has the workspace's id as its name. An id is never used again, also not one that only a folder still has, and moot makes
   no empty database in the place of one that is gone: so a half restored server cannot show or overwrite somebody else's messages.
-- There is no way to give a workspace another address, or to delete it. Nobody asked for either, and an address is in every link,
-  webhook and MCP client.
+- There is no way to give a workspace another address: it is in every link, webhook and MCP client. Until 0.7.0 there was none to delete
+  one either. [ADR 0008](0008-one-table.md#a-workspace-can-be-deleted) changed that.
 - Data from before 0.4.0 is put aside and not carried over: moot was not in use anywhere.
