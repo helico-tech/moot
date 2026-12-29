@@ -83,6 +83,7 @@ matching script or namespace. The temporary secret file was removed. No bucket o
 
 ## Decision
 
-**Recommendation: go on Paid. Owner decision pending.** The registration clock and the storage and runtime adapters
-were isolated without changing native handlers. This does not resolve distribution of the modified WebAuthn library,
-prove a complete port or authorize any later hosted work. Keep M5.9-02 through 14 unstarted until the owner decides.
+**Go on Paid.** On 29 December 2026 the owner accepted the recommendation to proceed with M5.9-02 through 14.
+The registration clock and the storage and runtime adapters were isolated without changing native handlers. This
+does not resolve distribution of the modified WebAuthn library, prove a complete port or authorize any later hosted
+work or publication. Keep measuring Free plan suitability without trading away features.

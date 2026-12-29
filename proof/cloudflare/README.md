@@ -1,6 +1,6 @@
 # M5.9-01: current Rust handlers on Cloudflare
 
-**Local and [hosted checks](hosted.md) passed with a clock change. The owner’s go decision is still open.**
+**Local and [hosted checks](hosted.md) passed with a clock change. The owner approved proceeding on Workers Paid.**
 Chromium registered a passkey, signed out and signed back in. The Rust message and event handlers used a second
 SQLite Durable Object. Stock `webauthn-rs-core` still fails at registration. This is a throwaway experiment,
 not a deployment package.
