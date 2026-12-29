@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T09:09:36.302Z",
+  "updated": "2026-12-29T09:14:10.410Z",
   "phase": "build",
-  "now": "0.10.0: agree on configuration names, precedence, secret sources and initialization",
+  "now": "0.10.0: implement the shared configuration resolver",
   "milestones": [
     {
       "id": "M0",
@@ -821,15 +821,15 @@
         {
           "id": "M5.7-01",
           "title": "Agree on the configuration contract",
-          "status": "doing",
-          "note": "Inventory 0.9.0 settings and specify the compatibility contract in ADR 0014.",
+          "status": "done",
+          "note": "ADR 0014 on lane/M5.7-all at ba72468d. Reviewed storage, secret, demo and command boundaries against 0.9.0.",
           "ui": false
         },
         {
           "id": "M5.7-02",
           "title": "Resolve every startup setting through one model",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Resolve settings before storage or log side effects.",
           "ui": false
         },
         {
@@ -930,6 +930,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T09:14:10.386Z",
+      "text": "M5.7-02 doing: Resolve settings before storage or log side effects."
+    },
+    {
+      "at": "2026-12-29T09:14:10.362Z",
+      "text": "M5.7-01 done: ADR 0014 on lane/M5.7-all at ba72468d. Reviewed storage, secret, demo and command boundaries against 0.9.0."
+    },
     {
       "at": "2026-12-29T09:09:36.278Z",
       "text": "M5.7-01 doing: Inventory 0.9.0 settings and specify the compatibility contract in ADR 0014."
@@ -1041,14 +1049,6 @@
     {
       "at": "2026-12-28T15:53:17.641Z",
       "text": "M5.5-08 done: Integrated on lane/M5.5-all at 984a9a21. 67 CLI tests and full CI passed after review."
-    },
-    {
-      "at": "2026-12-28T15:38:53.169Z",
-      "text": "M5.5-02 done: Integrated on lane/M5.5-all at cdbd698f. Full CI and three local workerd scenarios passed."
-    },
-    {
-      "at": "2026-12-28T15:38:53.145Z",
-      "text": "M5.5 doing"
     }
   ]
 }
