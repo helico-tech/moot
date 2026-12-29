@@ -5,49 +5,26 @@ use std::collections::HashMap;
 use std::io::{self, ErrorKind};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use moot_api::{ApiError, Done, ErrorCode, Time, ToProvider};
-use openidconnect::core::{
-    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreProviderMetadata,
-};
-use openidconnect::{
-    AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken,
-    DiscoveryError, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest, HttpResponse, IssuerUrl, Nonce,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError,
-};
+use openidconnect::AsyncHttpClient;
 use reqwest::redirect::Policy;
 
 use crate::auth::{self, FRESH, Opening, Way, still_there};
 use crate::log::{self, event};
+pub use crate::oidc::{Aim, issuer};
+use crate::oidc::{Error, HttpRequest, HttpResponse, Protocol};
 use crate::ops::{Cx, did, invalid, let_in};
 use crate::passkeys::{Site, What, Whose};
-use crate::questions::Question;
 use crate::{Server, Shared, VERSION, store};
 
 /// How long the provider has for one answer.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// The most bytes of one.
 const MOST: usize = 1024 * 1024;
-/// How long its addresses and keys are kept.
-const KEEP: i64 = 5 * 60_000;
 /// The longest path to come back to.
 const MAX_PATH: usize = 1000;
-/// The longest that the standard allows.
-const MAX_SUBJECT: usize = 255;
-
-type Client =
-    CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
-
-/// The address of a provider, as somebody wrote it: `https://`, or `http://localhost` for a try.
-pub fn issuer(text: &str) -> Result<IssuerUrl, String> {
-    let is_good = |url: &IssuerUrl| match url.url().scheme() {
-        "https" => true,
-        scheme => scheme == "http" && url.url().host_str() == Some("localhost"),
-    };
-    let wrong = || "write it like https://id.example.com".to_string();
-    IssuerUrl::new(text.into()).ok().filter(is_good).ok_or_else(wrong)
-}
 
 /// What stands on the button, without the space around it.
 pub fn name(text: &str) -> Result<String, String> {
@@ -61,13 +38,8 @@ pub fn name(text: &str) -> Result<String, String> {
 /// The settings `oidc_…`. Not `Debug`: it has a secret.
 #[derive(Clone)]
 pub struct Provider {
-    issuer: IssuerUrl,
-    id: ClientId,
-    secret: ClientSecret,
     name: String,
-    http: Http,
-    /// What it last said of itself, and when.
-    said: Arc<Mutex<Option<(Time, CoreProviderMetadata)>>>,
+    protocol: Protocol<Http>,
     sign_ins: Arc<Mutex<SignIns>>,
 }
 
@@ -101,20 +73,16 @@ impl Provider {
             .https_only(https)
             .build();
         Ok(Self {
-            issuer,
-            id: ClientId::new(id.into()),
-            secret: ClientSecret::new(secret.into()),
             name,
             // A machine without certificates can still serve moot. Report it when somebody tries to sign in.
-            http: Http(http.ok()),
-            said: Default::default(),
+            protocol: Protocol::new(issuer, id, secret, Http(http.ok())),
             sign_ins: Default::default(),
         })
     }
 
     /// To the letter as in `accounts.issuer`.
     pub fn issuer(&self) -> String {
-        self.issuer.to_string()
+        self.protocol.issuer()
     }
 
     pub fn name(&self) -> &str {
@@ -149,52 +117,19 @@ impl Provider {
         event::auth::provider_failed { step, reason, status, cause: None }.log();
     }
 
-    fn failed(&self, step: &'static str, reason: &'static str) -> Why {
-        self.note_failure(step, reason, None);
-        Why::Failed
-    }
-
-    fn unreachable(&self, step: &'static str, reason: &'static str, status: Option<i64>) -> Why {
-        self.note_failure(step, reason, status);
-        Why::Unreachable
-    }
-
-    /// Where it does what, and its keys. Two at once both ask.
-    async fn known(&self, now: Time) -> Result<CoreProviderMetadata, Why> {
-        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some((_, known)) = said.filter(|(at, _)| (at.0..at.0 + KEEP).contains(&now.0)) {
-            return Ok(known);
+    fn failure(&self, error: Error) -> Why {
+        match error {
+            Error::Attempt(e) => e.into(),
+            Error::Cancelled => Why::Cancelled,
+            Error::Failed(step, reason) => {
+                self.note_failure(step, reason, None);
+                Why::Failed
+            }
+            Error::Unreachable(step, reason, status) => {
+                self.note_failure(step, reason, status);
+                Why::Unreachable
+            }
         }
-        let known =
-            CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http).await.map_err(|e| match e {
-                DiscoveryError::Request(e) => self.unreachable("discovery", no_answer(&e), None),
-                DiscoveryError::Response(status, ..) => {
-                    self.unreachable("discovery", "status", Some(status.as_u16().into()))
-                }
-                // Such as when it calls itself something else than the setting does.
-                DiscoveryError::Validation(_) => self.unreachable("discovery", "wrong_issuer", None),
-                _ => self.unreachable("discovery", "no_answer_of_one", None),
-            })?;
-        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, known.clone()));
-        Ok(known)
-    }
-
-    /// Asks again the next time.
-    fn forget(&self) {
-        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    }
-
-    fn client(&self, known: CoreProviderMetadata, site: &Site) -> Result<Client, Why> {
-        // Without a word about it the standard has the first one.
-        let by_post = known.token_endpoint_auth_methods_supported().is_some_and(|all| {
-            !all.contains(&CoreClientAuthMethod::ClientSecretBasic)
-                && all.contains(&CoreClientAuthMethod::ClientSecretPost)
-        });
-        let back = RedirectUrl::new(format!("{}/oidc/callback", site.address()))
-            .map_err(|_| self.failed("discovery", "own_address"))?;
-        let client = CoreClient::from_provider_metadata(known, self.id.clone(), Some(self.secret.clone()));
-        let how = if by_post { AuthType::RequestBody } else { AuthType::BasicAuth };
-        Ok(client.set_auth_type(how).set_redirect_uri(back))
     }
 }
 
@@ -237,52 +172,12 @@ impl<'a> AsyncHttpClient<'a> for Http {
     }
 }
 
-/// Why it did not answer.
-fn no_answer(e: &io::Error) -> &'static str {
-    match e.kind() {
-        ErrorKind::TimedOut => "timeout",
-        ErrorKind::InvalidData => "tls",
-        ErrorKind::NotConnected => "connect",
-        ErrorKind::FileTooLarge => "too_large",
-        _ => "other",
-    }
-}
-
 /// The one that this server has.
 pub fn of(server: &Shared) -> Result<&Provider, ApiError> {
     server.provider.as_ref().ok_or_else(crate::credentials::no_provider)
 }
 
 pub use crate::identity::ProviderIdentity as Identity;
-
-/// What somebody goes to the provider for. `to`: where they were going.
-#[derive(Clone)]
-pub enum Aim {
-    SignIn {
-        to: String,
-    },
-    /// Somebody new, with an invite. `workspace`: its address.
-    Join {
-        workspace: Arc<str>,
-        token: [u8; 32],
-        handle: String,
-        name: String,
-    },
-    /// The account of this session is theirs from now on.
-    Connect {
-        session: i64,
-        to: String,
-        /// Of a program that asked for it.
-        question: Option<Box<Question>>,
-    },
-    /// The same person shows that it is them.
-    Again {
-        session: i64,
-        to: String,
-        /// The hash of the link, when it is the proof for one question.
-        question: Option<[u8; 32]>,
-    },
-}
 
 impl Aim {
     /// The page that they came from.
@@ -388,28 +283,14 @@ pub async fn go(server: &Server, cx: &Cx, said: &HashMap<String, String>) -> Str
 }
 
 async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: [u8; 32]) -> Result<String, Why> {
-    let now = server.clock.now();
     let provider = of(server)?;
-    let client = provider.client(provider.known(now).await?, site)?;
-    let (nonce, verifier) = (Nonce::new(auth::secret()?), PkceCodeVerifier::new(auth::secret()?));
-    let challenge = PkceCodeChallenge::from_code_verifier_sha256(&verifier);
-    let (who, when) = (matches!(aim, Aim::Connect { .. } | Aim::Again { .. }), matches!(aim, Aim::Again { .. }));
-    let what = What::AtProvider { aim, browser, nonce: nonce.clone(), verifier };
-    // Now, and not as of when it was asked: the provider may have taken a while.
-    let state = server.attempts.add(Whose::of(cx), site, what, server.clock.now())?;
-    let mut to = client
-        .authorize_url(CoreAuthenticationFlow::AuthorizationCode, || CsrfToken::new(state), || nonce)
-        .set_pkce_challenge(challenge);
-    if who {
-        // Not whoever is signed in there anyway: on a computer that others use too that can be somebody else.
-        to = to.add_prompt(CoreAuthPrompt::Login).set_max_age(Duration::ZERO);
-    }
-    if when {
-        // Google says when it asked them only to who asks for it like this.
-        to = to.add_extra_param("claims", r#"{"id_token":{"auth_time":{"essential":true}}}"#);
-    }
+    let url = provider
+        .protocol
+        .authorize(site, aim, browser, &server.attempts, Whose::of(cx), &server.clock)
+        .await
+        .map_err(|e| provider.failure(e))?;
     provider.counts().begun += 1;
-    Ok(to.url().0.into())
+    Ok(url)
 }
 
 /// The third step: what the provider says counts, or it does not. A page of moot in any case.
@@ -418,104 +299,19 @@ pub async fn come_back(server: &Server, cx: &Cx, mut said: HashMap<String, Strin
         Some((site, What::AtProvider { aim, browser, nonce, verifier })) if is_ours(cx, &browser) => {
             let page = aim.from();
             let to = async {
-                let (who, asked_at) = check(server, site, &mut said, &nonce, verifier).await?;
+                let provider = of(server)?;
+                provider.counts().returned += 1;
+                let (who, asked_at) = provider
+                    .protocol
+                    .check(site, &mut said, &nonce, verifier, server.clock.now())
+                    .await
+                    .map_err(|e| provider.failure(e))?;
+                provider.success(server.clock.now());
                 finish(server, cx, aim, who, asked_at).await
             };
             format!("{}{}", site.address(), to.await.unwrap_or_else(|why| back(&page, why)))
         }
         _ => back("/login", Why::Late),
-    }
-}
-
-/// Exchanges the code. Who they are there, and when they were last asked.
-async fn check(
-    server: &Server,
-    site: &Site,
-    said: &mut HashMap<String, String>,
-    nonce: &Nonce,
-    verifier: PkceCodeVerifier,
-) -> Result<(Identity, Option<Time>), Why> {
-    let provider = of(server)?;
-    provider.counts().returned += 1;
-    if let Some(error) = said.get("error") {
-        return Err(match error.as_str() {
-            "access_denied" => Why::Cancelled,
-            error => provider.failed("answer", code(error)),
-        });
-    }
-    // Not all say it. Who does means it.
-    if said.get("iss").is_some_and(|issuer| *issuer != provider.issuer()) {
-        return Err(provider.failed("answer", "wrong_issuer"));
-    }
-    let given = said.remove("code").ok_or_else(|| provider.failed("answer", "no_code"))?;
-    let now = server.clock.now();
-    let client = provider.client(provider.known(now).await?, site)?;
-    let answer = client
-        .exchange_code(AuthorizationCode::new(given))
-        .map_err(|_| provider.failed("discovery", "no_token_endpoint"))?
-        .set_pkce_verifier(verifier)
-        .request_async(&provider.http)
-        .await
-        .map_err(|e| match e {
-            RequestTokenError::Request(e) => provider.unreachable("token", no_answer(&e), None),
-            RequestTokenError::ServerResponse(e) => provider.failed("token", code(e.error().as_ref())),
-            // The words of these can have a part of the answer in them.
-            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => provider.failed("token", "no_answer_of_one"),
-        })?;
-    let token = answer.extra_fields().id_token().ok_or_else(|| provider.failed("id_token", "missing"))?;
-    let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
-    let checks = client.id_token_verifier().set_time_fn(move || at.into());
-    let claims = token.claims(&checks, nonce).map_err(|e| {
-        // It may have new keys since: the next one who tries asks for them.
-        if matches!(e, ClaimsVerificationError::SignatureVerification(_)) {
-            provider.forget();
-        }
-        provider.failed("id_token", wrong(&e))
-    })?;
-    let subject = claims.subject().to_string();
-    if subject.is_empty() || subject.len() > MAX_SUBJECT {
-        return Err(provider.failed("id_token", "wrong_subject"));
-    }
-    provider.success(server.clock.now());
-    let asked_at = claims.auth_time().map(|at| Time(at.timestamp_millis()));
-    Ok((Identity { issuer: provider.issuer(), subject }, asked_at))
-}
-
-/// The errors of RFC 6749 and of OpenID Connect that a provider can answer with.
-const CODES: [&str; 17] = [
-    "invalid_request",
-    "invalid_client",
-    "invalid_grant",
-    "invalid_scope",
-    "unauthorized_client",
-    "unsupported_grant_type",
-    "unsupported_response_type",
-    "server_error",
-    "temporarily_unavailable",
-    "interaction_required",
-    "login_required",
-    "account_selection_required",
-    "consent_required",
-    "invalid_request_uri",
-    "invalid_request_object",
-    "request_not_supported",
-    "request_uri_not_supported",
-];
-
-/// What the provider calls an error, when it is one that moot knows: a browser brings some of them, and could say anything.
-fn code(error: &str) -> &'static str {
-    CODES.into_iter().find(|one| *one == error).unwrap_or("other")
-}
-
-/// What does not fit in an ID token, without anything out of it.
-fn wrong(e: &ClaimsVerificationError) -> &'static str {
-    match e {
-        ClaimsVerificationError::Expired(_) => "expired",
-        ClaimsVerificationError::InvalidAudience(_) => "wrong_audience",
-        ClaimsVerificationError::InvalidIssuer(_) => "wrong_issuer",
-        ClaimsVerificationError::InvalidNonce(_) => "wrong_nonce",
-        ClaimsVerificationError::SignatureVerification(_) => "bad_signature",
-        _ => "other",
     }
 }
 
@@ -604,6 +400,6 @@ mod tests {
     async fn a_machine_that_cannot_build_a_client_reports_tls() {
         let request = HttpRequest::default();
         let error = Http(None).send(request).await.unwrap_err();
-        assert_eq!(no_answer(&error), "tls");
+        assert_eq!(crate::oidc::no_answer(&error), "tls");
     }
 }

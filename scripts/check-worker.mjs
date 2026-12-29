@@ -14,12 +14,13 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
+  import { provider } from './check-provider.mjs';
   import { openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
       const ids = await request.json();
-      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
+      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), provider: await provider() });
     }
   };
 `;
@@ -32,6 +33,7 @@ const config = {
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
+      'check-provider.mjs': { type: 'esm', contents: readFileSync('check-provider.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
       'moot_cloudflare.js': { type: 'esm', contents: readFileSync('moot_cloudflare.js', 'utf8') },
       'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
@@ -58,7 +60,9 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
   });
   assert.equal(response.status, 200);
-  const { document, scopes } = await response.json();
+  const { document, scopes, provider } = await response.json();
+  assert.equal(provider, true);
+  console.log('PASS: local OIDC discovery, one-use state, PKCE, token exchange and signed ID token checks');
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);

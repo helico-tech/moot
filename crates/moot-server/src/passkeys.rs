@@ -10,7 +10,6 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(not(target_arch = "wasm32"))]
 use axum::http::HeaderMap;
 use moot_api::{ApiError, ErrorCode, Time};
-#[cfg(not(target_arch = "wasm32"))]
 use openidconnect::{Nonce, PkceCodeVerifier};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -25,10 +24,10 @@ use crate::{
     Server,
     log::{Own, event},
     ops::Cx,
-    provider::Aim,
 };
 use crate::{
     input::invalid,
+    oidc::Aim,
     questions::Seen,
     secrets as auth,
     store::{self, Uid},
@@ -154,7 +153,6 @@ pub enum What {
         browser: [u8; 32],
     },
     /// The browser is there.
-    #[cfg(not(target_arch = "wasm32"))]
     AtProvider {
         aim: Aim,
         browser: [u8; 32],

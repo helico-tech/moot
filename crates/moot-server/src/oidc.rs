@@ -1,0 +1,277 @@
+//! OpenID Connect on both hosts. Only the host's HTTP client can connect to a provider.
+//! See docs/references/login-provider.md for the rules on destinations, redirects and response limits.
+
+use std::collections::HashMap;
+use std::io::{self, ErrorKind};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
+
+use moot_api::{ApiError, Time};
+use openidconnect::core::{
+    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreProviderMetadata,
+};
+use openidconnect::{
+    AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken,
+    DiscoveryError, EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, RequestTokenError,
+};
+pub use openidconnect::{HttpRequest, HttpResponse};
+
+use crate::identity::ProviderIdentity;
+use crate::passkeys::{Attempts, Site, What, Whose};
+use crate::questions::Question;
+use crate::{Clock, secrets};
+
+/// How long its addresses and keys are kept.
+const KEEP: i64 = 5 * 60_000;
+/// The longest that the standard allows.
+const MAX_SUBJECT: usize = 255;
+
+type Client =
+    CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
+
+/// The address of a provider, as somebody wrote it: `https://`, or `http://localhost` for a try.
+pub fn issuer(text: &str) -> Result<IssuerUrl, String> {
+    let is_good = |url: &IssuerUrl| match url.url().scheme() {
+        "https" => true,
+        scheme => scheme == "http" && url.url().host_str() == Some("localhost"),
+    };
+    let wrong = || "write it like https://id.example.com".to_string();
+    IssuerUrl::new(text.into()).ok().filter(is_good).ok_or_else(wrong)
+}
+
+/// What somebody goes to the provider for. `to`: where they were going.
+#[derive(Clone)]
+pub enum Aim {
+    SignIn {
+        to: String,
+    },
+    /// Somebody new, with an invite. `workspace`: its address.
+    Join {
+        workspace: Arc<str>,
+        token: [u8; 32],
+        handle: String,
+        name: String,
+    },
+    /// The account of this session is theirs from now on.
+    Connect {
+        session: i64,
+        to: String,
+        /// Of a program that asked for it.
+        question: Option<Box<Question>>,
+    },
+    /// The same person shows that it is them.
+    Again {
+        session: i64,
+        to: String,
+        /// The hash of the link, when it is the proof for one question.
+        question: Option<[u8; 32]>,
+    },
+}
+
+/// Never forward the library's errors. They can contain the provider's answer.
+pub enum Error {
+    Attempt(ApiError),
+    Cancelled,
+    Failed(&'static str, &'static str),
+    Unreachable(&'static str, &'static str, Option<i64>),
+}
+
+/// One configured issuer. Clones share discovery and key rotation, not attempts.
+#[derive(Clone)]
+pub struct Protocol<H> {
+    issuer: IssuerUrl,
+    id: ClientId,
+    secret: ClientSecret,
+    http: H,
+    said: Arc<Mutex<Option<(Time, CoreProviderMetadata)>>>,
+}
+
+impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
+    pub fn new(issuer: IssuerUrl, id: &str, secret: &str, http: H) -> Self {
+        Self {
+            issuer,
+            id: ClientId::new(id.into()),
+            secret: ClientSecret::new(secret.into()),
+            http,
+            said: Default::default(),
+        }
+    }
+
+    /// To the letter as in `accounts.issuer`.
+    pub fn issuer(&self) -> String {
+        self.issuer.to_string()
+    }
+
+    /// Where it does what, and its keys. Two at once both ask.
+    async fn known(&self, now: Time) -> Result<CoreProviderMetadata, Error> {
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some((_, known)) = said.filter(|(at, _)| (at.0..at.0 + KEEP).contains(&now.0)) {
+            return Ok(known);
+        }
+        let known =
+            CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http).await.map_err(|e| match e {
+                DiscoveryError::Request(e) => Error::Unreachable("discovery", no_answer(&e), None),
+                DiscoveryError::Response(status, ..) => {
+                    Error::Unreachable("discovery", "status", Some(status.as_u16().into()))
+                }
+                // Such as when it calls itself something else than the setting does.
+                DiscoveryError::Validation(_) => Error::Unreachable("discovery", "wrong_issuer", None),
+                _ => Error::Unreachable("discovery", "no_answer_of_one", None),
+            })?;
+        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, known.clone()));
+        Ok(known)
+    }
+
+    /// Asks again the next time.
+    fn forget(&self) {
+        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn client(&self, known: CoreProviderMetadata, site: &Site) -> Result<Client, Error> {
+        // Without a word about it the standard has the first one.
+        let by_post = known.token_endpoint_auth_methods_supported().is_some_and(|all| {
+            !all.contains(&CoreClientAuthMethod::ClientSecretBasic)
+                && all.contains(&CoreClientAuthMethod::ClientSecretPost)
+        });
+        let back = RedirectUrl::new(format!("{}/oidc/callback", site.address()))
+            .map_err(|_| Error::Failed("discovery", "own_address"))?;
+        let client = CoreClient::from_provider_metadata(known, self.id.clone(), Some(self.secret.clone()));
+        let how = if by_post { AuthType::RequestBody } else { AuthType::BasicAuth };
+        Ok(client.set_auth_type(how).set_redirect_uri(back))
+    }
+
+    /// Keep nonce and verifier in the one-use attempt. Only its key becomes the state in the URL.
+    pub async fn authorize(
+        &self,
+        site: &Site,
+        aim: Aim,
+        browser: [u8; 32],
+        attempts: &Attempts,
+        whose: Whose,
+        clock: &Clock,
+    ) -> Result<String, Error> {
+        let client = self.client(self.known(clock.now()).await?, site)?;
+        let nonce = Nonce::new(secrets::secret().map_err(Error::Attempt)?);
+        let verifier = PkceCodeVerifier::new(secrets::secret().map_err(Error::Attempt)?);
+        let challenge = PkceCodeChallenge::from_code_verifier_sha256(&verifier);
+        let (who, when) = (matches!(aim, Aim::Connect { .. } | Aim::Again { .. }), matches!(aim, Aim::Again { .. }));
+        let what = What::AtProvider { aim, browser, nonce: nonce.clone(), verifier };
+        // Now, and not as of when it was asked: the provider may have taken a while.
+        let state = attempts.add(whose, site, what, clock.now()).map_err(Error::Attempt)?;
+        let mut to = client
+            .authorize_url(CoreAuthenticationFlow::AuthorizationCode, || CsrfToken::new(state), || nonce)
+            .set_pkce_challenge(challenge);
+        if who {
+            // Not whoever is signed in there anyway: on a computer that others use too that can be somebody else.
+            to = to.add_prompt(CoreAuthPrompt::Login).set_max_age(Duration::ZERO);
+        }
+        if when {
+            // Google says when it asked them only to who asks for it like this.
+            to = to.add_extra_param("claims", r#"{"id_token":{"auth_time":{"essential":true}}}"#);
+        }
+        Ok(to.url().0.into())
+    }
+
+    /// After consuming the state and checking the browser, exchange the code and check the signed answer.
+    pub async fn check(
+        &self,
+        site: &Site,
+        said: &mut HashMap<String, String>,
+        nonce: &Nonce,
+        verifier: PkceCodeVerifier,
+        now: Time,
+    ) -> Result<(ProviderIdentity, Option<Time>), Error> {
+        if let Some(error) = said.get("error") {
+            return Err(match error.as_str() {
+                "access_denied" => Error::Cancelled,
+                error => Error::Failed("answer", code(error)),
+            });
+        }
+        // Not all say it. Who does means it.
+        if said.get("iss").is_some_and(|issuer| *issuer != self.issuer()) {
+            return Err(Error::Failed("answer", "wrong_issuer"));
+        }
+        let given = said.remove("code").ok_or(Error::Failed("answer", "no_code"))?;
+        let client = self.client(self.known(now).await?, site)?;
+        let answer = client
+            .exchange_code(AuthorizationCode::new(given))
+            .map_err(|_| Error::Failed("discovery", "no_token_endpoint"))?
+            .set_pkce_verifier(verifier)
+            .request_async(&self.http)
+            .await
+            .map_err(|e| match e {
+                RequestTokenError::Request(e) => Error::Unreachable("token", no_answer(&e), None),
+                RequestTokenError::ServerResponse(e) => Error::Failed("token", code(e.error().as_ref())),
+                // The words of these can have a part of the answer in them.
+                RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
+                    Error::Failed("token", "no_answer_of_one")
+                }
+            })?;
+        let token = answer.extra_fields().id_token().ok_or(Error::Failed("id_token", "missing"))?;
+        let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
+        let checks = client.id_token_verifier().set_time_fn(move || at.into());
+        let claims = token.claims(&checks, nonce).map_err(|e| {
+            // It may have new keys since: the next one who tries asks for them.
+            if matches!(e, ClaimsVerificationError::SignatureVerification(_)) {
+                self.forget();
+            }
+            Error::Failed("id_token", wrong(&e))
+        })?;
+        let subject = claims.subject().to_string();
+        if subject.is_empty() || subject.len() > MAX_SUBJECT {
+            return Err(Error::Failed("id_token", "wrong_subject"));
+        }
+        let asked_at = claims.auth_time().map(|at| Time(at.timestamp_millis()));
+        Ok((ProviderIdentity { issuer: self.issuer(), subject }, asked_at))
+    }
+}
+
+/// Why it did not answer.
+pub(crate) fn no_answer(e: &io::Error) -> &'static str {
+    match e.kind() {
+        ErrorKind::TimedOut => "timeout",
+        ErrorKind::InvalidData => "tls",
+        ErrorKind::NotConnected => "connect",
+        ErrorKind::FileTooLarge => "too_large",
+        _ => "other",
+    }
+}
+
+/// The errors of RFC 6749 and of OpenID Connect that a provider can answer with.
+const CODES: [&str; 17] = [
+    "invalid_request",
+    "invalid_client",
+    "invalid_grant",
+    "invalid_scope",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "unsupported_response_type",
+    "server_error",
+    "temporarily_unavailable",
+    "interaction_required",
+    "login_required",
+    "account_selection_required",
+    "consent_required",
+    "invalid_request_uri",
+    "invalid_request_object",
+    "request_not_supported",
+    "request_uri_not_supported",
+];
+
+/// What the provider calls an error, when it is one that moot knows: a browser brings some of them, and could say anything.
+fn code(error: &str) -> &'static str {
+    CODES.into_iter().find(|one| *one == error).unwrap_or("other")
+}
+
+/// What does not fit in an ID token, without anything out of it.
+fn wrong(e: &ClaimsVerificationError) -> &'static str {
+    match e {
+        ClaimsVerificationError::Expired(_) => "expired",
+        ClaimsVerificationError::InvalidAudience(_) => "wrong_audience",
+        ClaimsVerificationError::InvalidIssuer(_) => "wrong_issuer",
+        ClaimsVerificationError::InvalidNonce(_) => "wrong_nonce",
+        ClaimsVerificationError::SignatureVerification(_) => "bad_signature",
+        _ => "other",
+    }
+}

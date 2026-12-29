@@ -1,7 +1,8 @@
 # A login provider
 
-How moot uses `openidconnect`, and what providers do. The Rust below is cut from `crates/moot-server/src/provider.rs`, which was
-compiled and run on 27 December 2026 against the small provider of `tests/it/provider.rs`. What did not run is under
+How moot uses `openidconnect`, and what providers do. In `crates/moot-server/src/`, `oidc.rs` holds the shared protocol and
+`provider.rs` the native HTTP client and sign-in flow. The measurements below are from 27 December 2026, with the small
+provider of `tests/it/provider.rs`. What did not run is under
 [not checked](#not-checked). The rules are in the [contract](../design/contract.md#a-login-provider); why it is so, in
 [ADR 0006](../adr/0006-login-provider.md).
 
@@ -105,6 +106,10 @@ Google's document, beside that: `RS256`, `client_secret_post` and `client_secret
 The provider of the Rust tests signs ES256 with `p256`, which `web-push-native` has already. Its key goes out as a JWK
 (`kty`, `crv`, `x`, `y`, `kid`, `alg`). The one of the browser's tests, `e2e/provider.ts`, signs RS256 with Node's own `crypto`, and
 its page is at `moot.test`, so that coming back is from another site and only `SameSite=Lax` cookies come along.
+
+`just test-cloudflare` runs the same Rust verifier in local workerd. `scripts/check-provider.mjs` answers discovery, key and token
+requests in memory and signs with a fresh ES256 key. The expiry check advances only the time passed to `set_time_fn`.
+This tests the protocol, not a Worker network client or browser sign-in through a provider.
 
 ## Not checked
 
