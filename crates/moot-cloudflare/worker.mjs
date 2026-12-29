@@ -1,8 +1,8 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
-import { discardInline, stageInline, withUploadBuffers } from './r2.mjs';
+import { discardInline, downloadInline, downloadStream, present, stageInline, withUploadBuffers } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync, upload_refusal } from './moot_cloudflare.js';
+import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -76,18 +76,32 @@ export default {
     const url = new URL(request.url);
     if (url.protocol !== 'https:' || url.origin !== env.MOOT_URL) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-    if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
+    const get = name => request.headers.get(name);
     try {
-      const uploading = match[2] === 'file.upload';
-      const body = uploading ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
+        if (!file) return new Response(null, { status: 404 });
+        const head = request.method === 'HEAD';
+        const key = url.searchParams.getAll('key').at(-1);
+        let id;
+        try { id = decodeURIComponent(file[2]); } catch { id = ''; }
+        const bytes = { id, key, head, range: get('range'), if_range: get('if-range'), if_none_match: get('if-none-match') };
+        const message = JSON.stringify({ site: env.MOOT_URL, workspace: file[1], op: 'file.download', bytes,
+          authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
+        const result = await env.SERVER.getByName('server').request(message);
+        const response = typeof result === 'string' ? answer(...JSON.parse(result)) : result;
+        return head ? new Response(null, response) : response;
+      }
+      if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
+      const fileCall = match[2] === 'file.upload' || match[2] === 'file.download';
+      const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
       // An interrupted body is omitted. Report it only after admission.
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
-      const get = name => request.headers.get(name);
       const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
         authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const send = () => env.SERVER.getByName('server').request(message);
-      if (!uploading) return answer(...JSON.parse(await send()));
+      if (!fileCall) return answer(...JSON.parse(await send()));
       // The public isolate can differ from Server's. Charge both strings as UTF-16 while
       // awaiting RPC.
       const pending = withUploadBuffers(2 * ((body?.length ?? 0) + message.length), send);
@@ -124,7 +138,67 @@ async function withUploadSlot(active, { key, user }, work) {
   }
 }
 
+// A page may need more files than can travel at once. Hand each released place to
+// the oldest waiter. A timed-out waiter owns nothing and cannot consume a release.
+async function downloadSlot(active, { key, user }) {
+  const owner = `${key.id}/${key.stamp}/${user}`;
+  const slots = active.get(owner) ?? { count: 0, waiting: new Set() };
+  const refused = download_refusal(slots.count);
+  if (refused === undefined) {
+    active.set(owner, slots);
+    slots.count++;
+  } else {
+    const ready = Promise.withResolvers();
+    slots.waiting.add(ready);
+    const timer = setTimeout(() => {
+      if (slots.waiting.delete(ready)) ready.resolve(false);
+    }, 30_000);
+    const available = await ready.promise;
+    clearTimeout(timer);
+    if (!available) return refused;
+  }
+  return () => {
+    const next = slots.waiting.values().next().value;
+    if (next) {
+      slots.waiting.delete(next);
+      next.resolve(true);
+    } else if (--slots.count === 0) active.delete(owner);
+  };
+}
+
+// FixedLengthStream preserves the length through RPC. Hold the slot while backpressure
+// stops the next write, and release it even when the reader cancels or R2 breaks off.
+async function stream(body, output, release) {
+  const reader = body.getReader(), writer = output.getWriter();
+  let timer;
+  const idle = Promise.withResolvers();
+  const reset = () => {
+    clearTimeout(timer);
+    timer = setTimeout(idle.reject, minute);
+  };
+  async function copy() {
+    reset();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return writer.close();
+      if (value.byteLength) {
+        await writer.write(value);
+        reset();
+      } else await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+  try { await Promise.race([copy(), writer.closed, idle.promise]); }
+  catch {
+    reader.cancel().catch(() => {});
+    writer.abort().catch(() => {});
+  } finally {
+    clearTimeout(timer);
+    release();
+  }
+}
+
 export class Server extends DurableObject {
+  #downloads = new Map();
   #uploads = new Map();
 
   constructor(ctx, env) {
@@ -147,6 +221,10 @@ export class Server extends DurableObject {
       return this.db.request(message, this.send);
     });
     if (typeof first === 'string') return first;
+    if (first[0] === 'download') {
+      const budget = 2 * (message.length + 3 * first[1].length);
+      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1])));
+    }
     if (first[0] !== 'stage') throw new Error('Invalid upload plan');
 
     // Hold the original request, serialized plan and parsed strings as UTF-16. Only
@@ -165,6 +243,49 @@ export class Server extends DurableObject {
       });
     });
     return finish(this.ctx, transfer);
+  }
+
+  async #download(message, plan) {
+    const [source, delivery, error] = JSON.parse(plan);
+    const checked = JSON.stringify(source);
+    const confirm = bytes => turn(this.ctx, () => this.db.request(message, this.send, checked, bytes));
+    const bucket = this.env.FILES;
+    if (!delivery) {
+      // Room for incoming bytes, the Wasm copy, and the encoded answer and its serialization.
+      if (!source.inline) return await present(bucket, source) ? confirm() : missing_download();
+      return withUploadBuffers(12 * source.file.size, async () => {
+        const bytes = await downloadInline(bucket, source);
+        return bytes ? confirm(bytes) : missing_download();
+      });
+    }
+    const { status, headers, start, count } = delivery;
+    if (status === 304) return new Response(null, { status, headers });
+    if (status === 416) return Response.json(error, { status, headers: [...headers, ['cache-control', 'no-store']] });
+    const release = await downloadSlot(this.#downloads, source);
+    if (typeof release === 'string') return release;
+    let body, streaming = false;
+    try {
+      if (JSON.parse(message).bytes.head) {
+        if (!await present(bucket, source)) return missing_download();
+      } else {
+        body = await downloadStream(bucket, source, start, count);
+        if (!body) return missing_download();
+      }
+      const result = await confirm();
+      if (typeof result !== 'string') throw new Error('Invalid read reply');
+      if (JSON.parse(result)[0] !== 200) return result;
+      if (!body) return new Response(null, { status, headers });
+      const { readable, writable } = new FixedLengthStream(count);
+      const response = new Response(readable, { status, headers });
+      this.ctx.waitUntil(stream(body, writable, release));
+      streaming = true;
+      return response;
+    } finally {
+      if (!streaming) {
+        body?.cancel().catch(() => {});
+        release();
+      }
+    }
   }
 
   alarm() {

@@ -9,6 +9,7 @@ export class CheckServer extends Server {
   constructor(ctx, env) {
     const bucket = env.FILES;
     const files = {
+      head: (...args) => bucket.head(...args),
       list: (...args) => bucket.list(...args),
       delete: (...args) => bucket.delete(...args),
       get: async (...args) => {
@@ -18,7 +19,18 @@ export class CheckServer extends Server {
         } else if (this.fault === 'hold get') await this.hold();
         if (this.fault === 'get') throw new Error('private storage failure');
         if (this.fault === 'missing reply') return undefined;
-        return bucket.get(...args);
+        const object = await bucket.get(...args);
+        if (this.holdBodies > 0) {
+          this.holdBodies--;
+          const bytes = new Uint8Array(await object.arrayBuffer());
+          const body = new ReadableStream({ start: async controller => {
+            await this.hold();
+            controller.enqueue(bytes);
+            controller.close();
+          } });
+          return { size: object.size, range: object.range, checksums: object.checksums, body };
+        }
+        return object;
       },
       put: async (...args) => {
         if (this.fault === 'put') throw new Error('private storage failure');
@@ -42,6 +54,27 @@ export class CheckServer extends Server {
       return reply;
     };
   }
+  // Advance only the test Server, for one request at a time.
+  at(now) { this.now = now; }
+  async request(message) {
+    if (!this.now) return super.request(message);
+    const original = Date.now;
+    Date.now = () => this.now;
+    try { return await super.request(message); }
+    finally { Date.now = original; }
+  }
+  async temporarySession() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (11, ?, ?, ?, ?)',
+      await hash('not-a-real-session-temporary'), now, now, now);
+  }
+  async renewTemporary() {
+    this.ctx.storage.sql.exec('UPDATE sessions SET hash = ? WHERE hash = ?',
+      await hash('not-a-real-session-renewed'), await hash('not-a-real-session-temporary'));
+  }
+  async closeTemporary() {
+    this.ctx.storage.sql.exec('DELETE FROM sessions WHERE hash = ?', await hash('not-a-real-session-renewed'));
+  }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
@@ -56,6 +89,7 @@ export class CheckServer extends Server {
   }
   faultAt(fault) { this.fault = fault; }
   held = [];
+  stallBodies(count) { this.holdBodies = count; }
   stallGets(count) { this.holdGets = count; }
   hold() {
     this.fault = null;
@@ -131,12 +165,25 @@ export class CheckWorkspace extends Workspace {
     return JSON.stringify(this.ctx.storage.sql.exec(`SELECT count(*) AS files, (SELECT count(*) FROM upload_objects) AS objects
       FROM files`).one());
   }
+  resetTokenUsage() { this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = NULL WHERE name = 'check'"); }
+  tokenUsage() { return this.ctx.storage.sql.exec("SELECT last_used_at FROM tokens WHERE name = 'check'").one().last_used_at; }
   restrictWriter() { this.ctx.storage.sql.exec("UPDATE tokens SET may = 'read' WHERE name = 'writer'"); }
   revokeWriter() { this.ctx.storage.sql.exec("DELETE FROM tokens WHERE name = 'writer'"); }
   async seedWriter() {
     const sql = this.ctx.storage.sql;
     sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'writer', 'write', 1, ?)`,
       await hash('moot_not-a-real-writer'), Date.now());
+  }
+  changeObject(id, name) {
+    this.ctx.storage.sql.exec('UPDATE upload_objects SET object_key = ? WHERE sha256 = (SELECT sha256 FROM files WHERE id = ?)', name, id);
+  }
+  changeSize(id, size) {
+    this.ctx.storage.sql.exec('UPDATE files SET size = CAST(? AS INTEGER) WHERE id = ?', size, id);
+  }
+  privateMember(allowed) {
+    const sql = this.ctx.storage.sql;
+    if (allowed) sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (1, 2, ?)', Date.now());
+    else sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2');
   }
   shareFixtures(privateFile, avatar) {
     const sql = this.ctx.storage.sql;

@@ -1,6 +1,6 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 use js_sys::Uint8Array;
-use moot_api::{ApiError, May, OneChat, OneFile, Scope, Time, UploadFile};
+use moot_api::{ApiError, DownloadFile, File, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
@@ -8,7 +8,7 @@ use moot_server::store::{
     lifecycle::{self, Key},
     uploads,
 };
-use moot_server::{Clock, access, attachments, input, row, upload};
+use moot_server::{Clock, access, addresses, attachments, download, input, row, upload};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -63,6 +63,22 @@ impl Staged {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct ByteAccess {
+    pub id: Option<i64>,
+    pub granted_user: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    pub key: Key,
+    pub user: i64,
+    pub file: File,
+    pub digest: String,
+    pub name: String,
+    pub inline: bool,
+}
+
+#[derive(Serialize, Deserialize)]
 pub enum Command {
     Probe,
     Initialize {
@@ -92,6 +108,7 @@ pub enum Command {
         op: String,
         content_type: Option<String>,
         body: Option<String>,
+        bytes: Option<ByteAccess>,
         staged: Option<Box<Staged>>,
     },
     VerifyPurge,
@@ -176,29 +193,42 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Call { principal, site, op, content_type, body, staged } => {
+            Command::Call { principal, site, op, content_type, body, staged, bytes } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
+                let granted = bytes.as_ref().and_then(|b| b.granted_user);
                 let caller = db.read(|tx| {
                     lifecycle::gate(tx, &key, false)?;
                     match principal {
                         Principal::Session { uid, id, used_at } => {
-                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
+                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(if granted.is_some() {
+                                addresses::ended
+                            } else {
+                                identity::no_workspace
+                            })?;
                             Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
                         }
                         Principal::Bearer(hash) => {
                             let page = format!("{site}/{}/settings/tokens", key.address);
-                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?
-                                .ok_or_else(identity::sign_in_first)?)
+                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?.ok_or_else(
+                                if granted.is_some() { addresses::ended } else { identity::sign_in_first },
+                            )?)
                         }
                     }
                 })?;
+                if granted.is_some_and(|id| id != caller.id) {
+                    return Err(addresses::ended());
+                }
                 let asks = Asks { account: None, caller: Some(caller) };
                 access::admit(&asks, row.who)?;
-                let input =
-                    body.ok_or_else(input::broke_off).and_then(|b| input::json(content_type.as_deref(), b.as_bytes()));
+                let input = match bytes {
+                    Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
+                    None => body
+                        .ok_or_else(input::broke_off)
+                        .and_then(|b| input::json(content_type.as_deref(), b.as_bytes())),
+                };
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
@@ -210,15 +240,16 @@ impl Database {
                     }
                     "file.show" => {
                         let file: OneFile = input::read(fields)?;
-                        if file.file_id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 {
-                            return Err(attachments::gone());
-                        }
-                        json(db.read(|tx| attachments::find(tx, caller.id, file.file_id))?.0)
+                        let id = file_id(file.file_id)?;
+                        json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
                     }
+                    "file.download" => source(db, key, caller.id, input::read(fields)?),
                     "file.upload" => inline_upload(db, key, caller.id, input::read(fields)?, staged.map(|s| *s)),
                     _ => Err(unavailable()),
                 })();
-                if let Some(id) = caller.token() {
+                if granted.is_none()
+                    && let Some(id) = caller.token()
+                {
                     let before = Time(now.0 - identity::HOUR);
                     if caller.used_at.is_none_or(|at| at.0 <= before.0) {
                         let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
@@ -232,6 +263,30 @@ impl Database {
             }
         }
     }
+}
+
+// An out-of-range id cannot name a Worker file. Never round it to a neighbour in SQL.
+fn file_id(id: i64) -> Result<i64, ApiError> {
+    if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(attachments::gone()) } else { Ok(id) }
+}
+
+fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value, ApiError> {
+    let id = file_id(input.file_id)?;
+    let (file, digest, name) = db.read(|tx| {
+        let (file, digest) = attachments::find(tx, user, id)?;
+        if !download::valid_digest(&digest) {
+            return Err(attachments::gone().into());
+        }
+        if input.inline {
+            download::check_inline(&file)?;
+        }
+        let name = uploads::key(tx, &digest)?.filter(|s| download::valid_digest(s)).ok_or_else(attachments::gone)?;
+        Ok((file, digest, name))
+    })?;
+    if file.size == 0 || file.size > js_sys::Number::MAX_SAFE_INTEGER as u64 {
+        return Err(unavailable());
+    }
+    json(Source { key, user, file, digest, name, inline: input.inline })
 }
 
 fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Option<Staged>) -> Result<Value, ApiError> {

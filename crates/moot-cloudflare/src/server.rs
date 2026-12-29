@@ -1,4 +1,6 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+pub(crate) mod downloads;
+use downloads::{Grant, Login};
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -44,6 +46,9 @@ struct Request {
     fetch_site: Option<String>,
     content_type: Option<String>,
     body: Option<String>,
+    bytes: Option<downloads::Bytes>,
+    #[serde(skip)]
+    checked_workspace: Option<Key>,
 }
 
 impl Request {
@@ -60,7 +65,8 @@ impl Request {
             .into_iter()
             .flat_map(|header| header.split(';'))
             .find_map(|pair| pair.trim().strip_prefix("__Host-moot_session="));
-        if cookie.is_some()
+        if self.bytes.is_none()
+            && cookie.is_some()
             && (self.origin.is_none() && self.fetch_site.is_none()
                 || self.origin.as_ref().is_some_and(|origin| origin != &self.site)
                 || self.fetch_site.as_deref().is_some_and(|site| site != "same-origin"))
@@ -278,43 +284,78 @@ impl Server {
         json(one)
     }
 
-    async fn request(&self, request: Request, approved: bool, staged: Option<Box<Staged>>) -> Result<Value> {
+    async fn request(
+        &self,
+        request: Request,
+        approved: bool,
+        staged: Option<Box<Staged>>,
+        grant: Option<Grant>,
+    ) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, approved, staged).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+        self.admit(request, approved, staged, grant)
+            .await
+            .map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
 
-    async fn admit(&self, request: Request, approved: bool, staged: Option<Box<Staged>>) -> Result<Value> {
+    async fn admit(
+        &self,
+        request: Request,
+        approved: bool,
+        staged: Option<Box<Staged>>,
+        grant: Option<Grant>,
+    ) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
         let now = Clock.now();
-        let asks = self.identify(&request, now)?;
+        let asks = match grant.as_ref().map(|one| one.login) {
+            Some(Login::Session(hash)) => {
+                let me =
+                    self.db.read(|tx| store::session(tx, &hash, now))?.ok_or_else(moot_server::addresses::ended)?;
+                Asks { account: Some(me), caller: None }
+            }
+            Some(Login::Bearer(_)) => Asks::default(),
+            None => self.identify(&request, now)?,
+        };
         if let Some(address) = &request.workspace {
-            let principal = if let Some(token) = request.bearer() {
-                Principal::Bearer(secrets::hash(token))
-            } else {
-                let me = asks.account()?;
+            let principal = if let Some(me) = &asks.account {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
+            } else if let Some(Login::Bearer(hash)) = grant.as_ref().map(|g| g.login) {
+                Principal::Bearer(hash)
+            } else {
+                Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            if grant.as_ref().is_some_and(|g| g.key != key) {
+                return Err(moot_server::addresses::ended());
+            }
             // Never forward the original credentials or body to a replacement workspace.
-            if staged.as_ref().is_some_and(|file| !file.belongs_to(&key)) {
+            if staged.as_ref().is_some_and(|file| !file.belongs_to(&key))
+                || request.checked_workspace.as_ref().is_some_and(|checked| checked != &key)
+            {
                 return Err(match principal {
                     Principal::Session { .. } => identity::no_workspace(),
                     Principal::Bearer(_) => identity::sign_in_first(),
                 });
             }
+            let byte_route = request.bytes.is_some();
             let command = Command::Call {
                 principal,
                 site: request.site,
                 op: request.op,
                 content_type: request.content_type,
                 body: request.body,
+                bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess {
+                    id: bytes.id.parse().ok(),
+                    granted_user: grant.as_ref().map(|g| g.user),
+                }),
                 staged,
             };
             let answer = self.call::<Result<Value>>(&key, command).await?;
-            self.touch(&asks);
+            if !byte_route {
+                self.touch(&asks);
+            }
             return answer;
         }
         let body = request
@@ -415,12 +456,32 @@ impl Server {
 }
 
 impl Database {
-    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool, staged: Option<String>) -> Promise {
+    fn dispatch(
+        &self,
+        message: &str,
+        binding: Function,
+        approved_delete: bool,
+        staged: Option<String>,
+        content: Option<js_sys::Uint8Array>,
+    ) -> Promise {
         let server = Server { db: self.0.clone(), binding };
+        let addresses = self.1.clone();
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
                 Ok(request) if server.db.kind() == Kind::Server => {
+                    if request.op == "file.download" {
+                        let preparing = staged.is_none();
+                        return match server.download(request, addresses, staged, content).await {
+                            Ok(plan) if preparing => {
+                                Ok(js_sys::Array::of2(&"download".into(), &plan.to_string().into()).into())
+                            }
+                            other => response(other),
+                        };
+                    }
+                    if request.bytes.is_some() {
+                        return response(Err(unavailable()));
+                    }
                     let approved = approved_delete && request.op == "workspace.delete";
                     let upload = request.op == "file.upload";
                     let staged = match staged {
@@ -429,7 +490,7 @@ impl Database {
                         None => None,
                     };
                     let publishing = staged.is_some();
-                    let answer = server.request(request, approved, staged).await;
+                    let answer = server.request(request, approved, staged, None).await;
                     if upload { upload_result(answer, publishing) } else { response(answer) }
                 }
                 _ => response(Err(unavailable())),
@@ -483,14 +544,20 @@ impl Database {
         })
     }
 
-    pub fn request(&self, message: &str, binding: Function, staged: Option<String>) -> Promise {
-        self.dispatch(message, binding, false, staged)
+    pub fn request(
+        &self,
+        message: &str,
+        binding: Function,
+        staged: Option<String>,
+        content: Option<js_sys::Uint8Array>,
+    ) -> Promise {
+        self.dispatch(message, binding, false, staged, content)
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, true, None)
+        self.dispatch(message, binding, true, None, None)
     }
 
     pub fn repair(&self, binding: Function) -> Promise {

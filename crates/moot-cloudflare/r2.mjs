@@ -112,7 +112,7 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
   }
 }
 
-export async function read(bucket, workspace, name, size, offset = 0, length = size - offset) {
+export async function read(bucket, workspace, name, size, offset = 0, length = size - offset, digest) {
   if (![size, offset, length].every(Number.isSafeInteger) || offset < 0 || length <= 0 ||
       length > size - offset) throw new Error('unavailable');
   const key = path(workspace, name);
@@ -120,12 +120,60 @@ export async function read(bucket, workspace, name, size, offset = 0, length = s
     const object = await bucket.get(key, { range: { offset, length } });
     if (object === null) return null;
     if (!object?.body) throw new Error('unavailable');
-    if (object.size !== size || object.range?.offset !== offset || object.range.length !== length) {
-      await object.body.cancel();
+    try {
+      if (object.range?.offset !== offset || object.range.length !== length) throw new Error('unavailable');
+      verify(object, size, digest);
+    } catch {
+      object.body.cancel().catch(() => {});
       throw new Error('unavailable');
     }
     return object.body;
   } catch { throw new Error('unavailable'); }
+}
+
+// A single put supplies SHA-256. Multipart uploads do not have a whole-object R2 checksum.
+function verify(object, size, digest) {
+  const checksum = object?.checksums?.sha256;
+  if (object?.size !== size || (digest && !checksum && size < partSize) ||
+      (digest && checksum && new Uint8Array(checksum).toHex() !== digest)) {
+    throw new Error('unavailable');
+  }
+}
+
+export async function present(bucket, { key, name, file, digest }) {
+  const object = await bounded(bucket.head(path(key, name)));
+  if (object === null) return false;
+  verify(object, file.size, digest);
+  return true;
+}
+
+export function downloadStream(bucket, { key, name, file, digest }, start, count) {
+  return bounded(read(bucket, key, name, file.size, start, count, digest));
+}
+
+// Rust has already checked the inline size. Never materialize more than that many bytes,
+// even if the body and its metadata disagree. Finish the digest before issuing an address.
+export async function downloadInline(bucket, source) {
+  const size = source.file.size;
+  const body = await downloadStream(bucket, source, 0, size);
+  if (!body) return null;
+  const reader = body.getReader();
+  const bytes = new Uint8Array(size);
+  async function collect() {
+    let at = 0;
+    for (;;) {
+      const { value, done } = await piece(reader);
+      if (done) break;
+      bytes.set(value, at);
+      at += value.byteLength;
+    }
+    if (at !== size || new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex() !== source.digest) {
+      throw new Error('unavailable');
+    }
+    return bytes;
+  }
+  try { return await bounded(collect()); }
+  finally { reader.cancel().catch(() => {}); }
 }
 
 // A timed-out put can still complete. Never retry or delete on a timeout.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const site = 'https://moot.example';
@@ -20,7 +21,7 @@ async function fixture(mf) {
       body: JSON.stringify(body) });
     const value = await response.json();
     if (expected === 429) assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
-    assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
+    assert.equal(response.status, expected, path.endsWith('/file.download') ? path : `${path}: ${JSON.stringify(value)}`);
     return value;
   }
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
@@ -86,6 +87,173 @@ async function uploadCapacity(mf, server, call, writer, large) {
   console.log('PASS: shared ten-upload limit, other users and workspaces, client cancellation, failure, encoded buffer pressure and retry');
 }
 
+async function downloads(mf, server, team, call, file, avatar, png, object) {
+  const bucket = await mf.getR2Bucket('FILES');
+  const path = site + file.url;
+  const issue = (file_id, inline, who, status) => call('harbour/file.download', { file_id, inline }, who, status);
+  async function get(url, headers = {}, status = 200, method = 'GET') {
+    const response = await mf.dispatchFetch(url, { method, headers });
+    assert.equal(response.status, status, `${method} download status`);
+    if (method === 'HEAD') assert.equal((await response.arrayBuffer()).byteLength, 0);
+    return response;
+  }
+  const ended = async url => {
+    const { error } = await (await get(url, admin, 410)).json();
+    assert.deepEqual([error.code, error.message], ['gone', 'This address has ended. Ask for a new one.']);
+  };
+  const bytes = async response => Buffer.from(await response.arrayBuffer());
+  const direct = { cookie: admin.cookie };
+  await issue(file.id, false, {}, 401);
+  await issue(file.id, true, member, 404);
+  await issue(file.id, 'true', admin, 400);
+  await issue(file.id, true, { ...admin, origin: 'https://other.example' }, 403);
+  await get(path, { ...admin, ...serverToken }, 401);
+  await get(path, {}, 401, 'HEAD');
+  await get(path, member, 404);
+  await get(path.replace('/harbour/', '/bikes/'), { authorization: 'Bearer moot_not-a-real-writer' }, 401);
+  for (const id of ['oops', '9007199254740992', '-9223372036854775808', '9223372036854775807', '18446744073709551616']) {
+    await get(path.replace(`/files/${file.id}/`, `/files/${id}/`), direct, 404);
+  }
+  for (const id of [Number.MAX_SAFE_INTEGER, 2 ** 53, Number.MIN_SAFE_INTEGER, -(2 ** 53)]) await issue(id, false, admin, 404);
+  const before = Date.now();
+  const info = await issue(file.id, true, workspaceToken);
+  assert.ok(info.expires_at >= before + 600_000 && info.expires_at <= Date.now() + 600_000);
+  const { download_url: url, ...shown } = info;
+  assert.ok(url.startsWith(path + '?key=') && /^[\w-]{43}$/.test(url.slice(path.length + 5)));
+  assert.deepEqual(shown, { file, expires_at: info.expires_at,
+    content: png.toString('base64'), content_is_base64: true });
+  const normal = await issue(file.id, false);
+  assert.equal(normal.content, null);
+  assert.equal(normal.content_is_base64, false);
+  const tag = `"${createHash('sha256').update(png).digest('hex')}"`;
+  for (const [address, who] of [[path, direct], [path, workspaceToken], [url, {}], [normal.download_url, {}],
+    [url.replace('Frame%201.png', 'another'), { ...member, ...serverToken, origin: 'https://other.example' }]]) {
+    const response = await get(address, who);
+    assert.deepEqual(await bytes(response), png);
+    for (const [name, value] of Object.entries({
+      'content-type': 'image/png', 'content-length': String(png.length), etag: tag, 'accept-ranges': 'bytes',
+      'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin',
+      'content-disposition': `inline; filename="Frame 1.png"; filename*=UTF-8''Frame%201.png`,
+      'content-security-policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+    })) assert.equal(response.headers.get(name), value, name);
+  }
+  for (const address of [path + '?key=', path + '?key=bad', url.replace('/harbour/', '/bikes/'),
+    url.replace('/harbour/', '/unknown/'), url.replace(`/files/${file.id}/`, `/files/${avatar.id}/`),
+    url.replace(`/files/${file.id}/`, '/files/x/')]) await ended(address);
+  for (const method of ['GET', 'HEAD']) {
+    const range = await get(url, { range: 'bytes=1-3', 'if-range': tag }, 206, method);
+    assert.equal(range.headers.get('content-range'), `bytes 1-3/${png.length}`);
+    assert.equal(range.headers.get('content-length'), '3');
+    if (method === 'GET') assert.deepEqual(await bytes(range), png.subarray(1, 4));
+    const cached = await get(url, { 'if-none-match': `"no", W/${tag}`, range: 'bytes=999-' }, 304, method);
+    assert.equal(cached.headers.get('etag'), tag);
+    const bad = await get(path, { ...direct, range: 'bytes=18446744073709551616-' }, 416, method);
+    assert.equal(bad.headers.get('content-range'), `bytes */${png.length}`);
+    if (method === 'GET') assert.equal((await bad.json()).error.message, 'This file has no such part.');
+  }
+  for (const [range, slice] of [['bytes=-3', png.subarray(-3)], ['bytes=3-', png.subarray(3)],
+    ['bytes=3-18446744073709551615', png.subarray(3)]]) {
+    assert.deepEqual(await bytes(await get(url, { range }, 206)), slice);
+  }
+  for (const headers of [{ range: 'bytes=1-2,3-4' }, { range: 'bytes=1-2', 'if-range': `W/${tag}` }, { range: 'lines=3-' }]) {
+    assert.deepEqual(await bytes(await get(url, headers)), png);
+  }
+  // Use the time on the issued address, including the last valid millisecond.
+  const expires = await issue(file.id, false);
+  try {
+    await server.at(expires.expires_at - 1);
+    assert.deepEqual(await bytes(await get(expires.download_url)), png);
+    await server.at(expires.expires_at);
+    await ended(expires.download_url);
+  } finally { await server.at(null); }
+  await team.resetTokenUsage();
+  assert.deepEqual(await bytes(await get(url)), png);
+  assert.equal(await team.tokenUsage(), null);
+  assert.deepEqual(await bytes(await get(path, workspaceToken)), png);
+  assert.ok(await team.tokenUsage());
+  const temporary = session('temporary');
+  await server.temporarySession();
+  const temporaryUrl = (await issue(file.id, false, temporary)).download_url;
+  await server.renewTemporary();
+  await ended(temporaryUrl);
+  const renewed = (await issue(file.id, false, session('renewed'))).download_url;
+  await server.closeTemporary();
+  await ended(renewed);
+  // Revoked access must also hide validation responses. An avatar is readable by every active member.
+  const shared = await issue(avatar.id, false, member);
+  assert.deepEqual(await bytes(await get(shared.download_url)), png);
+  // Use real R2 metadata but stall the body after the headers. Waiting only until
+  // the binding returns would let the twenty-first download start immediately.
+  await server.stallBodies(20);
+  const pending = Array.from({ length: 20 }, async (_, i) => {
+    const response = i % 2 ? await get(url) : await get(path, i % 4 ? workspaceToken : direct);
+    assert.deepEqual(await bytes(response), png);
+  });
+  const stop = Date.now() + 5000;
+  while (await server.isHeld() !== 20 && Date.now() < stop) await wait(10);
+  try {
+    assert.equal(await server.isHeld(), 20);
+    assert.deepEqual(await bytes(await get(shared.download_url)), png);
+    await get(url, { 'if-none-match': '*' }, 304);
+    const start = Date.now();
+    const limited = await get(path, workspaceToken, 429);
+    assert.ok(Date.now() - start >= 29_000);
+    assert.equal(limited.headers.get('retry-after'), '10');
+    assert.match((await limited.json()).error.message, /20 files/);
+    const waiting = get(url);
+    await wait(50);
+    await server.release();
+    assert.deepEqual(await bytes(await waiting), png);
+  } finally { await server.release(); }
+  await Promise.all(pending);
+  console.log('PASS: twenty simultaneous downloads, shared wait and timeout, independent user, reuse after stream completion');
+  await team.deactivate();
+  await ended(shared.download_url);
+  await team.reactivate();
+  await team.privateMember(false);
+  await get(url, { 'if-none-match': tag }, 404);
+  await get(path, { ...direct, range: 'bytes=999-' }, 404);
+  await team.privateMember(true);
+  await server.faultAt('get');
+  await get(path, member, 404);
+  await get(url, {}, 503);
+  await issue(file.id, true, admin, 503);
+  await server.faultAt(null);
+  await team.changeObject(file.id, '../other');
+  await get(url, {}, 404);
+  await issue(file.id, true, admin, 404);
+  await team.changeObject(file.id, object.split('/').at(-1));
+  for (const size of ['0', '9007199254740993']) {
+    await team.changeSize(file.id, size);
+    await get(url, {}, 503);
+    await get(path, member, 404);
+  }
+  await team.changeSize(file.id, png.length);
+  await bucket.put(object, Buffer.alloc(png.length));
+  await get(url, {}, 503);
+  await issue(file.id, true, admin, 503);
+  await bucket.put(object, 'short');
+  await get(url, {}, 503);
+  await issue(file.id, false, admin, 503);
+  await bucket.delete(object);
+  await get(url, {}, 404);
+  await get(url, {}, 404, 'HEAD');
+  for (const inline of [false, true]) await issue(file.id, inline, admin, 404);
+  await bucket.put(object, png, { sha256: createHash('sha256').update(png).digest() });
+  await held(server, 'hold get', () => get(url, {}, 404), async () => {
+    await call('harbour/channel.show', general);
+    await team.privateMember(false);
+  });
+  await team.privateMember(true);
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const tokenUrl = (await issue(file.id, false, writer)).download_url;
+  await held(server, 'hold get', () => issue(file.id, true, writer, 401), () => team.revokeWriter());
+  await ended(tokenUrl);
+  await team.seedWriter();
+  assert.deepEqual(await bytes(await get(url)), png);
+  console.log('PASS: keyed and direct GET/HEAD, private channel and avatar checks, ranges, headers, revocation and missing R2 bytes');
+}
+
 async function inlineFiles(mf, server, call, team) {
   const bucket = await mf.getR2Bucket('FILES');
   const prefix = `workspaces/1/${(await server.info('harbour')).incarnation}/`;
@@ -97,13 +265,6 @@ async function inlineFiles(mf, server, call, team) {
   const png = Buffer.from('\x89PNG\r\n\x1a\nand so on', 'latin1');
   const input = { name: '../folder\\Frame 1.png', content: png.toString('base64'), type: 'text/plain', width: 5, height: 6 };
   await team.seedWriter();
-  const started = performance.now();
-  const result = await mf.dispatchFetch('http://127.0.0.1/', {
-    headers: { 'slow-json': 'yes' }, signal: AbortSignal.timeout(40_000),
-  });
-  assert.deepEqual(await result.json(), [503, 401, 403, 400, 'The request broke off.', 3]);
-  assert.ok(performance.now() - started >= 29_000);
-  console.log('PASS: incomplete inline JSON releases buffers and reports timeout only after admission');
   for (const [who, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
     [{ ...admin, origin: 'https://other.example' }, 403], [{ 'x-moot-user': '1' }, 401]]) await upload(input, who, status);
   await call('bikes/file.upload', input, writer, 401);
@@ -129,7 +290,7 @@ async function inlineFiles(mf, server, call, team) {
   const [original] = await keys();
   assert.match(original.slice(prefix.length), /^[a-f0-9]{64}$/);
   assert.deepEqual(Buffer.from(await (await bucket.get(original)).arrayBuffer()), png);
-  assert.equal((await mf.dispatchFetch(site + first.file.url)).status, 404);
+  assert.equal((await mf.dispatchFetch(site + first.file.url)).status, 401);
   await team.inspectShows(true);
   assert.deepEqual(await show(id, workspaceToken), first.file);
   assert.equal(await team.inspectedBytes(), png.toString('hex'));
@@ -141,7 +302,6 @@ async function inlineFiles(mf, server, call, team) {
   }
   await show(id, {}, 401);
   await call('bikes/file.show', { file_id: id }, admin, 404);
-  for (const inline of [false, true]) await call('harbour/file.download', { file_id: id, inline }, admin, 503);
   await call('harbour/file.delete', { file_id: id, sure: true }, admin, 503);
 
   const copies = await Promise.all([upload(input), upload(input)]);
@@ -153,6 +313,7 @@ async function inlineFiles(mf, server, call, team) {
   await show(copies[0].file.id, member); // avatar
   assert.equal(await team.inspectedBytes(), png.toString('hex'));
 
+  await downloads(mf, server, team, call, await show(id), copies[0].file, png, original);
   for (const fault of ['get', 'missing reply']) {
     await server.faultAt(fault);
     const failed = await upload(input, admin, 503);
@@ -197,7 +358,35 @@ async function inlineFiles(mf, server, call, team) {
   assert.deepEqual([retry.name, retry.type, retry.width, retry.height], ['file', 'application/octet-stream', null, null]);
   assert.deepEqual(await keys(), uncertain);
   const lines = Buffer.alloc(180000, 97).toString('base64').match(/.{1,76}/g).join('\r\n');
-  assert.equal((await upload({ name: 'large', content: lines })).file.size, 180000);
+  const download = (file_id, status) => call('harbour/file.download', { file_id, inline: true }, admin, status);
+  const plain = await download(retry.id);
+  assert.deepEqual([plain.content, plain.content_is_base64], ['hi', false]);
+  const unsafe = (await upload({ name: '"茶.svg', type: 'image/svg+xml', content: 'YQBi' })).file;
+  const binary = await download(unsafe.id);
+  assert.deepEqual([binary.content, binary.content_is_base64], ['YQBi', true]);
+  const svg = await mf.dispatchFetch(binary.download_url);
+  assert.equal(svg.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(svg.headers.get('content-disposition'), `attachment; filename="__.svg"; filename*=UTF-8''%22%E8%8C%B6.svg`);
+  assert.equal(await svg.text(), 'a\0b');
+  for (const extra of ['', 'a']) {
+    const text = '🎉'.repeat(20_000) + extra;
+    const item = (await upload({ name: 'emoji', content: Buffer.from(text).toString('base64') })).file;
+    const result = await download(item.id, extra ? 400 : 200);
+    if (extra) assert.equal(result.error.field, 'inline');
+    else assert.equal(result.content, text);
+  }
+  const large = (await upload({ name: 'large', content: lines })).file;
+  assert.equal(large.size, 180000);
+  assert.equal((await download(large.id, 400)).error.field, 'inline');
+  const picture = Buffer.concat([png, Buffer.alloc(180000 - png.length)]);
+  const frame = (await upload({ name: 'large.png', content: picture.toString('base64') })).file;
+  await held(server, null, () => server.holdBuffers(49 * 1024 * 1024), async () => {
+    await download(frame.id, 503);
+    assert.equal((await download(retry.id)).content, 'hi');
+  });
+  assert.equal((await download(frame.id)).content, picture.toString('base64'));
+  assert.equal(await server.fits(50 * 1024 * 1024), true);
+  console.log('PASS: inline text, binary, unsafe media type, UTF-16 limits, bounded inline buffers and retry');
   await uploadCapacity(mf, server, call, writer, { name: 'large', content: lines });
   const fresh = { name: 'new', content: 'bmV3' };
   const initial = await keys(), start = await counts();
@@ -214,10 +403,12 @@ async function inlineFiles(mf, server, call, team) {
   });
   await held(server, 'hold put', () => upload(fresh, member, 404), () => team.deactivate());
   await team.reactivate();
+  const old = (await download(retry.id)).download_url;
   await held(server, 'hold put', () => upload(fresh, admin, 404), async () => {
     assert.equal((await server.remove('harbour'))[0], 200);
     await call('workspace.restore', { address: 'harbour' }); // same user and stamp, newer generation
   });
+  assert.equal((await mf.dispatchFetch(old)).status, 410);
   assert.deepEqual(await counts(), start);
   assert.deepEqual(await keys(), initial); // remove only the refused fresh names, never the shared one
 
@@ -329,13 +520,18 @@ export async function routing(run) {
     assert.equal(await server.armed(), true);
     assert.equal((await server.info('repair')).ready, 0);
   });
-  let saved;
+  let saved, expired;
   await run(async (_, mf) => {
     const { server, call, team } = await fixture(mf);
     saved = await inlineFiles(mf, server, call, team(1));
+    expired = (await call('harbour/file.download', { file_id: saved.id })).download_url;
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    assert.equal((await mf.dispatchFetch(expired, { headers: admin })).status, 410);
+    const restored = await mf.dispatchFetch(site + saved.url, { headers: admin });
+    assert.equal(await restored.text(), 'hi');
+    console.log('PASS: a new Server instance forgets download keys, not R2 bytes');
     await team(1).inspectShows(true);
     assert.deepEqual(await call('harbour/file.show', { file_id: saved.id }), saved);
     assert.equal(await team(1).inspectedBytes(), Buffer.from('hi').toString('hex'));
@@ -367,6 +563,14 @@ export async function routing(run) {
     while (!(await server.info('alarm')).ready && Date.now() < stop) await wait(25);
     assert.equal((await server.info('alarm')).actions, 1);
     console.log('PASS: persistent reservations, failed probe, lost replies, concurrent repair, exactly one membership and action, actual alarm delivery');
+
+    const started = performance.now();
+    const result = await mf.dispatchFetch('http://127.0.0.1/', {
+      headers: { 'slow-json': 'yes' }, signal: AbortSignal.timeout(40_000),
+    });
+    assert.deepEqual(await result.json(), [503, 401, 403, 400, 'The request broke off.', 3]);
+    assert.ok(performance.now() - started >= 29_000);
+    console.log('PASS: incomplete inline JSON releases buffers and reports timeout only after admission');
 
     const bucket = await mf.getR2Bucket('FILES');
     const before = await server.info('harbour');

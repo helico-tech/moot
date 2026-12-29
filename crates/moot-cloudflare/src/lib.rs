@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::*;
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
-pub struct Database(Rc<Store>);
+pub struct Database(Rc<Store>, Rc<moot_server::addresses::Addresses<server::downloads::Grant>>);
 
 #[wasm_bindgen]
 impl Database {
@@ -32,7 +32,7 @@ impl Database {
             "workspace" => Kind::Workspace,
             _ => return Err(JsError::new("Unknown database kind")),
         };
-        Store::open(database, run, exec).map(Rc::new).map(Self).map_err(|e| {
+        Store::open(database, run, exec).map(|db| Self(Rc::new(db), Rc::default())).map_err(|e| {
             JsError::new(match e {
                 Error::Newer => "This database needs a newer moot.",
                 Error::WrongSchema => "This is not the expected moot database.",
