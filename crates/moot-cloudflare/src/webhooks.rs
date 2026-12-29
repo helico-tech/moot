@@ -45,8 +45,13 @@ struct Plan {
     wake: Option<Time>,
 }
 
-pub(super) fn owner(key: &lifecycle::Key) -> store::Result<[u8; 32]> {
+fn owner(key: &lifecycle::Key) -> store::Result<[u8; 32]> {
     Ok(secrets::hash(&serde_json::to_string(key)?))
+}
+
+/// Counts survive a soft close and restore. Only delivery leases depend on the generation.
+pub(super) fn incarnation(key: &lifecycle::Key) -> [u8; 32] {
+    secrets::hash(&key.stamp)
 }
 
 /// A separate KV entry: losing scheduling hints must not also lose the last hour.
@@ -134,13 +139,14 @@ fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -
 }
 
 // A lease never grants authority. Recheck the object and SQL head before posting and again on return.
-fn current(tx: &Transaction, schedule: &Schedule, claim: &Claim, now: Time) -> store::Result<bool> {
-    let Some(key) = lifecycle::active_key(tx)? else { return Ok(false) };
-    let Some(lease) = schedule.leases.get(&claim.id) else { return Ok(false) };
-    Ok(owner(&key)? == schedule.owner
+fn current(tx: &Transaction, schedule: &Schedule, claim: &Claim, now: Time) -> store::Result<Option<lifecycle::Key>> {
+    let Some(key) = lifecycle::active_key(tx)? else { return Ok(None) };
+    let Some(lease) = schedule.leases.get(&claim.id) else { return Ok(None) };
+    Ok((owner(&key)? == schedule.owner
         && lease.token == claim.token
         && lease.until > now
         && store::pending_hooks(tx, Some(claim.id))?.first() == Some(&lease.pending))
+    .then_some(key))
 }
 
 // This tag only travels with the in-memory attempt. No destination, body or signing key goes into KV.
@@ -152,7 +158,7 @@ fn version(event: &Delivery, site: &str) -> store::Result<[u8; 32]> {
 fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) -> store::Result<Option<String>> {
     let claim: Claim = serde_json::from_str(claim)?;
     let schedule = serde_json::from_str(saved)?;
-    if !current(tx, &schedule, &claim, now)? {
+    if current(tx, &schedule, &claim, now)?.is_none() {
         return Ok(None);
     }
     let id = claim.id;
@@ -201,9 +207,9 @@ struct Finished {
 fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<Finished> {
     let Outcome { claim, tag, answer } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
-    if !current(tx, &schedule, &claim, now)? {
+    let Some(key) = current(tx, &schedule, &claim, now)? else {
         return Ok(Finished { schedule: saved.to_owned(), delivered: None });
-    }
+    };
     let mut delivered = None;
     schedule.leases.remove(&claim.id);
     let id = claim.id;
@@ -212,7 +218,7 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
     {
         if matches!(answer, Answer::Status(200..=299)) {
             store::delivered(tx, id, now, Some(event.seq))?;
-            delivered = Some((schedule.owner, id));
+            delivered = Some((incarnation(&key), id));
         } else {
             let reason = match answer {
                 Answer::BrokenKey => "broken_key",

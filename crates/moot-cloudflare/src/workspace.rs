@@ -14,7 +14,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::Database;
 use crate::server::{json, unavailable};
-use crate::webhooks::{arrivals, owner};
+use crate::webhooks::{arrivals, incarnation};
 
 #[derive(Serialize, Deserialize)]
 pub enum Principal {
@@ -179,7 +179,7 @@ impl Database {
                     }
                     "webhook.list" => {
                         let mut list = db.read(|tx| webhooks::list(tx, caller, now))?;
-                        arrivals(counts, owner(&key)?, |hooks| {
+                        arrivals(counts, incarnation(&key), |hooks| {
                             hooks.retain(|id, minutes| {
                                 let Some(item) = list.items.iter_mut().find(|hook| hook.id == *id) else {
                                     return false;
@@ -201,9 +201,8 @@ impl Database {
                             return Err(preview::sure_first(about));
                         }
                         let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
-                        let owner = owner(&key)?;
                         db.write(|tx, out| webhooks::delete(tx, out, caller, input.webhook_id, actor, now), |_| {})?;
-                        arrivals(counts, owner, |hooks| {
+                        arrivals(counts, incarnation(&key), |hooks| {
                             hooks.remove(&input.webhook_id);
                         });
                         json(Done {})

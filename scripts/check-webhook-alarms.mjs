@@ -79,7 +79,14 @@ export async function webhookAlarms(run) {
     const interrupted = team(43);
     assert.deepEqual(await interrupted.runHooks(now + 29_999), []);
     assert.deepEqual(ids(await interrupted.runHooks(now + 30_000)), ['2-5']);
-    assert.deepEqual(ids(await team(47).runHooks(now + 30_000)), ['2-6']);
+    // The same hook id in a different workspace incarnation cannot inherit a success.
+    const recreated = team(47);
+    const previous = JSON.parse(await recreated.savedCounts());
+    await recreated.replaceStamp('new-incarnation');
+    assert.deepEqual(ids(await recreated.runHooks(now + 30_000)), ['2-6']);
+    const current = JSON.parse(await recreated.savedCounts());
+    assert.notDeepEqual(current.owner, previous.owner);
+    assert.equal(current.hooks[2].each.reduce((a, b) => a + b), 1);
     // After a committed pass-over, even stale hints must not postpone the next event.
     const skipped = team(67);
     assert.deepEqual(ids(await skipped.runHooks(now + 100, 500)), ['2-6']);

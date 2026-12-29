@@ -211,7 +211,7 @@ async function finishCounts(call, team, now) {
   assert.equal(await team.savedCounts(), undefined);
   await team.seedReader(1);
   assert.equal((await reader(call)).last_hour, 0);
-  console.log('PASS: public webhook delivery counts across eviction, expiry, clock reversal, creator loss, replacement and KV failure');
+  console.log('PASS: public webhook delivery counts across restore, eviction, expiry, clock reversal, creator loss, replacement and KV failure');
 }
 
 export async function routing(run) {
@@ -294,6 +294,12 @@ export async function routing(run) {
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
     await call('workspace.restore', { address: 'bikes' });
     await startCounts(call, team(2), now);
+    const delivered = await reader(call);
+    assert.equal(delivered.last_hour, 3);
+    assert.equal((await server.remove('bikes'))[0], 200);
+    await call('bikes/webhook.list', {}, admin, 404);
+    await call('workspace.restore', { address: 'bikes' });
+    assert.deepEqual(await reader(call), delivered);
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
     await server.faultAt('after Initialize');
     await create('repair', 503);

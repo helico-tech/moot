@@ -250,8 +250,6 @@ export class Workspace extends DurableObject {
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
       if (ok && command.Advance?.closed) {
         for (const controller of this.sending.values()) controller.abort();
-        // A restored workspace has a different generation even if this best-effort cleanup fails.
-        try { storage.kv.delete(counts); } catch {}
       }
       if (watch) await schedule(this, false);
       if (!ok) return reply;
