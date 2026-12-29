@@ -159,9 +159,27 @@ impl Out {
     }
 }
 
+const KEPT: i64 = 365 * time::DAY;
+
 /// Also checked on reads: after a restart the first clean-up may still be an hour away.
 fn oldest(now: Time) -> i64 {
-    now.0 - 365 * time::DAY
+    now.0 - KEPT
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn remove_old_actions(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM actions WHERE seq IN (SELECT seq FROM actions WHERE time < ?1 ORDER BY time LIMIT ?2)",
+        [oldest(now), batch],
+    )?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn next_expiry(tx: &Transaction) -> Result<Option<Time>> {
+    let first: Option<i64> = tx.query_row("SELECT min(time) FROM actions", [], |r| r.get(0))?;
+    // The exact anniversary is still visible.
+    Ok(first.map(|at| Time(at + KEPT + 1)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -73,14 +73,16 @@ export class Server extends DurableObject {
 
   async arm() {
     const storage = this.ctx.storage;
+    const pending = await storage.getAlarm() ?? Infinity;
     const next = Date.now() + minute;
-    if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
+    if (pending > next) await storage.setAlarm(next);
+    return pending;
   }
 
   request(message) {
     return turn(this.ctx, async () => {
-      // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
-      if (this.db.needs_repair_alarm(message)) await this.arm();
+      // Even a refused request can commit admission debt. Arm before the first write.
+      await this.arm();
       return this.db.request(message, this.send);
     });
   }
@@ -88,9 +90,10 @@ export class Server extends DurableObject {
   alarm() {
     return turn(this.ctx, async () => {
       const storage = this.ctx.storage;
-      await storage.setAlarm(Date.now() + minute);
-      const delay = await this.db.repair(this.send);
-      if (delay) await storage.setAlarm(Date.now() + delay);
+      // Keep any earlier alarm and leave a retry in place if repair is interrupted.
+      const pending = await this.arm();
+      const next = Math.min(pending, await this.db.repair(this.send) ?? Infinity);
+      if (next !== Infinity) await storage.setAlarm(next);
       else await storage.deleteAlarm();
     });
   }

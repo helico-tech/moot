@@ -168,10 +168,11 @@ impl Server {
         Ok(())
     }
 
-    async fn repair(&self) -> Result<u32> {
+    async fn repair(&self) -> Result<Option<Time>> {
         let now = Clock.now();
         let (floor, pending) = self.db.write(
             |tx, _| {
+                lifecycle::cleanup(tx, now)?;
                 let floor = lifecycle::heartbeat(tx, now)?;
                 Ok((floor, lifecycle::repair_batch(tx, now, floor)?))
             },
@@ -477,12 +478,6 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
 
 #[wasm_bindgen]
 impl Database {
-    pub fn needs_repair_alarm(&self, message: &str) -> bool {
-        serde_json::from_str::<Request>(message).is_ok_and(|r| {
-            matches!(r.op.as_str(), "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join")
-        })
-    }
-
     pub fn request(&self, message: &str, binding: Function) -> Promise {
         self.dispatch(message, binding, false)
     }
@@ -499,7 +494,8 @@ impl Database {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
-            server.repair().await.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            let next = server.repair().await.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(next.map_or(JsValue::NULL, |at| JsValue::from_f64(at.0 as f64)))
         })
     }
 }

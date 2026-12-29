@@ -64,6 +64,13 @@ pub fn route(tx: &Transaction, address: &str) -> Result<Option<Key>> {
     Ok(tx.query_row(&sql, [address], entry).optional()?.map(|one| one.key))
 }
 
+/// Commit local cleanup before any remote call, even if a workspace never answers.
+pub fn cleanup(tx: &Transaction, now: Time) -> Result<()> {
+    const BATCH: i64 = 64;
+    store::worker_limits::remove_expired(tx, now, BATCH)?;
+    store::actions::remove_old_actions(tx, now, BATCH)
+}
+
 /// Start after the last attempted object and wrap around once.
 pub fn repair_batch(tx: &Transaction, now: Time, floor: Time) -> Result<Vec<Entry>> {
     let sql = format!(
@@ -80,14 +87,20 @@ pub fn attempting(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Continue a backlog soon; otherwise wake hourly only while retaining deleted workspaces.
-pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<u32> {
+/// One alarm for all Server work. Check actions after repair, which can publish a creation.
+pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<Option<Time>> {
     let sql = "SELECT 1 FROM workspaces WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2) LIMIT 1";
-    if tx.prepare_cached(sql)?.exists(params![now.0 - super::workspaces::KEPT, now.0 >= floor.0])? {
-        return Ok(60_000);
-    }
-    let retained = tx.prepare_cached("SELECT 1 FROM workspaces WHERE deleted_at IS NOT NULL LIMIT 1")?.exists([])?;
-    Ok(if retained { 3_600_000 } else { 0 })
+    let soon = Time(now.0 + 60_000);
+    let directory = if tx.prepare_cached(sql)?.exists(params![now.0 - super::workspaces::KEPT, now.0 >= floor.0])? {
+        Some(soon)
+    } else {
+        let retained = tx.prepare_cached("SELECT 1 FROM workspaces WHERE deleted_at IS NOT NULL LIMIT 1")?.exists([])?;
+        retained.then_some(Time(now.0 + identity::HOUR))
+    };
+    // Don't spin on an overdue batch or push a nearer deadline out to the next retry.
+    let limits = store::worker_limits::next_expiries(tx)?;
+    let next = limits.into_iter().chain([directory, store::actions::next_expiry(tx)?]);
+    Ok(next.flatten().map(|at| if at <= now { soon } else { at }).min())
 }
 
 pub fn by_id(tx: &Transaction, id: i64) -> Result<Entry> {

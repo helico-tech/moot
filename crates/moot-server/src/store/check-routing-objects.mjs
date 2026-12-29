@@ -80,6 +80,36 @@ export class CheckServer extends Server {
       try { await this.db.repair(this.send); return true; } catch { return false; }
     });
   }
+  async cleanupState() {
+    const storage = this.ctx.storage;
+    const state = storage.sql.exec(`SELECT
+      (SELECT count(*) FROM address_buckets) AS addresses,
+      (SELECT count(*) FROM rate_buckets) AS requests,
+      (SELECT count(*) FROM report_windows) AS reports,
+      (SELECT count(*) FROM actions) AS actions,
+      (SELECT seen - elapsed FROM report_clock) AS baseline`).one();
+    return JSON.stringify({ ...state, wake: await storage.getAlarm() });
+  }
+  seedCleanup() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    // One more expired row than fits in a pass, plus a live one in each index.
+    const rows = 'WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 65) ';
+    sql.exec(rows + `INSERT INTO address_buckets SELECT 'site', CAST(printf('%032d', i) AS BLOB), 1, 0 FROM n`);
+    sql.exec(rows + `INSERT INTO rate_buckets SELECT 'token', i, 1, NULL FROM n`);
+    sql.exec(rows + `INSERT INTO report_windows SELECT i, '[1000]', 1000 FROM n`);
+    sql.exec(rows + `INSERT INTO actions (time, key, op, "on") SELECT 0, 'command', 'setup-link', 'server' FROM n`);
+    // The last charge and the report clock were recorded before a backwards jump.
+    sql.exec(`INSERT INTO address_buckets VALUES ('site', zeroblob(32), ?, ?)`, now + 30_000, now + 29_950);
+    sql.exec(`INSERT INTO rate_buckets VALUES ('creator', 66, ?, ?)`, now + 600_000, now);
+    sql.exec('INSERT INTO report_clock VALUES (1, ?, 1000)', now + day);
+    sql.exec(`INSERT INTO report_windows VALUES (66, '[3601000]', 3601000)`);
+    sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'command', 'setup-link', 'server')`, now);
+    return now;
+  }
+  expireAddresses() { this.ctx.storage.sql.exec('UPDATE address_buckets SET full_at = 1, charged_at = 0'); }
+  expireRequests() { this.ctx.storage.sql.exec('UPDATE rate_buckets SET full_at = 1, charged_at = 0'); }
+  expireReports() { this.ctx.storage.sql.exec('UPDATE report_clock SET seen = seen - ?', day); }
+  expireActions() { this.ctx.storage.sql.exec('UPDATE actions SET time = 0'); }
   async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }

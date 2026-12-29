@@ -139,10 +139,63 @@ async function actions(call, harbour) {
   return { history, hidden };
 }
 
+const cleanupState = async server => JSON.parse(await server.cleanupState());
+async function cleanupAlarm(server, expected) {
+  await server.armNow(); // Deliver the real alarm without waiting a minute (or a year).
+  const stop = Date.now() + 5000;
+  for (;;) {
+    const state = await cleanupState(server);
+    const counts = [state.addresses, state.requests, state.reports, state.actions];
+    if (counts.every((n, i) => n === expected[i])) return state;
+    if (Date.now() >= stop) assert.deepEqual(counts, expected);
+    await wait(25);
+  }
+}
+
+async function cleanup(server, wake) {
+  const empty = [0, 0, 0, 0];
+  const resumed = await cleanupState(server);
+  assert.equal(resumed.addresses, 1);
+  assert.equal(resumed.wake, wake);
+  // No second address or other request after eviction. Allow both 50 ms charges to refill
+  // even if the restart was faster than that.
+  await wait(100);
+  assert.equal((await cleanupAlarm(server, empty)).wake, null);
+  const start = await server.seedCleanup();
+  const backlog = await cleanupAlarm(server, [2, 2, 2, 2]);
+  assert.ok(backlog.wake > start && backlog.wake <= Date.now() + 60_000);
+  const live = await cleanupAlarm(server, [1, 1, 1, 1]);
+  assert.equal(live.wake, start + 30_000);
+  assert.ok(live.baseline >= start - 1000 && live.baseline <= Date.now() - 1000);
+  await server.expireAddresses();
+  assert.equal((await cleanupAlarm(server, [0, 1, 1, 1])).wake, start + 600_000);
+  await server.expireRequests();
+  const reports = await cleanupAlarm(server, [0, 0, 1, 1]);
+  assert.equal(reports.wake, live.baseline + 3_601_000);
+  await server.expireReports();
+  const action = await cleanupAlarm(server, [0, 0, 0, 1]);
+  assert.equal(action.baseline, null);
+  assert.equal(action.wake, start + 365 * 86_400_000 + 1);
+  await server.expireActions();
+  assert.equal((await cleanupAlarm(server, empty)).wake, null);
+  console.log('PASS: idle address expiry across eviction, bounded Server alarms, report clock regression, earliest wake and stop');
+}
+
 export async function routing(run) {
-  let audit;
+  let audit, wake;
+  await run(async (_, mf) => {
+    const { server, call } = await fixture(mf);
+    assert.equal(await server.armed(), false);
+    const anonymous = () => call('server.info', { unknown: true }, { 'cf-connecting-ip': '192.0.2.7' }, 400);
+    await anonymous();
+    wake = (await cleanupState(server)).wake;
+    assert.ok(wake > Date.now() && wake <= Date.now() + 60_000);
+    await anonymous();
+    assert.equal((await cleanupState(server)).wake, wake);
+  });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    await cleanup(server, wake);
     await server.seed();
     const first = await create('harbour');
     assert.equal(first.id, 1);

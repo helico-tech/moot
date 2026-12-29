@@ -162,6 +162,37 @@ fn deadline(limit: Limit, full_at: i64, charged_at: Option<i64>, now: Time) -> R
     Ok((next, wait))
 }
 
+const DROP_ADDRESSES: &str = "DELETE FROM address_buckets WHERE rowid IN
+    (SELECT rowid FROM address_buckets WHERE full_at <= ?1 ORDER BY full_at LIMIT ?2)";
+const DROP_BUCKETS: &str = "DELETE FROM rate_buckets WHERE rowid IN
+    (SELECT rowid FROM rate_buckets WHERE full_at <= ?1 ORDER BY full_at LIMIT ?2)";
+
+/// The alarm shares admission's clocks and never needs to scan all keys after a clock change.
+pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
+    tx.execute(DROP_ADDRESSES, [now.0, batch])?;
+    tx.execute(DROP_BUCKETS, [now.0, batch])?;
+    if tx.prepare_cached("SELECT 1 FROM report_windows LIMIT 1")?.exists([])? {
+        let elapsed = report_time(tx, now)?;
+        tx.execute(
+            "DELETE FROM report_windows WHERE account IN
+             (SELECT account FROM report_windows WHERE last_end <= ?1 ORDER BY last_end LIMIT ?2)",
+            [elapsed, batch],
+        )?;
+        tx.execute("DELETE FROM report_clock WHERE NOT EXISTS (SELECT 1 FROM report_windows)", [])?;
+    }
+    Ok(())
+}
+
+/// Each minimum uses its own expiry index. Report deadlines are elapsed, not Unix time.
+pub(super) fn next_expiries(tx: &Transaction) -> Result<[Option<Time>; 3]> {
+    let sql = "SELECT (SELECT min(full_at) FROM address_buckets), (SELECT min(full_at) FROM rate_buckets),
+        (SELECT seen + ((SELECT min(last_end) FROM report_windows) - elapsed) FROM report_clock)";
+    Ok(tx.query_row(sql, [], |r| {
+        let at = |i| r.get::<_, Option<i64>>(i).map(|t| t.map(Time));
+        Ok([at(0)?, at(1)?, at(2)?])
+    })?)
+}
+
 fn charge_address(tx: &Transaction, kind: &str, digest: &[u8; 32], now: Time) -> Result<Option<Duration>> {
     let saved: Option<(i64, i64)> = tx
         .query_row(
@@ -181,23 +212,23 @@ fn charge_address(tx: &Transaction, kind: &str, digest: &[u8; 32], now: Time) ->
         params![kind, digest, next, now.0],
     )?;
     if saved.is_none() {
-        tx.execute(
-            "DELETE FROM address_buckets WHERE rowid IN
-             (SELECT rowid FROM address_buckets WHERE full_at <= ?1 ORDER BY full_at LIMIT 8)",
-            [now.0],
-        )?;
+        tx.execute(DROP_ADDRESSES, [now.0, 8])?;
     }
     Ok(wait)
 }
 
-fn report(tx: &Transaction, account: i64, wall: Time) -> Result<Option<Duration>> {
+fn report_time(tx: &Transaction, wall: Time) -> Result<i64> {
     // Advance by elapsed milliseconds only. Commit the new baseline even on refusal.
-    let now: i64 = tx.query_row(
+    Ok(tx.query_row(
         "INSERT INTO report_clock VALUES (1, ?1, 0) ON CONFLICT(singleton) DO UPDATE
          SET elapsed = elapsed + max(0, excluded.seen - seen), seen = excluded.seen RETURNING elapsed",
         [wall.0],
         |r| r.get(0),
-    )?;
+    )?)
+}
+
+fn report(tx: &Transaction, account: i64, wall: Time) -> Result<Option<Duration>> {
+    let now = report_time(tx, wall)?;
     let wait = |end: i64| Some(Duration::from_millis((end - now) as u64));
     let saved: Option<Vec<i64>> =
         tx.query_row("SELECT ends FROM report_windows WHERE account = ?1", [account], |r| r.json(0)).optional()?;
@@ -249,11 +280,7 @@ fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> 
     )?;
     if saved.is_none() {
         // Reclaim expired keys faster than new ones arrive, with bounded work per insertion.
-        tx.execute(
-            "DELETE FROM rate_buckets WHERE rowid IN
-             (SELECT rowid FROM rate_buckets WHERE full_at <= ?1 ORDER BY full_at LIMIT 8)",
-            [now.0],
-        )?;
+        tx.execute(DROP_BUCKETS, [now.0, 8])?;
     }
     Ok(wait)
 }
