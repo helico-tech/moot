@@ -5,7 +5,7 @@ use crate::log::{Own, event};
 use crate::{App, Server, VERSION, store, text};
 
 pub async fn boot(app: &App, cx: &Cx, _: Nothing) -> Result<Boot, ApiError> {
-    let (me, max_upload) = (cx.caller()?.id, app.max_upload);
+    let (me, max_upload) = (cx.caller()?.id, app.upload_limit());
     let active_user_ids = app.active();
     // In one transaction: whatever is not in here has a later `seq`, and comes on the stream.
     let boot = app.store.read(move |tx| {

@@ -768,6 +768,7 @@ whole, with columns that later milestones use.
 | M5.3 Observability | `workspace/0010_webhook_delivery.sql` | the last arrival and failure of a webhook. Its id is never used again |
 | M5.3 Who did what | `server/0004_actions.sql` | `actions`; token ids are never used again |
 | | `workspace/0011_actions.sql` | `actions` |
+| M5.9 Uploads | `workspace/0013_upload_quota.sql` | indexes for unsent files by uploader and for avatars. Runs after `worker/workspace/0001_identity.sql` on the Worker. Postgres uses `postgres/workspace/0002_upload_quota.sql` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -2079,8 +2080,9 @@ one with no message, its uploader; for an avatar, any signed-in user. Else `not_
 - **Without it** `upload_url` takes the bytes, once, until `expires_at`: 10 minutes from now. The answer to them is the `File`.
 - `type`, `width` and `height` are what a browser says of an upload, by the rules of [section 7](#7-files): the first bytes decide, then
   `type`; the size is kept for a picture only, and only when both are there.
-- Everything else is as for an upload: the name is cleaned, the limit counts, and a file in no message goes after 24 hours.
-- Errors, all with the field `content`: `invalid`, "This is not base64."; `invalid`, "This file is empty."; `too_large`, "content takes a
+- The name is cleaned and [both upload limits](#7-files) apply when the bytes arrive, including with `content`.
+  An upload over either limit is `too_large`. An unsent file expires after 24 hours unless it is an avatar.
+- Errors specific to `content`, all with that field: `invalid`, "This is not base64."; `invalid`, "This file is empty."; `too_large`, "content takes a
   file of up to 180 KB. Leave it out, and send the bytes to the upload_url."
 
 **`file.download`**
@@ -2744,8 +2746,8 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | open addresses for a file of one user, per workspace | 1 000, then the one that ends first goes |
 | downloads of one user at the same time, per workspace | 20. The next one waits its turn, and after 30 seconds it is `rate_limited` |
 
-There is no limit on what all uploads of a person or of a workspace take together
-([issue](../../work/issues/upload-quota.md)). A full disk stops the writes of every workspace on the server.
+Each workspace user, including a bot, may have up to [1 GB of unsent files](#7-files). This does not limit sent files,
+total workspace storage or storage charges. A full disk stops the writes of every workspace on the server.
 
 ## 7. Files
 
@@ -2771,13 +2773,21 @@ nobody but the sender.
 |---|---|
 | no `name`, or an empty body | `invalid` |
 | a form: the `Content-Type` `multipart/form-data` | `invalid`, "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". Else moot would keep the form itself. Any other `multipart/` is a type like all others: a browser says `multipart/related` of a page.mhtml |
-| over the limit: a `Content-Length` that says so, or counted while reading | `too_large`, "plan.pdf is too big. The limit is 50 MB."; the connection closes |
+| over the single-file limit: a `Content-Length` that says so, or counted while reading | `too_large`, "plan.pdf is too big. The limit is 50 MB."; the connection closes |
+| the file would put its uploader over 1 GB of unsent files | `too_large`, "You can have up to 1 GB of unsent files here. Send or delete some files, then try again." |
 | the connection breaks, or nothing comes for 30 seconds | nothing is kept. How long all of it takes does not matter: a large file on a slow line needs its time |
 | the disk fills up | `unavailable`, with the message of section 1; the part in `files/tmp` is removed at once |
 
-The limit is the setting `max_upload`, 50 MB by default; `serve` does not start with one that is no size over 0. The body is
-streamed to
-`files/tmp/<random>` and hashed on the way, never held in memory in full. With local uploads it is synced to disk and moved to
+**One file.** `client.boot` reports the smaller of the `max_upload` setting (50 MB by default) and 1 GB, in bytes.
+`serve` requires a positive setting.
+
+**Unsent files.** Each user, including a bot, has 1 GB (1 000 000 000 bytes) per workspace across all sessions and tokens.
+Count the full size of each upload, even copies that share the same bytes. Files on messages and current avatars do not count.
+Check the sum in the write that adds the file, so two uploads cannot take the same space. To make room, send or delete
+unsent files or wait for the 24-hour cleanup. Refusing a file leaves no new row or unneeded bytes and never removes shared files.
+
+The body is streamed to `files/tmp/<random>` and hashed on the way, never held in memory in full.
+With local uploads it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
 file. A name in a row that is not 64 characters of `0-9a-f` has no file: its download is "That file is gone.", and nothing is removed for it.
 

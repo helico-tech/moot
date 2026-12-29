@@ -444,6 +444,17 @@ async fn answer(tcp: &mut TcpStream) -> String {
 }
 
 #[tokio::test]
+async fn a_file_must_fit_the_unsent_allowance_even_with_a_higher_setting() {
+    let s = TestServer::with(Options { max_upload: 2_000_000_000, ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    assert_eq!(ada.call("client.boot", nothing()).await["max_upload"], 1_000_000_000);
+    // The length alone is enough. Never stage a body that could not fit even with no other uploads.
+    let mut tcp = start(&s, &ada, "content-length: 1000000001").await;
+    assert!(answer(&mut tcp).await.starts_with("HTTP/1.1 413 "));
+    assert_eq!((on_disk(&s), rows(&s).await), (vec![], json!(0)));
+}
+
+#[tokio::test]
 async fn what_is_too_big_stops_at_the_limit() {
     let times = Times { body: Duration::from_millis(500), ..Default::default() };
     let s = TestServer::with(Options { max_upload: 1_000_000, times, ..Default::default() }).await;

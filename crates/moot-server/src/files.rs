@@ -530,6 +530,13 @@ fn over(asked: &HashMap<String, String>, browser: &Browser) -> &'static str {
     via(if asked.contains_key("key") { AskedHow::Http } else { browser.how })
 }
 
+impl App {
+    /// A file has to fit on its own before it can be sent with a message.
+    pub(crate) fn upload_limit(&self) -> u64 {
+        self.max_upload.min(store::MAX_LOOSE_BYTES)
+    }
+}
+
 /// `POST /<workspace>/api/v1/files?name=plan.pdf`: the bytes are the body. With `?key=…` it is an address of `file.upload`: who sends it
 /// and what they say of the file is known then, and what the request says of either does not count.
 pub async fn upload(
@@ -628,7 +635,7 @@ async fn take(
             Coming { name: text::file_name(name), said: said(kind), shown: side("width").zip(side("height")) }
         }
     };
-    let limit = app.max_upload;
+    let limit = app.upload_limit();
     let too_big = || too_big(&name, limit);
     if header(header::CONTENT_LENGTH).and_then(|v| v.parse().ok()).is_some_and(|length: u64| length > limit) {
         return Err(too_big());
@@ -701,8 +708,9 @@ pub async fn add(
     if bytes.is_empty() {
         return Err(empty());
     }
-    if bytes.len() as u64 > app.max_upload {
-        return Err(too_big(&name, app.max_upload));
+    let limit = app.upload_limit();
+    if bytes.len() as u64 > limit {
+        return Err(too_big(&name, limit));
     }
     // Inline uploads are already in the detached task. They share the remote transfer limit with streamed uploads.
     let _place = if app.limits && app.files.remote.is_some() {

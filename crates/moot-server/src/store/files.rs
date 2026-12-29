@@ -55,7 +55,7 @@ fn file_of(r: &Row) -> QueryResult<File> {
 }
 
 /// The most a workspace user can have waiting to be sent, even when several files share the same bytes.
-const MAX_LOOSE_BYTES: u64 = 1_000_000_000;
+pub(crate) const MAX_LOOSE_BYTES: u64 = 1_000_000_000;
 
 /// Its bytes are in their place already. Count in this write so two uploads cannot take the same space.
 pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Result<File> {

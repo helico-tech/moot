@@ -74,6 +74,7 @@ pub use channels::{
     rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq, start_over};
+pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
     remove_file, set_avatar,
