@@ -1,23 +1,49 @@
-# First use and onboarding · review of moot 0.10.1
+# First use: hosting moot and bringing a team online
 
-**A team is set up when two people have exchanged a message.** Starting the server and making a passkey are steps along the way. One person should own the journey from the README to the reply on a phone.
+**Hosting is part of the product.** Start with someone who wants to run moot but has not installed it. Finish with a working HTTPS address, two people talking and the same messages there after a restart. The docs are a fallback, not the setup interface.
 
-[First-use check](#proposed-release-check-the-first-conversation) · [README draft](#proposed-opening-for-github-and-the-site) · [Browser copy](#browser-onboarding) · [Documentation changes](#documentation-after-first-use) · [Checks](#rollout-and-checks)
+[Hosting experience](#proposed-hosting-experience) · [First-use check](#proposed-release-check-from-an-empty-machine) · [README draft](#proposed-opening-for-github-and-the-site) · [Browser copy](#browser-onboarding) · [Documentation review](#documentation-after-first-use)
 
-## Proposed release check: the first conversation
+## Proposed hosting experience
 
-Test the demo separately. For a real team, give two newcomers one task: “Set up a place to chat and find out what your teammate is working on.” Start with a fresh browser and an empty server. Give the teammate only the invite. Don’t coach either person.
+**Start with intent.** Keep the [one-command demo](epics/M6-release.md#m6-05-the-product-site-and-the-readme) and put **Host moot for my team** beside it. Give the demo a visible exit to hosting: “This is a demo. Your team will start with an empty workspace.” An invite goes straight to the team. No one should have to set up a local account to get to hosting.
+
+**Make the deploy page useful before moot exists.** Ask “What do you have?” on [the planned deploy page](../docs/design/hosting.md#6-the-deploy-page). Show just the chosen method. Start with one complete path: **Linux server + Docker + a domain → Compose with Caddy**. Offer the binary with systemd, an existing HTTPS proxy and Kubernetes separately. If the host has no public name, explain the prerequisite and point to private-network options where verified. Don’t imply moot provides a server or a domain.
+
+| Host’s question | What the product should do |
+|---|---|
+| What do I need? | Show a persistent local disk, a DNS name pointing at this machine, and TCP 80/443 for Caddy. Ask for the host name once, e.g. `chat.example.com`. Preview the resulting HTTPS address. Explain that passkeys belong to that name. |
+| What do I install? | Offer the [shipped Compose file](../deploy/compose/docker-compose.yml) and a copyable `.env` with the validated name and released version. Keep the name in the browser, never ask for credentials. Say where to save both files. Use SQLite and local uploads by default; link to other storage **before** first start. No config file for the default. |
+| Did it work? | Give one start command. Distinguish “moot is running” from “your team can reach it”. Have the host open the public `/healthz` address from another device and expect `ok`. Don’t infer public readiness from a healthy container, or send a request from the product site to a private server. |
+| How do I become the owner? | After HTTPS works, show `docker compose exec moot moot setup-link` **in the Compose folder**. “Open this link yourself. It creates the first server admin. Don’t send it to your team.” Never collect it on the site or print it in logs. |
+| Can my team use it? | The private link opens [setup](../crates/moot-web/ui/src/features/auth/Setup.tsx). Confirm the server name separately from the permanent workspace path. Make a passkey, write a welcome message and share an **invite link**. Verify the reply on another device. |
+| Can I leave it running? | Show how to restart with the same volumes, where records and files live, and how to [back them up together](../docs/design/release.md#backup). Explain how to recover access before the host signs out. Keep these instructions available after setup. |
+
+**Carry the same experience into the binary.** On 0.10.1 a bare `moot` exits 2 and starts with “Chat”. Put **Try it**, **Host it** and **Connect to a workspace** before the long [command list](../crates/moot/src/help.rs). Keep `moot serve` as the only server command. No new process manager, automatic public exposure or silent configuration changes.
+
+**Fix the point where each host gets stuck.** These are proposed changes to existing messages, not new setup screens:
+
+- **Local terminal:** [startup](../crates/moot/src/serve.rs#L274) printed a localhost setup link. Say “Only this computer can open this address. Hosting for others? Set up HTTPS before creating your passkey.” The [current invite warning](../crates/moot-web/ui/src/features/invites/InvitePeople.tsx#L25) comes after that decision. Keep local-only setup available.
+- **Background service:** my non-terminal start logged “moot setup-link makes the link.” The [unconfigured browser](../crates/moot-web/ui/src/features/auth/Login.tsx#L26) also suggests a bare command. Offer “Get your setup link” with the host’s chosen method: Compose as above, [systemd](../deploy/systemd/moot.service) `moot-admin setup-link` as root, [Helm](../deploy/helm/moot/templates/NOTES.txt) `kubectl exec` in the right pod. Don’t guess how moot was installed. Keep the command’s stdout to one URL.
+- **Public address fails:** if the container is unhealthy, show how to read its logs. If it’s healthy but the public address fails, check DNS, firewall and Caddy. If a link expired or was replaced, generate a new one with the same service settings. Never restart from scratch or initialize storage to fix a link.
+
+**Scope decision:** a host-name form with tailored output goes beyond the current [copy-only deploy page](../docs/design/hosting.md#6-the-deploy-page). Test the flow first with the static file and one editable `.env` example. Add the form only if it removes a real stumbling block. Neither option needs a new backend or a browser that can change host settings.
+
+## Proposed release check: from an empty machine
+
+Test the demo separately. Give a newcomer a Linux machine with Docker, a domain they control and no moot installation. Ask them to host a team, invite a colleague and find out what they’re working on. Give the colleague only the invite. Don’t coach either person. Record time spent on prerequisites separately.
 
 | Start | Pass when |
 |---|---|
 | Visitor on GitHub, Docker installed | They send a demo message, know it won’t be saved and can stop the demo. They can tell how to start a permanent team instead. |
 | Host with a Linux server, DNS and Docker | They reach a workspace in [ten minutes](epics/M6-release.md#m6-07-the-deploy-page). Time the [setup-link portion](../docs/design/testing.md#84-the-interaction-designer) separately: under two minutes to create the workspace, find **Invite people** and write a welcome message. |
 | Teammate on a phone | They know who invited them and where they’re joining. They sign in or make an account, see the welcome message and answer. The host sees the reply without reloading. |
+| Returning host | After recreating the service with the same volumes, they can sign in, read the conversation, download a previously shared file and identify what to back up. They can recover access without reinstalling. |
 | Returning teammate | They can get back in on a second device. With an expired invite, they know whom to ask. With a lost passkey, they don’t create another account. |
 
 Use [missions 1 and 2](../docs/design/testing.md#84-the-interaction-designer) together. Record elapsed time, every hesitation and the exact words that caused it in the [M6 review](epics/M6-release.md#m6-04-the-full-design-pass). “Done with help” is a major finding. Fix the step where someone stopped and repeat it with someone new. The [invite test](../crates/moot-web/ui/e2e/invites.spec.ts#L73) checks delivery, not whether people can find their way. No product tracking is needed.
 
-## What to change first
+## After hosting: the first conversation
 
 - **Visitor:** the [README](../README.md) spends about 400 words on features before the demo command. Start with one thing to try.
 - **Host:** today the instructions end at the setup link and switch to settings. Continue to the first reply. In an empty [#general](../crates/moot-web/ui/src/features/conversation/Conversation.tsx#L150), replace “This is the start of #general.” with “Everyone in this workspace joins #general. Write a welcome message, then invite a teammate.” Keep **Invite people** primary. Show this prompt only to the host starting an empty workspace, not at the top of an established conversation.
@@ -94,4 +120,4 @@ Use **you**, a specific verb and the visible button name. Say what changes, then
 - **Then:** put host and member steps in place before cutting the README. Preserve `#run-it-for-your-team` and `#docker-compose-with-caddy` for existing links, including [in-app help](../crates/moot-web/ui/src/components/ui/out-link.tsx). Move the [curl check](../crates/moot-server/tests/it/contract.rs#L372), [CLI example checks](../crates/moot/src/cli.rs#L909), [TOML checks](../crates/moot/tests/cli/configuration.rs#L249), [Compose checks](../deploy/compose/smoke.mjs#L12) and [release substitutions](../scripts/release.sh#L124) with the content. Don’t drop coverage.
 - **Verify:** run the first-conversation check above. Separately, verify a bot can post without changing the person’s login. Run `just ci`, relevant browser scenarios and screenshot checks when implementing.
 
-**Review scope:** `78ae4e58`. Inventoried 106 tracked Markdown files and scanned relative links; no confirmed broken local Markdown links. Reviewed entry points, linked specs, UI source, existing phone screenshots and tests. Checked Compose syntax and the cached image on a separate port. Used an isolated 0.10.1 demo and temporary CLI home to send as Priya and a bot and read both messages as Mia. No fresh browser run, public deployment, real login provider, external link check or usability study. The site is planned, not present on main.
+**Review scope:** `78ae4e58`. Inventoried 106 tracked Markdown files and scanned relative links; no confirmed broken local Markdown links. Reviewed entry points, linked specs, UI source, existing phone screenshots and tests. Checked Compose syntax and the cached image on a separate port. Ran 0.10.1 in a temporary data folder with terminal and non-terminal output and checked setup-link generation. Used an isolated 0.10.1 demo and temporary CLI home to send as Priya and a bot and read both messages as Mia. No fresh browser run, public deployment, real login provider, external link check or usability study. The site is planned, not present on main.
