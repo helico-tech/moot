@@ -1,11 +1,12 @@
-# M5.9-01: current Rust handlers in local workerd
+# M5.9-01: current Rust handlers on Cloudflare
 
-**Local checks passed with a clock change. No hosted test or go decision yet.** Chromium registered a passkey,
-signed out and signed back in. The Rust message and event handlers used a second SQLite Durable Object. Stock
-`webauthn-rs-core` still fails at registration. This is a throwaway experiment, not a deployment package.
+**Local and [hosted checks](hosted.md) passed with a clock change. The owner’s go decision is still open.**
+Chromium registered a passkey, signed out and signed back in. The Rust message and event handlers used a second
+SQLite Durable Object. Stock `webauthn-rs-core` still fails at registration. This is a throwaway experiment,
+not a deployment package.
 See [ADR 0016](../../docs/adr/0016-worker-proof.md) and the [gate](../../work/epics/M5.9-cloudflare.md#m59-01-prove-current-rust-handlers-on-cloudflare).
 
-## Run from the repository root
+## Run locally from the repository root
 
 Use the pinned Rust toolchain, Node 24 or newer and Chromium from Playwright 1.66.1. Install the Wasm tools if missing:
 
@@ -33,10 +34,10 @@ rustfmt --edition 2024 --check --config skip_children=true proof/cloudflare/{lib
 
 Run these in order, not concurrently. Both builds use `target/cloudflare-proof/`. Playwright intercepts all requests
 to `https://moot.test` and a second port. It passes JSON and cookie headers to local test RPCs. No external traffic,
-real TLS endpoint or Cloudflare credentials. The Worker returns 404 over HTTP. The test removes its temporary object
-storage after three workerd processes have used it. No hosted resources to remove.
+real TLS endpoint or Cloudflare credentials. The local entry point `local.mjs` returns 404 over HTTP. The test removes
+its temporary object storage after three workerd processes have used it. No hosted resources to remove.
 
-## What ran
+## What ran locally
 
 On 29 December 2026 at `1baf0719`, Rust 1.100.1, Node 26.15.1, wasm-bindgen 0.2.130 and the pinned tools above:
 
@@ -66,9 +67,10 @@ On 29 December 2026 at `1baf0719`, Rust 1.100.1, Node 26.15.1, wasm-bindgen 0.2.
 This does not exercise the native HTTP router, full operation dispatch, live delivery, push, logs, DMs or cancellation.
 The [storage fixture](../storage/worker/README.md) separately covers repair and R2, not those application paths.
 
-## Measurements and remaining decision
+## Local measurements and limits
 
-The adapted Wasm was 1,482,727 bytes (447,386 gzip). With the two JavaScript modules, 1,499,694 bytes uncompressed.
+The adapted Wasm was 1,482,727 bytes (447,386 gzip). With the JavaScript modules, 1,499,694 bytes uncompressed at
+`1baf0719`, or 1,499,977 after moving fault controls to `local.mjs` and running the eight checks again.
 This excludes the migration text bindings, UI and the rest of the app. A successful workspace call used one Server
 and one Workspace invocation. Local RPC counts are not billed usage or a measure of hosted startup or CPU time.
 
@@ -90,6 +92,5 @@ Before distribution, get a supported clock source or review a maintained adaptat
 [passkey libraries](../../docs/references/passkeys.md#the-library) use MPL-2.0. If shipping a changed library, check
 how to supply its modified source and notices, not just a link to the unchanged release.
 
-Do not deploy this test Worker. After explicit owner authorization, use a disposable HTTPS host and synthetic data,
-with no public fault controls. Record the actual plan, bundle, startup, CPU, requests and cleanup per the
-[hosted checks](../../docs/design/testing.md#cloudflare-checks). Only then decide with the owner whether to proceed.
+Do not deploy `local.mjs`. The [hosted run](hosted.md) used a separate, gated entry point without local fault controls.
+Any repeat needs fresh owner authorization under the [hosted checks](../../docs/design/testing.md#cloudflare-checks).
