@@ -1,0 +1,2 @@
+# Keep the upstream crates on their own formatting settings, not moot's.
+edition = "2021"

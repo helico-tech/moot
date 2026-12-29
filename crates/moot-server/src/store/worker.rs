@@ -12,6 +12,7 @@ mod invites;
 pub mod lifecycle;
 mod messages;
 mod migrations;
+mod passkeys;
 mod people;
 mod push;
 mod tokens;
@@ -46,6 +47,10 @@ pub use messages::{
 };
 pub use migrations::Kind;
 use moot_api::{ApiError, DID_NOT_WORK, ErrorCode};
+pub use passkeys::{
+    Known, add_passkey, credential_ids, known_passkey, passkey_hosts, passkeys, remove_passkey, rename_passkey,
+    use_passkey,
+};
 use people::id_in;
 pub use people::{
     NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_of_bot, is_handle_taken,

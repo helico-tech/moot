@@ -40,6 +40,14 @@ mod passkeys {
     use std::sync::{Mutex, PoisonError};
     include!("passkeys.rs");
 
+    fn broken(_: WebauthnError) -> store::Error {
+        store::Error::Other("webauthn-rs cannot start".into())
+    }
+
+    fn failed(reason: &'static str) {
+        event::auth::not_signed_in { with: "passkey", reason }.log();
+    }
+
     fn refused(reason: &'static str) -> ApiError {
         match reason {
             "another_challenge" | "another_address" => invalid(reason),

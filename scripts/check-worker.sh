@@ -15,6 +15,7 @@ if grep -E '^(moot-cloudflare|worker|worker-sys|wasm-bindgen|js-sys|web-sys) ' "
   echo 'A host dependency crossed the runtime boundary.' >&2
   exit 1
 fi
+node scripts/check-worker-source.mjs
 version=$(awk '$1 == "wasm-bindgen" {print substr($2, 2); exit}' "$out/worker.txt")
 if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $version" ]; then
   echo "Run: cargo install --locked --root target/tools wasm-bindgen-cli --version $version" >&2

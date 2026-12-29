@@ -20,10 +20,12 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 url.workspace = true
+webauthn-rs-proto.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
 js-sys.workspace = true
+worker-webauthn.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 axum.workspace = true
@@ -47,7 +49,6 @@ toml.workspace = true
 tracing.workspace = true
 web-push-native.workspace = true
 webauthn-rs.workspace = true
-webauthn-rs-proto.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 moot-web.workspace = true

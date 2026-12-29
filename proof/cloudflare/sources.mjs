@@ -20,14 +20,16 @@ export function select(src, out) {
   const save = (file, ...parts) => writeFileSync(`${out}/${file}.rs`, parts.join('\n') + '\n');
   copyFileSync(`${src}/ops/event.rs`, `${out}/event.rs`);
   save('passkeys', from('passkeys')(
-    ['use serde::de::DeserializeOwned;', 'use crate::log::'],
-    ['const ATTEMPT:', 'pub(crate) fn needs_https'],
+    ['use serde::de::DeserializeOwned;', '\n\n#[cfg(not(target_arch'],
+    ['const ATTEMPT:', '#[cfg(not(target_arch'],
     ['pub enum What {', '    /// For the yes to one question']), '}', from('passkeys')(
-    ['pub struct Person {', '/// For whatever needs a passkey'], 'too_late',
-    ['fn against(', '/// For one that is not known'], 'unknown'));
-  save('identity', 'pub use moot_server::identity::{Asks, Caller, SignedIn, With, OpenSession, Key, no_workspace};', from('auth')(
+    ['pub struct Person {', 'impl Whose {']), 'impl Whose {', from('passkeys')(
+    ['    pub fn of(cx:', '/// For whatever needs a passkey'], 'too_late',
+    ['fn against(', '/// Our side is wrong'], ['fn options(', '/// For one that is not known'], 'unknown'));
+  save('identity', 'pub use moot_server::identity::{Asks, Caller, SignedIn, With, OpenSession, Key, no_workspace};', from('session')(
     ['pub struct Opening {', '    /// The same for who comes from the login provider']), '}',
-    from('auth')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person'));
+    from('auth')(['impl Opening {', '/// What somebody can show again']),
+    from('session')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person'));
   save('cookies', 'impl Browser {', from('auth')(
     ['    pub fn keep(&self, session:', '    /// What another call for the same browser']), '}',
     from('auth')('set_cookie', 'text', 'signed_in', ["fn cookie<'a>", '/// Whether it says that it comes from here']));

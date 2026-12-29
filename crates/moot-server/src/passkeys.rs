@@ -2,11 +2,15 @@
 //! the library is in docs/references/passkeys.md.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
+#[cfg(not(target_arch = "wasm32"))]
+use std::net::SocketAddr;
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(not(target_arch = "wasm32"))]
 use axum::http::HeaderMap;
 use moot_api::{ApiError, ErrorCode, Time};
+#[cfg(not(target_arch = "wasm32"))]
 use openidconnect::{Nonce, PkceCodeVerifier};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -16,12 +20,19 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs_proto::ResidentKeyRequirement;
 
-use crate::log::{Own, event};
-use crate::ops::{Cx, invalid};
-use crate::provider::Aim;
-use crate::questions::Seen;
-use crate::store::{self, Uid};
-use crate::{Server, auth};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{
+    Server,
+    log::{Own, event},
+    ops::Cx,
+    provider::Aim,
+    questions::Seen,
+};
+use crate::{
+    input::invalid,
+    secrets as auth,
+    store::{self, Uid},
+};
 
 /// How long the browser has between the start and the finish.
 const ATTEMPT: i64 = 5 * 60_000;
@@ -67,6 +78,7 @@ fn named(url: Option<&str>) -> Option<Site> {
     url.map(Site)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn needs_https(url: Option<&str>, external: bool) -> bool {
     match named(url) {
         Some(site) => external && site.0.scheme() != "https",
@@ -75,8 +87,10 @@ pub(crate) fn needs_https(url: Option<&str>, external: bool) -> bool {
 }
 
 /// Where the ways to put HTTPS in front of moot are.
+#[cfg(not(target_arch = "wasm32"))]
 const HTTPS: &str = "https://github.com/helico-tech/moot/blob/main/docs/design/release.md#https-in-front";
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Server {
     /// What whoever starts moot has to know before others come, a line each: nobody can sign in where they will open it, or
     /// not with the passkey they have. `at`: where it listens.
@@ -105,6 +119,7 @@ impl Server {
 }
 
 /// Which of them a request was sent to.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn site_of<'a>(sites: &'a [Site], headers: &HeaderMap) -> Option<&'a Site> {
     let host = headers.get("host")?.to_str().ok()?;
     let is_it = |site: &&Site| site.0.authority().eq_ignore_ascii_case(host);
@@ -121,6 +136,7 @@ pub enum What {
     },
     SignIn(DiscoverableAuthentication),
     /// For the yes to one question, in this session, as the page showed it: see `ops/allow.rs`.
+    #[cfg(not(target_arch = "wasm32"))]
     Allow {
         question: [u8; 32],
         session: i64,
@@ -133,11 +149,13 @@ pub enum What {
         person: Person,
     },
     /// The way to the login provider can begin.
+    #[cfg(not(target_arch = "wasm32"))]
     ToProvider {
         aim: Aim,
         browser: [u8; 32],
     },
     /// The browser is there.
+    #[cfg(not(target_arch = "wasm32"))]
     AtProvider {
         aim: Aim,
         browser: [u8; 32],
@@ -163,11 +181,12 @@ pub struct Person {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Whose {
     Account(i64),
-    /// See [`crate::auth::address`].
+    /// The client address determined by the trusted host.
     Address(IpAddr),
 }
 
 impl Whose {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn of(cx: &Cx) -> Self {
         cx.asks.account.as_ref().map_or(Self::Address(cx.address.ip), |account| Self::Account(account.id))
     }
@@ -257,14 +276,21 @@ pub fn elsewhere(sites: &[Site]) -> ApiError {
 
 /// For an attempt that is not there, and for one of another operation.
 pub fn too_late() -> ApiError {
-    event::auth::not_signed_in { with: "passkey", reason: "late" }.log();
+    failed("late");
     invalid("That took too long. Try again.")
 }
 
 /// `reason`: a word for the log.
 fn refused(reason: &'static str) -> ApiError {
-    event::auth::not_signed_in { with: "passkey", reason }.log();
+    failed(reason);
     did_not_work()
+}
+
+fn failed(reason: &'static str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    event::auth::not_signed_in { with: "passkey", reason }.log();
+    #[cfg(target_arch = "wasm32")]
+    let _ = reason; // shortcut: Worker log rows arrive with M5.9-09.
 }
 
 /// What the library has against an answer.
@@ -288,7 +314,14 @@ fn library(site: &Site) -> Result<Webauthn, ApiError> {
 
 /// Our side is wrong, and not what a browser sent.
 fn broken(_: WebauthnError) -> store::Error {
-    store::Error::Other("webauthn-rs cannot start".into())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        store::Error::Other("webauthn-rs cannot start".into())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        store::Error::Value
+    }
 }
 
 /// What the browser is to be asked, in the JSON form of the standard.
@@ -392,7 +425,7 @@ pub fn check_size(credential: &Map<String, Value>) -> Result<(), ApiError> {
 
 /// For one that is not known, or not that of the account that it names.
 pub fn unknown() -> ApiError {
-    event::auth::not_signed_in { with: "passkey", reason: "unknown" }.log();
+    failed("unknown");
     let text = "moot does not know this passkey. It may have been removed, or made at another address.";
     ApiError::new(ErrorCode::Unauthorized, text)
 }

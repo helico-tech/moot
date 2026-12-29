@@ -22,10 +22,15 @@ pub mod mentions;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;
+pub mod session;
 pub mod text;
 pub mod time;
 pub use text::{OURS, unseen};
 
+#[cfg(target_arch = "wasm32")]
+extern crate worker_webauthn as webauthn_rs;
+#[cfg(target_arch = "wasm32")]
+pub mod passkeys;
 #[cfg(target_arch = "wasm32")]
 #[path = "store/worker.rs"]
 pub mod store;

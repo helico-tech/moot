@@ -1,9 +1,8 @@
 //! The passkeys, in the server's database. What the library needs of one is JSON that only it reads.
 
 use moot_api::{ApiError, ErrorCode, Passkey, Time};
-use rusqlite::OptionalExtension;
 
-use super::{Result, Transaction, bind::params, row::Row};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 use crate::auth::SignedIn;
 use crate::passkeys::New;
 use crate::store::Uid;
@@ -52,7 +51,7 @@ pub fn use_passkey(tx: &Transaction, known: &Known, now: Time) -> Result<()> {
 pub fn credential_ids(tx: &Transaction, account_id: i64, host: &str) -> Result<Vec<Vec<u8>>> {
     let sql = "SELECT credential_id FROM passkeys WHERE account_id = ?1 AND host = ?2 ORDER BY id";
     let mut all = tx.prepare_cached(sql)?;
-    Ok(all.query_map(params![account_id, host], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map(params![account_id, host], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// Those of whoever asks, last used first. `here`: the host name that they ask at.
@@ -72,13 +71,13 @@ pub fn passkeys(tx: &Transaction, me: &SignedIn, here: Option<&str>) -> Result<V
             last_used_at: Time(r.get(4)?),
         })
     };
-    Ok(tx.prepare_cached(sql)?.query_map([me.id], one)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(sql)?.query_map([me.id], one)?.collect::<QueryResult<_>>()?)
 }
 
 /// The host names that there are passkeys for.
 pub fn passkey_hosts(tx: &Transaction) -> Result<Vec<String>> {
     let mut all = tx.prepare_cached("SELECT DISTINCT host FROM passkeys ORDER BY host")?;
-    Ok(all.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 pub fn rename_passkey(tx: &Transaction, id: i64, name: &str) -> Result<()> {
