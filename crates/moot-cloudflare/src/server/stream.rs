@@ -244,7 +244,7 @@ fn batch(key: Key, login: Login, page: Page) -> Result<Batch> {
 impl Database {
     /// A fresh upgrade or a version-checked hibernation attachment, never a message from a socket.
     pub fn stream(&self, binding: Function, input: &str, query: Option<String>) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = Server { db: self.0.clone(), binding, active: None };
         let input = input.to_owned();
         future_to_promise(async move {
             let batch = async {

@@ -108,11 +108,11 @@ export class Presence {
         if (reader.socket) reader.socket.serializeAttachment(state);
       }
     }
-    return wake;
+    return { wake, active: key => lists.get(room(key))?.users ?? [] };
   }
 
   list(users) {
     const [tag, frame] = this.db.presence(JSON.stringify(users));
-    return { tag: String(tag), frame };
+    return { tag: String(tag), frame, users };
   }
 }

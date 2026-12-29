@@ -88,7 +88,7 @@ export class Streams {
     if (!this.presence.started && (state?.said || state?.spare)) {
       this.presence.snapshot([...this.readers(socket), { state }], null, Date.now(), false);
     }
-    const wake = this.presence.snapshot(this.readers(socket), null, Date.now(), false);
+    const { wake } = this.presence.snapshot(this.readers(socket), null, Date.now(), false);
     if (wake !== Infinity) await this.wakeAt(wake);
   }
 
@@ -138,7 +138,7 @@ export class Streams {
     const to = new Set(typing?.users);
     const waiting = [], now = Date.now();
     const readers = this.readers();
-    let earliest = this.presence.snapshot(readers, said, now, all);
+    let { wake: earliest } = this.presence.snapshot(readers, said, now, all);
     for (const reader of readers) {
       const { socket, state, list } = reader;
       const id = String(state.next.key.id);

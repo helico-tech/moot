@@ -5,6 +5,21 @@ use moot_api::{
     MyWorkspace, Notify, Role, Standing, Time, UserRef,
 };
 
+/// One snapshot for the page. A later write has a later sequence and comes on the stream.
+pub fn boot(tx: &Transaction, me: i64, active_user_ids: Vec<i64>, max_upload: u64) -> Result<moot_api::Boot> {
+    Ok(moot_api::Boot {
+        me: store::me(tx, me)?,
+        workspace: store::workspace(tx)?,
+        users: store::users(tx, 0, u32::MAX)?,
+        channels: store::channels_of(tx, me)?,
+        active_user_ids,
+        seq: store::newest_seq(tx)?,
+        version: crate::VERSION.into(),
+        max_message: crate::text::MAX_MESSAGE as u32,
+        max_upload,
+    })
+}
+
 /// What the workspace needs from the account of the owner or a person joining.
 #[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
 pub struct Person {

@@ -137,7 +137,11 @@ export class Server extends DurableObject {
     return turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
-      try { return await this.db.request(message, this.send); }
+      const active = room => {
+        const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
+        return JSON.stringify(snapshot.active(JSON.parse(room)));
+      };
+      try { return await this.db.request(message, this.send, active); }
       finally { await this.streams.flush(); }
     });
   }

@@ -177,6 +177,11 @@ impl Database {
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "client.boot" => {
+                        let _: moot_api::Nothing = input::read(fields)?;
+                        // shortcut: the upload default, until the Worker reads max_upload in M5.9-09.
+                        json(db.read(|tx| membership::boot(tx, caller.id, Vec::new(), 50_000_000))?)
+                    }
                     "typing.start" => {
                         let chat = input::read(fields)?;
                         let (body, users) = db.read(|tx| chat::typing(tx, caller.id, chat))?;

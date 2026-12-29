@@ -59,7 +59,7 @@ export async function streams(config, resourcePersistencePath) {
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {
-    const prefix = op === 'typing.start' || op === 'presence.set' ? '/harbour' : '';
+    const prefix = ['typing.start', 'presence.set', 'client.boot'].includes(op) ? '/harbour' : '';
     const response = await mf.dispatchFetch(`${site}${prefix}/api/v1/${op}`, { method: 'POST',
       headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal(response.status, status, op);
@@ -69,12 +69,22 @@ export async function streams(config, resourcePersistencePath) {
     const first = await fixture('seed');
     await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
     await fixture('team');
+    const boot = (who, status) => post('client.boot', {}, who, status);
+    await boot({}, 401);
+    await boot(member, 404);
+    const snapshot = await boot(token);
+    assert.deepEqual(snapshot.channels.map(c => c.name), ['general', 'plans']);
+    assert.deepEqual(snapshot.active_user_ids, []);
+    assert.equal(snapshot.workspace.address, 'harbour');
+    assert.equal(snapshot.seq, 5);
+    assert.equal(snapshot.max_message, 8000);
+    assert.equal(snapshot.max_upload, 50_000_000);
     assert.equal((await mf.dispatchFetch(url, { headers: { ...owner, origin: 'https://elsewhere.example', upgrade: 'websocket' } })).status, 403);
     const one = await openSocket(mf, url + '?since=3', owner);
     await frame(one, 'member.joined', 4);
     await frame(one, 'read.updated', 5);
     await caughtUp(one, 5);
-    const program = await openSocket(mf, url, token);
+    const program = await openSocket(mf, `${url}?since=${snapshot.seq}`, token);
     await caughtUp(program, 5);
     assert.equal(await fixture('inspect'), '2');
     assert.equal(await fixture('buffer'), 'number');
@@ -98,7 +108,7 @@ export async function streams(config, resourcePersistencePath) {
     await assert.rejects(one.next(30), /timed out/); // no stream for this person yet
     await hibernateServer(mf, 'CheckServer'); // the person has spoken but has no socket yet
     const tab = await openSocket(mf, url + '?since=7', member);
-    await frame(tab, 'read.updated', 8);
+    const { membership } = await frame(tab, 'read.updated', 8);
     await caughtUp(tab, 8, [2]);
     await fixture('close member');
     await hibernateServer(mf, 'CheckServer'); // reconnect within the grace period
@@ -110,8 +120,17 @@ export async function streams(config, resourcePersistencePath) {
     await say(owner, 'active');
     for (const stream of all) await presence(stream, [1, 2]);
     await hibernateServer(mf, 'CheckServer');
+    const current = await boot(member);
+    assert.deepEqual(current.channels.map(c => c.name), ['general']);
+    assert.equal(membership.channel_id, current.workspace.general_channel_id);
+    assert.deepEqual(current.channels[0].me, membership);
+    assert.deepEqual(current.users.map(u => u.id), [1, 2, 3]);
+    assert.equal(current.me.user.id, 2);
+    assert.deepEqual(current.active_user_ids, [1, 2]);
+    assert.equal(current.seq, 8);
     await say(member, 'away');
     for (const stream of all) await presence(stream, [1]);
+    assert.deepEqual((await boot(bot)).active_user_ids, [1]);
     // A session that spoke without a socket must take its own claim away on logout.
     await fixture('extra session');
     await say(session('extra'), 'active');

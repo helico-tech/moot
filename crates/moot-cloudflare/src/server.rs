@@ -75,6 +75,7 @@ impl Request {
 struct Server {
     db: Rc<Store>,
     binding: Function,
+    active: Option<Function>,
 }
 
 impl Server {
@@ -308,7 +309,22 @@ impl Server {
             };
             let answer = self.call::<Result<Value>>(&key, command).await?;
             self.touch(&asks);
-            return answer;
+            // Presence lives on Server. Only collect it after Workspace admits this reader.
+            let mut answer = answer?;
+            if op.id == "client.boot" {
+                let room = serde_json::to_string(&key).map_err(|_| unavailable())?;
+                let users = self
+                    .active
+                    .as_ref()
+                    .ok_or_else(unavailable)?
+                    .call1(&JsValue::UNDEFINED, &room.into())
+                    .map_err(|_| unavailable())?
+                    .as_string()
+                    .ok_or_else(unavailable)?;
+                *answer.get_mut("active_user_ids").ok_or_else(unavailable)? =
+                    serde_json::from_str(&users).map_err(|_| unavailable())?;
+            }
+            return Ok(answer);
         }
         let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
         access::admit(&asks, op.who).map_err(|mut e| {
@@ -405,8 +421,8 @@ impl Server {
 }
 
 impl Database {
-    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+    fn dispatch(&self, message: &str, binding: Function, active: Option<Function>, approved_delete: bool) -> Promise {
+        let server = Server { db: self.0.clone(), binding, active };
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
@@ -438,18 +454,18 @@ impl Database {
         })
     }
 
-    pub fn request(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, false)
+    pub fn request(&self, message: &str, binding: Function, active: Function) -> Promise {
+        self.dispatch(message, binding, Some(active), false)
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, true)
+        self.dispatch(message, binding, None, true)
     }
 
     pub fn repair(&self, binding: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = Server { db: self.0.clone(), binding, active: None };
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
