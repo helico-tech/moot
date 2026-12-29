@@ -160,12 +160,9 @@ macro_rules! second {
         second!(@@ Workspace, $($rest)*)
     };
     (@@ $place:ident, $noun:ident . $verb:ident, $in:ty) => {
-        Some(Second {
-            asks: question::Asker::$place(|place, cx, input| {
-                Box::pin(async move { $noun::asks::$verb(place, cx, read::<$in>(input)?).await })
-            }),
-            in_full: |input| Ok(serde_json::to_value(read::<$in>(input)?).map_err(crate::store::Error::from)?),
-        })
+        Some(Second::$place(|place, cx, input| {
+            Box::pin(async move { $noun::asks::$verb(place, cx, read::<$in>(input)?).await })
+        }))
     };
 }
 

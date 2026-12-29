@@ -1,4 +1,5 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+mod allow;
 mod login;
 
 use js_sys::{
@@ -15,12 +16,7 @@ use moot_server::store::{
     lifecycle::{self, Entry, Key, Projection},
 };
 use moot_server::{
-    Clock, access, directory, input,
-    membership::Person,
-    passkeys::{self, Attempts},
-    preview, row, secrets,
-    store::access_keys::{self, Keys},
-    tokens,
+    Clock, access, directory, input, membership::Person, passkeys, preview, row, secrets, store::access_keys, tokens,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -32,7 +28,7 @@ use std::{
 use wasm_bindgen::prelude::*;
 
 use crate::{
-    Database,
+    Access, Database,
     workspace::{Command, Names, Principal},
 };
 
@@ -104,15 +100,14 @@ impl Request {
 struct Server {
     db: Rc<Store>,
     binding: Function,
-    attempts: Rc<Attempts>,
-    keys: Rc<Keys>,
+    access: Rc<Access>,
     // Per turn, not per object. A new session or explicit sign-out wins over a refresh.
     cookie: OnceCell<String>,
 }
 
 impl Server {
-    fn new(db: &Database, binding: Function) -> Self {
-        Self { db: db.0.clone(), binding, attempts: db.1.clone(), keys: db.2.clone(), cookie: OnceCell::new() }
+    fn new(db: &Database, binding: Function) -> Option<Self> {
+        Some(Self { db: db.0.clone(), binding, access: db.1.clone()?, cookie: OnceCell::new() })
     }
 
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
@@ -419,6 +414,11 @@ impl Server {
             return answer;
         }
         let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
+        if op.needs_a_person()
+            && let Some(answer) = self.requester(&asks, &request).answered(&op, body.as_ref().ok())
+        {
+            return answer;
+        }
         access::admit(&asks, op.who).map_err(|mut e| {
             if op.id == "invite.join" {
                 e.open_url = body
@@ -433,7 +433,7 @@ impl Server {
         if op.limit == moot_api::Limit::Links {
             self.db.write(
                 |tx, _| {
-                    self.keys.expire(tx, now)?;
+                    self.access.keys.expire(tx, now)?;
                     access_keys::charge(tx, request.address(), now)
                 },
                 |_| {},
@@ -461,41 +461,30 @@ impl Server {
         answer
     }
 
-    async fn handle(&self, asks: &Asks, op: row::Row, mut input: Value, request: &Request) -> Result<Value> {
+    async fn handle(&self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
+        let site = || passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable);
+        match op.id {
+            _ if op.needs_a_person() => return self.meant(asks, op, input, request).await,
+            "allow.show" => return json(self.show(asks, &site()?, input::read(input)?)?),
+            "allow.answer" => return json(self.answer(asks, &site()?, input::read(input)?, request).await?),
+            "passkey.start" | "provider.start" => self.fresh(asks.account()?, &[site()?], Clock.now())?,
+            _ => {}
+        }
+        self.run(asks, op, input, request, None).await
+    }
+
+    /// Run an admitted operation. Allow executes as the proving session, noting which token asked.
+    async fn run(
+        &self,
+        asks: &Asks,
+        op: row::Row,
+        input: Value,
+        request: &Request,
+        asked_by: Option<i64>,
+    ) -> Result<Value> {
         let site = &request.site;
         let now = Clock.now();
-        if op.needs_a_person()
-            && (op.right == Some(moot_api::Right::Browser)
-                || asks.account()?.token().is_some()
-                || !input["question"].is_null())
-        {
-            return Err(ApiError::new(ErrorCode::NeedsPerson, "A person must approve this in the browser."));
-        }
-        if op.needs_a_person() || matches!(op.id, "passkey.start" | "provider.start") {
-            let me = asks.account()?;
-            let sites = passkeys::sites(Some(site), None);
-            if sites.is_empty() {
-                return Err(unavailable());
-            }
-            // As on native, check the target first. A no-op needs no new proof and records no action.
-            let found = match op.id {
-                "account.set_admin" => {
-                    Some(self.db.read(|tx| directory::ask_set_admin(tx, me, input::read(input.take())?, now))?)
-                }
-                "account.create_token" => {
-                    Some(self.db.read(|tx| tokens::ask_create(tx, me, input::read(input.take())?, now))?)
-                }
-                _ => None,
-            };
-            if let Some(found) = found {
-                if let Some(already) = found.already {
-                    return Ok(already);
-                }
-                input = found.input;
-            }
-            self.fresh(me, &sites, now)?;
-        }
-        let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
+        let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, asked_by);
         match op.id {
             "workspace.create" => {
                 let (name, address) = directory::details(&input::read::<CreateWorkspace>(input)?)?;
@@ -588,7 +577,7 @@ impl Server {
                 let InviteLink { url } = input::read(input)?;
                 self.invite(&url, site, asks, op.id == "invite.join").await
             }
-            _ => self.login(asks, op, input, request).await,
+            _ => self.login(asks, op, input, request, asked_by).await,
         }
     }
 }
@@ -599,8 +588,8 @@ impl Database {
         let server = Server::new(self, binding);
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
-            match request {
-                Ok(request) if server.db.kind() == Kind::Server => {
+            match (server, request) {
+                (Some(server), Ok(request)) if server.db.kind() == Kind::Server => {
                     response(server.request(request).await, server.cookie.into_inner())
                 }
                 _ => response(Err(unavailable()), None),
@@ -626,6 +615,7 @@ impl Database {
                 "workspace.create"
                     | "workspace.delete"
                     | "workspace.restore"
+                    | "allow.answer"
                     | "account.update"
                     | "invite.join"
                     | "invite.finish"
@@ -637,6 +627,7 @@ impl Database {
     pub fn repair(&self, binding: Function) -> Promise {
         let server = Server::new(self, binding);
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }

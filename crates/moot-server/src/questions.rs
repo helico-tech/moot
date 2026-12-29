@@ -7,9 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use moot_api::{About, ApiError, AskedHow, AskedWith, ErrorCode, Time};
 use serde_json::Value;
 
-use crate::auth;
-use crate::ops::{Row, invalid};
 use crate::store::Uid;
+use crate::{input::invalid, row::Row, secrets};
 
 /// How long a question is open, and how long its answer is there once somebody pressed Allow or No.
 const OPEN: i64 = 10 * 60_000;
@@ -87,7 +86,7 @@ pub struct Question {
     /// The session that showed at the login provider, for this question, who it is.
     pub proved: Option<i64>,
     /// For who has nothing to show: with a passkey it stands in the attempt.
-    pub seen: Option<Seen>,
+    pub(crate) seen: Option<(i64, Seen)>,
 }
 
 /// All of it that whoever asks has to say.
@@ -155,12 +154,12 @@ impl Questions {
 
     /// Keeps a new one. `address`: where people open moot. The error says where somebody answers it.
     pub fn ask(&self, address: &str, new: New, now: Time) -> Result<ApiError, ApiError> {
-        let (link, secret) = (auth::secret()?, auth::secret()?);
+        let (link, secret) = (secrets::secret()?, secrets::secret()?);
         let ends = Time(now.0 + OPEN);
         let New { uid, by, bearer, asked_with, how, from, op, workspace, typed, input, about } = new;
         let question = Question {
-            link: auth::hash(&link),
-            secret: auth::hash(&secret),
+            link: secrets::hash(&link),
+            secret: secrets::hash(&secret),
             open_url: format!("{address}/account/allow#{link}"),
             uid,
             by,
@@ -199,7 +198,7 @@ impl Questions {
 
     /// The one that this secret belongs to, for the key that asked it and for no other.
     pub fn asked(&self, question: &str, by: Option<By>, bearer: Option<[u8; 32]>, now: Time) -> Option<Question> {
-        let secret = auth::hash(question);
+        let secret = secrets::hash(question);
         let theirs = |one: &&Question| match by {
             Some(by) => one.by == by,
             // Their token has ended meanwhile, and what it asked for can be why.
@@ -215,7 +214,7 @@ impl Questions {
 
     /// The one that a link leads to, for the person whose yes it needs and for nobody else.
     pub fn behind(&self, link: &str, uid: &Uid, now: Time) -> Option<Question> {
-        let link = auth::hash(link);
+        let link = secrets::hash(link);
         self.with(now, |all| all.iter().find(|one| one.link == link && one.uid == *uid).cloned())
     }
 

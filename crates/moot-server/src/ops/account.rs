@@ -11,7 +11,7 @@ use crate::folder::settle;
 use crate::log::event;
 use crate::{App, Server, auth, directory, membership, store, tokens};
 
-use crate::credentials::{make_link, whose_link};
+use crate::credentials::make_link;
 pub use crate::directory::{by_name, still_admin};
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
@@ -140,13 +140,7 @@ pub mod asks {
 
     pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
-        let asked = server.accounts.read(move |tx| {
-            let of = whose_link(tx, &me, input.account.as_deref(), now)?;
-            let line = format!("@{0}. Whoever opens the link is @{0}.", of.handle);
-            let input = MakeSignInLink { account: Some(of.handle), ..input };
-            Ok(Asked::new(input, Some(vec![line.clone()]))?.fixed(vec![line, of.id.to_string()]))
-        });
-        Ok(asked.await?)
+        Ok(server.accounts.read(move |tx| crate::credentials::ask_link(tx, &me, input, now)).await?)
     }
 }
 

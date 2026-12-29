@@ -190,10 +190,12 @@ mod answer {
             410,
             "This question is over. Ask again from where you came.",
         );
+        // Even a first passkey, with no assertion to show yet, requires this session to have seen the page.
+        let other = ada.with_session().await;
+        assert_eq!(other.fails("allow.answer", yes.clone()).await.status, 409);
         assert_eq!(ada.call("allow.answer", yes).await["outcome"], "go");
         assert_eq!(shows(&ada, &asked).await["outcome"], "go", "the page was loaded again");
         // Only in the session that pressed.
-        let other = ada.with_session().await;
         assert_eq!(other.fails("passkey.finish", make(&other).await).await.status, 410);
         let (made, _, new) = ada.sign_in("passkey.finish", make(&ada).await).await;
         assert_eq!(made["name"], "Laptop", "the name that was asked for");

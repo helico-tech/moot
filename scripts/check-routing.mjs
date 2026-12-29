@@ -143,7 +143,7 @@ export async function routing(run) {
     await call('account.show', {}, serverToken);
     await call('workspace.create', { name: 'Never', address: 'never' }, serverToken, 403);
     await call('workspace.list', {}, member, 403);
-    await call('workspace.delete', { address: 'harbour', question: 'not-a-real-question' }, admin, 403);
+    await call('workspace.delete', { address: 'harbour', question: 'not-a-real-question' }, admin, 410);
     for (const path of ['/receive', '/server', '/workspaces/1', '/api/internal/receive']) {
       assert.equal((await mf.dispatchFetch(site + path, { method: 'POST', headers: admin })).status, 404);
     }

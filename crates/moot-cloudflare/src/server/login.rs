@@ -21,7 +21,7 @@ use moot_server::{
 use serde_json::Value;
 
 impl Request {
-    fn opening(&self, asks: &Asks) -> Result<(String, Opening)> {
+    pub(super) fn opening(&self, asks: &Asks) -> Result<(String, Opening)> {
         let agent = self.user_agent.as_deref().unwrap_or_default().chars().take(300).collect();
         Opening::prepare(asks, agent, Clock.now())
     }
@@ -41,7 +41,14 @@ impl Server {
         credentials::prove(session, shows, None)
     }
 
-    pub(super) async fn login(&self, asks: &Asks, op: Row, input: Value, request: &Request) -> Result<Value> {
+    pub(super) async fn login(
+        &self,
+        asks: &Asks,
+        op: Row,
+        input: Value,
+        request: &Request,
+        asked_by: Option<i64>,
+    ) -> Result<Value> {
         let now = Clock.now();
         let site = passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable)?;
         match op.id {
@@ -60,11 +67,11 @@ impl Server {
                 let Wanted { workspace_name, address, name, handle } =
                     Wanted::of(&workspace_name, &workspace_address, &name, &handle)?;
                 let token = secrets::hash(&token);
-                self.db.read(|tx| self.keys.check_setup(tx, token))?;
+                self.db.read(|tx| self.access.keys.check_setup(tx, token))?;
                 let uid = secrets::uid()?;
                 let (options, made) = passkeys::ask_for_new(&site, &uid, &handle, &name, Vec::new())?;
                 let what = What::Setup { workspace_name, address, token, person: Person { uid, handle, name, made } };
-                let attempt = self.attempts.add(request.whose(asks), &site, what, now)?;
+                let attempt = self.access.attempts.add(request.whose(asks), &site, what, now)?;
                 json(Start { attempt, options })
             }
             "setup.finish" => self.setup(asks, request, &site, input::read(input)?).await,
@@ -72,13 +79,13 @@ impl Server {
             "auth.start" => {
                 input::read::<Nothing>(input)?;
                 let (options, state) = passkeys::ask_for_one(&site)?;
-                let attempt = self.attempts.add(request.whose(asks), &site, What::SignIn(state), now)?;
+                let attempt = self.access.attempts.add(request.whose(asks), &site, What::SignIn(state), now)?;
                 json(Start { attempt, options })
             }
             "auth.finish" => {
                 let Finish { attempt, credential } = input::read(input)?;
                 passkeys::check_size(&credential)?;
-                let What::SignIn(state) = self.attempts.take(&attempt, &site, now)? else {
+                let What::SignIn(state) = self.access.attempts.take(&attempt, &site, now)? else {
                     return Err(passkeys::too_late());
                 };
                 let shown = self.db.read(session::lookup_passkey(site, credential, None)?)?.verify(state)?;
@@ -98,7 +105,7 @@ impl Server {
                 let (secret, opening) = request.opening(asks)?;
                 let account = self.db.write(
                     |tx, out| {
-                        let id = self.keys.use_link(tx, out, secrets::hash(&token), now)?;
+                        let id = self.access.keys.use_link(tx, out, secrets::hash(&token), now)?;
                         opening.open(tx, out, id, None)?;
                         store::account(tx, id)
                     },
@@ -114,8 +121,15 @@ impl Server {
             }
             "account.sign_in_link" => {
                 let which: MakeSignInLink = input::read(input)?;
-                let actor = asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None)?;
-                let make = credentials::make_link(asks.account()?.clone(), which.account, &site, actor, false, now)?;
+                let actor = asks.actor(op.id, op.noting().ok_or_else(unavailable)?, asked_by)?;
+                let make = credentials::make_link(
+                    asks.account()?.clone(),
+                    which.account,
+                    &site,
+                    actor,
+                    asked_by.is_some(),
+                    now,
+                )?;
                 json(self.db.write(make, |_| {})?)
             }
             "auth.revoke_session" => {
@@ -140,18 +154,24 @@ impl Server {
                 })?;
                 let (options, made) = passkeys::ask_for_new(&site, &me.uid, &account.handle, &account.name, have)?;
                 let what = What::Another { session: me.session()?.id, made };
-                let attempt = self.attempts.add(request.whose(asks), &site, what, now)?;
+                let attempt = self.access.attempts.add(request.whose(asks), &site, what, now)?;
                 json(Start { attempt, options })
             }
             "passkey.finish" => {
                 let me = asks.account()?;
                 let input: KeepPasskey = input::read(input)?;
-                if input.secret.is_some() {
-                    return Err(passkeys::too_late());
-                }
-                let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+                let question = input
+                    .secret
+                    .as_deref()
+                    .map(|secret| {
+                        let one = self.access.questions.going(me, secret, "passkey.create", None, now)?;
+                        self.may_still_ask(&one)?;
+                        Ok::<_, moot_api::ApiError>(one)
+                    })
+                    .transpose()?;
+                let name = credentials::passkey_name(question.as_ref(), &input.name)?;
                 passkeys::check_size(&input.credential)?;
-                let made = match self.attempts.take(&input.attempt, &site, now)? {
+                let made = match self.access.attempts.take(&input.attempt, &site, now)? {
                     What::Another { session, made } if Some(session) == me.session_id() => made,
                     _ => return Err(passkeys::too_late()),
                 };
@@ -159,7 +179,11 @@ impl Server {
                 let (secret, opening) = request.opening(asks)?;
                 let key = self.db.write(|tx, out| credentials::add(tx, out, me, &new, &opening, now), |_| {})?;
                 let _ = self.cookie.set(secret);
-                json(key)
+                let answer = json(key);
+                if let Some(question) = question {
+                    self.access.questions.finish(&question, answer.clone(), Clock.now());
+                }
+                answer
             }
             "passkey.update" => {
                 let me = asks.account()?;
@@ -204,11 +228,11 @@ impl Server {
                 let invited = Invited::of(&input::read(input)?)?;
                 self.may_join(key, &invited).await?;
                 self.db.read(|tx| session::free_handle(tx, &invited.handle, Clock.now()))?;
-                json(invited.start(&self.attempts, request.whose(asks), key.id, &site, Clock.now())?)
+                json(invited.start(&self.access.attempts, request.whose(asks), key.id, &site, Clock.now())?)
             }
             "invite.finish" => {
                 let (invited, uid, way) =
-                    Invited::finish(&self.attempts, key.id, &site, input::read(input)?, Clock.now())?;
+                    Invited::finish(&self.access.attempts, key.id, &site, input::read(input)?, Clock.now())?;
                 self.register(key, invited, uid, way, request.opening(asks)?).await
             }
             "invite.use_provider" => Err(credentials::no_provider()),
@@ -251,7 +275,8 @@ impl Server {
         let now = Clock.now();
         let called = text::name(&input.name).map_err(|e| e.at("name"))?;
         passkeys::check_size(&input.credential)?;
-        let What::Setup { workspace_name, address, token, person } = self.attempts.take(&input.attempt, site, now)?
+        let What::Setup { workspace_name, address, token, person } =
+            self.access.attempts.take(&input.attempt, site, now)?
         else {
             return Err(passkeys::too_late());
         };
@@ -260,10 +285,10 @@ impl Server {
         let (secret, opening) = request.opening(asks)?;
         let (account, pending) = self.db.write(
             |tx, out| {
-                self.keys.check_setup(tx, token)?;
+                self.access.keys.check_setup(tx, token)?;
                 let way = Way::Passkey(Box::new(new));
                 let account = session::add_person(tx, out, (uid, &handle, &name), true, &way, &opening)?;
-                self.keys.finish_setup(tx, out, account.id, now)?;
+                self.access.keys.finish_setup(tx, out, account.id, now)?;
                 let pending = lifecycle::reserve(tx, account.id, &workspace_name, &address, now, None)?;
                 Ok((account, pending))
             },

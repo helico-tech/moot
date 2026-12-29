@@ -29,8 +29,7 @@ pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Pass
     let was = *me.session()?;
     // For who asked for it: with the name that they gave it, if they did.
     let question = input.secret.map(|secret| going(server, None, cx, &secret, "passkey.create")).transpose()?;
-    let asked = question.as_ref().and_then(|one| one.input["name"].as_str()).map(String::from);
-    let name = text::name(&asked.unwrap_or(input.name)).map_err(|e| e.at("name"))?;
+    let name = credentials::passkey_name(question.as_ref(), &input.name)?;
     passkeys::check_size(&input.credential)?;
     let now = server.clock.now();
     let made = match server.attempts.take(&input.attempt, site, now)? {
@@ -75,20 +74,12 @@ pub mod asks {
 
     pub async fn create(server: &Server, cx: &Cx, input: CreatePasskey) -> Result<Asked, ApiError> {
         let me = cx.account()?.clone();
-        let name = input.name.as_deref().map(text::name).transpose().map_err(|e| e.at("name"))?;
-        let lines = name.iter().map(|name| text::quoted(name)).collect();
-        server.accounts.read(move |tx| credentials::room(tx, &me)).await?;
-        Ok(Asked::new(CreatePasskey { name, ..input }, Some(lines))?)
+        Ok(server.accounts.read(move |tx| credentials::ask_create(tx, &me, input)).await?)
     }
 
     pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Asked, ApiError> {
         let (me, here) = (cx.account()?.clone(), here(server, cx));
-        let asked = server.accounts.read(move |tx| {
-            let passkey = credentials::removable(tx, &me, here.as_deref(), input.passkey_id)?;
-            let line = format!("{}. {ENDS}", text::quoted(&passkey.name));
-            Asked::new(input, Some(vec![line]))
-        });
-        Ok(asked.await?)
+        Ok(server.accounts.read(move |tx| credentials::ask_delete(tx, &me, here.as_deref(), input)).await?)
     }
 }
 

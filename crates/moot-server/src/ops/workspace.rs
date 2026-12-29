@@ -133,29 +133,11 @@ pub async fn restore(
 
 pub mod asks {
     use super::*;
-    use crate::ops::question::{Asked, thousands};
-
-    const BACK: &str = "For 14 days a server admin can restore it.";
+    use crate::ops::question::Asked;
 
     pub async fn delete(server: &Server, cx: &Cx, input: DeleteWorkspace) -> Result<Asked, ApiError> {
         let (me, now, soonest) = (cx.account()?.clone(), server.clock.now(), server.soonest());
-        let asked = server.accounts.read(move |tx| {
-            account::still_admin(tx, &me, now)?;
-            let one = there(tx, &input.address, soonest)?;
-            let input = DeleteWorkspace { address: one.address.clone(), ..input };
-            if one.deleted_at.is_some() {
-                return Asked::already(input, one);
-            }
-            let people = match one.people_count {
-                1 => "1 person".into(),
-                count => format!("{} people", thousands(count)),
-            };
-            let what = format!("/{}, {}", one.address, text::quoted(&one.name));
-            // Another one can have the address by then. Somebody more in it changes nothing.
-            Ok(Asked::new(input, Some(vec![format!("{what}, {people}"), BACK.into()]))?
-                .fixed(vec![what, one.id.to_string()]))
-        });
-        Ok(asked.await?)
+        Ok(server.accounts.read(move |tx| directory::ask_delete(tx, &me, input, now, soonest)).await?)
     }
 }
 

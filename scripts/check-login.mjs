@@ -41,7 +41,7 @@ async function accountTokens(server, call, check, browser) {
     for (const who of [bearer(manage), { ...browser, ...bearer(manage) }]) {
       assert.equal((await check(403, op, input, who)).error.code, 'needs_person');
     }
-    assert.equal((await call(op, { ...input, question: 'not-a-real-question' }, 403)).error.code, 'needs_person');
+    assert.equal((await call(op, { ...input, question: 'not-a-real-question' }, 410)).error.code, 'gone');
   }
   assert.equal((await call(list)).count, 3);
   assert.equal((await call(revoke, {}, 400)).error.field, 'token_id');
@@ -80,6 +80,252 @@ async function accountTokens(server, call, check, browser) {
   await call(revoke, { ...preview.input, sure: true }, 404);
   console.log('PASS: server token grants, one-time secrets, scope, safe previews, revocation, capacity, expiry and blocked approval bypasses');
   return bearer(manage);
+}
+
+// A fresh Server and real WebAuthn proofs. The browser never sees the program's answer.
+async function approvals({ call, check, post, session, sign, create, server, deploy, clearKeys }) {
+  const issue = 'account.create_token', link = 'account.sign_in_link', make = 'passkey.create';
+  const show = 'allow.show', answer = 'allow.answer';
+  const token = async name => {
+    const made = await call(issue, { name, may: 'manage' });
+    return { headers: { authorization: `Bearer ${made.secret}`, 'user-agent': 'moot/local' }, id: made.token.id };
+  };
+  const program = await token('Program'), other = await token('Other');
+  const ana = { origin: original, cookie: `${name}=not-a-real-session-ana` };
+  const here = async () => ({ origin: original, cookie: `${name}=${(await session()).value}` });
+  const another = async () => {
+    const made = await call(link);
+    const response = await post('auth.use_link', { token: new URL(made.url).hash.slice(1) });
+    assert.equal(response.status, 200);
+    await response.json();
+    return { origin: original, cookie: response.headers.get('set-cookie').split(';')[0] };
+  };
+  const ask = async (op, input, headers = program.headers) => {
+    const { error } = await check(403, op, input, headers);
+    assert.equal(error.code, 'needs_person');
+    const { question, open_url, expires_at } = error;
+    assert.ok(open_url.startsWith(original + '/account/allow#') && expires_at > Date.now());
+    const page = { secret: new URL(open_url).hash.slice(1) };
+    assert.ok(question && page.secret && question !== page.secret);
+    const again = { ...input, question };
+    const poll = (status = 200) => check(status, op, again, headers);
+    assert.deepEqual((await poll(403)).error, error);
+    return { page, again, poll, error };
+  };
+  const press = async ({ page }, headers = null) => {
+    const shown = headers ? await check(200, show, page, headers) : await call(show, page);
+    assert.equal(shown.prove, 'passkey');
+    return { ...page, allow: true, ...await sign(shown.start) };
+  };
+  const allow = async (question, outcome = 'done') => {
+    const proof = await press(question);
+    assert.deepEqual(await call(answer, proof), { outcome, message: null });
+    return proof;
+  };
+  const cancel = async q => {
+    assert.deepEqual(await call(answer, { ...q.page, allow: false }), { outcome: 'no', message: null });
+    assert.equal((await q.poll(403)).error.code, 'forbidden');
+    assert.equal((await call(show, q.page)).outcome, 'no');
+  };
+  const input = { name: '  My   laptop ' };
+  const q = await ask(issue, input), otherQ = await ask(issue, input);
+  assert.notEqual(q.again.question, otherQ.again.question);
+  const shown = await call(show, q.page);
+  assert.deepEqual([shown.operation, shown.asked_with.token_id, shown.asked_with.name, shown.asked_how],
+    [issue, program.id, 'Program', 'cli']);
+  assert.deepEqual(shown.lines, ['“My laptop”, for @owner, may write']);
+  assert.ok(!JSON.stringify(shown).includes(q.again.question));
+  await check(401, show, q.page, { origin: original });
+  await check(410, show, q.page, ana);
+  await check(410, answer, { ...q.page, allow: false }, ana);
+  await check(403, show, q.page, { ...await here(), ...program.headers });
+  await check(403, answer, { ...q.page, allow: false }, { ...await here(), origin: moved });
+  await call(show, { secret: q.again.question }, 410);
+  await check(410, issue, q.again, other.headers);
+  await call(issue, q.again, 410);
+  await check(410, make, q.again, program.headers);
+  await check(400, issue, { ...q.again, may: 'manage' }, program.headers);
+  await check(503, 'provider.connect', {}, program.headers);
+  await check(503, 'invite.create', {}, await here(), '/first');
+  const yes = { ...q.page, allow: true };
+  assert.equal((await call(answer, yes, 403)).error.prove, 'passkey');
+  const there = await another();
+  for (const wrong of [await sign(), await press(otherQ), await press(q, there)]) {
+    await call(answer, { ...wrong, ...yes }, 400);
+  }
+  const challenge = await sign(shown.start);
+  await call('auth.finish', challenge, 400);
+  await call(answer, { ...yes, ...challenge }, 400);
+  const broken = await press(q);
+  broken.credential.response.signature = 'AA';
+  await call(answer, broken, 401);
+  assert.equal((await call('account.list_tokens')).count, 2);
+  await cancel(otherQ);
+  const old = await here(), proof = await allow(q);
+  await check(401, 'account.show', {}, old);
+  await call(answer, proof, 410);
+  const made = await q.poll();
+  assert.ok(made.secret.startsWith('moot_server_'));
+  assert.deepEqual(await q.poll(), made);
+  assert.deepEqual(await check(200, issue, { ...q.again, name: 'My laptop', may: 'write' }, program.headers), made);
+  await check(400, issue, { ...q.again, name: 'Different' }, program.headers);
+  await check(400, issue, { ...q.again, extra: true }, program.headers);
+  await check(410, issue, q.again, other.headers);
+  const done = await call(show, q.page);
+  assert.equal(done.outcome, 'done');
+  assert.equal(done.start, null);
+  assert.ok(!JSON.stringify(done).includes(made.secret));
+  assert.equal((await call('account.list_tokens')).count, 3);
+  console.log('PASS: requester-bound replay, original inputs, cancellation, challenge purpose, session, origin, rotation and secret isolation');
+
+  const race = await ask(issue, { name: 'Exactly once' });
+  const clients = [there, await another()];
+  const proofs = [await press(race, clients[0]), await press(race, clients[1])];
+  const results = await Promise.all(clients.map((headers, i) => post(answer, proofs[i], headers)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 410]);
+  assert.equal((await race.poll()).token.name, 'Exactly once');
+  assert.equal((await call('account.list_tokens')).count, 4);
+  const changed = await ask(issue, { name: 'Changed' });
+  const stale = await press(changed), before = await here();
+  await call('account.update', { handle: 'renamed' });
+  assert.equal((await call(answer, stale, 409)).error.message, 'This changed since you looked. Look again.');
+  await check(401, 'account.show', {}, before);
+  assert.ok((await call(show, changed.page)).lines[0].includes('@renamed'));
+  assert.equal((await call('account.list_tokens')).count, 4);
+  await allow(changed);
+  await call('account.update', { handle: 'owner' });
+  const revoked = await ask(issue, { name: 'Revoked' }, other.headers);
+  const pending = await press(revoked);
+  await call('account.revoke_token', { token_id: other.id, sure: true });
+  await call(answer, pending, 410);
+  await call(show, revoked.page, 410);
+  await revoked.poll(401);
+  const questions = [];
+  for (let i = 0; i < 5; i++) questions.push(await ask(issue, input));
+  assert.ok((await check(429, issue, input, program.headers)).error.retry_after > 0);
+  for (const one of questions) await cancel(one);
+  const dead = await ask(link, { account: 'ben' });
+  await check(200, 'account.update', { handle: 'benny' }, { ...ana, cookie: `${name}=not-a-real-session-ben` });
+  assert.equal((await call(show, dead.page)).outcome, 'refused');
+  await dead.poll(404);
+  const askedLink = await ask(link, { account: '@Ana' });
+  await allow(askedLink);
+  const given = await askedLink.poll();
+  assert.ok(given.expires_at <= Date.now() + 600_000 && given.expires_at > Date.now());
+  assert.ok(!JSON.stringify(await call(show, askedLink.page)).includes(given.url));
+  const promoted = await ask('account.set_admin', { account: 'benny', server_admin: true });
+  await allow(promoted);
+  assert.equal((await promoted.poll()).server_admin, true);
+  assert.equal((await check(200, 'account.set_admin', { account: 'benny', server_admin: true }, program.headers)).id, 12);
+  const deletion = await ask('workspace.delete', { address: 'first' });
+  assert.ok((await call(show, deletion.page)).lines[0].includes('/first'));
+  await server.disarm();
+  await allow(deletion);
+  assert.ok(await server.armed());
+  assert.ok((await deletion.poll()).deleted_at);
+  assert.deepEqual(JSON.parse(await server.approvalActions()), [
+    [link, 1, 'session', null, program.id, 11], ['account.set_admin', 1, 'session', null, program.id, 12],
+    ['workspace.delete', 1, 'session', null, program.id, 1],
+  ]);
+  console.log('PASS: competing answers, changed and refused targets, revoked requesters, five open questions, program links, role audit and deletion alarm');
+
+  const current = (await call('auth.list_sessions')).items.find(one => one.current);
+  const revoke = await ask('auth.revoke_session', { session_id: current.id });
+  assert.equal((await call(show, revoke.page)).lines.at(-1), 'This is the one that you are using.');
+  await allow(revoke);
+  assert.ok(!await session());
+  assert.deepEqual(await revoke.poll(), {});
+  await call('auth.finish', await sign());
+  const open = await ask(make, { name: '  New   key ' });
+  const fake = { ...open.page, attempt: 'not-an-attempt', credential: {} };
+  await call('passkey.finish', fake, 410);
+  await allow(open, 'go');
+  assert.equal((await call(show, open.page)).outcome, 'go');
+  await check(410, 'passkey.finish', fake, await another());
+  await clearKeys();
+  const add = { ...await create(await call('passkey.start')), ...open.page, name: 'Ignored' };
+  const was = await here();
+  const key = await call('passkey.finish', add);
+  await check(401, 'account.show', {}, was);
+  assert.equal(key.name, 'New key');
+  assert.deepEqual(await open.poll(), key);
+  await call('passkey.finish', add, 410);
+  assert.equal((await call(show, open.page)).outcome, 'done');
+  const own = (await call(make, {}, 403)).error;
+  const ownPage = { secret: new URL(own.open_url).hash.slice(1) };
+  assert.equal((await call(show, ownPage)).asked_how, 'web');
+  await check(410, make, { question: own.question }, await another());
+  await call(answer, { ...ownPage, allow: false });
+  assert.equal((await call(make, { question: own.question }, 403)).error.code, 'forbidden');
+  const beforeEnd = await ask(issue, { name: 'Still waiting' });
+  const remove = await ask('passkey.delete', { passkey_id: 1 });
+  await allow(remove);
+  assert.deepEqual(await remove.poll(), {});
+  assert.deepEqual(await q.poll(), made);
+  await beforeEnd.poll(401);
+  await check(401, issue, { ...q.again, name: 'Different' }, program.headers);
+  await check(401, issue, input, program.headers);
+  await call(show, beforeEnd.page, 410);
+  assert.equal((await call('account.list_tokens')).count, 0);
+  const demoting = await token('Before demotion');
+  const pendingRole = await ask(issue, input, demoting.headers);
+  const waiting = await press(pendingRole);
+  const demotion = await ask('account.set_admin', { account: 'owner', server_admin: false }, demoting.headers);
+  await allow(demotion);
+  assert.equal((await demotion.poll()).server_admin, false);
+  await call(answer, waiting, 410);
+  await call(show, pendingRole.page, 410);
+  assert.equal((await pendingRole.poll(403)).error.code, 'forbidden');
+  const final = await token('After rotation');
+  const completed = await ask(link, {}, final.headers);
+  await allow(completed);
+  assert.equal((await completed.poll()).handle, 'owner');
+  const lost = await ask(issue, input, final.headers);
+  const pressed = await press(lost);
+  await deploy();
+  await call(answer, pressed, 410);
+  await call(show, lost.page, 410);
+  await lost.poll(410);
+  await completed.poll(410);
+  await q.poll(401);
+  assert.equal((await call('account.list_tokens')).count, 2);
+  console.log('PASS: self-revocation beats rotation, browser steps tied to Allow, ended and downgraded grants, open and completed questions lost on eviction');
+
+  // A browser with no passkey here has to make its first one. No other session can use its preview.
+  const anaToken = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
+  const needs = await ask(issue, input, anaToken);
+  assert.equal((await check(200, show, needs.page, ana)).needs_passkey, true);
+  await check(409, answer, { ...needs.page, allow: true }, ana);
+  const anaLink = await check(200, link, {}, ana);
+  const opened = await post('auth.use_link', { token: new URL(anaLink.url).hash.slice(1) });
+  assert.equal(opened.status, 200);
+  await opened.json();
+  const second = { origin: original, cookie: opened.headers.get('set-cookie').split(';')[0] };
+  const first = await ask(make, {}, anaToken);
+  const go = { ...first.page, allow: true };
+  await check(409, answer, go, ana);
+  assert.equal((await check(200, show, first.page, ana)).prove, null);
+  await check(409, answer, go, second);
+  assert.equal((await check(200, answer, go, ana)).outcome, 'go');
+  const start = await check(200, 'passkey.start', {}, ana);
+  await clearKeys();
+  const finish = { ...first.page, ...await create(start), name: 'First passkey' };
+  await check(410, 'passkey.finish', finish, second);
+  const keyOfAna = await check(200, 'passkey.finish', finish, ana);
+  assert.deepEqual(await first.poll(), keyOfAna);
+  const wrongAccount = await ask(issue, input, final.headers);
+  await call(answer, await press(wrongAccount), 401);
+  assert.equal((await call('account.show')).account.handle, 'owner');
+  await cancel(wrongAccount);
+  const late = await ask(make, { name: 'Too late' }, anaToken);
+  const proofOfAna = await press(late, second);
+  const going = await post(answer, proofOfAna, second);
+  assert.equal((await going.json()).outcome, 'go');
+  const rotated = { origin: original, cookie: going.headers.get('set-cookie').split(';')[0] };
+  await check(200, 'account.revoke_token', { sure: true }, anaToken);
+  await check(410, 'passkey.finish', { ...finish, ...late.page }, rotated);
+  assert.equal((await check(200, 'passkey.list', {}, rotated)).count, 1);
+  console.log('PASS: first passkey needs a session-bound preview, another account cannot prove, and a revoked requester cannot finish');
 }
 
 export async function login(config, resourcePersistencePath) {
@@ -122,8 +368,8 @@ export async function login(config, resourcePersistencePath) {
     const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey);
     return (await navigator.credentials.create({ publicKey })).toJSON();
   }, options) });
-  const sign = async () => {
-    const { attempt, options } = await call('auth.start');
+  const sign = async start => {
+    const { attempt, options } = start ?? await call('auth.start');
     const credential = await page.evaluate(async options => {
       const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey);
       return (await navigator.credentials.get({ publicKey })).toJSON();
@@ -344,6 +590,16 @@ export async function login(config, resourcePersistencePath) {
     }
     assert.ok(Number(limited?.headers.get('retry-after')) > 0);
     console.log('PASS: rejected link guesses charge the address bucket and return Retry-After');
+
+    storage = join(resourcePersistencePath, 'approval');
+    const clearKeys = () => cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    await page.context().clearCookies();
+    await clearKeys();
+    await deploy();
+    await page.goto(site);
+    await call('setup.finish', await create(await call('setup.start', setup)));
+    await server.seed();
+    await approvals({ call, check, post, session, sign, create, server, deploy, clearKeys });
 
     storage = join(resourcePersistencePath, 'registration');
     await page.context().clearCookies();

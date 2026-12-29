@@ -384,12 +384,7 @@ fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 /// Over what a request came, but for MCP and webhooks: their address says it.
 pub fn how(headers: &HeaderMap) -> AskedHow {
-    match bearer(headers) {
-        None => AskedHow::Web,
-        // So our own command line begins.
-        Some(_) if text(headers, "user-agent").is_some_and(|agent| agent.starts_with("moot/")) => AskedHow::Cli,
-        Some(_) => AskedHow::Http,
-    }
+    crate::approval::how(has_token(headers), text(headers, "user-agent"))
 }
 
 /// Whether it came with a bearer token, one that works or not.

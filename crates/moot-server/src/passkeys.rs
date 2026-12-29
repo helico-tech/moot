@@ -26,10 +26,10 @@ use crate::{
     log::{Own, event},
     ops::Cx,
     provider::Aim,
-    questions::Seen,
 };
 use crate::{
     input::invalid,
+    questions::Seen,
     secrets as auth,
     store::{self, Uid},
 };
@@ -136,7 +136,6 @@ pub enum What {
     },
     SignIn(DiscoverableAuthentication),
     /// For the yes to one question, in this session, as the page showed it: see `ops/allow.rs`.
-    #[cfg(not(target_arch = "wasm32"))]
     Allow {
         question: [u8; 32],
         session: i64,

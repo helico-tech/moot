@@ -101,20 +101,10 @@ pub async fn list_sessions(server: &Server, cx: &Cx, _: Nothing) -> Result<List<
 pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
-    use crate::time;
 
     pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
-        let asked = server.accounts.read(move |tx| {
-            let session = session::own(tx, &me, input.session_id, now)?;
-            let device = text::device(&session.user_agent);
-            let line = format!("{device}, last used {}", time::ago(session.last_used_at, now));
-            let own = session.current.then(|| "This is the one that you are using.".to_string());
-            let lines = [line].into_iter().chain(own.clone()).collect();
-            // When it was last used moves by itself.
-            Ok(Asked::new(input, Some(lines))?.fixed([device].into_iter().chain(own).collect()))
-        });
-        Ok(asked.await?)
+        Ok(server.accounts.read(move |tx| crate::credentials::ask_revoke(tx, &me, input, now)).await?)
     }
 }
 

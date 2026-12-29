@@ -9,6 +9,8 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+#[path = "ops/approval.rs"]
+pub mod approval;
 #[path = "ops/credentials.rs"]
 pub mod credentials;
 #[path = "ops/directory.rs"]
@@ -37,6 +39,8 @@ pub use text::{OURS, unseen};
 extern crate worker_webauthn as webauthn_rs;
 #[cfg(target_arch = "wasm32")]
 pub mod passkeys;
+#[cfg(target_arch = "wasm32")]
+pub mod questions;
 #[cfg(target_arch = "wasm32")]
 #[path = "settings/worker.rs"]
 pub mod settings;

@@ -6,8 +6,8 @@ use crate::preview::Asked;
 use crate::store::{self, Actor, Out, Transaction};
 use crate::{text, time};
 use moot_api::{
-    Account, ApiError, CreateWorkspace, ErrorCode, List, ListAccounts, ServerAccount, ServerWorkspace, SetServerAdmin,
-    Time, UpdateAccount,
+    Account, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, List, ListAccounts, ServerAccount, ServerWorkspace,
+    SetServerAdmin, Time, UpdateAccount,
 };
 use url::Url;
 
@@ -196,4 +196,27 @@ pub fn invite_link(address: Option<&str>, host: Option<&str>, link: &str) -> Res
     let (workspace, secret) = workspace.filter(|one| !one.is_empty()).zip(secret).ok_or_else(not_one)?;
     let (workspace, secret) = (workspace.to_string(), secret.to_string());
     Ok((url, workspace, secret))
+}
+
+pub fn ask_delete(
+    tx: &Transaction,
+    me: &SignedIn,
+    input: DeleteWorkspace,
+    now: Time,
+    soonest: Time,
+) -> store::Result<Asked> {
+    const BACK: &str = "For 14 days a server admin can restore it.";
+    still_admin(tx, me, now)?;
+    let one = there(tx, &input.address, soonest)?;
+    let input = DeleteWorkspace { address: one.address.clone(), ..input };
+    if one.deleted_at.is_some() {
+        return Asked::already(input, one);
+    }
+    let people = match one.people_count {
+        1 => "1 person".into(),
+        count => format!("{} people", crate::preview::thousands(count)),
+    };
+    let what = format!("/{}, {}", one.address, text::quoted(&one.name));
+    // Another one can have the address by then. Somebody more in it changes nothing.
+    Ok(Asked::new(input, Some(vec![format!("{what}, {people}"), BACK.into()]))?.fixed(vec![what, one.id.to_string()]))
 }

@@ -61,6 +61,10 @@ export class CheckServer extends Server {
   async matchesToken(id, secret) {
     return this.ctx.storage.sql.exec('SELECT hash = ? AS matches FROM tokens WHERE id = ?', await hash(secret), id).one().matches;
   }
+  approvalActions() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT op, by_id, key, token_id, asked_by, target_id
+      FROM actions WHERE asked_by IS NOT NULL ORDER BY seq`).raw().toArray());
+  }
   accountActions() {
     return JSON.stringify(this.ctx.storage.sql.exec(`SELECT op, by_id, key, token_id, asked_by, "on", target_id, owner_id, role
       FROM actions WHERE op IN ('account.set_admin', 'account.create_token', 'account.revoke_token') ORDER BY seq`).raw().toArray());

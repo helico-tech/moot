@@ -1,10 +1,14 @@
 //! The same ways in and freshness checks on both hosts. A session is not a permanent approval.
 use crate::identity::{OpenSession, SignedIn, With, still_there};
 use crate::passkeys::{New, Site};
+use crate::preview::Asked;
 use crate::session::{Opening, has_passkey};
 use crate::store::{self, Out, Transaction};
 use crate::{directory, secrets, text};
-use moot_api::{Account, ApiError, Done, ErrorCode, List, Passkey, Prove, SignInLink, Time};
+use moot_api::{
+    Account, ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, List, MakeSignInLink, Passkey, Prove,
+    RevokeSession, SignInLink, Time,
+};
 
 const MOST: u32 = 20;
 
@@ -184,4 +188,40 @@ pub fn only_here(tx: &Transaction, out: &mut Out, me: &SignedIn) -> store::Resul
     store::remove_account_tokens(tx, me.id)?;
     out.check.push(me.id);
     Ok(())
+}
+
+pub fn ask_link(tx: &Transaction, me: &SignedIn, input: MakeSignInLink, now: Time) -> store::Result<Asked> {
+    let of = whose_link(tx, me, input.account.as_deref(), now)?;
+    let line = format!("@{0}. Whoever opens the link is @{0}.", of.handle);
+    let input = MakeSignInLink { account: Some(of.handle), ..input };
+    Ok(Asked::new(input, Some(vec![line.clone()]))?.fixed(vec![line, of.id.to_string()]))
+}
+
+pub fn ask_revoke(tx: &Transaction, me: &SignedIn, input: RevokeSession, now: Time) -> store::Result<Asked> {
+    let session = crate::session::own(tx, me, input.session_id, now)?;
+    let device = text::device(&session.user_agent);
+    let line = format!("{device}, last used {}", crate::time::ago(session.last_used_at, now));
+    let own = session.current.then(|| "This is the one that you are using.".to_string());
+    let lines = [line].into_iter().chain(own.clone()).collect();
+    // When it was last used moves by itself.
+    Ok(Asked::new(input, Some(lines))?.fixed([device].into_iter().chain(own).collect()))
+}
+
+pub fn ask_create(tx: &Transaction, me: &SignedIn, input: CreatePasskey) -> store::Result<Asked> {
+    let name = input.name.as_deref().map(text::name).transpose().map_err(|e| e.at("name"))?;
+    let lines = name.iter().map(|name| text::quoted(name)).collect();
+    room(tx, me)?;
+    Asked::new(CreatePasskey { name, ..input }, Some(lines))
+}
+
+pub fn ask_delete(tx: &Transaction, me: &SignedIn, here: Option<&str>, input: DeletePasskey) -> store::Result<Asked> {
+    let passkey = removable(tx, me, here, input.passkey_id)?;
+    let line = format!("{}. {ENDS}", text::quoted(&passkey.name));
+    Asked::new(input, Some(vec![line]))
+}
+
+/// A name the requester supplied wins over the suggestion from the browser.
+pub fn passkey_name(question: Option<&crate::questions::Question>, suggested: &str) -> Result<String, ApiError> {
+    let asked = question.and_then(|one| one.input["name"].as_str());
+    text::name(asked.unwrap_or(suggested)).map_err(|e| e.at("name"))
 }

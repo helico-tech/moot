@@ -47,3 +47,16 @@ pub fn sure_first(about: About) -> ApiError {
     let text = format!("{} Nothing happened yet. Send sure when you mean it.", about.question());
     ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") }
 }
+
+/// `1,240`
+pub fn thousands(n: u32) -> String {
+    let digits = n.to_string();
+    let mut shown = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            shown.push(',');
+        }
+        shown.push(digit);
+    }
+    shown
+}
