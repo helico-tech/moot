@@ -21,6 +21,10 @@ export async function check({ origin, key, restart }) {
       if (location.origin !== origin) throw Error('Unexpected origin');
       const response = await fetch(origin, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body) });
+      if (!response.headers.get('content-type')?.includes('application/json')) {
+        const code = (await response.text()).match(/(?:error|code)\s*:?\s*(\d{3,5})/i)?.[1];
+        throw Error(`${body.op}: HTTP ${response.status}, unexpected response, service code ${code ?? 'unknown'}`);
+      }
       const result = await response.json();
       return { status: response.status, ...result };
     }, { origin, body: { key, op, input } }).then(answer => {
