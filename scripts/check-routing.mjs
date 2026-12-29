@@ -26,6 +26,71 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function replay(mf, call, server) {
+  const list = (body, who, status) => call('harbour/event.list', body, who, status);
+  const page = (seq, items = [], limit = 100, truncated = false, reset = false) =>
+    ({ items, count: items.length, limit, truncated, seq, reset });
+  const bot = { authorization: 'Bearer moot_not-a-real-bot-token' };
+  const signedOut = await list({ since: 0 }, {}, 401);
+  await list({ since: 0 }, { ...admin, ...serverToken }, 401);
+  await list({ since: 0 }, { ...admin, origin: 'https://elsewhere.example' }, 403);
+  // A server admin in another workspace is still an outsider here. Then end that active session.
+  const cal = session('cal');
+  await list({ limit: 0 }, cal, 404);
+  const bikes = await call('bikes/event.list', { since: 0, limit: 1 }, cal);
+  assert.equal(bikes.items[0].data.workspace.address, 'bikes');
+  await server.forget(13);
+  await call('bikes/event.list', { since: 0 }, cal, 401);
+  for (const [field, value] of [['limit', 0], ['since', 1.5], ['since', '1'],
+    ['since', JSON.rawJSON('9223372036854775808')], ['user_id', 1]]) {
+    assert.equal((await list({ [field]: value }, workspaceToken, 400)).error.field, field);
+  }
+
+  // The actual creation and join events: both see channel membership, only their own read state.
+  const events = async who => (await list({ since: 0 }, who)).items.map(e => [e.seq, e.type]);
+  const common = [[1, 'workspace.updated'], [2, 'user.created'], [3, 'channel.created'], [4, 'member.joined']];
+  const join = [[6, 'user.created'], [7, 'member.joined']];
+  assert.deepEqual(await events(workspaceToken), [...common, [5, 'read.updated'], ...join]);
+  assert.deepEqual(await events(member), [...common, ...join, [8, 'read.updated']]);
+  const start = await list({});
+  assert.deepEqual(start, page(8));
+  assert.equal(await server.lastLookup(), '1:Call');
+  await server.seedReplay();
+  const old = { seq: 10, at: 92, type: 'huddle.started', data: { huddle: { old: null } } };
+  const first = { seq: 9, at: 91, type: 'message.created', data: { message: { text: 'Private plan' } } };
+  const last = { seq: 11, at: 93, type: 'message.created', data: { message: { text: 'Another private plan' } } };
+  const input = { since: start.seq, limit: 1 };
+  const one = await list(input, admin);
+  assert.deepEqual(one, page(9, [first], 1, true));
+  // Neither an admin outside the private channel nor their bot sees either message, even in the count.
+  for (const who of [member, bot]) {
+    assert.deepEqual(await list(input, who), page(11, [old], 1));
+    assert.deepEqual(await list({ since: old.seq }, who), page(11));
+  }
+  const evict = () => mf.unsafeEvictDurableObject('check', 'CheckWorkspace', { name: '1' });
+  await evict();
+  assert.deepEqual(await list({ since: one.seq, limit: 2 }, workspaceToken), page(11, [old, last], 2));
+  assert.deepEqual(await list({ since: 11 }, admin), page(11));
+  assert.deepEqual(await list({ since: 8, limit: 9999 }, admin), page(11, [first, old, last], 500));
+
+  await server.changeReplayAccess();
+  await evict();
+  const left = { seq: 12, at: 94, type: 'member.left', data: { channel: { id: 2 }, user_id: 1, by_user_id: 1 } };
+  for (const who of [admin, workspaceToken]) {
+    assert.deepEqual(await list({ since: 8 }, who), page(12, [old, left]));
+  }
+  assert.deepEqual(await list(input, bot, 401), signedOut); // Its maker is no longer an admin.
+  await server.trimEvents();
+  assert.deepEqual(await list({ since: 8 }, member), page(12, [first, old, last, left]));
+  for (const since of [7, -1, 13, JSON.rawJSON('-9223372036854775808'), JSON.rawJSON('9223372036854775807')]) {
+    assert.deepEqual(await list({ since }, member), page(12, [], 100, false, true));
+  }
+  await server.revokeToken();
+  await evict();
+  assert.deepEqual(await list(input, { ...admin, ...workspaceToken }, 401), signedOut);
+  console.log('PASS: public event.list, audience changes, private history, cursor boundaries, eviction and revoked tokens');
+}
+
 export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -64,6 +129,7 @@ export async function routing(run) {
     assert.equal((await call('invite.join', foreign, {}, 401)).error.open_url, `${site}/account/tokens`);
     await call('account.show', {}, { ...admin, ...workspaceToken }, 401);
     await call('bikes/channel.show', general, workspaceToken, 401);
+    await call('bikes/event.list', { since: 0 }, workspaceToken, 401);
     await call('harbour/channel.show', general, workspaceToken);
     await call('workspace.list', {}, serverToken, 403);
     await call('account.show', {}, serverToken);
@@ -138,7 +204,9 @@ export async function routing(run) {
     while (!(await server.info('alarm')).ready && Date.now() < stop) await wait(25);
     assert.equal((await server.info('alarm')).actions, 1);
     console.log('PASS: persistent reservations, failed probe, lost replies, concurrent repair, exactly one membership and action, actual alarm delivery');
-
+  });
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
     const bucket = await mf.getR2Bucket('FILES');
     const before = await server.info('harbour');
     const prefix = `workspaces/1/${before.incarnation}/`;
@@ -147,6 +215,8 @@ export async function routing(run) {
     assert.equal((await server.remove('harbour'))[0], 200);
     await call('harbour/channel.show', general, admin, 404);
     await call('harbour/channel.show', general, workspaceToken, 401);
+    await call('harbour/event.list', { since: 0 }, admin, 404);
+    await call('harbour/event.list', { since: 0 }, workspaceToken, 401);
     await call('invite.show', link, member, 404);
     assert.ok((await call('account.show', {}, member)).workspaces[0].deleted_at);
     await server.age('harbour', 13, false);
@@ -164,8 +234,10 @@ export async function routing(run) {
     await call('harbour/channel.show', general, member);
     await call('harbour/channel.show', general, workspaceToken);
     assert.ok(await bucket.head(prefix + 'file'));
+    await replay(mf, call, server);
     await team(1).deactivate();
     await call('harbour/channel.show', general, member, 404);
+    await call('harbour/event.list', { since: 8 }, member, 404);
     await server.forget(12);
     await call('account.show', {}, member, 401);
     assert.equal((await server.remove('harbour'))[0], 200);

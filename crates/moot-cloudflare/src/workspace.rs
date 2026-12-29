@@ -1,5 +1,5 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use moot_api::{ApiError, May, OneChat, Scope, Time};
+use moot_api::{ApiError, ListEvents, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
@@ -158,6 +158,10 @@ impl Database {
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "event.list" => {
+                        let input: ListEvents = input::read(fields)?;
+                        json(db.read(|tx| store::list_events(tx, caller.id, input))?)
+                    }
                     "channel.show" => {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)

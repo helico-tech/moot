@@ -30,6 +30,11 @@ export class CheckServer extends Server {
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
       await hash('moot_server_not-a-real-token'), now);
   }
+  // A workspace stub held by the Node test prevents workerd from evicting it. Use one per turn.
+  async seedReplay() { await this.env.WORKSPACES.getByName('1').seedReplay(); }
+  async changeReplayAccess() { await this.env.WORKSPACES.getByName('1').changeReplayAccess(); }
+  async trimEvents() { await this.env.WORKSPACES.getByName('1').trimEvents(); }
+  async revokeToken() { await this.env.WORKSPACES.getByName('1').revokeToken(); }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
   info(address) {
@@ -75,6 +80,29 @@ export class CheckWorkspace extends Workspace {
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
   }
+  async seedReplay() {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', ?)", now);
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (3, ?, 'bot', 'read', 2, ?)`,
+      await hash('moot_not-a-real-bot-token'), now);
+    // After the five creation and three join events. An old public event between two private ones.
+    sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload) VALUES
+      (9,  91, 'message.created', 2, '{"message":{"text":"Private plan"}}'),
+      (10, 92, 'huddle.started', NULL, '{"huddle":{"old":null}}'),
+      (11, 93, 'message.created', 2, '{"message":{"text":"Another private plan"}}')`);
+  }
+  changeReplayAccess() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("UPDATE users SET role = 'member' WHERE id = 2");
+    sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2');
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (2, 2, ?)', Date.now());
+    sql.exec(`INSERT INTO events (seq, at, type, channel_id, user_id, payload) VALUES
+      (12, 94, 'member.left', 2, 1, '{"channel":{"id":2},"user_id":1,"by_user_id":1}')`);
+  }
+  trimEvents() { this.ctx.storage.sql.exec('DELETE FROM events WHERE seq < 9'); }
+  revokeToken() { this.ctx.storage.sql.exec('DELETE FROM tokens WHERE user_id = 1'); }
   state() {
     const sql = this.ctx.storage.sql;
     if (!sql.exec("SELECT name FROM sqlite_schema WHERE name = 'workspace'").toArray().length) return null;
