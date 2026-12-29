@@ -816,6 +816,23 @@ mod questions {
         assert_eq!(tokens(&s).await, 0);
     }
 
+    #[tokio::test]
+    async fn claiming_a_browser_step_does_not_extend_its_deadline() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let asked = ada.needs_a_yes("passkey.create", nothing()).await;
+        s.clock().advance(9 * MINUTE);
+        let page = json!({"secret": secret_of(&asked)});
+        ada.call("allow.show", page.clone()).await;
+        let yes = json!({"secret": secret_of(&asked), "allow": true});
+        assert_eq!(ada.call("allow.answer", yes).await["outcome"], "go");
+        s.clock().advance(MINUTE);
+        is(ada.fails("allow.show", page).await, 410, PAGE_OVER);
+        let no = json!({"secret": secret_of(&asked), "allow": false});
+        is(ada.fails("allow.answer", no).await, 410, PAGE_OVER);
+        is_at(ada.fails("passkey.create", again(&nothing(), &asked)).await, 410, "gone", OVER);
+    }
+
     /// Between the page and the button, and before the page.
     #[tokio::test]
     async fn what_the_operation_refuses_both_hear() {
@@ -943,6 +960,8 @@ mod questions {
             s.app.store.write(move |tx, _| Ok(tx.execute_batch(sql)?)).await.unwrap();
             if code == "gone" {
                 is(mia.fails("allow.answer", pressed).await, 410, PAGE_OVER);
+                let no = json!({"secret": secret_of(&asked), "allow": false});
+                is(mia.fails("allow.answer", no).await, 410, PAGE_OVER);
                 is(mia.fails("allow.show", json!({"secret": secret_of(&asked)})).await, 410, PAGE_OVER);
             } else {
                 let told = mia.sign_in("allow.answer", pressed).await.0;
@@ -1627,9 +1646,13 @@ mod tokens_of_the_server {
         assert_eq!(tokens["count"], 1);
         mia.call("account.revoke_token", json!({"token_id": tokens["items"][0]["id"]})).await;
         for one in &asked {
+            let no = json!({"secret": secret_of(one), "allow": false});
+            assert_eq!(mia.fails("allow.answer", no).await.status, 410);
             let e = mia.fails("allow.show", json!({"secret": secret_of(one)})).await;
             is(e, 410, "This question is over. Ask again from where you came.");
         }
+        let retry = json!({"session_id": ids[0], "question": asked[0]["question"]});
+        is(thief.fails("auth.revoke_session", retry).await, 401, "Sign in to go on.");
         is(thief.fails("auth.revoke_session", json!({"session_id": ids[0]})).await, 401, "Sign in to go on.");
         assert!(works(&mia).await && works(&other).await);
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0);

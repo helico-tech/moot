@@ -125,8 +125,8 @@ pub fn shown(question: &Question, me: &SignedIn) -> Result<AllowShown, ApiError>
         // In this browser: the page was loaded again, or it came back from the login provider.
         State::Going(session) if me.session_id() == Some(*session) => shown.outcome = Some(AllowOutcome::Go),
         // Somebody pressed in another tab just now.
-        State::Running => return Err(questions::page_over()),
-        State::Open | State::Going(_) => {}
+        State::Running | State::Going(_) => return Err(questions::page_over()),
+        State::Open => {}
     }
     Ok(shown)
 }
@@ -146,9 +146,8 @@ impl Questions {
             Err(e) => {
                 let answer = Err(e);
                 let AllowDone { outcome, message } = told(&answer);
-                if self.start(&question.link, State::Running, now) {
-                    self.done(&question.link, State::Done(answer), now);
-                }
+                self.claim(question, now)?;
+                self.done(&question.link, State::Done(answer), now);
                 shown.outcome = Some(outcome);
                 shown.message = message;
                 return Ok(None);
@@ -164,36 +163,49 @@ impl Questions {
     /// When no passkey challenge carries the preview, bind it to the browser session here.
     pub fn remember(&self, question: &Question, me: &SignedIn, seen: Seen, now: Time) -> Result<(), ApiError> {
         let session = me.session()?.id;
-        self.change(&question.link, now, |one| one.seen = Some((session, seen))).ok_or_else(questions::page_over)
+        self.change(&question.link, now, |one| {
+            if !matches!(one.state, State::Open) {
+                return Err(questions::page_over());
+            }
+            one.seen.retain(|(id, _)| *id != session);
+            if one.seen.len() >= store::SESSIONS as usize {
+                one.seen.pop_front();
+            }
+            one.seen.push_back((session, seen));
+            Ok(())
+        })
+        .ok_or_else(questions::page_over)?
     }
 
-    pub fn open(&self, secret: &str, me: &SignedIn, now: Time) -> Result<Question, ApiError> {
-        self.behind(secret, &me.uid, now)
-            .filter(|one| matches!(one.state, State::Open | State::Going(_)))
+    pub fn open(&self, input: &AnswerAllow, me: &SignedIn, now: Time) -> Result<Question, ApiError> {
+        self.behind(&input.secret, &me.uid, now)
+            .filter(|one| match one.state {
+                State::Open => true,
+                // The browser may still say No instead of completing the step. Resume via show, not a second yes.
+                State::Going(session) => !input.allow && me.session_id() == Some(session),
+                _ => false,
+            })
             .ok_or_else(questions::page_over)
     }
 
     pub fn cancel(&self, question: &Question, now: Time) -> Result<AllowDone, ApiError> {
-        if !self.start(&question.link, State::Running, now) {
-            return Err(questions::page_over());
-        }
+        self.claim(question, now)?;
         self.done(&question.link, State::No, now);
         Ok(AllowDone { outcome: AllowOutcome::No, message: None })
     }
 
-    pub fn begin(&self, question: &Question, me: &SignedIn, now: Time) -> Result<(), ApiError> {
-        let next =
-            if question.op.right == Some(Right::Browser) { State::Going(me.session()?.id) } else { State::Running };
-        if !self.start(&question.link, next, now) {
+    pub fn begin(&self, question: &Question, now: Time) -> Result<(), ApiError> {
+        if !matches!(question.state, State::Open) {
             return Err(questions::page_over());
         }
-        Ok(())
+        self.claim(question, now)
     }
 
     /// Check the exact preview after taking the turn, immediately before running the operation.
     pub fn decide(
         &self,
         question: &Question,
+        me: &SignedIn,
         seen: Seen,
         found: Result<Asked, ApiError>,
         now: Time,
@@ -201,10 +213,11 @@ impl Questions {
         match found {
             Ok(Asked { already: Some(already), .. }) => Ok(Decision::Return(self.finish(question, Ok(already), now))),
             Ok(found) if found.seen() != seen => {
-                self.reopen(&question.link, now);
+                self.resume(&question.link, State::Open, now)?;
                 Err(changed())
             }
             Ok(_) if question.op.right == Some(Right::Browser) => {
+                self.resume(&question.link, State::Going(me.session()?.id), now)?;
                 Ok(Decision::Return(AllowDone { outcome: AllowOutcome::Go, message: None }))
             }
             Ok(found) => Ok(Decision::Run(found.input)),
@@ -316,11 +329,8 @@ pub fn how(bearer: bool, agent: Option<&str>) -> moot_api::AskedHow {
 
 impl Question {
     pub fn seen_by(&self, me: &SignedIn) -> Result<Seen, ApiError> {
-        self.seen
-            .as_ref()
-            .filter(|(session, _)| me.session_id() == Some(*session))
-            .map(|(_, seen)| seen.clone())
-            .ok_or_else(changed)
+        let session = me.session()?.id;
+        self.seen.iter().find(|(id, _)| *id == session).map(|(_, seen)| seen.clone()).ok_or_else(changed)
     }
 
     pub fn asked_by(&self) -> Option<i64> {

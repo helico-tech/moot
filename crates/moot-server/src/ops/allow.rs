@@ -209,12 +209,12 @@ pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowSho
 
 pub async fn answer(server: &Server, cx: &Cx, input: AnswerAllow) -> Result<AllowDone, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
-    let question = server.questions.open(&input.secret, &me, now)?;
+    let question = server.questions.open(&input, &me, now)?;
+    may_still_ask(server, &question).await?;
     if !input.allow {
-        return server.questions.cancel(&question, now);
+        return server.questions.cancel(&question, server.clock.now());
     }
     let site = cx.site(server)?;
-    may_still_ask(server, &question).await?;
     let (me, seen, session) = match proof(server, &me, &question).await? {
         Proof::Passkey => {
             let approval::Assertion { seen, state, credential } =
@@ -240,14 +240,14 @@ pub async fn answer(server: &Server, cx: &Cx, input: AnswerAllow) -> Result<Allo
 /// Does what somebody said yes to, once, to the end, and keeps the answer for who asked.
 async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen: Seen) -> Result<AllowDone, ApiError> {
     let (place, inner) = at_the_page(server, cx, &me, &question).await?;
-    server.questions.begin(&question, &me, server.clock.now())?;
+    server.questions.begin(&question, server.clock.now())?;
     let server = server.clone();
     let work = async move {
         // A handle leads to one account as long as nobody changes theirs.
         let is_handle = question.op.id.starts_with("account.");
         let _turn = if is_handle { Some(server.turn.clone().lock_owned().await) } else { None };
         let found = look(&place, &inner, &question).await;
-        let told = match server.questions.decide(&question, seen, found, server.clock.now())? {
+        let told = match server.questions.decide(&question, &me, seen, found, server.clock.now())? {
             Decision::Return(told) => told,
             Decision::Run(input) => {
                 let own = request(&place, &inner, &question.op);

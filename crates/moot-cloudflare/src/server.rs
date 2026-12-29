@@ -8,7 +8,7 @@ use js_sys::{
 };
 use moot_api::{
     Account, AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
-    Nothing, RestoreWorkspace, RevokeAccountToken, Scope, Time, UpdateAccount,
+    Nothing, RestoreWorkspace, RevokeAccountToken, Scope, ServerWorkspace, Time, UpdateAccount,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
@@ -344,26 +344,33 @@ impl Server {
 
     async fn delete(&self, address: &str, me: &SignedIn, actor: store::Actor) -> Result<Value> {
         let now = Clock.now();
-        let (one, changed, floor) = self.db.write(
+        let one = self.db.write(
             |tx, out| {
                 let floor = lifecycle::heartbeat(tx, now)?;
                 let (one, changed) = directory::delete(tx, out, me, actor, address, now, floor)?;
-                let entry = if changed {
-                    let key = lifecycle::transition(tx, one.id)?;
-                    lifecycle::current(tx, &key)?
-                } else {
-                    lifecycle::by_id(tx, one.id)?
-                };
-                Ok((one, entry.dirty.then_some(entry), floor))
+                if changed {
+                    lifecycle::transition(tx, one.id)?;
+                }
+                Ok(one)
             },
             |_| {},
         )?;
-        if let Some(entry) = changed {
-            self.sync(&entry).await?;
-            // Closing may also have recovered an earlier join whose reply was lost.
-            return json(self.db.read(|tx| directory::there(tx, address, floor))?);
+        json(self.sync_deleted(one).await)
+    }
+
+    /// The deletion and its audit are final. A failed handoff leaves the dirty marker for a retry
+    /// or the alarm, not a refusal for Allow to cache. Closing may also recover an earlier join.
+    async fn sync_deleted(&self, committed: ServerWorkspace) -> ServerWorkspace {
+        if let Some(deadline) = committed.gone_at
+            && let Ok(entry) = self.db.read(|tx| lifecycle::by_id(tx, committed.id))
+            && entry.deleted.is_some()
+            && entry.dirty
+            && self.sync(&entry).await.is_ok()
+            && let Ok(updated) = self.db.read(|tx| directory::there(tx, &committed.address, deadline))
+        {
+            return updated;
         }
-        json(one)
+        committed
     }
 
     async fn request(&self, request: Request) -> Result<Value> {

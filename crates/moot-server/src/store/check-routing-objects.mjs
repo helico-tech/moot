@@ -79,6 +79,7 @@ export class CheckServer extends Server {
     const sql = this.ctx.storage.sql;
     const [row] = sql.exec(`SELECT id, ready, dirty, purging, incarnation, generation,
       (SELECT count(*) FROM actions WHERE op = 'workspace.create' AND target_id = w.id) AS actions,
+      (SELECT count(*) FROM actions WHERE op = 'workspace.delete' AND target_id = w.id) AS deletions,
       (SELECT count(*) FROM memberships WHERE workspace_id = w.id) AS memberships
       FROM workspaces w WHERE address = ?`, address).toArray();
     return row;

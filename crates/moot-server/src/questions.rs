@@ -1,6 +1,7 @@
 //! What a program asked for and a person has to say yes to: contract.md, section 1, "A person says yes". In memory only, because what is
 //! kept here can be a secret. After a restart all are over. What a question means is in `ops/allow.rs`.
 
+use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -86,7 +87,7 @@ pub struct Question {
     /// The session that showed at the login provider, for this question, who it is.
     pub proved: Option<i64>,
     /// For who has nothing to show: with a passkey it stands in the attempt.
-    pub(crate) seen: Option<(i64, Seen)>,
+    pub(crate) seen: VecDeque<(i64, Seen)>,
 }
 
 /// All of it that whoever asks has to say.
@@ -177,7 +178,7 @@ impl Questions {
             ends,
             state: State::Open,
             proved: None,
-            seen: None,
+            seen: VecDeque::new(),
         };
         let answer = question.needs_person(&secret);
         self.with(now, |all| {
@@ -223,26 +224,36 @@ impl Questions {
         self.with(now, |all| all.iter_mut().find(|one| one.link == *link).map(how))
     }
 
-    /// Lets one person's press do it: whoever comes second finds it answered. Gives whether this was the first.
-    pub fn start(&self, link: &[u8; 32], next: State, now: Time) -> bool {
-        let first = self.change(link, now, |one| {
-            let is_first = matches!(one.state, State::Open | State::Going(_));
-            if is_first {
-                // What is being done is not over before it is done.
-                one.ends = if matches!(next, State::Running) { Time(now.0 + OPEN) } else { one.ends };
-                one.state = next;
+    /// Claim the state we actually saw. A competing press cannot take a browser's next step,
+    /// even if both started with valid proofs while the question was still open.
+    pub(crate) fn claim(&self, question: &Question, now: Time) -> Result<(), ApiError> {
+        self.change(&question.link, now, |one| {
+            match (&question.state, &one.state) {
+                (State::Open, State::Open) => {}
+                (State::Going(ours), State::Going(current)) if ours == current => {}
+                _ => return Err(page_over()),
             }
-            is_first
-        });
-        first.unwrap_or_default()
+            one.state = State::Running;
+            one.ends = Time(now.0 + OPEN);
+            Ok(())
+        })
+        .ok_or_else(page_over)?
     }
 
-    /// Nothing was done, and nobody gets more time for it.
-    pub fn reopen(&self, link: &[u8; 32], now: Time) {
+    /// A changed preview or a step left to the browser must not extend the original deadline.
+    pub(crate) fn resume(&self, link: &[u8; 32], next: State, now: Time) -> Result<(), ApiError> {
         self.change(link, now, |one| {
-            one.state = State::Open;
+            if !matches!(one.state, State::Running) {
+                return Err(page_over());
+            }
             one.ends = one.expires_at;
-        });
+            if now.0 >= one.ends.0 {
+                return Err(page_over());
+            }
+            one.state = next;
+            Ok(())
+        })
+        .ok_or_else(page_over)?
     }
 
     /// The answer, for another 10 minutes from now.

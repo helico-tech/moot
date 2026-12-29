@@ -66,6 +66,10 @@ impl Server {
         }
         let found = self.look(asks, &site, &op, typed.clone())?;
         if let Some(already) = found.already {
+            if op.id == "workspace.delete" {
+                // A direct retry may still have the closing handoff to do. Never delete again.
+                return super::json(self.sync_deleted(input::read(already)?).await);
+            }
             return Ok(already);
         }
         if op.right == Some(Right::Passkey) && me.session_id().is_some() {
@@ -144,11 +148,11 @@ impl Server {
         request: &Request,
     ) -> Result<AllowDone> {
         let (me, now, questions) = (asks.account()?, Clock.now(), &self.access.questions);
-        let question = questions.open(&input.secret, me, now)?;
+        let question = questions.open(&input, me, now)?;
+        self.may_still_ask(&question)?;
         if !input.allow {
             return questions.cancel(&question, now);
         }
-        self.may_still_ask(&question)?;
         let (me, seen, cookie) = match self.proof(me, site, &question)? {
             Proof::Passkey => {
                 let approval::Assertion { seen, state, credential } =
@@ -183,10 +187,10 @@ impl Server {
         request: &Request,
     ) -> Result<AllowDone> {
         let questions = &self.access.questions;
-        questions.begin(question, &me, Clock.now())?;
+        questions.begin(question, Clock.now())?;
         let asks = Asks { account: Some(me), caller: None };
         let found = self.look(&asks, site, &question.op, question.input.clone());
-        match questions.decide(question, seen, found, Clock.now())? {
+        match questions.decide(question, asks.account()?, seen, found, Clock.now())? {
             Decision::Return(told) => Ok(told),
             Decision::Run(input) => {
                 let answer = self.run(&asks, question.op, input, request, question.asked_by()).await;

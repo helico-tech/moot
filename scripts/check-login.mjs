@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
 
@@ -82,8 +83,17 @@ async function accountTokens(server, call, check, browser) {
   return bearer(manage);
 }
 
+// Failure diagnostics must never include a question, link, credential or returned secret.
+function samePrivate(actual, expected) {
+  assert.ok(isDeepStrictEqual(actual, expected), 'The private response did not match');
+}
+
 // A fresh Server and real WebAuthn proofs. The browser never sees the program's answer.
 async function approvals({ call, check, post, session, sign, create, server, deploy, clearKeys }) {
+  // A mismatch may attach booleans to the assertion error, never either response.
+  assert.throws(() => samePrivate({ question: 'not-a-real-question' }, {}), {
+    actual: false, expected: true, message: 'The private response did not match',
+  });
   const issue = 'account.create_token', link = 'account.sign_in_link', make = 'passkey.create';
   const show = 'allow.show', answer = 'allow.answer';
   const token = async name => {
@@ -91,14 +101,15 @@ async function approvals({ call, check, post, session, sign, create, server, dep
     return { headers: { authorization: `Bearer ${made.secret}`, 'user-agent': 'moot/local' }, id: made.token.id };
   };
   const program = await token('Program'), other = await token('Other');
-  const ana = { origin: original, cookie: `${name}=not-a-real-session-ana` };
+  // Separate synthetic clients keep their own address buckets, with the production limits intact.
+  const ana = { origin: original, cookie: `${name}=not-a-real-session-ana`, 'cf-connecting-ip': '192.0.2.11' };
   const here = async () => ({ origin: original, cookie: `${name}=${(await session()).value}` });
   const another = async () => {
     const made = await call(link);
     const response = await post('auth.use_link', { token: new URL(made.url).hash.slice(1) });
     assert.equal(response.status, 200);
     await response.json();
-    return { origin: original, cookie: response.headers.get('set-cookie').split(';')[0] };
+    return { origin: original, cookie: response.headers.get('set-cookie').split(';')[0], 'cf-connecting-ip': '192.0.2.12' };
   };
   const ask = async (op, input, headers = program.headers) => {
     const { error } = await check(403, op, input, headers);
@@ -109,7 +120,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
     assert.ok(question && page.secret && question !== page.secret);
     const again = { ...input, question };
     const poll = (status = 200) => check(status, op, again, headers);
-    assert.deepEqual((await poll(403)).error, error);
+    samePrivate((await poll(403)).error, error);
     return { page, again, poll, error };
   };
   const press = async ({ page }, headers = null) => {
@@ -119,17 +130,17 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   };
   const allow = async (question, outcome = 'done') => {
     const proof = await press(question);
-    assert.deepEqual(await call(answer, proof), { outcome, message: null });
+    samePrivate(await call(answer, proof), { outcome, message: null });
     return proof;
   };
   const cancel = async q => {
-    assert.deepEqual(await call(answer, { ...q.page, allow: false }), { outcome: 'no', message: null });
+    samePrivate(await call(answer, { ...q.page, allow: false }), { outcome: 'no', message: null });
     assert.equal((await q.poll(403)).error.code, 'forbidden');
     assert.equal((await call(show, q.page)).outcome, 'no');
   };
   const input = { name: '  My   laptop ' };
   const q = await ask(issue, input), otherQ = await ask(issue, input);
-  assert.notEqual(q.again.question, otherQ.again.question);
+  assert.ok(q.again.question !== otherQ.again.question, 'Distinct calls must receive distinct questions');
   const shown = await call(show, q.page);
   assert.deepEqual([shown.operation, shown.asked_with.token_id, shown.asked_with.name, shown.asked_how],
     [issue, program.id, 'Program', 'cli']);
@@ -166,14 +177,14 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   await call(answer, proof, 410);
   const made = await q.poll();
   assert.ok(made.secret.startsWith('moot_server_'));
-  assert.deepEqual(await q.poll(), made);
-  assert.deepEqual(await check(200, issue, { ...q.again, name: 'My laptop', may: 'write' }, program.headers), made);
+  samePrivate(await q.poll(), made);
+  samePrivate(await check(200, issue, { ...q.again, name: 'My laptop', may: 'write' }, program.headers), made);
   await check(400, issue, { ...q.again, name: 'Different' }, program.headers);
   await check(400, issue, { ...q.again, extra: true }, program.headers);
   await check(410, issue, q.again, other.headers);
   const done = await call(show, q.page);
   assert.equal(done.outcome, 'done');
-  assert.equal(done.start, null);
+  assert.ok(done.start === null, 'A completed question cannot issue a challenge');
   assert.ok(!JSON.stringify(done).includes(made.secret));
   assert.equal((await call('account.list_tokens')).count, 3);
   console.log('PASS: requester-bound replay, original inputs, cancellation, challenge purpose, session, origin, rotation and secret isolation');
@@ -198,6 +209,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   const pending = await press(revoked);
   await call('account.revoke_token', { token_id: other.id, sure: true });
   await call(answer, pending, 410);
+  await call(answer, { ...revoked.page, allow: false }, 410);
   await call(show, revoked.page, 410);
   await revoked.poll(401);
   const questions = [];
@@ -217,40 +229,76 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   await allow(promoted);
   assert.equal((await promoted.poll()).server_admin, true);
   assert.equal((await check(200, 'account.set_admin', { account: 'benny', server_admin: true }, program.headers)).id, 12);
-  const deletion = await ask('workspace.delete', { address: 'first' });
-  assert.ok((await call(show, deletion.page)).lines[0].includes('/first'));
-  await server.disarm();
-  await allow(deletion);
-  assert.ok(await server.armed());
-  assert.ok((await deletion.poll()).deleted_at);
+  const spare = await call('workspace.create', { address: 'spare', name: 'Spare' });
+  for (const [address, fault] of [['first', 'before Advance'], ['spare', 'after Advance']]) {
+    const deletion = await ask('workspace.delete', { address });
+    assert.ok((await call(show, deletion.page)).lines[0].includes('/' + address));
+    await server.disarm();
+    await server.faultAt(fault);
+    await allow(deletion);
+    assert.ok(await server.armed());
+    const committed = await deletion.poll();
+    assert.ok(committed.deleted_at && committed.address === address);
+    assert.equal((await call(show, deletion.page)).outcome, 'done');
+    const pending = await server.info(address);
+    assert.deepEqual([pending.dirty, pending.deletions], [1, 1]);
+    await check(404, 'channel.show', { channel: 'general' }, await here(), '/' + address);
+    assert.equal(await server.runRepair(), false);
+    samePrivate(await call('workspace.delete', { address }), committed);
+    assert.equal((await server.info(address)).dirty, 1);
+    await server.faultAt(null);
+    if (address === 'first') samePrivate(await call('workspace.delete', { address }), committed);
+    else assert.equal(await server.runRepair(), true);
+    const repaired = await server.info(address);
+    assert.deepEqual([repaired.dirty, repaired.deletions, repaired.generation], [0, 1, pending.generation]);
+    samePrivate(await deletion.poll(), committed);
+    assert.equal((await call(show, deletion.page)).outcome, 'done');
+  }
   assert.deepEqual(JSON.parse(await server.approvalActions()), [
     [link, 1, 'session', null, program.id, 11], ['account.set_admin', 1, 'session', null, program.id, 12],
-    ['workspace.delete', 1, 'session', null, program.id, 1],
+    ['workspace.delete', 1, 'session', null, program.id, 1], ['workspace.delete', 1, 'session', null, program.id, spare.id],
   ]);
-  console.log('PASS: competing answers, changed and refused targets, revoked requesters, five open questions, program links, role audit and deletion alarm');
+  console.log('PASS: competing answers, changed and refused targets, revoked requesters, five open questions, program links and role audit');
+  console.log('PASS: committed approvals survive interrupted and lost Advance replies, with one deletion, direct retry and alarm repair');
 
   const current = (await call('auth.list_sessions')).items.find(one => one.current);
   const revoke = await ask('auth.revoke_session', { session_id: current.id });
   assert.equal((await call(show, revoke.page)).lines.at(-1), 'This is the one that you are using.');
   await allow(revoke);
   assert.ok(!await session());
-  assert.deepEqual(await revoke.poll(), {});
+  samePrivate(await revoke.poll(), {});
   await call('auth.finish', await sign());
   const open = await ask(make, { name: '  New   key ' });
   const fake = { ...open.page, attempt: 'not-an-attempt', credential: {} };
   await call('passkey.finish', fake, 410);
-  await allow(open, 'go');
-  assert.equal((await call(show, open.page)).outcome, 'go');
-  await check(410, 'passkey.finish', fake, await another());
+  // Both sessions hold valid assertions for this browser step before either one answers.
+  const browsers = [await another(), await another()];
+  const ready = [await press(open, browsers[0]), await press(open, browsers[1])];
+  const claims = await Promise.all(browsers.map((headers, i) => post(answer, ready[i], headers)));
+  assert.deepEqual(claims.map(r => r.status).sort(), [200, 410]);
+  const won = claims.findIndex(r => r.ok), loser = browsers[1 - won];
+  const winner = { ...browsers[won], cookie: claims[won].headers.get('set-cookie').split(';')[0] };
+  samePrivate(await claims[won].json(), { outcome: 'go', message: null });
+  await check(401, 'account.show', {}, browsers[won]);
+  await check(410, show, open.page, loser);
+  await check(410, answer, { ...open.page, allow: false }, loser);
+  await check(410, answer, ready[won], winner);
+  assert.equal((await check(200, show, open.page, winner)).outcome, 'go');
   await clearKeys();
-  const add = { ...await create(await call('passkey.start')), ...open.page, name: 'Ignored' };
-  const was = await here();
-  const key = await call('passkey.finish', add);
-  await check(401, 'account.show', {}, was);
+  const add = { ...await create(await check(200, 'passkey.start', {}, winner)), ...open.page, name: 'Ignored' };
+  await check(410, 'passkey.finish', add, loser);
+  const key = await check(200, 'passkey.finish', add, winner);
+  await check(401, 'account.show', {}, winner);
   assert.equal(key.name, 'New key');
-  assert.deepEqual(await open.poll(), key);
+  samePrivate(await open.poll(), key);
   await call('passkey.finish', add, 410);
   assert.equal((await call(show, open.page)).outcome, 'done');
+  const abandoned = await ask(make, { name: 'Abandoned' });
+  await allow(abandoned, 'go');
+  await cancel(abandoned);
+  await call('passkey.finish', { ...add, ...abandoned.page }, 410);
+  assert.equal((await call('passkey.list')).count, 2);
+  console.log('PASS: two proving sessions compete for one browser step; only its winner can resume, cancel or finish');
   const own = (await call(make, {}, 403)).error;
   const ownPage = { secret: new URL(own.open_url).hash.slice(1) };
   assert.equal((await call(show, ownPage)).asked_how, 'web');
@@ -260,8 +308,8 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   const beforeEnd = await ask(issue, { name: 'Still waiting' });
   const remove = await ask('passkey.delete', { passkey_id: 1 });
   await allow(remove);
-  assert.deepEqual(await remove.poll(), {});
-  assert.deepEqual(await q.poll(), made);
+  samePrivate(await remove.poll(), {});
+  samePrivate(await q.poll(), made);
   await beforeEnd.poll(401);
   await check(401, issue, { ...q.again, name: 'Different' }, program.headers);
   await check(401, issue, input, program.headers);
@@ -274,6 +322,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   await allow(demotion);
   assert.equal((await demotion.poll()).server_admin, false);
   await call(answer, waiting, 410);
+  await call(answer, { ...pendingRole.page, allow: false }, 410);
   await call(show, pendingRole.page, 410);
   assert.equal((await pendingRole.poll(403)).error.code, 'forbidden');
   const final = await token('After rotation');
@@ -300,19 +349,21 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   const opened = await post('auth.use_link', { token: new URL(anaLink.url).hash.slice(1) });
   assert.equal(opened.status, 200);
   await opened.json();
-  const second = { origin: original, cookie: opened.headers.get('set-cookie').split(';')[0] };
+  const second = { ...ana, cookie: opened.headers.get('set-cookie').split(';')[0] };
   const first = await ask(make, {}, anaToken);
   const go = { ...first.page, allow: true };
   await check(409, answer, go, ana);
   assert.equal((await check(200, show, first.page, ana)).prove, null);
   await check(409, answer, go, second);
+  assert.equal((await check(200, show, first.page, second)).prove, null);
   assert.equal((await check(200, answer, go, ana)).outcome, 'go');
+  await check(410, answer, go, second);
   const start = await check(200, 'passkey.start', {}, ana);
   await clearKeys();
   const finish = { ...first.page, ...await create(start), name: 'First passkey' };
   await check(410, 'passkey.finish', finish, second);
   const keyOfAna = await check(200, 'passkey.finish', finish, ana);
-  assert.deepEqual(await first.poll(), keyOfAna);
+  samePrivate(await first.poll(), keyOfAna);
   const wrongAccount = await ask(issue, input, final.headers);
   await call(answer, await press(wrongAccount), 401);
   assert.equal((await call('account.show')).account.handle, 'owner');
@@ -321,8 +372,10 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   const proofOfAna = await press(late, second);
   const going = await post(answer, proofOfAna, second);
   assert.equal((await going.json()).outcome, 'go');
-  const rotated = { origin: original, cookie: going.headers.get('set-cookie').split(';')[0] };
+  const rotated = { ...second, cookie: going.headers.get('set-cookie').split(';')[0] };
   await check(200, 'account.revoke_token', { sure: true }, anaToken);
+  await check(410, answer, { ...late.page, allow: false }, rotated);
+  await late.poll(401);
   await check(410, 'passkey.finish', { ...finish, ...late.page }, rotated);
   assert.equal((await check(200, 'passkey.list', {}, rotated)).count, 1);
   console.log('PASS: first passkey needs a session-bound preview, another account cannot prove, and a revoked requester cannot finish');
