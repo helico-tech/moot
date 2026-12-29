@@ -14,6 +14,28 @@ use crate::log::Levels;
 use crate::provider::{self, Provider};
 use crate::unseen;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Server,
+    Address,
+    Data,
+    Login,
+    Database,
+    Uploads,
+    S3,
+    Azure,
+}
+
+impl Scope {
+    const fn storage(self) -> bool {
+        matches!(self, Self::Database | Self::Uploads | Self::S3 | Self::Azure)
+    }
+
+    const fn blank_is_error(self) -> bool {
+        matches!(self, Self::Data) || self.storage()
+    }
+}
+
 /// A row of the table.
 pub struct Setting {
     pub name: &'static str,
@@ -25,6 +47,10 @@ pub struct Setting {
     pub example: &'static str,
     /// The file, the option and one of its two variables name a file that has it.
     pub secret: bool,
+    scope: Scope,
+    alias: Option<&'static str>,
+    values: &'static str,
+    rules: &'static str,
     check: fn(&str) -> Result<(), String>,
     /// Whether two texts are the same value.
     same: fn(&str, &str) -> bool,
@@ -58,12 +84,50 @@ impl Setting {
         [self.variable()].into_iter().chain(self.direct())
     }
 
+    /// The provider's variable. For a secret it holds the contents, never the path.
+    pub fn alias(&self) -> Option<&'static str> {
+        self.alias
+    }
+
+    pub fn storage(&self) -> bool {
+        self.scope.storage()
+    }
+
+    pub fn link(&self) -> bool {
+        matches!(self.scope, Scope::Address | Scope::Data | Scope::Database)
+    }
+
+    pub fn demo(&self) -> bool {
+        !self.storage() && self.scope != Scope::Login
+    }
+
+    pub fn values(&self) -> &'static str {
+        self.values
+    }
+
+    pub fn rules(&self) -> &'static str {
+        self.rules
+    }
+
+    fn validate(&self, text: &str) -> Result<(), String> {
+        if self.storage() && !self.secret {
+            if self.scope == Scope::Database {
+                if !matches!(text, "sqlite" | "postgres") {
+                    return Err("write sqlite or postgres".into());
+                }
+            } else {
+                crate::uploads::check_setting(self.name, text)?;
+            }
+        }
+        (self.check)(text)
+    }
+
     fn is_path(&self) -> bool {
         ["file", "folder"].contains(&self.form)
     }
 }
 
-/// No option or file key. The storage adapter checks these together, including its provider's credentials.
+/// First-start controls have no file keys.
 pub struct EnvironmentSetting {
     pub name: &'static str,
     pub help: &'static str,
@@ -81,13 +145,17 @@ pub fn variables() -> impl Iterator<Item = String> {
 
 /// How a text becomes the value. The error says what to write, and never what stood there.
 pub(crate) trait Value: Sized + PartialEq {
+    const SECRET: bool = false;
     fn read(text: &str) -> Result<Self, String>;
 }
 
 macro_rules! settings {
+    (@alias) => { None };
+    (@alias $alias:literal) => { Some($alias) };
     ($(
         $(#[doc = $help:literal])+
-        $name:ident: $type:ty, $form:literal, $default:literal, $example:literal $(, $secret:ident)?;
+        $name:ident: $type:ty, $scope:ident, $form:literal, $default:literal, $example:literal,
+        $values:expr, $rules:expr $(, $alias:literal)?;
     )+
     @environment $(
         $(#[doc = $description:literal])+
@@ -99,7 +167,15 @@ macro_rules! settings {
             form: $form,
             default: $default,
             example: $example,
-            secret: false $(|| !stringify!($secret).is_empty())?,
+            secret: <$type as Value>::SECRET,
+            scope: Scope::$scope,
+            alias: settings!(@alias $($alias)?),
+            values: $values,
+            rules: if Scope::$scope.blank_is_error() {
+                concat!($rules, " Empty values are errors, including blank variables.")
+            } else {
+                concat!($rules, " Empty flags and file values are errors. Blank variables count as unset.")
+            },
             check: |text| <$type as Value>::read(text).map(drop),
             same: |one, other| <$type>::read(one).is_ok_and(|one| <$type>::read(other).is_ok_and(|other| one == other)),
         }),+];
@@ -110,6 +186,7 @@ macro_rules! settings {
         }),+];
 
         /// What counts. Not `Debug`: it has a secret.
+        #[cfg_attr(test, derive(PartialEq))]
         pub struct Config { $(pub $name: $type),+ }
 
         impl Config {
@@ -121,51 +198,151 @@ macro_rules! settings {
     };
 }
 
+const ADDRESS: &str = "Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. \
+                       IPv6 brackets are optional.";
+const TOKEN_FILE: &str = "Path to a renewable token file. The provider reads it when needed.";
+const SECRET_FILE: &str = "File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. \
+                           Trailing whitespace is removed from files only.";
+
+macro_rules! path_rules {
+    ($rule:expr) => {
+        concat!($rule, " Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder.")
+    };
+}
+
+macro_rules! secret_rules {
+    ($rule:expr) => {
+        path_rules!(concat!(
+            $rule,
+            " Keep this secret in a readable file or supply the contents in the environment. \
+            Do not combine a file variable with direct contents. A flag overrides the environment."
+        ))
+    };
+}
+
+macro_rules! login_rules {
+    ($rule:expr) => {
+        concat!($rule, " Set all four login provider settings or none.")
+    };
+}
+
 settings! {
     /// Where moot listens
-    addr: Addr, "host:port", "127.0.0.1:8484", "127.0.0.1:9000";
+    addr: Addr, Address, "host:port", "127.0.0.1:8484", "127.0.0.1:9000",
+        ADDRESS, "For links, use the actual port or set url. Binding is checked at startup.";
     /// The folder for local data and uploads in progress
-    data: Option<PathBuf>, "folder", "", "/srv/moot";
+    data: Option<PathBuf>, Data, "folder", "", "/srv/moot",
+        "Folder path.", path_rules!("Only --data skips file discovery, not MOOT_DATA. Neither cancels inherited Postgres settings. \
+            Keep this folder for SQLite or local uploads. The demo uses memory.");
     /// The address that people open, when HTTPS is in front
-    url: Option<Url>, "url", "", "https://chat.example.com";
+    url: Option<Url>, Address, "url", "", "https://chat.example.com",
+        "HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query.",
+        "Overrides addr for links. Use HTTPS and a host name for passkeys, or http://localhost for local use.";
     /// The most that one file can have
-    max_upload: Size, "size", "50MB", "100MB";
+    max_upload: Size, Server, "size", "50MB", "100MB",
+        "Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.",
+        "Units ignore case and may follow a space. Allow enough local space for uploads in progress, even with remote storage.";
     /// The login provider, to the letter as it writes its own address
-    oidc_issuer: Option<Issuer>, "url", "", "https://id.example.com";
+    oidc_issuer: Option<Issuer>, Login, "url", "", "https://id.example.com",
+        "HTTPS issuer URL. HTTP is allowed only on localhost.",
+        login_rules!("Match the provider's issuer exactly, including any trailing slash.");
     /// What the login provider calls this moot
-    oidc_client_id: Option<Text>, "text", "", "moot";
+    oidc_client_id: Option<Text>, Login, "text", "", "moot",
+        "Nonblank text on one line without control characters.",
+        login_rules!("Use the client ID registered with the issuer, not the secret.");
     /// The file with the secret that the login provider gave
-    oidc_client_secret: Option<Secret>, "file", "", "~/.config/moot/oidc-secret", secret;
+    oidc_client_secret: Option<Secret>, Login, "file", "", "~/.config/moot/oidc-secret",
+        SECRET_FILE, secret_rules!(login_rules!("Use the secret registered with the issuer."));
     /// What stands on the button, after "Sign in with"
-    oidc_name: Option<Name>, "text", "", "Harbour ID";
+    oidc_name: Option<Name>, Login, "text", "", "Harbour ID",
+        "Text, 1–40 characters after trimming, without control characters.",
+        login_rules!("The name is public on the sign-in page.");
     /// How much the log says: error, warn, info or debug, for all of it or for a part
-    log: Levels, "level", "info", "info,push=debug";
+    log: Levels, Server, "level", "info", "info,push=debug",
+        "Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug.",
+        "The last level for a part wins. Other parts use the last bare level or info. server.set_log can temporarily increase detail without restarting.";
     /// How a line of the log looks: text for people, json for a program that reads it
-    log_format: Format, "text|json", "text", "json";
+    log_format: Format, Server, "text|json", "text", "json",
+        "text or json, ignoring case.", "JSON has one record per line and no terminal colours.";
     /// Where moot writes the log instead of stderr, or beside it at a terminal
-    log_file: Option<PathBuf>, "file", "", "/var/log/moot/moot.log";
+    log_file: Option<PathBuf>, Server, "file", "", "/var/log/moot/moot.log",
+        "File path.", path_rules!("Use a new file, an empty file or an existing moot log, not a link. The demo always uses stderr.");
     /// How much room all five files of the log may take together, from 5MB to 100GB
-    log_size: LogSize, "size", "50MB", "100MB";
+    log_size: LogSize, Server, "size", "50MB", "100MB",
+        "Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space.",
+        "Applies only with log_file. Each of the five files gets one fifth of the budget.";
     /// From how long an answer takes the log says that it was slow: a time, or off
-    log_slow: Slow, "time", "1s", "200ms";
+    log_slow: Slow, Server, "time", "1s", "200ms",
+        "off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter.",
+        "Off disables slow request reporting, not request timeouts.";
     /// Where Prometheus can read /metrics, on a separate port. Off unless set
-    metrics: Option<Addr>, "host:port", "", "127.0.0.1:9464";
+    metrics: Option<Addr>, Server, "host:port", "", "127.0.0.1:9464",
+        ADDRESS, "Use a different port from addr. Keep this unauthenticated listener private.";
+
+    /// Where moot keeps records
+    database: String, Database, "sqlite|postgres", "sqlite", "postgres",
+        "sqlite or postgres.", "SQLite rejects Postgres settings. Give links the same database as the server. Changing this does not migrate records.";
+    /// The file with the connection URL for Postgres
+    postgres_url: Option<Secret>, Database, "file", "", "/run/secrets/postgres-url",
+        SECRET_FILE, secret_rules!("Required for Postgres only. Use a postgresql:// or postgres:// URL with one host, database and user. \
+            At most one port (1–65535). No whitespace, controls, fragment, options or hostaddr. Use key=value query fields, without encoded keys or repeated sslmode. \
+            Use verified TLS for TCP (sslmode=require) or an absolute private socket folder (sslmode=disable). Omit sslmode to select automatically.");
+    /// Where moot keeps uploads
+    uploads: String, Uploads, "local|s3|azure", "local", "s3",
+        "local, s3 or azure.", "Local rejects remote settings. Remote storage is experimental and needs a prefix, destination and one credential method. \
+            Only the selected provider's variables count. No automatic migration or fallback.";
+    /// A prefix for this server's remote uploads
+    upload_prefix: Option<String>, Uploads, "label", "", "team-chat",
+        "1–63 lowercase ASCII letters or digits, with hyphens only inside.",
+        "Required for remote uploads only. Reserve an empty prefix. Keep the same destination, database and ownership marker across restarts.";
+    /// The private AWS S3 bucket
+    s3_bucket: Option<String>, S3, "bucket", "", "example-team-uploads",
+        "3–63 characters in dot-separated labels of lowercase ASCII letters, digits and internal hyphens. No IPv4 address. \
+            Reserved starts: xn--, sthree-, amzn-s3-demo-. Reserved endings: -s3alias, --ol-s3, .mrap, --x-s3, --table-s3.",
+        "Required for S3 only. Set the region and one AWS credential method.";
+    /// The AWS region of the S3 bucket
+    s3_region: Option<String>, S3, "region", "", "eu-west-1",
+        "Up to 63 characters: two lowercase ASCII letters, one or more lowercase words and a positive number without leading zeros, separated by hyphens.",
+        "Required for S3 only.", "AWS_REGION";
+    /// The file with the AWS access key ID
+    s3_access_key_id: Option<Secret>, S3, "file", "", "/run/secrets/aws-id",
+        SECRET_FILE, secret_rules!("For S3 with a secret access key, not workload identity."), "AWS_ACCESS_KEY_ID";
+    /// AWS secret access key file
+    s3_secret_access_key: Option<Secret>, S3, "file", "", "/run/secrets/aws-key",
+        SECRET_FILE, secret_rules!("For S3 with an access key ID, not workload identity."), "AWS_SECRET_ACCESS_KEY";
+    /// The file with the AWS session token
+    s3_session_token: Option<Secret>, S3, "file", "", "/run/secrets/aws-session",
+        SECRET_FILE, secret_rules!("Optional with the S3 access key pair only."), "AWS_SESSION_TOKEN";
+    /// The AWS role for workload identity
+    s3_role_arn: Option<String>, S3, "arn", "", "arn:aws:iam::000000000000:role/not-a-real-role",
+        "Role ARN.", "For S3 with a web identity token file, not access keys.", "AWS_ROLE_ARN";
+    /// The renewable AWS web identity token file
+    s3_web_identity_token_file: Option<String>, S3, "file", "", "/run/secrets/aws-token",
+        TOKEN_FILE, path_rules!("For S3 with a role ARN, not access keys."), "AWS_WEB_IDENTITY_TOKEN_FILE";
+    /// The private Azure Blob Storage container
+    azure_container: Option<String>, Azure, "container", "", "team-uploads",
+        "3–63 lowercase ASCII letters or digits, with single hyphens only inside.",
+        "Required for Azure only. Set the storage account name and one Azure credential method.";
+    /// The Azure account that owns the container
+    azure_storage_account_name: Option<String>, Azure, "account", "", "exampleteam",
+        "3–24 lowercase ASCII letters or digits.", "Required for Azure only.", "AZURE_STORAGE_ACCOUNT_NAME";
+    /// Azure account key file
+    azure_storage_account_key: Option<Secret>, Azure, "file", "", "/run/secrets/azure-key",
+        SECRET_FILE, secret_rules!("For Azure only. Use a base64-encoded key, not together with workload identity."), "AZURE_STORAGE_ACCOUNT_KEY";
+    /// The tenant for Azure workload identity
+    azure_tenant_id: Option<String>, Azure, "tenant", "", "example.onmicrosoft.com",
+        "Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed.",
+        "For Azure with a client ID and token file, not an account key.", "AZURE_TENANT_ID";
+    /// The client for Azure workload identity
+    azure_client_id: Option<String>, Azure, "id", "", "not-a-real-client",
+        "Client ID.", "For Azure with a tenant ID and token file, not an account key.", "AZURE_CLIENT_ID";
+    /// The renewable Azure federated token file
+    azure_federated_token_file: Option<String>, Azure, "file", "", "/run/secrets/azure-token",
+        TOKEN_FILE, path_rules!("For Azure with a tenant ID and client ID, not an account key."), "AZURE_FEDERATED_TOKEN_FILE";
 
     @environment
-    /// Where moot keeps records: `sqlite` (the default) or `postgres`
-    database;
-    /// The secret connection URL, required for `postgres` only
-    postgres_url;
     /// Set to `1` on the first start only, to create moot's schemas in Postgres
     postgres_init;
-    /// Where moot keeps uploads: `local` (the default), `s3` or `azure`
-    uploads;
-    /// A prefix for this server's remote uploads. Use 1 to 63 lower-case letters or digits, with hyphens only inside
-    upload_prefix;
-    /// The private AWS S3 bucket, for `s3` only
-    s3_bucket;
-    /// The private Azure Blob Storage container, for `azure` only
-    azure_container;
     /// Set to `1` on the first start only, to claim an empty prefix for remote uploads
     upload_init;
 }
@@ -200,7 +377,21 @@ pub struct Slow(pub Option<Duration>);
 #[derive(PartialEq)]
 pub struct Secret(String);
 
+impl Secret {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Value for String {
+    fn read(text: &str) -> Result<Self, String> {
+        Ok(text.into())
+    }
+}
+
 impl<T: Value> Value for Option<T> {
+    const SECRET: bool = T::SECRET;
+
     fn read(text: &str) -> Result<Self, String> {
         if text.is_empty() { Ok(None) } else { T::read(text).map(Some) }
     }
@@ -319,6 +510,8 @@ impl Value for Slow {
 }
 
 impl Value for Secret {
+    const SECRET: bool = true;
+
     fn read(text: &str) -> Result<Self, String> {
         Text::read(text).map(|text| Self(text.0)).map_err(|_| "the secret has to be one line".into())
     }
@@ -338,15 +531,14 @@ pub fn public_url(text: &str) -> Result<String, String> {
 
 /// What makes a login provider: all of them or none.
 fn of_the_provider() -> impl Iterator<Item = &'static Setting> {
-    ALL.iter().filter(|setting| setting.name.starts_with("oidc_"))
+    ALL.iter().filter(|setting| setting.scope == Scope::Login)
 }
 
 impl Config {
-    /// `None` also when a secret was asked for and could not be read.
     pub fn provider(&self) -> Result<Option<Provider>, String> {
         let all = (&self.oidc_issuer, &self.oidc_client_id, &self.oidc_client_secret, &self.oidc_name);
         let (Some(issuer), Some(id), Some(secret), Some(name)) = all else { return Ok(None) };
-        Provider::new(&issuer.0, &id.0, &secret.0, &name.0).map(Some)
+        Provider::new(&issuer.0, &id.0, secret.expose(), &name.0).map(Some)
     }
 }
 
@@ -424,14 +616,13 @@ fn one(key: &str, value: &DeValue<'_>) -> Result<(&'static str, String), String>
     }
     // That of a secret is the path of it.
     if !setting.secret {
-        (setting.check)(&text).map_err(|why| format!("{key}: {why}"))?;
+        setting.validate(&text).map_err(|why| format!("{key}: {why}"))?;
     }
     Ok((setting.name, text))
 }
 
 /// The name that somebody may have meant, or all that there are.
 fn like(name: &str) -> String {
-    // Never suggest `url` for a connection string.
     let key = bare(name);
     if let Some(setting) = ENV_ONLY.iter().find(|setting| setting.name == key) {
         return format!("Set {} in the environment instead.", setting.variable());
@@ -445,8 +636,8 @@ fn like(name: &str) -> String {
 
 /// The variable that this one may be a typing mistake of.
 pub fn like_variable(name: &str) -> Option<String> {
-    let environment = ENV_ONLY.iter().map(|setting| setting.name.to_string());
-    let all: Vec<_> = ALL.iter().map(Setting::key).chain(environment).chain(["config".into()]).collect();
+    let all: Vec<_> =
+        variables().map(|name| name.trim_start_matches("MOOT_").to_lowercase()).chain(["config".into()]).collect();
     near(name, &all).map(|key| variable_name(key))
 }
 
@@ -482,18 +673,25 @@ fn akin<'a>(name: &str, all: &'a [String]) -> Option<&'a String> {
     inside.or_else(around).or_else(alike)
 }
 
-/// What a variable says. An empty one is not set, as `${NAME:-}` in a compose file gives; but not one of the two that lead to the
-/// data: with a forgotten `DIR`, `MOOT_DATA="$DIR"` would open the real one.
+/// Empty variables count as unset except where that could silently select another file or store.
 pub fn variable(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Result<Option<String>, String> {
     let Some(text) = env(name) else { return Ok(None) };
     let text = text.into_string().map_err(|_| format!("{name} is no text that moot can read (UTF-8)."))?;
-    match text.trim().is_empty() {
-        false => Ok(Some(text)),
-        true if ["MOOT_DATA", "MOOT_CONFIG"].contains(&name) => {
-            Err(format!("{name} is there and empty. Write a path in it, or run moot without it: env -u {name} moot …"))
-        }
-        true => Ok(None),
+    if !text.trim().is_empty() {
+        return Ok(Some(text));
     }
+    let setting = ALL.iter().find(|setting| {
+        setting.scope.blank_is_error() && (setting.alias() == Some(name) || setting.variables().any(|var| var == name))
+    });
+    if name == "MOOT_CONFIG" || setting.is_some_and(|setting| setting.scope == Scope::Data) {
+        return Err(format!(
+            "{name} is there and empty. Write a path in it, or run moot without it: env -u {name} moot …"
+        ));
+    }
+    if setting.is_some() || ENV_ONLY.iter().any(|setting| setting.variable() == name) {
+        return Err(format!("{name} is there and empty."));
+    }
+    Ok(None)
 }
 
 /// Where a value came from.
@@ -511,20 +709,17 @@ pub enum Source {
 /// empty when it came without one.
 pub type Shown = BTreeMap<&'static str, (String, Source)>;
 
-/// Record only the source, except for the public names of the upload backends.
+/// Record the source of each first-start opt-in, not its value.
 pub fn show_environment(shown: &mut Shown, env: &dyn Fn(&str) -> Option<OsString>) {
     for setting in ENV_ONLY {
         let name = setting.variable();
-        let Some(value) = env(&name) else { continue };
-        let text = match (setting.name, value.to_str()) {
-            ("uploads", Some(backend @ ("local" | "s3" | "azure"))) => backend,
-            _ => "",
-        };
-        shown.insert(setting.name, (text.into(), Source::Variable(name)));
+        if env(&name).is_some() {
+            shown.insert(setting.name, (String::new(), Source::Variable(name)));
+        }
     }
 }
 
-/// `None`: it cannot be read, and that is no error.
+/// A selected secret must be readable, even for offline inspection.
 pub type Opened = Result<Option<String>, String>;
 
 /// Everything that can say something, beside the file.
@@ -542,8 +737,11 @@ pub struct Sources<'a> {
 /// Option, variable, file, default. Or all that is wrong with the first two.
 pub fn choose(lines: &Lines, from: &Sources<'_>) -> Result<(Config, Shown), Vec<String>> {
     let (mut texts, mut shown, mut wrong) = (BTreeMap::new(), Shown::new(), Vec::new());
-    for setting in ALL.iter().filter(|setting| (from.wants)(setting)) {
-        match pick(setting, lines, from) {
+    // Resolve the selector before consulting any provider aliases, independent of table order.
+    let (selectors, rest) = ALL.iter().partition::<Vec<_>, _>(|setting| setting.name == "uploads");
+    for setting in selectors.into_iter().chain(rest).filter(|setting| (from.wants)(setting)) {
+        let uploads = shown.get("uploads").map(|(value, _)| value.as_str());
+        match pick(setting, lines, from, uploads) {
             Ok((text, seen)) => {
                 texts.extend(text.map(|text| (setting.name, text)));
                 shown.insert(setting.name, seen);
@@ -584,29 +782,63 @@ pub fn beaten(
     ALL.iter().filter_map(one).collect()
 }
 
-/// The text of one setting, and what somebody can see of it.
-fn pick(setting: &Setting, lines: &Lines, from: &Sources<'_>) -> Result<(Option<String>, (String, Source)), String> {
-    let typed = (from.typed)(setting);
-    if typed.as_ref().is_some_and(|text| text.trim().is_empty()) {
-        return Err(format!("--{} is empty.", setting.option()));
-    }
-    // Whoever types it does not mean the variable, whatever stands in that.
-    let get = |name: String| match typed {
-        Some(_) => Ok(None),
-        None => Ok::<_, String>(variable(from.env, &name)?.map(|text| (text, Source::Variable(name)))),
+/// Equal canonical and provider values count once, under the canonical name.
+fn environment(
+    setting: &Setting,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    uploads: Option<&str>,
+) -> Result<Option<(String, String)>, String> {
+    let alias = match (setting.scope, uploads) {
+        (Scope::S3, Some("s3")) | (Scope::Azure, Some("azure")) => setting.alias(),
+        _ => None,
     };
-    let named = get(setting.variable())?;
-    if let Some((text, source)) = setting.direct().map(get).transpose()?.flatten() {
-        let all: Vec<_> = setting.variables().collect();
-        if named.is_some() {
-            return Err(format!("{} are both set. Take one away.", list(&all)));
+    let name = variable_name(setting.name);
+    let value = variable(env, &name)?;
+    let alias = match alias {
+        Some(alias) => variable(env, alias)?.map(|value| (value, alias)),
+        None => None,
+    };
+    let chosen = match (value, alias) {
+        (Some(value), Some((other, alias))) if value != other => {
+            return Err(format!("{name} and {alias} disagree. Take one away."));
         }
-        (setting.check)(&text).map_err(|why| format!("{}: {why}", all[1..].concat()))?;
-        return Ok((Some(text), (String::new(), source)));
+        (Some(value), _) => Some((value, name)),
+        (_, Some((value, alias))) => Some((value, alias.into())),
+        _ => None,
+    };
+    if setting.secret {
+        let file = setting.variable();
+        if let Some(path) = variable(env, &file)? {
+            if let Some((_, name)) = chosen {
+                return Err(format!("{file} and {name} are both set. Take one away."));
+            }
+            return Ok(Some((path, file)));
+        }
     }
-    let line = || lines.get(setting.name).map(|(text, line)| (text.clone(), Source::Line(*line)));
-    let set = typed.map(|text| (text, Source::Option)).or(named).or_else(line);
-    let Some((text, source)) = set else {
+    Ok(chosen)
+}
+
+/// The text of one setting, and what somebody can see of it.
+fn pick(
+    setting: &Setting,
+    lines: &Lines,
+    from: &Sources<'_>,
+    uploads: Option<&str>,
+) -> Result<(Option<String>, (String, Source)), String> {
+    let (text, source) = if let Some(text) = (from.typed)(setting) {
+        if text.trim().is_empty() {
+            return Err(format!("--{} is empty.", setting.option()));
+        }
+        (text, Source::Option)
+    } else if let Some((text, name)) = environment(setting, from.env, uploads)? {
+        if setting.secret && name != setting.variable() {
+            setting.validate(&text).map_err(|why| format!("{name}: {why}"))?;
+            return Ok((Some(text), (String::new(), Source::Variable(name))));
+        }
+        (text, Source::Variable(name))
+    } else if let Some((text, line)) = lines.get(setting.name) {
+        (text.clone(), Source::Line(*line))
+    } else {
         return Ok((None, (setting.default.into(), Source::Default)));
     };
     let name = match &source {
@@ -616,13 +848,22 @@ fn pick(setting: &Setting, lines: &Lines, from: &Sources<'_>) -> Result<(Option<
     };
     let failed = |why: String| format!("{name}: {why}");
     let is_line = matches!(source, Source::Line(_));
+    if !setting.secret {
+        setting.validate(&text).map_err(failed)?;
+    }
     let whole = if setting.is_path() { (from.whole)(&text, is_line).map_err(failed)? } else { text.clone() };
     let seen = if is_line { text } else { whole.clone() };
-    let value = if setting.secret { (from.open)(&whole, is_line).map_err(failed)? } else { Some(whole) };
-    if let Some(value) = &value {
-        (setting.check)(value).map_err(failed)?;
-    }
-    Ok((value, (seen, source)))
+    let value = if setting.secret {
+        let value = (from.open)(&whole, is_line)
+            .map_err(failed)?
+            .filter(|text| !text.is_empty())
+            .ok_or_else(|| format!("{name}: a readable, nonempty secret file is required"))?;
+        setting.validate(&value).map_err(failed)?;
+        value
+    } else {
+        whole
+    };
+    Ok((Some(value), (seen, source)))
 }
 
 /// `a, b and c`.
@@ -648,15 +889,11 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", safe(&text.replace('\\', "\\\\").replace('"', "\\\"")))
 }
 
-/// What `moot config` prints: a file that says the same. `data`: the folder that counts. What a file cannot have, or need not, is a
-/// comment.
+/// What `moot config` prints. Direct secrets are named, never exported. `data`: the folder that counts.
 pub fn print(shown: &Shown, data: &Path) -> String {
     let mut out = String::new();
     for setting in ENV_ONLY {
-        let Some((text, Source::Variable(name))) = shown.get(setting.name) else { continue };
-        if setting.name == "uploads" && !text.is_empty() {
-            out.push_str(&format!("# Uploads: {text} ({name})\n"));
-        } else {
+        if let Some((_, Source::Variable(name))) = shown.get(setting.name) {
             out.push_str(&format!("# {name}, not shown\n"));
         }
     }
@@ -724,7 +961,11 @@ mod tests {
         }
 
         fn choose_when(&self, wants: impl Fn(&Setting) -> bool) -> Chosen {
-            let lines = parse(self.file.as_bytes()).unwrap_or_else(|wrong| panic!("{wrong:?}"));
+            self.open(wants, |_, _| Ok(Some(SECRET.into())))
+        }
+
+        fn open(&self, wants: impl Fn(&Setting) -> bool, open: impl Fn(&str, bool) -> Opened) -> Chosen {
+            let lines = parse(self.file.as_bytes())?;
             let typed = |setting: &Setting| {
                 self.typed.iter().find(|(name, _)| *name == setting.option()).map(|(_, text)| text.clone())
             };
@@ -737,7 +978,7 @@ mod tests {
                 env: &|name| self.env.iter().find(|(one, _)| one == name).map(|(_, text)| text.clone()),
                 wants: &wants,
                 whole: &whole,
-                open: &|_, _| Ok(Some(SECRET.into())),
+                open: &open,
             };
             choose(&lines, &from)
         }
@@ -752,7 +993,7 @@ mod tests {
 
         /// The rest of the login provider, which one of them needs.
         fn with_the_rest(mut self, setting: &Setting) -> Self {
-            if setting.name.starts_with("oidc_") {
+            if setting.scope == Scope::Login {
                 for other in of_the_provider().filter(|other| other.name != setting.name) {
                     self = self.line(other, other.example);
                 }
@@ -780,19 +1021,133 @@ mod tests {
                 "folder" | "file" => ["/a", "/b", "/c"],
                 "url" => ["https://a.example", "https://b.example", "https://c.example"],
                 "level" => ["error", "warn", "debug"],
-                // It has only two.
                 "text|json" => ["json", "text", "json"],
+                "sqlite|postgres" => ["postgres", "sqlite", "postgres"],
+                "local|s3|azure" => ["local", "s3", "azure"],
+                "region" => ["us-east-1", "eu-west-1", "eu-west-2"],
+                "bucket" | "account" | "container" => ["aaa", "bbb", "ccc"],
                 "time" => ["200ms", "2s", "off"],
                 _ => ["a", "b", "c"],
             };
-            let from = |says: Says| says.with_the_rest(one).shown()[one.name].clone();
             let [typed, variable, line] = texts;
+            let base = Says::default().with_the_rest(one);
+            let config = |says: Says| says.choose().unwrap().0;
+            let resolved = config(base.clone().line(one, line));
+            assert!(resolved == config(base.clone().typed(one, line)), "--{}", one.option());
+            assert!(resolved == config(base.env(&one.variable(), line)), "{}", one.variable());
+            let from = |says: Says| says.with_the_rest(one).shown()[one.name].clone();
             let file = Says::default().line(one, line);
             assert_eq!(from(file.clone()), (line.into(), Source::Line(1)));
             let env = file.env(&one.variable(), variable);
             assert_eq!(from(env.clone()), (variable.into(), Source::Variable(one.variable())));
             assert_eq!(from(env.typed(one, typed)), (typed.into(), Source::Option));
             assert_eq!(Says::default().shown()[one.name], (one.default.into(), Source::Default));
+        }
+    }
+
+    #[test]
+    fn only_the_winning_upload_provider_contributes_aliases() {
+        let uploads = setting("uploads");
+        for one in ALL {
+            let Some(alias) = one.alias() else { continue };
+            let (backend, other) = if alias.starts_with("AWS_") { ("s3", "azure") } else { ("azure", "s3") };
+            let name = one.direct().unwrap_or_else(|| one.variable());
+            let value = if one.secret { SECRET } else { one.example };
+            let from = Says::default().line(uploads, other).env("MOOT_UPLOADS", backend);
+            let only = from.clone().env(alias, value);
+            let (config, shown) = only.choose().unwrap();
+            assert_eq!(shown[one.name].1, Source::Variable(alias.into()));
+            assert_eq!(shown[one.name].0, if one.secret { "" } else { value });
+            assert!(!print(&shown, Path::new("/d")).contains(SECRET));
+            let (equal, shown) = only.clone().env(&name, value).choose().unwrap();
+            assert!(config == equal, "{alias}");
+            assert_eq!(shown[one.name].1, Source::Variable(name.clone()));
+            let mixed = only.clone().env(&name, "another");
+            let why = mixed.wrong().concat();
+            assert!(why.contains(alias) && why.contains(&name) && !why.contains(value), "{why}");
+            assert_eq!(mixed.typed(one, one.example).shown()[one.name].1, Source::Option);
+            if one.secret {
+                let clash = only.env(&one.variable(), value).wrong().concat();
+                assert!(clash.contains(alias) && !clash.contains(SECRET), "{clash}");
+            }
+            for broken in [OsString::new(), OsString::from_vec(vec![0xff])] {
+                let bad = from.clone().env(alias, broken);
+                assert!(bad.wrong().concat().contains(alias));
+                let ignored = bad.typed(uploads, other);
+                assert_eq!(ignored.shown()[one.name].1, Source::Default);
+                // An explicit moot setting still reaches the adapter, which rejects the combination.
+                assert_eq!(ignored.env(&name, value).shown()[one.name].1, Source::Variable(name.clone()));
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_selected_secret_file_is_opened() {
+        for one in ALL.iter().filter(|one| one.secret) {
+            let name = one.direct().unwrap();
+            let file = Says::default().with_the_rest(one).line(one, "/missing");
+            assert!(file.open(|_| true, |_, _| Ok(None)).is_err());
+            let env = file.clone().env(&name, SECRET);
+            let (_, shown) = env.open(|_| true, |_, _| panic!("losing secret")).unwrap();
+            assert_eq!(shown[one.name], (String::new(), Source::Variable(name.clone())));
+            let printed = print(&shown, Path::new("/d"));
+            assert!(printed.contains(&name) && !printed.contains(SECRET));
+            let conflict = env.env(&one.variable(), SECRET);
+            let why = conflict.wrong().concat();
+            assert!(why.contains(&one.variable()) && why.contains(&name) && !why.contains(SECRET));
+            let typed = conflict.typed(one, "/selected");
+            let (_, shown) = typed
+                .open(
+                    |_| true,
+                    |path, in_file| {
+                        assert_eq!((path, in_file), ("/selected", false));
+                        Ok(Some(SECRET.into()))
+                    },
+                )
+                .unwrap();
+            assert_eq!(shown[one.name], ("/selected".into(), Source::Option));
+            let why = file.env(&name, format!("{SECRET}\n")).wrong().concat();
+            assert!(why.contains(&name) && !why.contains(SECRET));
+            let why = mistakes(&format!("{} = {}", one.name, quoted(SECRET))).concat();
+            assert!(why.contains(&one.key()) && !why.contains(SECRET));
+        }
+    }
+
+    #[test]
+    fn links_and_demo_do_not_read_unrelated_credentials() {
+        let inherited = Says::default()
+            .env("MOOT_DATABASE", "postgres")
+            .env("MOOT_POSTGRES_URL", SECRET)
+            .env("MOOT_OIDC_CLIENT_SECRET_FILE", "/missing")
+            .env("MOOT_UPLOADS", "s3")
+            .env("AWS_REGION", "")
+            .env("MOOT_S3_ACCESS_KEY_ID_FILE", "/missing");
+        let never = |_: &str, _: bool| panic!("unused secret");
+        let (demo, _) = inherited.open(Setting::demo, never).unwrap();
+        assert_eq!((demo.database.as_str(), demo.uploads.as_str()), ("sqlite", "local"));
+        assert!(demo.postgres_url.is_none() && demo.oidc_client_secret.is_none());
+        let (link, _) = inherited.typed(setting("data"), "/data").open(Setting::link, never).unwrap();
+        assert_eq!((link.database.as_str(), link.uploads.as_str()), ("postgres", "local"));
+        assert_eq!(link.postgres_url.unwrap().expose(), SECRET);
+        assert!(link.oidc_client_secret.is_none());
+        let token = Says::default()
+            .line(setting("s3_web_identity_token_file"), "~/token")
+            .env("MOOT_AZURE_FEDERATED_TOKEN_FILE", "token");
+        let (config, _) = token.open(|_| true, never).unwrap();
+        assert_eq!(config.s3_web_identity_token_file.as_deref(), Some("/home/token"));
+        assert_eq!(config.azure_federated_token_file.as_deref(), Some("/w/token"));
+    }
+
+    #[test]
+    fn an_override_never_hides_an_invalid_file_value() {
+        for one in ALL.iter().filter(|one| one.storage()) {
+            let bad = if one.is_path() { "relative" } else { "bad\nvalue" };
+            let from = Says::default().line(one, bad).typed(one, one.example);
+            assert!(from.wrong().concat().contains(&format!("line 1: {}", one.key())));
+            if !one.is_path() {
+                assert!(Says::default().typed(one, bad).wrong().concat().contains(&one.option()));
+                assert!(Says::default().env(&one.variable(), bad).wrong().concat().contains(&one.variable()));
+            }
         }
     }
 
@@ -804,6 +1159,7 @@ mod tests {
         assert_eq!((config.log, config.log_format), (Levels::default(), Format::Text));
         assert_eq!(config.log_slow.0, crate::log::Settings::default().slow);
         assert_eq!(config.log_size.0, 50_000_000);
+        assert_eq!((config.database.as_str(), config.uploads.as_str()), ("sqlite", "local"));
         assert!(config.log_file.is_none());
         assert!(config.metrics.is_none());
         assert!(config.data.is_none() && config.url.is_none() && config.provider().is_ok_and(|one| one.is_none()));
@@ -967,7 +1323,9 @@ mod tests {
         for name in ALL.iter().flat_map(Setting::variables) {
             for text in ["", " \t"] {
                 let says = Says::default().env(&name, text);
-                if name == "MOOT_DATA" {
+                if ALL.iter().any(|one| one.storage() && one.variables().any(|variable| variable == name)) {
+                    assert_eq!(says.wrong(), [format!("{name} is there and empty.")]);
+                } else if name == "MOOT_DATA" {
                     let why = "MOOT_DATA is there and empty. Write a path in it, or run moot without it: env -u \
                                MOOT_DATA moot …";
                     assert_eq!(says.wrong(), [why]);
@@ -1088,7 +1446,7 @@ mod tests {
             ("adr", "addr"),
             ("MOOT_ADDR", "addr"),
             ("max-upload", "max_upload"),
-            ("upload", "max_upload"),
+            ("upload", "uploads"),
             ("log_level", "log"),
             ("log_slwo", "log_slow"),
             ("oidc_secret", "oidc_client_secret_file"),
@@ -1103,8 +1461,7 @@ mod tests {
         ] {
             assert_eq!(of(typed), meant, "{typed}");
         }
-        let all = "There are addr, data, url, max_upload, oidc_issuer, oidc_client_id, oidc_client_secret_file, oidc_name, \
-                   log, log_format, log_file, log_size, log_slow, metrics";
+        let all = format!("There are {}", all.join(", "));
         assert_eq!(mistakes("port = 1"), [format!(", line 1: \"port\" is no setting. {all}")]);
     }
 
@@ -1161,7 +1518,18 @@ mod tests {
                 "" => String::new(),
                 default => format!(" Without it {default}."),
             };
-            format!("# {}.{default}\n#{} = {}\n", setting.help, setting.key(), quoted(setting.example))
+            let mut out = format!("# {}.{default}\n", setting.help);
+            if setting.name == "uploads" {
+                out.push_str("# For remote uploads, choose one provider and one credential method.\n");
+            }
+            if let Some(name) = setting.direct() {
+                let names: Vec<_> = [name].into_iter().chain(setting.alias().map(String::from)).collect();
+                out.push_str(&format!("# Instead of a file, supply the contents in {}.\n", names.join(" or ")));
+            } else if let Some(alias) = setting.alias() {
+                out.push_str(&format!("# The provider's {alias} also sets this.\n"));
+            }
+            out.push_str(&format!("#{} = {}\n", setting.key(), quoted(setting.example)));
+            out
         };
         ALL.iter().map(one).collect::<Vec<_>>().join("\n")
     }
@@ -1178,7 +1546,7 @@ mod tests {
         }
         let new = format!(
             "{before}<!-- just gen: the settings -->\n```toml\n{}```\n\n\
-             | Environment only | What to set |\n|---|---|\n{rows}<!-- end -->\n{after}",
+             | First-start variable | What to set |\n|---|---|\n{rows}<!-- end -->\n{after}",
             block()
         );
         if std::env::var_os("UPDATE_SETTINGS").is_some() {
@@ -1189,7 +1557,7 @@ mod tests {
             "docs/design/settings.md is not that of the table: run just gen"
         );
 
-        // As it stands there, and without the marks: both are files that moot reads.
+        // Every example parses individually. Providers and credential methods cannot all be enabled together.
         assert!(parse(block().as_bytes()).unwrap().is_empty());
         let lines: String =
             block().lines().filter(|line| !line.starts_with("# ")).map(|l| l.replacen('#', "", 1) + "\n").collect();

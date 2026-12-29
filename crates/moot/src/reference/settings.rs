@@ -3,10 +3,10 @@
 use moot_server::settings::{ALL, ENV_ONLY, EnvironmentSetting, LONGEST, Setting};
 use serde_json::{Value, json};
 
-use crate::config;
+use crate::config::ENDPOINTS;
 
 const LOCAL: &str = "serve, config, setup-link, sign-in-link";
-const UPLOADS: &str = "serve (except the demo), config";
+const OUTSIDE_DEMO: &str = "serve (except the demo), config";
 const CLIENT: &str = "login, logout, whoami, watch and operation commands";
 const TESTS: &str = "Tests only";
 
@@ -17,82 +17,26 @@ pub(super) fn records() -> Vec<Value> {
         "values": format!("Path to a regular UTF-8 TOML file, at most {LONGEST} bytes. Use top-level keys, quoted strings or decimal integers. No sections, duplicate keys or variable expansion."),
         "default": "First ~/.config/moot/config.toml, then /etc/moot/config.toml, then no file.",
         "example": "--config /etc/moot/config.toml",
-        "rules": "An explicit --config wins. Otherwise --data skips all files, then MOOT_CONFIG wins over discovery. No working-folder search. An empty selection or missing named file is an error. Every command validates the whole file, even overridden lines. --demo ignores MOOT_CONFIG and conflicts with --config. Restart serve after changes."
+        "rules": "An explicit --config wins. Otherwise --data skips all files, then MOOT_CONFIG wins over discovery. No working-folder search. An empty selection, missing named file or blank file is an error. Every command validates the whole file, even overridden lines. --demo ignores MOOT_CONFIG and conflicts with --config. Restart serve after changes."
     })];
-    let show = config::command();
-    let link = config::options_of_a_link();
-    for setting in ALL {
-        let option = setting.option();
-        let accepts = |arg: &clap::Arg| arg.get_long() == Some(option.as_str());
-        let mut commands = String::from("serve, config");
-        if !show.get_arguments().any(accepts) {
-            commands.push_str(" (file or environment only)");
-        }
-        if link.iter().any(accepts) {
-            commands.push_str(", setup-link, sign-in-link");
-        }
-        rows.push(file_setting(setting, &commands));
-    }
-    rows.extend(ENV_ONLY.iter().map(storage));
-    providers(&mut rows);
+    rows.extend(ALL.iter().map(file_setting));
+    rows.extend(ENV_ONLY.iter().map(initialization));
+    endpoints(&mut rows);
     client(&mut rows);
     platform(&mut rows);
     tests_only(&mut rows);
     rows
 }
 
-fn file_setting(setting: &Setting, commands: &str) -> Value {
-    let address = "Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional.";
-    let (values, rule) = match setting.name {
-        "addr" => (address.into(), "For links, use the actual port or set url. Binding is checked at startup."),
-        "data" => (
-            "Folder path.".into(),
-            "Only --data skips file discovery, not MOOT_DATA. Keep this folder for SQLite or local uploads. Links to a Postgres server use its database instead. The demo uses memory.",
-        ),
-        "url" => (
-            "HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query.".into(),
-            "Overrides addr for links. Use HTTPS and a host name for passkeys, or http://localhost for local use.",
-        ),
-        "max_upload" => (
-            "Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.".into(),
-            "Units ignore case and may follow a space. Allow enough local space for uploads in progress, even with remote storage.",
-        ),
-        "oidc_issuer" => (
-            "HTTPS issuer URL. HTTP is allowed only on localhost.".into(),
-            "Match the provider's issuer exactly, including any trailing slash.",
-        ),
-        "oidc_client_id" => (
-            "Nonblank text on one line without control characters.".into(),
-            "Use the client ID registered with the issuer, not the secret.",
-        ),
-        "oidc_client_secret" => (
-            format!("File path, or the secret itself in MOOT_OIDC_CLIENT_SECRET. One nonblank UTF-8 line without control characters. The file may contain at most {LONGEST} bytes; trailing whitespace is removed."),
-            "Keep the secret out of TOML and command arguments. Set only one of the two variables; the flag overrides both. Protect the file. serve must read it; config can warn instead on permission errors or for systemd credentials.",
-        ),
-        "oidc_name" => (
-            "Text, 1–40 characters after trimming, without control characters.".into(),
-            "The name is public on the sign-in page.",
-        ),
-        "log" => (
-            format!("Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug. Parts: {}.", moot_server::log::PARTS.join(", ")),
-            "The last level for a part wins. Other parts use the last bare level or info. server.set_log can temporarily increase detail without restarting.",
-        ),
-        "log_format" => ("text or json, ignoring case.".into(), "JSON has one record per line and no terminal colours."),
-        "log_file" => (
-            "File path.".into(),
-            "Use a new file, an empty file or an existing moot log, not a link. The demo always uses stderr.",
-        ),
-        "log_size" => (
-            "Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space.".into(),
-            "Applies only with log_file. Each of the five files gets one fifth of the budget.",
-        ),
-        "log_slow" => (
-            "off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter.".into(),
-            "Off disables slow request reporting, not request timeouts.",
-        ),
-        "metrics" => (address.into(), "Use a different port from addr. Keep this unauthenticated listener private."),
-        name => panic!("Document the values and rules for {name}"),
-    };
+fn file_setting(setting: &Setting) -> Value {
+    let mut commands = String::from(if setting.demo() { "serve, config" } else { OUTSIDE_DEMO });
+    if setting.link() {
+        commands.push_str(", setup-link, sign-in-link");
+    }
+    let mut values = setting.values().to_owned();
+    if setting.name == "log" {
+        values.push_str(&format!(" Parts: {}.", moot_server::log::PARTS.join(", ")));
+    }
     let default = match (setting.name, setting.default) {
         ("data", "") => "~/Library/Application Support/moot on macOS, ~/.local/share/moot on Linux",
         ("url", "") => "From the request; local links use addr",
@@ -101,93 +45,44 @@ fn file_setting(setting: &Setting, commands: &str) -> Value {
         (_, "") => "Not set",
         (_, value) => value,
     };
-    let mut rules = rule.to_owned();
-    if matches!(setting.form, "folder" | "file") {
-        rules.push_str(" Start TOML paths with `/` or `~/`. Elsewhere relative paths start in the working folder.");
+    let mut rules = setting.rules().to_owned();
+    let mut variables: Vec<_> = setting.variables().collect();
+    // For secrets the provider's variable supplies the contents, not a path.
+    let canonical = variables.last().unwrap();
+    if setting.secret {
+        rules.push_str(&format!(" {} names the file. {canonical} supplies the secret itself.", setting.variable()));
     }
-    if setting.name.starts_with("oidc_") {
-        rules.push_str(
-            " Set all four OIDC settings or none. The demo checks them but does not enable sign-in with the provider.",
-        );
+    if let Some(alias) = setting.alias() {
+        rules.push_str(&format!(
+            " {alias} is an alias for {canonical}. When the environment wins, set both only if they agree."
+        ));
+        variables.push(alias.into());
     }
-    rules.push_str(if setting.name == "data" {
-        " Empty values are errors, including an empty variable."
-    } else {
-        " Empty flags and file values are errors. Blank variables count as unset."
-    });
+    if !setting.demo() {
+        rules.push_str(" The demo rejects this flag and ignores inherited variables.");
+    }
     rules.push_str(" Restart serve to apply changes.");
     json!({
         "name": setting.key(), "purpose": format!("{}.", setting.help), "toml": setting.key(),
-        "env": setting.variables().collect::<Vec<_>>().join(", "), "cli": format!("--{}", setting.option()),
+        "env": variables.join(", "), "cli": format!("--{}", setting.option()),
         "commands": commands, "values": values, "default": default,
         "example": format!("{} = \"{}\"", setting.key(), setting.example), "rules": rules
     })
 }
 
-fn storage(setting: &EnvironmentSetting) -> Value {
-    let database = "serve (except the demo), config, setup-link, sign-in-link";
-    let (commands, values, default, example, rule) = match setting.name {
-        "database" => (
-            database,
-            "sqlite or postgres",
-            "sqlite",
-            "postgres",
-            "SQLite rejects both Postgres variables. Postgres needs MOOT_POSTGRES_URL. Give link commands the same database. Changing this does not migrate records.",
-        ),
-        "postgres_url" => (
-            database,
-            "postgresql:// or postgres:// URL with one host, database and user. At most one port (1–65535). No whitespace, controls, fragment, `options` or `hostaddr`. Use key=value query fields, without encoded keys or repeated sslmode.",
-            "Not set",
-            "postgresql://moot@db.example.com/moot",
-            "Secret. Postgres only. Use verified TLS for TCP (sslmode=require) or an absolute private socket folder (sslmode=disable). Omit sslmode to select automatically. config validates without connecting.",
-        ),
-        "postgres_init" => (
-            database,
-            "1 or unset",
-            "Unset",
-            "1",
-            "Postgres only. Only serve initializes a new database. config and link commands validate the value but never create schemas. Remove before the next start.",
-        ),
-        "uploads" => (
-            UPLOADS,
-            "local, s3 or azure",
-            "local",
-            "s3",
-            "Local rejects upload prefix, bucket, container and initialization settings. Remote storage is experimental and needs a prefix, destination and credentials. Only the selected provider's variables count. No automatic migration or fallback.",
-        ),
-        "upload_prefix" => (
-            UPLOADS,
-            "1–63 lowercase ASCII letters or digits, with hyphens allowed only inside.",
-            "Not set",
-            "team-chat",
-            "Required for remote uploads only. Reserve an empty prefix. Keep the same destination, database and ownership marker across restarts.",
-        ),
-        "s3_bucket" => (
-            UPLOADS,
-            "3–63 characters in dot-separated labels of lowercase ASCII letters, digits and internal hyphens. No IPv4 address. Reserved starts: xn--, sthree-, amzn-s3-demo-. Reserved endings: -s3alias, --ol-s3, .mrap, --x-s3, --table-s3.",
-            "Not set",
-            "example-team-uploads",
-            "Required for s3 only. Set AWS_REGION and one AWS credential method. Do not set MOOT_AZURE_CONTAINER.",
-        ),
-        "azure_container" => (
-            UPLOADS,
-            "3–63 lowercase ASCII letters or digits, with single hyphens allowed only inside.",
-            "Not set",
-            "team-uploads",
-            "Required for azure only. Set AZURE_STORAGE_ACCOUNT_NAME and one Azure credential method. Do not set MOOT_S3_BUCKET.",
-        ),
-        "upload_init" => (
-            UPLOADS,
-            "1 or unset",
-            "Unset",
-            "1",
-            "Remote uploads only. Only serve claims a new empty prefix, before any workspaces exist. Remove before the next start. Never use to repair a missing marker.",
-        ),
+fn initialization(setting: &EnvironmentSetting) -> Value {
+    let rule = match setting.name {
+        "postgres_init" => {
+            "Postgres only. Only serve initializes a new database. config validates the value but never creates schemas. Link commands ignore it. Remove before the next start."
+        }
+        "upload_init" => {
+            "Remote uploads only. Only serve claims a new empty prefix, before any workspaces exist. Remove before the next start. Never use to repair a missing marker."
+        }
         name => panic!("Document the values and rules for {name}"),
     };
     json!({
         "name": setting.name, "purpose": format!("{}.", setting.help), "toml": "—", "env": setting.variable(),
-        "cli": "—", "commands": commands, "values": values, "default": default, "example": example,
+        "cli": "—", "commands": OUTSIDE_DEMO, "values": "1 or unset", "default": "Unset", "example": "1",
         "rules": format!("{rule} Empty values are errors. Restart serve to apply changes.")
     })
 }
@@ -207,75 +102,8 @@ fn environment(
     })
 }
 
-fn providers(rows: &mut Vec<Value>) {
-    let aws_keys = "Use AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY together, optionally with AWS_SESSION_TOKEN. Do not mix with role credentials.";
-    let aws_role = "Use AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE together, without access keys or a session token.";
-    let azure_identity = "Use AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_FEDERATED_TOKEN_FILE together, without AZURE_STORAGE_ACCOUNT_KEY.";
-    for (name, purpose, values, example, rule) in [
-        (
-            "AWS_REGION",
-            "Select the region of the S3 bucket.",
-            "Up to 63 characters: two lowercase ASCII letters, one or more lowercase words and a positive number without leading zeros, separated by hyphens.",
-            "eu-west-1",
-            "Required with MOOT_S3_BUCKET.",
-        ),
-        ("AWS_ACCESS_KEY_ID", "Identify the AWS access key.", "Access key ID", "not-a-real-id", aws_keys),
-        ("AWS_SECRET_ACCESS_KEY", "Authenticate S3 requests.", "Secret access key", "not-a-real-secret", aws_keys),
-        ("AWS_SESSION_TOKEN", "Use temporary AWS credentials.", "Secret session token", "not-a-real-token", aws_keys),
-        (
-            "AWS_ROLE_ARN",
-            "Select the AWS role for workload identity.",
-            "Role ARN",
-            "arn:aws:iam::000000000000:role/not-a-real-role",
-            aws_role,
-        ),
-        (
-            "AWS_WEB_IDENTITY_TOKEN_FILE",
-            "Read the AWS workload identity token.",
-            "Path to a readable secret token file",
-            "/run/secrets/aws-token",
-            aws_role,
-        ),
-        (
-            "AZURE_STORAGE_ACCOUNT_NAME",
-            "Select the Azure account that owns the container.",
-            "3–24 lowercase ASCII letters or digits",
-            "exampleteam",
-            "Required with MOOT_AZURE_CONTAINER.",
-        ),
-        (
-            "AZURE_STORAGE_ACCOUNT_KEY",
-            "Authenticate Azure Blob requests with an account key.",
-            "Base64-encoded secret account key",
-            "$(printf %s not-a-real-key | base64)",
-            "Do not mix with Azure workload identity settings.",
-        ),
-        (
-            "AZURE_TENANT_ID",
-            "Select the tenant for Azure workload identity.",
-            "Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed",
-            "example.onmicrosoft.com",
-            azure_identity,
-        ),
-        ("AZURE_CLIENT_ID", "Identify the Azure workload client.", "Client ID", "not-a-real-client", azure_identity),
-        (
-            "AZURE_FEDERATED_TOKEN_FILE",
-            "Read the Azure workload identity token.",
-            "Path to a readable secret token file",
-            "/run/secrets/azure-token",
-            azure_identity,
-        ),
-    ] {
-        let backend = if name.starts_with("AWS_") { "s3" } else { "azure" };
-        let rules = format!(
-            "For MOOT_UPLOADS={backend} only. {rule} Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables."
-        );
-        rows.push(environment(name, purpose, UPLOADS, values, "Not set", example, &rules));
-    }
-    for (backend, names) in [
-        ("s3", &["AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_STS", "AWS_ENDPOINT"][..]),
-        ("azure", &["AZURE_STORAGE_ENDPOINT", "AZURE_ENDPOINT"][..]),
-    ] {
+fn endpoints(rows: &mut Vec<Value>) {
+    for &(backend, names) in ENDPOINTS {
         for name in names {
             let rule = format!(
                 "With MOOT_UPLOADS={backend}, even an empty value is an error. Remove it before starting serve. Other backends ignore it."
@@ -283,7 +111,7 @@ fn providers(rows: &mut Vec<Value>) {
             rows.push(environment(
                 name,
                 "A custom provider endpoint is not supported.",
-                UPLOADS,
+                OUTSIDE_DEMO,
                 "Must be unset",
                 "Unset",
                 &format!("unset {name}"),
@@ -495,7 +323,7 @@ fn tests_only(rows: &mut Vec<Value>) {
         ("MOOT_AZURE_CONTAINER", "azure"),
         ("AZURE_STORAGE_ACCOUNT_NAME", "azure"),
     ] {
-        let original = rows.iter().find(|row| row["env"] == name).unwrap();
+        let original = ALL.iter().find(|setting| setting.variable() == name || setting.alias() == Some(name)).unwrap();
         let test = format!("TEST_MOOT_{}", name.strip_prefix("MOOT_").unwrap_or(name));
         let rule = format!(
             "Required and nonempty for {backend} tests only. Use a private test destination and a fresh prefix on each run."
@@ -504,9 +332,9 @@ fn tests_only(rows: &mut Vec<Value>) {
             &test,
             &format!("Supply {name} for the remote test."),
             TESTS,
-            original["values"].as_str().unwrap(),
+            original.values(),
             "Unset",
-            original["example"].as_str().unwrap(),
+            original.example,
             &rule,
         ));
     }
@@ -522,10 +350,12 @@ fn provider_and_client_environment_inputs_are_documented() {
     for name in moot_server::settings::variables() {
         documented(&name);
     }
-    // Include endpoint exclusions, which the provider checks for presence rather than reading a value.
-    let provider = include_str!("../../../moot-server/src/uploads/config.rs").split("#[cfg(test)]").next().unwrap();
-    for name in provider.split('"').skip(1).step_by(2) {
-        if ["AWS_", "AZURE_", "MOOT_"].iter().any(|prefix| name.starts_with(prefix)) && !name.contains(' ') {
+    for alias in ALL.iter().filter_map(Setting::alias) {
+        documented(alias);
+    }
+    // Endpoint exclusions are checked for presence, not read as settings.
+    for &(_, names) in ENDPOINTS {
+        for name in names {
             documented(name);
         }
     }

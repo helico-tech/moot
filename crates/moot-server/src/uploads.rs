@@ -15,6 +15,8 @@ use object_store::{ObjectStore, ObjectStoreExt, PutMode};
 use crate::auth;
 use crate::store::{Error, Result, Store, uploads};
 
+pub(crate) use config::check_setting;
+
 /// The client can contain credentials. Never print it, its provider errors or signed URLs.
 #[derive(Clone)]
 struct Target {
@@ -57,13 +59,12 @@ impl Uploads {
         Self { target: Some(target), initialize: true }
     }
 
-    pub fn from_env(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> std::result::Result<Self, &'static str> {
-        let target = config::configured(env)?;
-        let initialize = match env("MOOT_UPLOAD_INIT") {
-            None => false,
-            Some(v) if v == "1" && target.is_some() => true,
-            Some(_) => return Err("MOOT_UPLOAD_INIT takes 1, only with remote uploads."),
-        };
+    /// Build the selected client without contacting storage or claiming a prefix.
+    pub fn from_config(config: &crate::settings::Config, initialize: bool) -> std::result::Result<Self, &'static str> {
+        let target = config::configured(config)?;
+        if initialize && target.is_none() {
+            return Err("Only remote uploads can be initialized.");
+        }
         Ok(Self { target, initialize })
     }
 

@@ -5,6 +5,44 @@ fn accounts() -> Arc<Store> {
     Store::in_memory(Kind::Server, Clock::default()).unwrap()
 }
 
+#[test]
+fn initialization_is_separate_from_the_resolved_upload_settings() {
+    use crate::settings::{Sources, choose, parse};
+
+    let from = Sources {
+        typed: &|_| None,
+        env: &|_| None,
+        wants: &|_| true,
+        whole: &|path, _| Ok(path.into()),
+        open: &|path, _| match path {
+            "/id" => Ok(Some("not-a-real-id".into())),
+            "/secret" => Ok(Some("not-a-real-secret".into())),
+            _ => panic!("unexpected secret file"),
+        },
+    };
+    let (local, _) = choose(&Default::default(), &from).unwrap();
+    assert!(Uploads::from_config(&local, false).unwrap().is_local());
+    assert!(Uploads::from_config(&local, true).is_err());
+
+    let lines = parse(
+        br#"
+        uploads = "s3"
+        upload_prefix = "team-1"
+        s3_bucket = "team.uploads"
+        s3_region = "eu-west-1"
+        s3_access_key_id_file = "/id"
+        s3_secret_access_key_file = "/secret"
+    "#,
+    )
+    .unwrap();
+    let (remote, _) = choose(&lines, &from).unwrap();
+    for initialize in [false, true] {
+        let uploads = Uploads::from_config(&remote, initialize).unwrap();
+        assert_eq!(uploads.initialize, initialize);
+        assert_eq!(uploads.target.unwrap().location, "s3/eu-west-1/team.uploads/team-1");
+    }
+}
+
 #[tokio::test]
 async fn only_an_explicit_first_start_can_claim_an_empty_prefix() {
     let db = accounts();

@@ -157,7 +157,7 @@ fn helm(path: &str, default: &str) -> Value {
             "Empty mounts nothing. Required for config.oidc_client_secret_file. Keys become files under /run/secrets/moot with mode 0440. Never put secret contents in Helm values. Restart the pod after changing just the Secret.",
         ),
         "config" => (
-            "Write server settings to /etc/moot/config.toml in a ConfigMap.",
+            "Write server settings to /etc/moot/config.toml in a ConfigMap. The chart supports SQLite and local uploads only.",
             "A map of the config keys below to strings, even for numbers.",
             "--set-string config.max_upload=100MB",
             "Keep secrets out. The chart rejects config.url (use host), config.addr and config.data (set by the image), and config.metrics (use metrics.enabled and metrics.from). The file must fit in 64 KiB. Changing it through Helm restarts moot.",
@@ -223,6 +223,15 @@ fn config(key: &str) -> Value {
         rules.push_str(" Set all four config.oidc_ keys and secretName together, or omit the provider.");
     }
     record(&format!("Helm config.{key}"), setting.help, values, default, &example, &rules)
+}
+
+#[test]
+fn helm_config_covers_the_non_storage_settings_only() {
+    let schema = schema();
+    let config = schema["properties"]["config"]["properties"].as_object().unwrap();
+    // Includes the four keys the template rejects in favour of chart or image settings.
+    let expected = settings::ALL.iter().filter(|setting| !setting.storage()).map(settings::Setting::key);
+    assert_eq!(config.keys().cloned().collect::<BTreeSet<_>>(), expected.collect::<BTreeSet<_>>());
 }
 
 // Keep referenced definitions and cross-field constraints, not just individual option names.

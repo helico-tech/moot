@@ -21,7 +21,7 @@ Choose the one server settings file to read.
 - **Accepted values:** Path to a regular UTF-8 TOML file, at most 65536 bytes. Use top-level keys, quoted strings or decimal integers. No sections, duplicate keys or variable expansion.
 - **Default:** First ~/.config/moot/config.toml, then /etc/moot/config.toml, then no file.
 - **Example:** `--config /etc/moot/config.toml`
-- **Rules:** An explicit --config wins. Otherwise --data skips all files, then MOOT_CONFIG wins over discovery. No working-folder search. An empty selection or missing named file is an error. Every command validates the whole file, even overridden lines. --demo ignores MOOT_CONFIG and conflicts with --config. Restart serve after changes.
+- **Rules:** An explicit --config wins. Otherwise --data skips all files, then MOOT_CONFIG wins over discovery. No working-folder search. An empty selection, missing named file or blank file is an error. Every command validates the whole file, even overridden lines. --demo ignores MOOT_CONFIG and conflicts with --config. Restart serve after changes.
 
 ### `addr`
 
@@ -30,7 +30,7 @@ Where moot listens.
 - **TOML:** addr
 - **Environment:** MOOT_ADDR
 - **Flag:** --addr
-- **Used by:** serve, config (file or environment only), setup-link, sign-in-link
+- **Used by:** serve, config, setup-link, sign-in-link
 - **Accepted values:** Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional.
 - **Default:** 127.0.0.1:8484
 - **Example:** `addr = "127.0.0.1:9000"`
@@ -47,7 +47,7 @@ The folder for local data and uploads in progress.
 - **Accepted values:** Folder path.
 - **Default:** ~/Library/Application Support/moot on macOS, ~/.local/share/moot on Linux
 - **Example:** `data = "/srv/moot"`
-- **Rules:** Only --data skips file discovery, not MOOT_DATA. Keep this folder for SQLite or local uploads. Links to a Postgres server use its database instead. The demo uses memory. Start TOML paths with `/` or `~/`. Elsewhere relative paths start in the working folder. Empty values are errors, including an empty variable. Restart serve to apply changes.
+- **Rules:** Only --data skips file discovery, not MOOT_DATA. Neither cancels inherited Postgres settings. Keep this folder for SQLite or local uploads. The demo uses memory. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. Restart serve to apply changes.
 
 ### `url`
 
@@ -56,7 +56,7 @@ The address that people open, when HTTPS is in front.
 - **TOML:** url
 - **Environment:** MOOT_URL
 - **Flag:** --url
-- **Used by:** serve, config (file or environment only), setup-link, sign-in-link
+- **Used by:** serve, config, setup-link, sign-in-link
 - **Accepted values:** HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query.
 - **Default:** From the request; local links use addr
 - **Example:** `url = "https://chat.example.com"`
@@ -69,7 +69,7 @@ The most that one file can have.
 - **TOML:** max_upload
 - **Environment:** MOOT_MAX_UPLOAD
 - **Flag:** --max-upload
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.
 - **Default:** 50MB
 - **Example:** `max_upload = "100MB"`
@@ -82,11 +82,11 @@ The login provider, to the letter as it writes its own address.
 - **TOML:** oidc_issuer
 - **Environment:** MOOT_OIDC_ISSUER
 - **Flag:** --oidc-issuer
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve (except the demo), config
 - **Accepted values:** HTTPS issuer URL. HTTP is allowed only on localhost.
 - **Default:** Not set
 - **Example:** `oidc_issuer = "https://id.example.com"`
-- **Rules:** Match the provider's issuer exactly, including any trailing slash. Set all four OIDC settings or none. The demo checks them but does not enable sign-in with the provider. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
+- **Rules:** Match the provider's issuer exactly, including any trailing slash. Set all four login provider settings or none. Empty flags and file values are errors. Blank variables count as unset. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
 ### `oidc_client_id`
 
@@ -95,11 +95,11 @@ What the login provider calls this moot.
 - **TOML:** oidc_client_id
 - **Environment:** MOOT_OIDC_CLIENT_ID
 - **Flag:** --oidc-client-id
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve (except the demo), config
 - **Accepted values:** Nonblank text on one line without control characters.
 - **Default:** Not set
 - **Example:** `oidc_client_id = "moot"`
-- **Rules:** Use the client ID registered with the issuer, not the secret. Set all four OIDC settings or none. The demo checks them but does not enable sign-in with the provider. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
+- **Rules:** Use the client ID registered with the issuer, not the secret. Set all four login provider settings or none. Empty flags and file values are errors. Blank variables count as unset. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
 ### `oidc_client_secret_file`
 
@@ -108,11 +108,11 @@ The file with the secret that the login provider gave.
 - **TOML:** oidc_client_secret_file
 - **Environment:** MOOT_OIDC_CLIENT_SECRET_FILE, MOOT_OIDC_CLIENT_SECRET
 - **Flag:** --oidc-client-secret-file
-- **Used by:** serve, config (file or environment only)
-- **Accepted values:** File path, or the secret itself in MOOT_OIDC_CLIENT_SECRET. One nonblank UTF-8 line without control characters. The file may contain at most 65536 bytes; trailing whitespace is removed.
+- **Used by:** serve (except the demo), config
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
 - **Default:** Not set
 - **Example:** `oidc_client_secret_file = "~/.config/moot/oidc-secret"`
-- **Rules:** Keep the secret out of TOML and command arguments. Set only one of the two variables; the flag overrides both. Protect the file. serve must read it; config can warn instead on permission errors or for systemd credentials. Start TOML paths with `/` or `~/`. Elsewhere relative paths start in the working folder. Set all four OIDC settings or none. The demo checks them but does not enable sign-in with the provider. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
+- **Rules:** Use the secret registered with the issuer. Set all four login provider settings or none. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty flags and file values are errors. Blank variables count as unset. MOOT_OIDC_CLIENT_SECRET_FILE names the file. MOOT_OIDC_CLIENT_SECRET supplies the secret itself. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
 ### `oidc_name`
 
@@ -121,11 +121,11 @@ What stands on the button, after "Sign in with".
 - **TOML:** oidc_name
 - **Environment:** MOOT_OIDC_NAME
 - **Flag:** --oidc-name
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve (except the demo), config
 - **Accepted values:** Text, 1–40 characters after trimming, without control characters.
 - **Default:** Not set
 - **Example:** `oidc_name = "Harbour ID"`
-- **Rules:** The name is public on the sign-in page. Set all four OIDC settings or none. The demo checks them but does not enable sign-in with the provider. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
+- **Rules:** The name is public on the sign-in page. Set all four login provider settings or none. Empty flags and file values are errors. Blank variables count as unset. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
 ### `log`
 
@@ -134,7 +134,7 @@ How much the log says: error, warn, info or debug, for all of it or for a part.
 - **TOML:** log
 - **Environment:** MOOT_LOG
 - **Flag:** --log
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug. Parts: server, http, auth, db, files, stream, push, hook, app, action.
 - **Default:** info
 - **Example:** `log = "info,push=debug"`
@@ -147,7 +147,7 @@ How a line of the log looks: text for people, json for a program that reads it.
 - **TOML:** log_format
 - **Environment:** MOOT_LOG_FORMAT
 - **Flag:** --log-format
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** text or json, ignoring case.
 - **Default:** text
 - **Example:** `log_format = "json"`
@@ -160,11 +160,11 @@ Where moot writes the log instead of stderr, or beside it at a terminal.
 - **TOML:** log_file
 - **Environment:** MOOT_LOG_FILE
 - **Flag:** --log-file
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** File path.
 - **Default:** stderr
 - **Example:** `log_file = "/var/log/moot/moot.log"`
-- **Rules:** Use a new file, an empty file or an existing moot log, not a link. The demo always uses stderr. Start TOML paths with `/` or `~/`. Elsewhere relative paths start in the working folder. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
+- **Rules:** Use a new file, an empty file or an existing moot log, not a link. The demo always uses stderr. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty flags and file values are errors. Blank variables count as unset. Restart serve to apply changes.
 
 ### `log_size`
 
@@ -173,7 +173,7 @@ How much room all five files of the log may take together, from 5MB to 100GB.
 - **TOML:** log_size
 - **Environment:** MOOT_LOG_SIZE
 - **Flag:** --log-size
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space.
 - **Default:** 50MB
 - **Example:** `log_size = "100MB"`
@@ -186,7 +186,7 @@ From how long an answer takes the log says that it was slow: a time, or off.
 - **TOML:** log_slow
 - **Environment:** MOOT_LOG_SLOW
 - **Flag:** --log-slow
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter.
 - **Default:** 1s
 - **Example:** `log_slow = "200ms"`
@@ -199,7 +199,7 @@ Where Prometheus can read /metrics, on a separate port. Off unless set.
 - **TOML:** metrics
 - **Environment:** MOOT_METRICS
 - **Flag:** --metrics
-- **Used by:** serve, config (file or environment only)
+- **Used by:** serve, config
 - **Accepted values:** Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional.
 - **Default:** Off
 - **Example:** `metrics = "127.0.0.1:9464"`
@@ -207,29 +207,224 @@ Where Prometheus can read /metrics, on a separate port. Off unless set.
 
 ### `database`
 
-Where moot keeps records: `sqlite` (the default) or `postgres`.
+Where moot keeps records.
 
-- **TOML:** —
+- **TOML:** database
 - **Environment:** MOOT_DATABASE
-- **Flag:** —
+- **Flag:** --database
 - **Used by:** serve (except the demo), config, setup-link, sign-in-link
-- **Accepted values:** sqlite or postgres
+- **Accepted values:** sqlite or postgres.
 - **Default:** sqlite
-- **Example:** `postgres`
-- **Rules:** SQLite rejects both Postgres variables. Postgres needs MOOT_POSTGRES_URL. Give link commands the same database. Changing this does not migrate records. Empty values are errors. Restart serve to apply changes.
+- **Example:** `database = "postgres"`
+- **Rules:** SQLite rejects Postgres settings. Give links the same database as the server. Changing this does not migrate records. Empty values are errors, including blank variables. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
-### `postgres_url`
+### `postgres_url_file`
 
-The secret connection URL, required for `postgres` only.
+The file with the connection URL for Postgres.
 
-- **TOML:** —
-- **Environment:** MOOT_POSTGRES_URL
-- **Flag:** —
+- **TOML:** postgres_url_file
+- **Environment:** MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL
+- **Flag:** --postgres-url-file
 - **Used by:** serve (except the demo), config, setup-link, sign-in-link
-- **Accepted values:** postgresql:// or postgres:// URL with one host, database and user. At most one port (1–65535). No whitespace, controls, fragment, `options` or `hostaddr`. Use key=value query fields, without encoded keys or repeated sslmode.
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
 - **Default:** Not set
-- **Example:** `postgresql://moot@db.example.com/moot`
-- **Rules:** Secret. Postgres only. Use verified TLS for TCP (sslmode=require) or an absolute private socket folder (sslmode=disable). Omit sslmode to select automatically. config validates without connecting. Empty values are errors. Restart serve to apply changes.
+- **Example:** `postgres_url_file = "/run/secrets/postgres-url"`
+- **Rules:** Required for Postgres only. Use a postgresql:// or postgres:// URL with one host, database and user. At most one port (1–65535). No whitespace, controls, fragment, options or hostaddr. Use key=value query fields, without encoded keys or repeated sslmode. Use verified TLS for TCP (sslmode=require) or an absolute private socket folder (sslmode=disable). Omit sslmode to select automatically. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_POSTGRES_URL_FILE names the file. MOOT_POSTGRES_URL supplies the secret itself. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `uploads`
+
+Where moot keeps uploads.
+
+- **TOML:** uploads
+- **Environment:** MOOT_UPLOADS
+- **Flag:** --uploads
+- **Used by:** serve (except the demo), config
+- **Accepted values:** local, s3 or azure.
+- **Default:** local
+- **Example:** `uploads = "s3"`
+- **Rules:** Local rejects remote settings. Remote storage is experimental and needs a prefix, destination and one credential method. Only the selected provider's variables count. No automatic migration or fallback. Empty values are errors, including blank variables. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `upload_prefix`
+
+A prefix for this server's remote uploads.
+
+- **TOML:** upload_prefix
+- **Environment:** MOOT_UPLOAD_PREFIX
+- **Flag:** --upload-prefix
+- **Used by:** serve (except the demo), config
+- **Accepted values:** 1–63 lowercase ASCII letters or digits, with hyphens only inside.
+- **Default:** Not set
+- **Example:** `upload_prefix = "team-chat"`
+- **Rules:** Required for remote uploads only. Reserve an empty prefix. Keep the same destination, database and ownership marker across restarts. Empty values are errors, including blank variables. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_bucket`
+
+The private AWS S3 bucket.
+
+- **TOML:** s3_bucket
+- **Environment:** MOOT_S3_BUCKET
+- **Flag:** --s3-bucket
+- **Used by:** serve (except the demo), config
+- **Accepted values:** 3–63 characters in dot-separated labels of lowercase ASCII letters, digits and internal hyphens. No IPv4 address. Reserved starts: xn--, sthree-, amzn-s3-demo-. Reserved endings: -s3alias, --ol-s3, .mrap, --x-s3, --table-s3.
+- **Default:** Not set
+- **Example:** `s3_bucket = "example-team-uploads"`
+- **Rules:** Required for S3 only. Set the region and one AWS credential method. Empty values are errors, including blank variables. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_region`
+
+The AWS region of the S3 bucket.
+
+- **TOML:** s3_region
+- **Environment:** MOOT_S3_REGION, AWS_REGION
+- **Flag:** --s3-region
+- **Used by:** serve (except the demo), config
+- **Accepted values:** Up to 63 characters: two lowercase ASCII letters, one or more lowercase words and a positive number without leading zeros, separated by hyphens.
+- **Default:** Not set
+- **Example:** `s3_region = "eu-west-1"`
+- **Rules:** Required for S3 only. Empty values are errors, including blank variables. AWS_REGION is an alias for MOOT_S3_REGION. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_access_key_id_file`
+
+The file with the AWS access key ID.
+
+- **TOML:** s3_access_key_id_file
+- **Environment:** MOOT_S3_ACCESS_KEY_ID_FILE, MOOT_S3_ACCESS_KEY_ID, AWS_ACCESS_KEY_ID
+- **Flag:** --s3-access-key-id-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
+- **Default:** Not set
+- **Example:** `s3_access_key_id_file = "/run/secrets/aws-id"`
+- **Rules:** For S3 with a secret access key, not workload identity. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_S3_ACCESS_KEY_ID_FILE names the file. MOOT_S3_ACCESS_KEY_ID supplies the secret itself. AWS_ACCESS_KEY_ID is an alias for MOOT_S3_ACCESS_KEY_ID. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_secret_access_key_file`
+
+AWS secret access key file.
+
+- **TOML:** s3_secret_access_key_file
+- **Environment:** MOOT_S3_SECRET_ACCESS_KEY_FILE, MOOT_S3_SECRET_ACCESS_KEY, AWS_SECRET_ACCESS_KEY
+- **Flag:** --s3-secret-access-key-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
+- **Default:** Not set
+- **Example:** `s3_secret_access_key_file = "/run/secrets/aws-key"`
+- **Rules:** For S3 with an access key ID, not workload identity. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_S3_SECRET_ACCESS_KEY_FILE names the file. MOOT_S3_SECRET_ACCESS_KEY supplies the secret itself. AWS_SECRET_ACCESS_KEY is an alias for MOOT_S3_SECRET_ACCESS_KEY. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_session_token_file`
+
+The file with the AWS session token.
+
+- **TOML:** s3_session_token_file
+- **Environment:** MOOT_S3_SESSION_TOKEN_FILE, MOOT_S3_SESSION_TOKEN, AWS_SESSION_TOKEN
+- **Flag:** --s3-session-token-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
+- **Default:** Not set
+- **Example:** `s3_session_token_file = "/run/secrets/aws-session"`
+- **Rules:** Optional with the S3 access key pair only. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_S3_SESSION_TOKEN_FILE names the file. MOOT_S3_SESSION_TOKEN supplies the secret itself. AWS_SESSION_TOKEN is an alias for MOOT_S3_SESSION_TOKEN. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_role_arn`
+
+The AWS role for workload identity.
+
+- **TOML:** s3_role_arn
+- **Environment:** MOOT_S3_ROLE_ARN, AWS_ROLE_ARN
+- **Flag:** --s3-role-arn
+- **Used by:** serve (except the demo), config
+- **Accepted values:** Role ARN.
+- **Default:** Not set
+- **Example:** `s3_role_arn = "arn:aws:iam::000000000000:role/not-a-real-role"`
+- **Rules:** For S3 with a web identity token file, not access keys. Empty values are errors, including blank variables. AWS_ROLE_ARN is an alias for MOOT_S3_ROLE_ARN. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `s3_web_identity_token_file`
+
+The renewable AWS web identity token file.
+
+- **TOML:** s3_web_identity_token_file
+- **Environment:** MOOT_S3_WEB_IDENTITY_TOKEN_FILE, AWS_WEB_IDENTITY_TOKEN_FILE
+- **Flag:** --s3-web-identity-token-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** Path to a renewable token file. The provider reads it when needed.
+- **Default:** Not set
+- **Example:** `s3_web_identity_token_file = "/run/secrets/aws-token"`
+- **Rules:** For S3 with a role ARN, not access keys. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. AWS_WEB_IDENTITY_TOKEN_FILE is an alias for MOOT_S3_WEB_IDENTITY_TOKEN_FILE. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `azure_container`
+
+The private Azure Blob Storage container.
+
+- **TOML:** azure_container
+- **Environment:** MOOT_AZURE_CONTAINER
+- **Flag:** --azure-container
+- **Used by:** serve (except the demo), config
+- **Accepted values:** 3–63 lowercase ASCII letters or digits, with single hyphens only inside.
+- **Default:** Not set
+- **Example:** `azure_container = "team-uploads"`
+- **Rules:** Required for Azure only. Set the storage account name and one Azure credential method. Empty values are errors, including blank variables. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `azure_storage_account_name`
+
+The Azure account that owns the container.
+
+- **TOML:** azure_storage_account_name
+- **Environment:** MOOT_AZURE_STORAGE_ACCOUNT_NAME, AZURE_STORAGE_ACCOUNT_NAME
+- **Flag:** --azure-storage-account-name
+- **Used by:** serve (except the demo), config
+- **Accepted values:** 3–24 lowercase ASCII letters or digits.
+- **Default:** Not set
+- **Example:** `azure_storage_account_name = "exampleteam"`
+- **Rules:** Required for Azure only. Empty values are errors, including blank variables. AZURE_STORAGE_ACCOUNT_NAME is an alias for MOOT_AZURE_STORAGE_ACCOUNT_NAME. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `azure_storage_account_key_file`
+
+Azure account key file.
+
+- **TOML:** azure_storage_account_key_file
+- **Environment:** MOOT_AZURE_STORAGE_ACCOUNT_KEY_FILE, MOOT_AZURE_STORAGE_ACCOUNT_KEY, AZURE_STORAGE_ACCOUNT_KEY
+- **Flag:** --azure-storage-account-key-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
+- **Default:** Not set
+- **Example:** `azure_storage_account_key_file = "/run/secrets/azure-key"`
+- **Rules:** For Azure only. Use a base64-encoded key, not together with workload identity. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_AZURE_STORAGE_ACCOUNT_KEY_FILE names the file. MOOT_AZURE_STORAGE_ACCOUNT_KEY supplies the secret itself. AZURE_STORAGE_ACCOUNT_KEY is an alias for MOOT_AZURE_STORAGE_ACCOUNT_KEY. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `azure_tenant_id`
+
+The tenant for Azure workload identity.
+
+- **TOML:** azure_tenant_id
+- **Environment:** MOOT_AZURE_TENANT_ID, AZURE_TENANT_ID
+- **Flag:** --azure-tenant-id
+- **Used by:** serve (except the demo), config
+- **Accepted values:** Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed.
+- **Default:** Not set
+- **Example:** `azure_tenant_id = "example.onmicrosoft.com"`
+- **Rules:** For Azure with a client ID and token file, not an account key. Empty values are errors, including blank variables. AZURE_TENANT_ID is an alias for MOOT_AZURE_TENANT_ID. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `azure_client_id`
+
+The client for Azure workload identity.
+
+- **TOML:** azure_client_id
+- **Environment:** MOOT_AZURE_CLIENT_ID, AZURE_CLIENT_ID
+- **Flag:** --azure-client-id
+- **Used by:** serve (except the demo), config
+- **Accepted values:** Client ID.
+- **Default:** Not set
+- **Example:** `azure_client_id = "not-a-real-client"`
+- **Rules:** For Azure with a tenant ID and token file, not an account key. Empty values are errors, including blank variables. AZURE_CLIENT_ID is an alias for MOOT_AZURE_CLIENT_ID. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
+### `azure_federated_token_file`
+
+The renewable Azure federated token file.
+
+- **TOML:** azure_federated_token_file
+- **Environment:** MOOT_AZURE_FEDERATED_TOKEN_FILE, AZURE_FEDERATED_TOKEN_FILE
+- **Flag:** --azure-federated-token-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** Path to a renewable token file. The provider reads it when needed.
+- **Default:** Not set
+- **Example:** `azure_federated_token_file = "/run/secrets/azure-token"`
+- **Rules:** For Azure with a tenant ID and client ID, not an account key. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. AZURE_FEDERATED_TOKEN_FILE is an alias for MOOT_AZURE_FEDERATED_TOKEN_FILE. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
 ### `postgres_init`
 
@@ -238,63 +433,11 @@ Set to `1` on the first start only, to create moot's schemas in Postgres.
 - **TOML:** —
 - **Environment:** MOOT_POSTGRES_INIT
 - **Flag:** —
-- **Used by:** serve (except the demo), config, setup-link, sign-in-link
+- **Used by:** serve (except the demo), config
 - **Accepted values:** 1 or unset
 - **Default:** Unset
 - **Example:** `1`
-- **Rules:** Postgres only. Only serve initializes a new database. config and link commands validate the value but never create schemas. Remove before the next start. Empty values are errors. Restart serve to apply changes.
-
-### `uploads`
-
-Where moot keeps uploads: `local` (the default), `s3` or `azure`.
-
-- **TOML:** —
-- **Environment:** MOOT_UPLOADS
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** local, s3 or azure
-- **Default:** local
-- **Example:** `s3`
-- **Rules:** Local rejects upload prefix, bucket, container and initialization settings. Remote storage is experimental and needs a prefix, destination and credentials. Only the selected provider's variables count. No automatic migration or fallback. Empty values are errors. Restart serve to apply changes.
-
-### `upload_prefix`
-
-A prefix for this server's remote uploads. Use 1 to 63 lower-case letters or digits, with hyphens only inside.
-
-- **TOML:** —
-- **Environment:** MOOT_UPLOAD_PREFIX
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** 1–63 lowercase ASCII letters or digits, with hyphens allowed only inside.
-- **Default:** Not set
-- **Example:** `team-chat`
-- **Rules:** Required for remote uploads only. Reserve an empty prefix. Keep the same destination, database and ownership marker across restarts. Empty values are errors. Restart serve to apply changes.
-
-### `s3_bucket`
-
-The private AWS S3 bucket, for `s3` only.
-
-- **TOML:** —
-- **Environment:** MOOT_S3_BUCKET
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** 3–63 characters in dot-separated labels of lowercase ASCII letters, digits and internal hyphens. No IPv4 address. Reserved starts: xn--, sthree-, amzn-s3-demo-. Reserved endings: -s3alias, --ol-s3, .mrap, --x-s3, --table-s3.
-- **Default:** Not set
-- **Example:** `example-team-uploads`
-- **Rules:** Required for s3 only. Set AWS_REGION and one AWS credential method. Do not set MOOT_AZURE_CONTAINER. Empty values are errors. Restart serve to apply changes.
-
-### `azure_container`
-
-The private Azure Blob Storage container, for `azure` only.
-
-- **TOML:** —
-- **Environment:** MOOT_AZURE_CONTAINER
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** 3–63 lowercase ASCII letters or digits, with single hyphens allowed only inside.
-- **Default:** Not set
-- **Example:** `team-uploads`
-- **Rules:** Required for azure only. Set AZURE_STORAGE_ACCOUNT_NAME and one Azure credential method. Do not set MOOT_S3_BUCKET. Empty values are errors. Restart serve to apply changes.
+- **Rules:** Postgres only. Only serve initializes a new database. config validates the value but never creates schemas. Link commands ignore it. Remove before the next start. Empty values are errors. Restart serve to apply changes.
 
 ### `upload_init`
 
@@ -308,149 +451,6 @@ Set to `1` on the first start only, to claim an empty prefix for remote uploads.
 - **Default:** Unset
 - **Example:** `1`
 - **Rules:** Remote uploads only. Only serve claims a new empty prefix, before any workspaces exist. Remove before the next start. Never use to repair a missing marker. Empty values are errors. Restart serve to apply changes.
-
-### `AWS_REGION`
-
-Select the region of the S3 bucket.
-
-- **TOML:** —
-- **Environment:** AWS_REGION
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Up to 63 characters: two lowercase ASCII letters, one or more lowercase words and a positive number without leading zeros, separated by hyphens.
-- **Default:** Not set
-- **Example:** `eu-west-1`
-- **Rules:** For MOOT_UPLOADS=s3 only. Required with MOOT_S3_BUCKET. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AWS_ACCESS_KEY_ID`
-
-Identify the AWS access key.
-
-- **TOML:** —
-- **Environment:** AWS_ACCESS_KEY_ID
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Access key ID
-- **Default:** Not set
-- **Example:** `not-a-real-id`
-- **Rules:** For MOOT_UPLOADS=s3 only. Use AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY together, optionally with AWS_SESSION_TOKEN. Do not mix with role credentials. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AWS_SECRET_ACCESS_KEY`
-
-Authenticate S3 requests.
-
-- **TOML:** —
-- **Environment:** AWS_SECRET_ACCESS_KEY
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Secret access key
-- **Default:** Not set
-- **Example:** `not-a-real-secret`
-- **Rules:** For MOOT_UPLOADS=s3 only. Use AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY together, optionally with AWS_SESSION_TOKEN. Do not mix with role credentials. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AWS_SESSION_TOKEN`
-
-Use temporary AWS credentials.
-
-- **TOML:** —
-- **Environment:** AWS_SESSION_TOKEN
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Secret session token
-- **Default:** Not set
-- **Example:** `not-a-real-token`
-- **Rules:** For MOOT_UPLOADS=s3 only. Use AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY together, optionally with AWS_SESSION_TOKEN. Do not mix with role credentials. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AWS_ROLE_ARN`
-
-Select the AWS role for workload identity.
-
-- **TOML:** —
-- **Environment:** AWS_ROLE_ARN
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Role ARN
-- **Default:** Not set
-- **Example:** `arn:aws:iam::000000000000:role/not-a-real-role`
-- **Rules:** For MOOT_UPLOADS=s3 only. Use AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE together, without access keys or a session token. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AWS_WEB_IDENTITY_TOKEN_FILE`
-
-Read the AWS workload identity token.
-
-- **TOML:** —
-- **Environment:** AWS_WEB_IDENTITY_TOKEN_FILE
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Path to a readable secret token file
-- **Default:** Not set
-- **Example:** `/run/secrets/aws-token`
-- **Rules:** For MOOT_UPLOADS=s3 only. Use AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE together, without access keys or a session token. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AZURE_STORAGE_ACCOUNT_NAME`
-
-Select the Azure account that owns the container.
-
-- **TOML:** —
-- **Environment:** AZURE_STORAGE_ACCOUNT_NAME
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** 3–24 lowercase ASCII letters or digits
-- **Default:** Not set
-- **Example:** `exampleteam`
-- **Rules:** For MOOT_UPLOADS=azure only. Required with MOOT_AZURE_CONTAINER. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AZURE_STORAGE_ACCOUNT_KEY`
-
-Authenticate Azure Blob requests with an account key.
-
-- **TOML:** —
-- **Environment:** AZURE_STORAGE_ACCOUNT_KEY
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Base64-encoded secret account key
-- **Default:** Not set
-- **Example:** `$(printf %s not-a-real-key | base64)`
-- **Rules:** For MOOT_UPLOADS=azure only. Do not mix with Azure workload identity settings. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AZURE_TENANT_ID`
-
-Select the tenant for Azure workload identity.
-
-- **TOML:** —
-- **Environment:** AZURE_TENANT_ID
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed
-- **Default:** Not set
-- **Example:** `example.onmicrosoft.com`
-- **Rules:** For MOOT_UPLOADS=azure only. Use AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_FEDERATED_TOKEN_FILE together, without AZURE_STORAGE_ACCOUNT_KEY. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AZURE_CLIENT_ID`
-
-Identify the Azure workload client.
-
-- **TOML:** —
-- **Environment:** AZURE_CLIENT_ID
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Client ID
-- **Default:** Not set
-- **Example:** `not-a-real-client`
-- **Rules:** For MOOT_UPLOADS=azure only. Use AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_FEDERATED_TOKEN_FILE together, without AZURE_STORAGE_ACCOUNT_KEY. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
-
-### `AZURE_FEDERATED_TOKEN_FILE`
-
-Read the Azure workload identity token.
-
-- **TOML:** —
-- **Environment:** AZURE_FEDERATED_TOKEN_FILE
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** Path to a readable secret token file
-- **Default:** Not set
-- **Example:** `/run/secrets/azure-token`
-- **Rules:** For MOOT_UPLOADS=azure only. Use AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_FEDERATED_TOKEN_FILE together, without AZURE_STORAGE_ACCOUNT_KEY. Use nonempty UTF-8 without surrounding whitespace or controls. Restart serve after changing variables.
 
 ### `AWS_ENDPOINT_URL`
 
@@ -851,7 +851,7 @@ Mount an existing Secret from the release namespace.
 
 ### `Helm config`
 
-Write server settings to /etc/moot/config.toml in a ConfigMap.
+Write server settings to /etc/moot/config.toml in a ConfigMap. The chart supports SQLite and local uploads only.
 
 - **Accepted values:** A map of the config keys below to strings, even for numbers.
 - **Default:** {}
@@ -2652,26 +2652,43 @@ Run the server, with the web app inside
 
 - **Usage:** `moot serve [OPTIONS]`
 - **Example:** `moot serve --demo`
-- **Rules:** It runs until you press Ctrl+C. moot config shows what counts of the options, the variables and the file. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file. Separate log levels with commas. Use `part=level` for a part: server, http, auth, db, files, stream, push, hook, app, action. Set all four login provider settings or none. `--demo` uses no settings file, data folder or log file. `--log-size` applies only with a log file.
+- **Rules:** It runs until you press Ctrl+C. moot config shows what counts of the options, the variables and the file. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file. Separate log levels with commas. Use `part=level` for a part: server, http, auth, db, files, stream, push, hook, app, action. Set all four login provider settings or none. `--demo` uses no settings file, data folder or log file. It rejects storage and login provider flags and ignores their environment variables. `--log-size` applies only with a log file.
 
 **Arguments and flags**
 
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
-- `--addr <host:port>` (optional; port 0 to 65535; 0 asks for a free port): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
-- `--url <url>` (optional; HTTP or HTTPS, without a path; default: from the request): The address that people open, when HTTPS is in front [env: MOOT_URL].
-- `--max-upload <size>` (optional; positive whole bytes, or KB, MB or GB (decimal)): The most that one file can have [env: MOOT_MAX_UPLOAD] [default: 50MB].
-- `--oidc-issuer <url>` (optional; HTTPS, or HTTP on localhost): The login provider, to the letter as it writes its own address [env: MOOT_OIDC_ISSUER].
-- `--oidc-client-id <text>` (optional; one nonblank line without control characters): What the login provider calls this moot [env: MOOT_OIDC_CLIENT_ID].
-- `--oidc-client-secret-file <file>` (optional; one line of UTF-8, file at most 64 KiB): The file with the secret that the login provider gave [env: MOOT_OIDC_CLIENT_SECRET_FILE].
-- `--oidc-name <text>` (optional; 1 to 40 characters): What stands on the button, after "Sign in with" [env: MOOT_OIDC_NAME].
-- `--log <level>` (optional): How much the log says: error, warn, info or debug, for all of it or for a part [env: MOOT_LOG] [default: info].
-- `--log-format <text|json>` (optional): How a line of the log looks: text for people, json for a program that reads it [env: MOOT_LOG_FORMAT] [default: text].
-- `--log-file <file>` (optional; default: stderr): Where moot writes the log instead of stderr, or beside it at a terminal [env: MOOT_LOG_FILE].
-- `--log-size <size>` (optional; positive whole bytes, or KB, MB or GB (decimal)): How much room all five files of the log may take together, from 5MB to 100GB [env: MOOT_LOG_SIZE] [default: 50MB].
-- `--log-slow <time>` (optional; positive whole milliseconds (ms), seconds (s) or off): From how long an answer takes the log says that it was slow: a time, or off [env: MOOT_LOG_SLOW] [default: 1s].
-- `--metrics <host:port>` (optional; port 0 to 65535; 0 asks for a free port): Where Prometheus can read /metrics, on a separate port. Off unless set [env: MOOT_METRICS].
-- `--demo` (optional; conflicts with `--config <file>`; default: `false`): Show a made-up team. It is only in memory, and gone when it stops.
+- `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
+- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from the request): The address that people open, when HTTPS is in front [env: MOOT_URL].
+- `--max-upload <size>` (optional; Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range): The most that one file can have [env: MOOT_MAX_UPLOAD] [default: 50MB].
+- `--oidc-issuer <url>` (optional; HTTPS issuer URL. HTTP is allowed only on localhost): The login provider, to the letter as it writes its own address [env: MOOT_OIDC_ISSUER].
+- `--oidc-client-id <text>` (optional; Nonblank text on one line without control characters): What the login provider calls this moot [env: MOOT_OIDC_CLIENT_ID].
+- `--oidc-client-secret-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the secret that the login provider gave [env: MOOT_OIDC_CLIENT_SECRET_FILE, MOOT_OIDC_CLIENT_SECRET].
+- `--oidc-name <text>` (optional; Text, 1–40 characters after trimming, without control characters): What stands on the button, after "Sign in with" [env: MOOT_OIDC_NAME].
+- `--log <level>` (optional; Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug): How much the log says: error, warn, info or debug, for all of it or for a part [env: MOOT_LOG] [default: info].
+- `--log-format <text|json>` (optional; text or json, ignoring case): How a line of the log looks: text for people, json for a program that reads it [env: MOOT_LOG_FORMAT] [default: text].
+- `--log-file <file>` (optional; File path; default: stderr): Where moot writes the log instead of stderr, or beside it at a terminal [env: MOOT_LOG_FILE].
+- `--log-size <size>` (optional; Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space): How much room all five files of the log may take together, from 5MB to 100GB [env: MOOT_LOG_SIZE] [default: 50MB].
+- `--log-slow <time>` (optional; off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter): From how long an answer takes the log says that it was slow: a time, or off [env: MOOT_LOG_SLOW] [default: 1s].
+- `--metrics <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where Prometheus can read /metrics, on a separate port. Off unless set [env: MOOT_METRICS].
+- `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].
+- `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].
+- `--uploads <local|s3|azure>` (optional; local, s3 or azure): Where moot keeps uploads [env: MOOT_UPLOADS] [default: local].
+- `--upload-prefix <label>` (optional; 1–63 lowercase ASCII letters or digits, with hyphens only inside): A prefix for this server's remote uploads [env: MOOT_UPLOAD_PREFIX].
+- `--s3-bucket <bucket>` (optional; 3–63 characters in dot-separated labels of lowercase ASCII letters, digits and internal hyphens. No IPv4 address. Reserved starts: xn--, sthree-, amzn-s3-demo-. Reserved endings: -s3alias, --ol-s3, .mrap, --x-s3, --table-s3): The private AWS S3 bucket [env: MOOT_S3_BUCKET].
+- `--s3-region <region>` (optional; Up to 63 characters: two lowercase ASCII letters, one or more lowercase words and a positive number without leading zeros, separated by hyphens): The AWS region of the S3 bucket [env: MOOT_S3_REGION, AWS_REGION].
+- `--s3-access-key-id-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the AWS access key ID [env: MOOT_S3_ACCESS_KEY_ID_FILE, MOOT_S3_ACCESS_KEY_ID, AWS_ACCESS_KEY_ID].
+- `--s3-secret-access-key-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): AWS secret access key file [env: MOOT_S3_SECRET_ACCESS_KEY_FILE, MOOT_S3_SECRET_ACCESS_KEY, AWS_SECRET_ACCESS_KEY].
+- `--s3-session-token-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the AWS session token [env: MOOT_S3_SESSION_TOKEN_FILE, MOOT_S3_SESSION_TOKEN, AWS_SESSION_TOKEN].
+- `--s3-role-arn <arn>` (optional; Role ARN): The AWS role for workload identity [env: MOOT_S3_ROLE_ARN, AWS_ROLE_ARN].
+- `--s3-web-identity-token-file <file>` (optional; Path to a renewable token file. The provider reads it when needed): The renewable AWS web identity token file [env: MOOT_S3_WEB_IDENTITY_TOKEN_FILE, AWS_WEB_IDENTITY_TOKEN_FILE].
+- `--azure-container <container>` (optional; 3–63 lowercase ASCII letters or digits, with single hyphens only inside): The private Azure Blob Storage container [env: MOOT_AZURE_CONTAINER].
+- `--azure-storage-account-name <account>` (optional; 3–24 lowercase ASCII letters or digits): The Azure account that owns the container [env: MOOT_AZURE_STORAGE_ACCOUNT_NAME, AZURE_STORAGE_ACCOUNT_NAME].
+- `--azure-storage-account-key-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): Azure account key file [env: MOOT_AZURE_STORAGE_ACCOUNT_KEY_FILE, MOOT_AZURE_STORAGE_ACCOUNT_KEY, AZURE_STORAGE_ACCOUNT_KEY].
+- `--azure-tenant-id <tenant>` (optional; Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed): The tenant for Azure workload identity [env: MOOT_AZURE_TENANT_ID, AZURE_TENANT_ID].
+- `--azure-client-id <id>` (optional; Client ID): The client for Azure workload identity [env: MOOT_AZURE_CLIENT_ID, AZURE_CLIENT_ID].
+- `--azure-federated-token-file <file>` (optional; Path to a renewable token file. The provider reads it when needed): The renewable Azure federated token file [env: MOOT_AZURE_FEDERATED_TOKEN_FILE, AZURE_FEDERATED_TOKEN_FILE].
+- `--demo` (optional; conflicts with `--config <file>`; conflicts with `--oidc-issuer <url>`; conflicts with `--oidc-client-id <text>`; conflicts with `--oidc-client-secret-file <file>`; conflicts with `--oidc-name <text>`; conflicts with `--database <sqlite|postgres>`; conflicts with `--postgres-url-file <file>`; conflicts with `--uploads <local|s3|azure>`; conflicts with `--upload-prefix <label>`; conflicts with `--s3-bucket <bucket>`; conflicts with `--s3-region <region>`; conflicts with `--s3-access-key-id-file <file>`; conflicts with `--s3-secret-access-key-file <file>`; conflicts with `--s3-session-token-file <file>`; conflicts with `--s3-role-arn <arn>`; conflicts with `--s3-web-identity-token-file <file>`; conflicts with `--azure-container <container>`; conflicts with `--azure-storage-account-name <account>`; conflicts with `--azure-storage-account-key-file <file>`; conflicts with `--azure-tenant-id <tenant>`; conflicts with `--azure-client-id <id>`; conflicts with `--azure-federated-token-file <file>`; default: `false`): Show a made-up team. It is only in memory, and gone when it stops.
 - `--server <url>` (refused; inherited): Not accepted here. This command uses local settings and refuses --server.
 - `--help`, `-h` (optional): Print help.
 
@@ -2682,12 +2699,42 @@ Show the settings that count, and where each came from
 
 - **Usage:** `moot config [OPTIONS]`
 - **Example:** `moot config`
-- **Rules:** It is about a server that you start from here. It prints a file that says the same, and says what is wrong in yours. It starts nothing and writes nothing. For the one that runs: moot server check. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file.
+- **Rules:** Check a start from this terminal, not the running service. It reads settings and secret files but does not connect to storage. For the running server: moot server check. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file.
 
 **Arguments and flags**
 
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
-- `--data <folder>` (optional): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
+- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from the request): The address that people open, when HTTPS is in front [env: MOOT_URL].
+- `--max-upload <size>` (optional; Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range): The most that one file can have [env: MOOT_MAX_UPLOAD] [default: 50MB].
+- `--oidc-issuer <url>` (optional; HTTPS issuer URL. HTTP is allowed only on localhost): The login provider, to the letter as it writes its own address [env: MOOT_OIDC_ISSUER].
+- `--oidc-client-id <text>` (optional; Nonblank text on one line without control characters): What the login provider calls this moot [env: MOOT_OIDC_CLIENT_ID].
+- `--oidc-client-secret-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the secret that the login provider gave [env: MOOT_OIDC_CLIENT_SECRET_FILE, MOOT_OIDC_CLIENT_SECRET].
+- `--oidc-name <text>` (optional; Text, 1–40 characters after trimming, without control characters): What stands on the button, after "Sign in with" [env: MOOT_OIDC_NAME].
+- `--log <level>` (optional; Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug): How much the log says: error, warn, info or debug, for all of it or for a part [env: MOOT_LOG] [default: info].
+- `--log-format <text|json>` (optional; text or json, ignoring case): How a line of the log looks: text for people, json for a program that reads it [env: MOOT_LOG_FORMAT] [default: text].
+- `--log-file <file>` (optional; File path; default: stderr): Where moot writes the log instead of stderr, or beside it at a terminal [env: MOOT_LOG_FILE].
+- `--log-size <size>` (optional; Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space): How much room all five files of the log may take together, from 5MB to 100GB [env: MOOT_LOG_SIZE] [default: 50MB].
+- `--log-slow <time>` (optional; off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter): From how long an answer takes the log says that it was slow: a time, or off [env: MOOT_LOG_SLOW] [default: 1s].
+- `--metrics <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where Prometheus can read /metrics, on a separate port. Off unless set [env: MOOT_METRICS].
+- `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].
+- `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].
+- `--uploads <local|s3|azure>` (optional; local, s3 or azure): Where moot keeps uploads [env: MOOT_UPLOADS] [default: local].
+- `--upload-prefix <label>` (optional; 1–63 lowercase ASCII letters or digits, with hyphens only inside): A prefix for this server's remote uploads [env: MOOT_UPLOAD_PREFIX].
+- `--s3-bucket <bucket>` (optional; 3–63 characters in dot-separated labels of lowercase ASCII letters, digits and internal hyphens. No IPv4 address. Reserved starts: xn--, sthree-, amzn-s3-demo-. Reserved endings: -s3alias, --ol-s3, .mrap, --x-s3, --table-s3): The private AWS S3 bucket [env: MOOT_S3_BUCKET].
+- `--s3-region <region>` (optional; Up to 63 characters: two lowercase ASCII letters, one or more lowercase words and a positive number without leading zeros, separated by hyphens): The AWS region of the S3 bucket [env: MOOT_S3_REGION, AWS_REGION].
+- `--s3-access-key-id-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the AWS access key ID [env: MOOT_S3_ACCESS_KEY_ID_FILE, MOOT_S3_ACCESS_KEY_ID, AWS_ACCESS_KEY_ID].
+- `--s3-secret-access-key-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): AWS secret access key file [env: MOOT_S3_SECRET_ACCESS_KEY_FILE, MOOT_S3_SECRET_ACCESS_KEY, AWS_SECRET_ACCESS_KEY].
+- `--s3-session-token-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the AWS session token [env: MOOT_S3_SESSION_TOKEN_FILE, MOOT_S3_SESSION_TOKEN, AWS_SESSION_TOKEN].
+- `--s3-role-arn <arn>` (optional; Role ARN): The AWS role for workload identity [env: MOOT_S3_ROLE_ARN, AWS_ROLE_ARN].
+- `--s3-web-identity-token-file <file>` (optional; Path to a renewable token file. The provider reads it when needed): The renewable AWS web identity token file [env: MOOT_S3_WEB_IDENTITY_TOKEN_FILE, AWS_WEB_IDENTITY_TOKEN_FILE].
+- `--azure-container <container>` (optional; 3–63 lowercase ASCII letters or digits, with single hyphens only inside): The private Azure Blob Storage container [env: MOOT_AZURE_CONTAINER].
+- `--azure-storage-account-name <account>` (optional; 3–24 lowercase ASCII letters or digits): The Azure account that owns the container [env: MOOT_AZURE_STORAGE_ACCOUNT_NAME, AZURE_STORAGE_ACCOUNT_NAME].
+- `--azure-storage-account-key-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): Azure account key file [env: MOOT_AZURE_STORAGE_ACCOUNT_KEY_FILE, MOOT_AZURE_STORAGE_ACCOUNT_KEY, AZURE_STORAGE_ACCOUNT_KEY].
+- `--azure-tenant-id <tenant>` (optional; Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed): The tenant for Azure workload identity [env: MOOT_AZURE_TENANT_ID, AZURE_TENANT_ID].
+- `--azure-client-id <id>` (optional; Client ID): The client for Azure workload identity [env: MOOT_AZURE_CLIENT_ID, AZURE_CLIENT_ID].
+- `--azure-federated-token-file <file>` (optional; Path to a renewable token file. The provider reads it when needed): The renewable Azure federated token file [env: MOOT_AZURE_FEDERATED_TOKEN_FILE, AZURE_FEDERATED_TOKEN_FILE].
 - `--server <url>` (refused; inherited): Not accepted here. This command uses local settings and refuses --server.
 - `--help`, `-h` (optional): Print help.
 
@@ -2703,9 +2750,11 @@ Create the link that sets up a new server
 **Arguments and flags**
 
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
-- `--addr <host:port>` (optional; port 0 to 65535; 0 asks for a free port): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
-- `--url <url>` (optional; HTTP or HTTPS, without a path; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].
+- `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
+- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].
+- `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].
+- `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].
 - `--server <url>` (refused; inherited): Not accepted here. This command uses local settings and refuses --server.
 - `--help`, `-h` (optional): Print help.
 
@@ -2722,9 +2771,11 @@ Create a link that signs somebody in, once
 
 - `<handle>` (position 1; required; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): Whom it signs in.
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
-- `--addr <host:port>` (optional; port 0 to 65535; 0 asks for a free port): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
-- `--url <url>` (optional; HTTP or HTTPS, without a path; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].
+- `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
+- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].
+- `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].
+- `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].
 - `--server <url>` (refused; inherited): Not accepted here. This command uses local settings and refuses --server.
 - `--help`, `-h` (optional): Print help.
 
@@ -2983,7 +3034,7 @@ Supply MOOT_AZURE_CONTAINER for the remote test.
 - **Environment:** TEST_MOOT_AZURE_CONTAINER
 - **Flag:** —
 - **Used by:** Tests only
-- **Accepted values:** 3–63 lowercase ASCII letters or digits, with single hyphens allowed only inside.
+- **Accepted values:** 3–63 lowercase ASCII letters or digits, with single hyphens only inside.
 - **Default:** Unset
 - **Example:** `team-uploads`
 - **Rules:** Required and nonempty for azure tests only. Use a private test destination and a fresh prefix on each run.
@@ -2996,7 +3047,7 @@ Supply AZURE_STORAGE_ACCOUNT_NAME for the remote test.
 - **Environment:** TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME
 - **Flag:** —
 - **Used by:** Tests only
-- **Accepted values:** 3–24 lowercase ASCII letters or digits
+- **Accepted values:** 3–24 lowercase ASCII letters or digits.
 - **Default:** Unset
 - **Example:** `exampleteam`
 - **Rules:** Required and nonempty for azure tests only. Use a private test destination and a fresh prefix on each run.
