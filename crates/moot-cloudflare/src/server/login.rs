@@ -9,10 +9,13 @@ use moot_server::{
     identity::{Asks, FRESH, SignedIn},
     input,
     passkeys::{self, Person, Site, What, Whose},
-    row::Row,
+    row::{self, Row},
     secrets,
-    session::{self, Opening, Wanted, Way},
-    store::{self, lifecycle},
+    session::{self, Invited, Opening, Wanted, Way},
+    store::{
+        self, Uid,
+        lifecycle::{self, Key},
+    },
     text,
 };
 use serde_json::Value;
@@ -69,6 +72,7 @@ impl Server {
                 json(Start { attempt, options })
             }
             "setup.finish" => self.setup(asks, request, &site, input::read(input)?).await,
+            "auth.demo" => Err(row::no_operation(op.id)),
             "auth.start" => {
                 input::read::<Nothing>(input)?;
                 let (options, state) = passkeys::ask_for_one(&site)?;
@@ -188,6 +192,63 @@ impl Server {
             }
             _ => Err(unavailable()),
         }
+    }
+
+    pub(super) async fn registration(
+        &self,
+        asks: &Asks,
+        op: Row,
+        input: Value,
+        request: &Request,
+        key: &Key,
+    ) -> Result<Value> {
+        let site = passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable)?;
+        match op.id {
+            "invite.start" => {
+                let invited = Invited::of(&input::read(input)?)?;
+                self.may_join(key, &invited).await?;
+                self.db.read(|tx| session::free_handle(tx, &invited.handle, Clock.now()))?;
+                json(invited.start(&self.attempts, request.whose(asks), key.id, &site, Clock.now())?)
+            }
+            "invite.finish" => {
+                let (invited, uid, way) =
+                    Invited::finish(&self.attempts, key.id, &site, input::read(input)?, Clock.now())?;
+                self.register(key, invited, uid, way, request.opening(asks)?).await
+            }
+            "invite.use_provider" => Err(credentials::no_provider()),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn may_join(&self, key: &Key, invited: &Invited) -> Result<()> {
+        self.call(key, Command::MayJoin { hash: invited.token, handle: invited.handle.clone() }).await
+    }
+
+    async fn register(
+        &self,
+        key: &Key,
+        invited: Invited,
+        uid: Uid,
+        way: Way,
+        (secret, opening): (String, Opening),
+    ) -> Result<Value> {
+        // The Server turn excludes competing joins, bot changes and cancellations while the
+        // workspace rechecks the invitation and we commit the account. No remote I/O in SQLite.
+        self.may_join(key, &invited).await?;
+        let Invited { token, handle, name } = invited;
+        let account = self.db.write(
+            |tx, out| {
+                session::free_handle(tx, &handle, Clock.now())?;
+                lifecycle::mark(tx, key, true)?;
+                session::add_person(tx, out, (uid, &handle, &name), false, &way, &opening)
+            },
+            |_| {},
+        )?;
+        // If interrupted, the passkey still works. A lost Join reply leaves the projection dirty;
+        // if Join never committed, the person may sign in and open the invitation again.
+        self.join(key, token, moot_server::membership::Person::of(&account, uid)).await?;
+        let _ = self.cookie.set(secret);
+        json(account)
     }
 
     async fn setup(&self, asks: &Asks, request: &Request, site: &Site, input: FinishPasskey) -> Result<Value> {

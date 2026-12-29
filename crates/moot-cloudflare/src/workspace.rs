@@ -47,6 +47,8 @@ pub enum Command {
     Reconcile { closed: bool, names: Names },
     Mine(Uid),
     Invite { hash: [u8; 32], uid: Option<Uid> },
+    Registration { hash: [u8; 32], site: String, op: String, valid: bool },
+    MayJoin { hash: [u8; 32], handle: String },
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
     VerifyPurge,
@@ -65,6 +67,15 @@ impl Database {
 }
 
 impl Database {
+    fn touch_token(&self, caller: &Caller, now: Time) {
+        let before = Time(now.0 - identity::HOUR);
+        if let Some(id) = caller.token()
+            && caller.used_at.is_none_or(|at| at.0 <= before.0)
+        {
+            let _ = self.0.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
+        }
+    }
+
     fn apply(&self, key: Key, command: Command, push: Option<Vec<u8>>) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
@@ -83,7 +94,11 @@ impl Database {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Err(identity::sign_in_first().into())
                     }
-                    Command::Invite { hash, .. } => {
+                    Command::Registration { hash, .. } => {
+                        store::token_caller(tx, 0, None, &hash, now)?;
+                        Ok(Value::Null) // not a local token; the invite check still cannot succeed
+                    }
+                    Command::Invite { hash, .. } | Command::MayJoin { hash, .. } => {
                         store::find_invite(tx, &hash, now)?;
                         Err(store::Error::WrongSchema)
                     }
@@ -120,6 +135,25 @@ impl Database {
             Command::Invite { hash, uid } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
                 membership::show_invite(tx, &hash, now, uid.as_ref())
+            })?),
+            Command::Registration { hash, site, op, valid } => {
+                let row = row::find(&op).ok_or_else(unavailable)?;
+                let page = format!("{site}/{}/settings/tokens", key.address);
+                let caller = db.read(|tx| {
+                    lifecycle::gate(tx, &key, false)?;
+                    store::token_caller(tx, key.id, Some(&page), &hash, now)
+                })?;
+                // A foreign token is anonymous here. A local token must have the right to write.
+                let asks = Asks { account: None, caller };
+                access::key_opens(&asks, &row, None)?;
+                if valid && let Some(caller) = &asks.caller {
+                    self.touch_token(caller, now);
+                }
+                Ok(Value::Null)
+            }
+            Command::MayJoin { hash, handle } => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                membership::may_join(tx, &hash, &handle, now)
             })?),
             Command::Join { hash, person, names } => json(db.write(
                 |tx, out| {
@@ -164,12 +198,7 @@ impl Database {
                     }
                     _ => Err(unavailable()),
                 })();
-                if let Some(id) = caller.token() {
-                    let before = Time(now.0 - identity::HOUR);
-                    if caller.used_at.is_none_or(|at| at.0 <= before.0) {
-                        let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
-                    }
-                }
+                self.touch_token(caller, now);
                 json(answer)
             }
             Command::VerifyPurge | Command::Forget => {

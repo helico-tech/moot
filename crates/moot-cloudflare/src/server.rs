@@ -278,23 +278,27 @@ impl Server {
             },
             |_| {},
         )?;
+        json(self.join(&key, hash, person).await?)
+    }
+
+    async fn join(&self, key: &Key, hash: [u8; 32], person: Person) -> Result<MyWorkspace> {
         let (joined, projection): (MyWorkspace, Projection) =
-            self.call(&key, Command::Join { hash, person, names: self.names()? }).await?;
+            self.call(key, Command::Join { hash, person, names: self.names()? }).await?;
         // A confirmed join is final even if copying the directory fails. A full projection also
         // repairs any earlier join whose reply was lost. On storage failure dirty stays set.
         let copy = self.db.write(
             |tx, out| {
-                if !lifecycle::current(tx, &key)?.active() {
+                if !lifecycle::current(tx, key)?.active() {
                     return Err(identity::no_workspace().into());
                 }
-                lifecycle::project(tx, out, &key, &projection)
+                lifecycle::project(tx, out, key, &projection)
             },
             |_| {},
         );
         if let Err(store::Error::Api(error)) = copy {
             return Err(error);
         }
-        json(joined)
+        Ok(joined)
     }
 
     async fn delete(&self, address: &str, me: &SignedIn, actor: store::Actor) -> Result<Value> {
@@ -332,14 +336,24 @@ impl Server {
             return Err(row::elsewhere(&op));
         }
         let now = Clock.now();
+        // Registration belongs to a workspace, but a browser without an account must be able to
+        // start it. Only Server handles the credential and opens the session.
+        let registration = matches!(op.id, "invite.start" | "invite.finish" | "invite.use_provider");
         if op.scope == Scope::Server && op.right.is_none() {
             request.check_origin()?;
             if request.bearer().is_some() {
                 return Err(identity::browsers_only());
             }
         }
+        if registration && (request.origin.is_some() || request.fetch_site.is_some()) {
+            // Never consume an attempt presented from another origin. Without a cookie, a
+            // non-browser may omit both headers. A bearer always takes precedence over cookies.
+            request.check_origin()?;
+        }
         let asks = self.identify(&request, now)?;
-        if let Some(address) = &request.workspace {
+        if let Some(address) = &request.workspace
+            && !registration
+        {
             let principal = if let Some(token) = request.bearer() {
                 Principal::Bearer(secrets::hash(token))
             } else {
@@ -380,8 +394,23 @@ impl Server {
             )?;
         }
         access::key_opens(&asks, &op, body.as_ref().ok())?;
-        let input = Value::Object(input::fields(&op, body?)?);
-        let answer = self.handle(&asks, op, input, &request).await;
+        let fields = body.and_then(|v| input::fields(&op, v)).map(Value::Object);
+        let answer = if registration {
+            let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
+            let key = self.db.read(|tx| lifecycle::route(tx, &address))?.unwrap_or_else(Key::nowhere);
+            if let Some(token) = request.bearer() {
+                let check = Command::Registration {
+                    hash: secrets::hash(token),
+                    site: request.site.clone(),
+                    op: request.op.clone(),
+                    valid: fields.is_ok(),
+                };
+                self.call::<()>(&key, check).await?;
+            }
+            self.registration(&asks, op, fields?, &request, &key).await
+        } else {
+            self.handle(&asks, op, fields?, &request).await
+        };
         self.touch(&asks, &request);
         answer
     }
@@ -498,7 +527,12 @@ impl Database {
         serde_json::from_str::<Request>(message).is_ok_and(|r| {
             matches!(
                 r.op.as_str(),
-                "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join" | "setup.finish"
+                "workspace.create"
+                    | "workspace.delete"
+                    | "workspace.restore"
+                    | "invite.join"
+                    | "invite.finish"
+                    | "setup.finish"
             )
         })
     }

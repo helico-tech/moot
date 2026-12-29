@@ -80,6 +80,15 @@ pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Optio
     Ok(changed)
 }
 
+/// Check the invite before the handle: somebody without a working link learns nothing about bots.
+pub fn may_join(tx: &Transaction, token: &[u8; 32], handle: &str, now: Time) -> Result<()> {
+    store::invite_behind(tx, token, now)?;
+    if store::is_handle_of_bot(tx, handle)? {
+        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+    }
+    Ok(())
+}
+
 /// Somebody who already joined may use the same link again, even if the invite has ended.
 fn invite_for(
     tx: &Transaction,

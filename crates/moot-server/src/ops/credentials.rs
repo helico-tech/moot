@@ -8,6 +8,10 @@ use moot_api::{Account, ApiError, Done, ErrorCode, List, Passkey, Prove, SignInL
 
 const MOST: u32 = 20;
 
+pub fn no_provider() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "This server has no login provider.")
+}
+
 /// Never by a number: in a workspace the same person has another one.
 pub fn with_handle(tx: &Transaction, typed: &str) -> store::Result<i64> {
     let found = text::handle(typed).ok().map(|handle| store::account_with(tx, &handle)).transpose()?.flatten();

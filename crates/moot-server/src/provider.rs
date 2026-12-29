@@ -250,8 +250,7 @@ fn no_answer(e: &io::Error) -> &'static str {
 
 /// The one that this server has.
 pub fn of(server: &Shared) -> Result<&Provider, ApiError> {
-    let none = || ApiError::new(ErrorCode::NotFound, "This server has no login provider.");
-    server.provider.as_ref().ok_or_else(none)
+    server.provider.as_ref().ok_or_else(crate::credentials::no_provider)
 }
 
 pub use crate::identity::ProviderIdentity as Identity;

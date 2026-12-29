@@ -1,5 +1,5 @@
 //! A session starts in the same transaction that checks the credential or consumes the link.
-use moot_api::{Account, ApiError, ErrorCode, List, Session, Time};
+use moot_api::{Account, ApiError, ErrorCode, FinishPasskey, List, Session, Start, StartInvite, Time};
 use serde_json::{Map, Value};
 use webauthn_rs::prelude::{AuthenticationResult, DiscoverableAuthentication, Passkey};
 
@@ -87,6 +87,64 @@ impl Wanted {
             handle: text::handle(handle).map_err(|e| e.at("handle"))?,
         })
     }
+}
+
+/// The server keeps this person's name and the invite hash, not the invite link.
+pub struct Invited {
+    pub token: [u8; 32],
+    pub handle: String,
+    pub name: String,
+}
+
+impl Invited {
+    pub fn of(input: &StartInvite) -> Result<Self, ApiError> {
+        let name = crate::text::name(&input.name).map_err(|e| e.at("name"))?;
+        let handle = crate::text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+        Ok(Self { token: hash(&input.token), handle, name })
+    }
+
+    pub fn start(
+        self,
+        attempts: &passkeys::Attempts,
+        whose: passkeys::Whose,
+        workspace: i64,
+        site: &Site,
+        now: Time,
+    ) -> Result<Start, ApiError> {
+        let Self { token, handle, name } = self;
+        let uid = crate::secrets::uid()?;
+        let (options, made) = passkeys::ask_for_new(site, &uid, &handle, &name, Vec::new())?;
+        let person = passkeys::Person { uid, handle, name, made };
+        let what = passkeys::What::Invite { workspace, token, person };
+        Ok(Start { attempt: attempts.add(whose, site, what, now)?, options })
+    }
+
+    pub fn finish(
+        attempts: &passkeys::Attempts,
+        workspace: i64,
+        site: &Site,
+        input: FinishPasskey,
+        now: Time,
+    ) -> Result<(Self, Uid, Way), ApiError> {
+        let called = crate::text::name(&input.name).map_err(|e| e.at("name"))?;
+        passkeys::check_size(&input.credential)?;
+        let (token, person) = match attempts.take(&input.attempt, site, now)? {
+            passkeys::What::Invite { workspace: id, token, person } if workspace == id => (token, person),
+            _ => return Err(passkeys::too_late()),
+        };
+        let passkeys::Person { uid, handle, name, made } = person;
+        let new = passkeys::new_one(site, &made, input.credential, called)?;
+        Ok((Self { token, handle, name }, uid, Way::Passkey(Box::new(new))))
+    }
+}
+
+/// Whether no account has this handle, and it is not kept for one.
+pub fn free_handle(tx: &Transaction, handle: &str, now: Time) -> store::Result<()> {
+    if !store::handle_is_free(tx, handle, None, now)? {
+        let text = "That handle is taken. If it is yours, sign in.";
+        return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
+    }
+    Ok(())
 }
 
 /// How somebody new signs in from now on.

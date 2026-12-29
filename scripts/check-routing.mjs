@@ -98,8 +98,7 @@ export async function routing(run) {
     await server.faultAt('after Join');
     await call('invite.join', bikes, session('cal'), 503);
     await server.faultAt(null);
-    const [status, deleted] = await server.remove('bikes');
-    assert.equal(status, 200);
+    const deleted = await call('workspace.delete', { address: 'bikes' });
     assert.equal(deleted.people_count, 2);
     assert.equal((await server.info('bikes')).memberships, 2);
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
@@ -145,7 +144,7 @@ export async function routing(run) {
     const prefix = `workspaces/1/${before.incarnation}/`;
     const other = [`workspaces/1/other/file`, `workspaces/11/${before.incarnation}/file`, `workspaces/2/${(await server.info('bikes')).incarnation}/file`];
     for (const key of [prefix + 'file', ...other]) await bucket.put(key, 'private');
-    assert.equal((await server.remove('harbour'))[0], 200);
+    await call('workspace.delete', { address: 'harbour' });
     await call('harbour/channel.show', general, admin, 404);
     await call('harbour/channel.show', general, workspaceToken, 401);
     await call('invite.show', link, member, 404);
@@ -169,7 +168,7 @@ export async function routing(run) {
     await call('harbour/channel.show', general, member, 404);
     await server.forget(12);
     await call('account.show', {}, member, 401);
-    assert.equal((await server.remove('harbour'))[0], 200);
+    await call('workspace.delete', { address: 'harbour' });
     await server.age('harbour', 15, true);
     assert.equal(await server.runRepair(), true);
     assert.equal((await server.info('harbour')).purging, 0);
@@ -193,7 +192,7 @@ export async function routing(run) {
     console.log('PASS: delete, restore, grace after a clock jump, stale-object refusal, retry after purge, unrelated objects and files untouched');
 
     // Seven active workspaces. Free one place and fill the four slots while one probe is uncertain.
-    assert.equal((await server.remove('bikes'))[0], 200);
+    await call('workspace.delete', { address: 'bikes' });
     await server.faultAt('before Probe');
     for (const address of ['north', 'south', 'west', 'east']) await create(address, 503);
     await server.faultAt(null);
@@ -202,7 +201,7 @@ export async function routing(run) {
     await call('workspace.restore', { address: 'bikes' }, admin, 409);
     await server.faultAt(null);
     assert.equal((await call('workspace.list', {})).items.length, 11);
-    assert.equal((await server.remove('north'))[0], 200);
+    await call('workspace.delete', { address: 'north' });
     await call('workspace.restore', { address: 'bikes' });
     await call('bikes/channel.show', general);
     console.log('PASS: pending work counts toward capacity; a refused restore does not touch the closed workspace');

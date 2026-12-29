@@ -66,15 +66,6 @@ export class CheckServer extends Server {
       FROM workspaces w WHERE address = ?`, address).toArray();
     return row;
   }
-  async remove(address) {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      await this.arm();
-      const site = this.env.MOOT_URL;
-      const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
-        content_type: 'application/json', body: JSON.stringify({ address }) };
-      return JSON.parse(await this.db.request(JSON.stringify(message), this.send));
-    });
-  }
   age(address, days, jumped) {
     const sql = this.ctx.storage.sql, now = Date.now();
     sql.exec('UPDATE workspaces SET deleted_at = ? WHERE address = ?', now - days * day, address);
@@ -87,6 +78,7 @@ export class CheckServer extends Server {
   }
   async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
+  async disarm() { await this.ctx.storage.deleteAlarm(); }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }
 }
 
@@ -100,6 +92,17 @@ export class CheckWorkspace extends Workspace {
       await hash('moot_not-a-real-token'), now);
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
+  }
+  async token(token, may) {
+    this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'check', ?, 1, ?)`,
+      await hash(token), may, Date.now());
+  }
+  async invitation(token) {
+    this.ctx.storage.sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
+      await hash(token), Date.now(), Date.now() + day);
+  }
+  bot(handle) {
+    this.ctx.storage.sql.exec(`INSERT INTO users (kind, name, handle, created_at) VALUES ('bot', 'Robot', ?, ?)`, handle, Date.now());
   }
   state() {
     const sql = this.ctx.storage.sql;

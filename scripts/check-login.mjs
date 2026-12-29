@@ -30,7 +30,7 @@ export async function login(config, resourcePersistencePath) {
     assert.equal(receipt.headers.get('cache-control'), 'no-store');
     await receipt.json();
   };
-  const post = (op, input = {}, headers = { origin: site }) => mf.dispatchFetch(`${site}/api/v1/${op}`, {
+  const post = (op, input = {}, headers = { origin: site }, workspace = '') => mf.dispatchFetch(`${site}${workspace}/api/v1/${op}`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(input),
   });
   const check = async (status, op, input, headers) => {
@@ -226,6 +226,91 @@ export async function login(config, resourcePersistencePath) {
     }
     assert.ok(Number(limited?.headers.get('retry-after')) > 0);
     console.log('PASS: rejected link guesses charge the address bucket and return Retry-After');
+
+    storage = join(resourcePersistencePath, 'registration');
+    await page.context().clearCookies();
+    await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    await deploy();
+    await page.goto(site);
+    await server.seed();
+    const admin = { origin: site, cookie: `${name}=not-a-real-session-ana` };
+    await check(200, 'workspace.create', { name: 'One', address: 'one' }, admin);
+    await check(200, 'workspace.create', { name: 'Two', address: 'two' }, admin);
+    assert.equal((await call('auth.demo', { handle: 'ana' }, 404)).error.code, 'no_operation');
+    const team = async () => (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
+    const step = async (op, body, expected = 200, address = '/one', headers) => {
+      const response = await post(`invite.${op}`, body, headers, address);
+      assert.equal(response.status, expected, `invite.${op}: HTTP ${response.status}`);
+      return response.json();
+    };
+    const request = { name: 'Dia', handle: 'dia', token: 'not-a-real-invite' };
+    await (await team()).invitation(request.token);
+    const noProvider = await step('use_provider', request, 404);
+    assert.equal(noProvider.error.message, 'This server has no login provider.');
+    const bearer = suffix => ({ authorization: `Bearer moot_not-a-real-token-${suffix}` });
+    await (await team()).token('moot_not-a-real-token-read', 'read');
+    await (await team()).token('moot_not-a-real-token-write', 'write');
+    const teams = await mf.getDurableObjectNamespace('WORKSPACES');
+    await teams.getByName('2').token('moot_not-a-real-token-foreign', 'read');
+    await step('start', request, 200, '/one', {});
+    await step('start', request, 403, '/one', { cookie: admin.cookie });
+    await step('start', request, 403, '/one', { ...admin, ...bearer('read') });
+    for (const token of ['write', 'unknown', 'foreign']) {
+      await step('start', request, 200, '/one', { cookie: admin.cookie, ...bearer(token) });
+    }
+    const invalid = { ...request, token: 'wrong', handle: 'ana' };
+    const denied = await step('start', invalid, 404);
+    assert.deepEqual(await step('start', invalid, 404, '/nowhere'), denied);
+    assert.equal((await step('start', { ...request, handle: 'ana' }, 409)).error.field, 'handle');
+    const early = await step('start', request);
+    await deploy();
+    await step('finish', { attempt: early.attempt, credential: {} }, 400);
+    const wrongWorkspace = await create(await step('start', request));
+    await step('finish', wrongWorkspace, 400, '/two');
+    await step('finish', wrongWorkspace, 400);
+    const taken = await create(await step('start', { ...request, handle: 'helper' }));
+    await (await team()).bot('helper');
+    assert.equal((await step('finish', taken, 409)).error.field, 'handle');
+    assert.equal((await server.access()).accounts, 3);
+    await page.reload();
+    await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    const a = await create(await step('start', request));
+    const b = await create(await step('start', { ...request, handle: 'ellie' }));
+    await step('finish', a, 403, '/one', { origin: moved });
+    await step('finish', a, 403, '/one', { origin: moved, ...bearer('write') });
+    await step('finish', a, 403, '/one', bearer('read'));
+    const finishes = await Promise.all([a, b].map(body => post('invite.finish', body, undefined, '/one')));
+    assert.deepEqual(finishes.map(r => r.status).sort(), [200, 410]);
+    const joined = finishes.find(r => r.ok);
+    const newcomer = joined.headers.get('set-cookie').split(';')[0];
+    assert.equal((await joined.json()).server_admin, false);
+    assert.equal((await server.access()).accounts, 4);
+    assert.equal((await server.info('one')).memberships, 2);
+    assert.equal((await check(200, 'account.show', {}, { cookie: newcomer, origin: site })).workspaces[0].address, 'one');
+    await step('finish', a, 400);
+    for (const where of ['before', 'after']) {
+      await page.reload();
+      await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+      const token = `not-a-real-invite-${where}`;
+      await (await team()).invitation(token);
+      const credential = await create(await step('start', { ...request, token, handle: where }));
+      await server.faultAt(`${where} Join`);
+      await server.disarm();
+      assert.equal(await server.armed(), false);
+      await step('finish', credential, 503, '/one', bearer('write'));
+      assert.equal(await server.armed(), true);
+      assert.equal((await server.info('one')).dirty, 1);
+      await deploy();
+      assert.equal(await server.runRepair(), true);
+      assert.equal((await call('auth.finish', await sign())).handle, where);
+      assert.equal((await call('account.show')).workspaces.length, where === 'after' ? 1 : 0);
+      await call('invite.join', { url: `${site}/one/invite#${token}` });
+      assert.equal((await call('account.show')).workspaces.length, 1);
+      await call('auth.logout');
+    }
+    assert.equal(JSON.parse(await (await team()).state()).used, 3);
+    assert.equal((await server.info('one')).memberships, 4);
+    console.log('PASS: non-demo refusal, invite registration, eviction, origin, workspace binding, bot conflict, one-use race and recovery on either side of Join');
 
     pages = true;
     for (const width of [1280, 390]) {
