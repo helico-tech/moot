@@ -133,6 +133,10 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 
 **Goal.** A visitor knows in half a minute what moot is, what it is not, and how to run it. Every sentence is true.
 
+**Decision: command first (A).** Use this order on both the public site and the GitHub README, not in the invite flow. Start with “Team chat you run yourself.”, one sentence, then a copyable `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`. Open `http://localhost:8484`, pick a person, and press Ctrl+C to discard the demo. Show the real thread screenshot next. Keep permanent hosting separate.
+
+Design source: variant A and its repository view in `site/prototype/README.md` and `site/prototype/prototype.js` on local branch `prototype/project-welcome` at `53561214`. Implement afresh, without merging the prototype. At integration verify the released commands, links, feature and hosting claims and storage defaults on both surfaces. Regenerate desktop and phone pictures in both themes after M6-04.
+
 **Depends on:** M6-04, because the pictures come from the finished screens
 
 **Done when**
