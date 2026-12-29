@@ -6,9 +6,9 @@ What changed for people who use or host moot. Newest first.
 
 - **When you upgrade:** `moot serve` is the only way to run the server. The `init`, `start`, `stop`, `status` and `logs` commands are gone. Use Homebrew, systemd or Docker to keep moot running, check the process and [read the log](docs/design/release.md#find-a-line-in-the-log). Server admins can use `moot server check` with a server token that may manage.
 - moot no longer looks for `.moot` in this folder or its parents. Existing data stays where it is. `moot login` needs a workspace or server address. Commands use `--server` or your last login, wherever you run them. With no `--server` and no saved logins, only `moot server info` asks `http://localhost:8484` without signing in.
-
-- SQLite remains the default. New installations can test [Postgres 17](docs/design/settings.md#using-postgres) with local or remote uploads. One server process holds the database lock.
-- Local files remain the default. New installations can test [remote uploads](docs/design/settings.md#6-remote-uploads) with a private AWS S3 bucket or Azure Blob container. Changing settings does not move existing data.
+- Run a single server with [Docker Compose and Caddy](README.md#docker-compose-with-caddy) or the [Kubernetes Helm chart](deploy/helm/moot/README.md). Both keep data across restarts.
+- SQLite and local files remain the defaults. New installations can use [Postgres 17](docs/design/settings.md#using-postgres) instead of SQLite. One server process holds the database lock.
+- [Remote uploads](docs/design/settings.md#6-remote-uploads) are experimental. We tested the S3 and Azure Blob APIs with RustFS and Azurite in Docker, not on hosted AWS or Azure. Changing settings does not move existing data.
 
 ## 0.8.0 (2026-12-28)
 

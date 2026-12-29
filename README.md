@@ -86,6 +86,10 @@ Keep the data on a local disk, not in a synced folder or on a network share. [Ru
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
 
+## Kubernetes
+
+The [Helm chart](deploy/helm/moot/README.md) runs one server with a persistent volume. Choose an Ingress or an HTTPRoute and provide TLS through your cluster. The chart keeps the data volume when you uninstall it.
+
 ## Docker Compose with Caddy
 
 For a new server, point a name you control at the machine. Open TCP ports 80 and 443 and, for HTTP/3, UDP 443.
@@ -142,7 +146,7 @@ Set `MOOT_POSTGRES_INIT=1` in the same file for the first start only. Remove it 
 `docker compose up --detach --wait --force-recreate moot`. Keep the data volume if uploads are local. Run only one
 server per database. The link commands use the same database settings as `serve`.
 
-**Remote uploads.** With either database, put one set of upload settings in `uploads.env`:
+**Remote uploads (experimental).** We tested the S3 and Azure Blob APIs in Docker with RustFS and Azurite, not on hosted AWS or Azure. With either database, put one set of upload settings in `uploads.env`:
 
 ```dotenv
 MOOT_UPLOADS=s3

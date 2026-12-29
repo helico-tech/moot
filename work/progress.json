@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-28T18:17:22.548Z",
+  "updated": "2026-12-29T07:24:06.165Z",
   "phase": "build",
-  "now": "Verify the 0.9.0 release candidate. Keep hosted AWS and Azure support experimental.",
+  "now": "Releasing 0.9.0: local checks",
   "milestones": [
     {
       "id": "M0",
@@ -794,8 +794,8 @@
         {
           "id": "M5.5-07",
           "title": "Release 0.9.0",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Release 0.9.0 from lane/M5.5-all. Integrated Docker storage and deployment checks passed.",
           "ui": false,
           "release": true
         }
@@ -868,6 +868,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T07:24:06.138Z",
+      "text": "M5.5-07 doing: Release 0.9.0 from lane/M5.5-all. Integrated Docker storage and deployment checks passed."
+    },
     {
       "at": "2026-12-28T18:17:22.523Z",
       "text": "M5.5-05 done: Integrated on lane/M5.5-all at bdfcaf05. All six binary cases passed in Docker on GitHub 52353963129, including multipart uploads and Postgres restart without the local folder. Standard Linux and Apple Silicon packages built."
@@ -983,10 +987,6 @@
     {
       "at": "2026-12-28T13:47:34.183Z",
       "text": "M5.3-04 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Report background failures, recoveries and webhook delivery health. CI and Chromium passed."
-    },
-    {
-      "at": "2026-12-28T13:47:34.161Z",
-      "text": "M5.3-03 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. CI passed. A temporary server recovered from a read-only folder and reopened a moved log. Linux full-disk and Homebrew upgrade checks remain."
     }
   ]
 }
