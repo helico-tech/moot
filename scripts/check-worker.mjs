@@ -182,7 +182,7 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   let firstPost;
-  for (const steps of [['create', 'protocol', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
+  for (const steps of [['create', 'rights', 'protocol', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
     await run(async object => {
       const team = object('webhooks');
       for (const step of steps) {

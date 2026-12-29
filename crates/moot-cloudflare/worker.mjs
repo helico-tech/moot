@@ -135,6 +135,7 @@ async function schedule(workspace, claim) {
     await wake(storage, state, null, now);
     return [];
   }
+  for (const id of plan.cancel) workspace.sending.get(id)?.abort();
   state.schedule = JSON.stringify(plan.schedule);
   // Pace a backlog, but never postpone an earlier wake with each new commit.
   const next = plan.wake === now ? Math.min(state.at ?? Infinity, now + 100) : plan.wake;
@@ -234,7 +235,8 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const watch = this.sendWebhook && key.id > 0 && ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op));
+      const watch = this.sendWebhook && key.id > 0 && (command.Call?.op === 'webhook.delete' ||
+        ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)));
       if (watch) await guard(this, false);
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');

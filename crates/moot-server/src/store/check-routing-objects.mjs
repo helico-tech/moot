@@ -93,6 +93,36 @@ export class CheckWorkspace extends Workspace {
                 SELECT kind, name, url, secret, cursor_seq, created_by, created_at FROM webhooks WHERE id = 2`);
     }
   }
+  // Use an initialized Workspace with an owner, a member and the owner's private channel.
+  async seedWebhookOperations(now) {
+    this.now = now;
+    const sql = this.ctx.storage.sql;
+    const at = Date.now();
+    for (const name of ['temporary', 'manage']) {
+      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+                VALUES (1, ?, ?, 'manage', ?, 1, ?)`, await hash(`moot_not-a-real-${name}`), name, at + day, at);
+    }
+    sql.exec(`INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'alerts', 'Alerts', ?)`, at);
+    sql.exec(`INSERT INTO channels (kind, dm_key, created_by, created_at) VALUES ('dm', '1-3', 1, ?)`, at);
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (3, 2, ?), (3, 3, ?), (1, 3, ?)', at, at, at);
+    sql.exec(`INSERT INTO messages (channel_id, user_id, text, created_at) VALUES (2, 3, 'Earlier post', ?)`, at);
+    sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
+              VALUES ('incoming', 'Alerts', 2, 3, ?, 1, ?)`, await hash('not-a-real-incoming-secret'), at);
+    // The last two events are the public join and a private read update.
+    sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
+              VALUES ('outgoing', 'Reader', 'https://hooks.example:8443/not-a-real-path?key=not-a-real-query',
+                'whsec_not/a/real/key/not/a/real/key/not/a/real/00=', (SELECT max(seq) - 2 FROM events), 1, ?)`, at);
+  }
+  webhookEffects() {
+    const sql = this.ctx.storage.sql;
+    const actions = sql.exec(`SELECT by_id, key, token_id, asked_by, "on", target_id, channel_id
+      FROM actions WHERE op = 'webhook.delete' ORDER BY seq`).toArray();
+    const events = sql.exec(`SELECT channel_id, user_id, payload FROM events WHERE type = 'user.deactivated'`).toArray();
+    const bot = sql.exec(`SELECT deactivated_at, (SELECT count(*) FROM messages WHERE user_id = 3 AND deleted_at IS NULL) AS posts
+      FROM users WHERE id = 3`).one();
+    const channels = sql.exec('SELECT channel_id FROM members WHERE user_id = 3 ORDER BY channel_id').toArray();
+    return JSON.stringify({ actions, events, bot, channels });
+  }
   async runHooks(now, answer, interrupt) {
     this.now = now;
     this.answer = answer;
@@ -127,6 +157,14 @@ export class CheckWorkspace extends Workspace {
       case 'reset': return void sql.exec('UPDATE webhooks SET cursor_seq = 99 WHERE id = 2');
       case 'demote': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 1");
       case 'purge': return void sql.exec('UPDATE workspace SET purging = 1');
+      case 'promote member': return void sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+      case 'demote member': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 2");
+      case 'expire token': return void sql.exec("UPDATE tokens SET manage_until = 0 WHERE name = 'temporary'");
+      case 'revoke token': return void sql.exec("DELETE FROM tokens WHERE name = 'temporary'");
+      case 'refuse action':
+        return void sql.exec(`CREATE TRIGGER refuse BEFORE INSERT ON actions
+          BEGIN SELECT RAISE(ABORT, 'private action failure'); END`);
+      case 'allow action': return void sql.exec('DROP TRIGGER refuse');
       case 'refuse pass-over':
         return void sql.exec(`CREATE TRIGGER refuse BEFORE UPDATE OF cursor_seq ON webhooks
           BEGIN SELECT RAISE(ABORT, 'interrupted pass-over'); END`);

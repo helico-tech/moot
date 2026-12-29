@@ -13,6 +13,7 @@ const OUTGOING: i64 = 2;
 pub fn run(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {
     match step {
         "create" => create(tx),
+        "rights" => rights(tx, out),
         "protocol" => protocol(tx),
         "fail" => fail(tx),
         "retry" => retry(tx),
@@ -74,6 +75,40 @@ fn create(tx: &Transaction) -> Result<bool> {
         && store::webhooks(tx)? == [incoming, outgoing]
         && store::outgoing(tx)? == [OUTGOING]
         && store::waiting_for(tx, OUTGOING)? == 2)
+}
+
+/// Admission and the preview succeeded, but the key changed before the transaction that uses it.
+fn rights(tx: &Transaction, out: &mut Out) -> Result<bool> {
+    use crate::{identity::Asks, webhooks};
+    let now = Time(7);
+    let token = store::NewToken {
+        user_id: 1,
+        name: "check",
+        hash: &[9; 32],
+        may: May::Manage,
+        manage_until: Some(Time(10)),
+        created_by: 1,
+    };
+    let id = store::add_token(tx, &token, now)?;
+    let asks = Asks { account: None, caller: store::token_caller(tx, 42, None, token.hash, now)? };
+    let caller = asks.caller()?;
+    let actor = asks.actor("webhook.delete", moot_api::Noting::Always, None)?;
+    let input = moot_api::DeleteWebhook { webhook_id: INCOMING, sure: false };
+    webhooks::ask_delete(tx, caller, input.clone(), now)?;
+    store::forget_manage(tx, caller.id)?;
+    let forbidden = |e| matches!(e, Error::Api(e) if e.code == ErrorCode::Forbidden);
+    if !webhooks::list(tx, caller, now).is_err_and(forbidden)
+        || !webhooks::ask_delete(tx, caller, input, now).is_err_and(forbidden)
+        || !webhooks::delete(tx, out, caller, INCOMING, actor, now).is_err_and(forbidden)
+    {
+        return Ok(false);
+    }
+    store::remove_token(tx, id)?;
+    let deleted = webhooks::delete(tx, out, caller, INCOMING, actor, now);
+    Ok(matches!(deleted, Err(Error::Api(e)) if e.code == ErrorCode::Unauthorized)
+        && out.events.is_empty()
+        && out.action.is_none()
+        && store::webhook_behind(tx, &HASH)?.is_some())
 }
 
 fn protocol(tx: &Transaction) -> Result<bool> {
@@ -246,7 +281,7 @@ fn delete(tx: &Transaction) -> Result<bool> {
 #[tokio::test]
 async fn webhook_queries_survive_reopening() {
     let dir = tempfile::tempdir().unwrap();
-    for step in ["create", "protocol", "fail", "retry", "cleanup", "gaps", "delete"] {
+    for step in ["create", "rights", "protocol", "fail", "retry", "cleanup", "gaps", "delete"] {
         let db =
             store::Store::open(&dir.path().join("moot.db"), store::Kind::Workspace, crate::Clock::default()).unwrap();
         assert!(db.write(move |tx, out| run(tx, out, step)).await.unwrap(), "{step}");

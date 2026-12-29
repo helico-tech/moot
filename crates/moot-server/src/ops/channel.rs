@@ -6,7 +6,7 @@ use moot_api::{
 
 use super::{Cx, Page, invalid};
 use crate::auth::Caller;
-pub use crate::membership::enter;
+pub use crate::membership::{called, enter};
 use crate::membership::{seen, show_channel};
 use crate::store::{self, Door, Out, Sent, Transaction};
 use crate::{App, text};
@@ -364,11 +364,6 @@ fn runs(channel: &Channel, name: &str, caller: &Caller) -> Result<(), ApiError> 
         return Err(caller.refusal(format!("Only an admin can do this, or the person who made #{name}.")));
     }
     Ok(())
-}
-
-/// What a line calls it. A direct message has no name.
-pub fn called(tx: &Transaction, channel_id: i64) -> store::Result<String> {
-    Ok(store::channel(tx, channel_id)?.name.map_or("a direct message".into(), |name| format!("#{name}")))
 }
 
 /// Tells everyone who can read a channel what it is now.

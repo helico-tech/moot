@@ -1,12 +1,12 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use moot_api::{ApiError, May, OneChat, Scope, Time};
+use moot_api::{ApiError, DeleteWebhook, Done, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, input, row};
+use moot_server::{Clock, access, input, preview, row, webhooks};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -161,6 +161,21 @@ impl Database {
                     "channel.show" => {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
+                    }
+                    "webhook.list" => json(db.read(|tx| webhooks::list(tx, caller, now))?),
+                    "webhook.delete" => {
+                        let input: DeleteWebhook = input::read(fields)?;
+                        if !input.sure {
+                            let about = db.read(|tx| {
+                                let asked = webhooks::ask_delete(tx, caller, input, now)?;
+                                let lines = asked.lines.ok_or_else(unavailable)?;
+                                Ok(preview::about(Some(store::workspace(tx)?.name), &row, lines, &asked.input))
+                            })?;
+                            return Err(preview::sure_first(about));
+                        }
+                        let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
+                        db.write(|tx, out| webhooks::delete(tx, out, caller, input.webhook_id, actor, now), |_| {})?;
+                        json(Done {})
                     }
                     _ => Err(unavailable()),
                 })();

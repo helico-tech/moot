@@ -1,16 +1,14 @@
 use moot_api::{
     ApiError, ChannelRef, CreateWebhook, DeleteWebhook, Done, ErrorCode, EventBody, List, NewWebhook, Nothing, Role,
-    Time, UserRef, Webhook, WebhookKind,
+    UserRef, Webhook, WebhookKind,
 };
 use url::Url;
 
-use super::{ADMINS, Cx, channel, invalid};
+use super::{Cx, channel, invalid};
 use crate::auth::Caller;
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Way};
+use crate::webhooks::{self, MOST, may};
 use crate::{App, auth, hooks, text};
-
-/// How many a workspace can have.
-const MOST: u32 = 50;
 
 /// One that can be made, as far as its input goes.
 enum Wanted {
@@ -123,50 +121,21 @@ async fn outgoing(
     Ok(NewWebhook { webhook: webhook.await?, post_url: None, secret: Some(secret) })
 }
 
-pub async fn list(app: &App, _: &Cx, _: Nothing) -> Result<List<Webhook>, ApiError> {
-    let mut items = app
-        .store
-        .read(|tx| {
-            let mut items = store::webhooks(tx)?;
-            for one in &mut items {
-                if one.kind == WebhookKind::Outgoing {
-                    one.waiting = store::waiting_for(tx, one.id)?;
-                }
-            }
-            Ok(items)
-        })
-        .await?;
+pub async fn list(app: &App, cx: &Cx, _: Nothing) -> Result<List<Webhook>, ApiError> {
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+    let mut list = app.store.read(move |tx| webhooks::list(tx, &caller, now)).await?;
     let now = app.clock.now();
-    for one in &mut items {
+    for one in &mut list.items {
         one.last_hour = app.arrivals.last_hour((app.id, one.id), now);
     }
-    // There are never more than fit on one page.
-    Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
+    Ok(list)
 }
 
 pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, app, now) = (cx.caller()?.clone(), app.clone(), app.clock.now());
     auth::to_the_end(async move {
         let id = input.webhook_id;
-        let deleted = app.store.write(move |tx, out| {
-            may(tx, &caller, now)?;
-            let webhook = store::webhook(tx, id)?;
-            store::remove_webhook(tx, id)?;
-            let change = actor.on("webhook", id);
-            out.note(match webhook.channel_id {
-                Some(channel) => change.in_channel(channel),
-                None => change,
-            });
-            let Some(bot) = webhook.user_id else { return Ok(()) };
-            store::leave_channels(tx, bot)?;
-            if !store::is_deactivated(tx, bot)? {
-                store::deactivate(tx, bot, now)?;
-                let user = store::user(tx, &UserRef::Id(bot))?;
-                out.events.push(Sent::to_everyone(EventBody::UserDeactivated { user }));
-            }
-            Ok(())
-        });
-        deleted.await?;
+        app.store.write(move |tx, out| webhooks::delete(tx, out, &caller, id, actor, now)).await?;
         app.senders.end(&app, id);
         Ok(Done {})
     })
@@ -213,26 +182,9 @@ pub mod asks {
 
     pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-        let asked = app.store.read(move |tx| {
-            let me = may(tx, &caller, now)?;
-            let webhook = store::webhook(tx, input.webhook_id)?;
-            let goes = match (webhook.channel_id, webhook.host) {
-                // An admin sees no more of a private channel than anybody else.
-                (Some(channel), _) if !store::can_read(tx, channel, me)? => "into a private channel".into(),
-                (Some(channel), _) => format!("into {}", channel::called(tx, channel)?),
-                (None, host) => format!("to {}", host.unwrap_or_default()),
-            };
-            let line = format!("{}, {goes}", text::quoted(&webhook.name));
-            Asked::new(input, Some(vec![line]))
-        });
+        let asked = app.store.read(move |tx| webhooks::ask_delete(tx, &caller, input, now));
         Ok(asked.await?)
     }
-}
-
-/// The id of whoever asks, when they are still an admin: that can have changed since they were let in.
-fn may(tx: &Transaction, caller: &Caller, now: Time) -> store::Result<i64> {
-    let caller = store::rights(tx, caller, now)?;
-    if caller.role == Role::Member { Err(caller.refusal(ADMINS).into()) } else { Ok(caller.id) }
 }
 
 fn room(tx: &Transaction) -> store::Result<()> {

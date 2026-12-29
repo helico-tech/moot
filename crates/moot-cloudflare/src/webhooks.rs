@@ -38,6 +38,7 @@ struct Plan {
     workspace: Option<i64>,
     schedule: Schedule,
     claims: Vec<Claim>,
+    cancel: Vec<i64>,
     wake: Option<Time>,
 }
 
@@ -67,6 +68,8 @@ fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -
     let schedule = Schedule { owner, after: previous.after, leases: BTreeMap::new() };
     let mut plan = Plan { workspace: Some(key.id), schedule, ..Plan::default() };
     let mut hooks = store::pending_hooks(tx, None)?;
+    // Only committed state can cancel a delivery, never the id in a request or a missing lease.
+    plan.cancel.extend(active.iter().filter(|&&id| !hooks.iter().any(|hook| hook.id == id)));
     hooks.sort_by_key(|h| (h.id <= previous.after, h.id));
     let recovery = Time(now.0 + LEASE_MS);
     for pending in hooks {

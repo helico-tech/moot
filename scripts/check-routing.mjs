@@ -26,6 +26,102 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function webhookOperations(call, team) {
+  const list = 'harbour/webhook.list', remove = 'harbour/webhook.delete';
+  const temporary = { authorization: 'Bearer moot_not-a-real-temporary' };
+  const manage = { authorization: 'Bearer moot_not-a-real-manage' };
+  const incoming = { webhook_id: 1 }, outgoing = { webhook_id: 2 };
+  const yes = { ...incoming, sure: true };
+  const empty = { items: [], count: 0, limit: 50, truncated: false, next_cursor: null };
+  assert.deepEqual(await call(list, {}), empty);
+  const now = Date.now() + 86_400_000;
+  await team.seedWebhookOperations(now);
+  const before = await team.webhookEffects();
+  for (const [path, body] of [[list, {}], [remove, yes]]) {
+    await call(path, body, {}, 401);
+    await call(path, body, session('cal'), 404); // server admin, not a member
+    await call(path, body, { ...admin, ...serverToken }, 401);
+    await call(path, body, { ...admin, origin: 'https://elsewhere.example' }, 403);
+    await call(path, body, member, 403);
+    await call(path.replace('harbour/', 'bikes/'), body, manage, 401);
+    const denied = await call(path, body, { ...admin, ...workspaceToken }, 403);
+    assert.equal(denied.error.open_url, `${site}/harbour/settings/tokens`);
+    assert.equal(denied.error.about, null);
+  }
+  await call('harbour/webhook.create', { kind: 'incoming', name: 'Other', channel: 'general' }, admin, 503);
+  await call(list, { sure: true }, admin, 400);
+  for (const body of [{}, { webhook_id: '1' }, { ...incoming, sure: 1 }, { ...yes, question: 'wrong' }]) {
+    assert.equal((await call(remove, body, manage, 400)).error.code, 'invalid');
+  }
+  for (const sure of [false, true]) {
+    assert.equal((await call(remove, { webhook_id: 99, sure }, admin, 404)).error.code, 'not_found');
+  }
+  const all = await call(list, {}, manage);
+  assert.deepEqual(await call(list, {}), all);
+  assert.equal(all.count, 2);
+  assert.deepEqual(all.items.map(h => [h.id, h.kind, h.channel_id, h.host, h.waiting, h.last_hour]),
+    [[1, 'incoming', 2, null, 0, 0], [2, 'outgoing', null, 'hooks.example', 1, 0]]);
+  assert.doesNotMatch(JSON.stringify(all), /plans|whsec|:8443\/|not-a-real|hash|secret|post_url/);
+  async function preview(who, input, line) {
+    const { error } = await call(remove, input, who, 400);
+    assert.equal(error.code, 'invalid');
+    assert.equal(error.field, 'sure');
+    assert.equal(error.message, 'Delete a webhook? Nothing happened yet. Send sure when you mean it.');
+    assert.deepEqual(error.about, { action: 'Delete a webhook', workspace: 'Team harbour',
+      lines: [line], input: { webhook_id: input.webhook_id } });
+  }
+  await preview(temporary, incoming, '“Alerts”, into #plans');
+  await team.changeHook('expire token');
+  await call(remove, yes, temporary, 403);
+  await call(list, {}, temporary, 403);
+  await team.changeHook('revoke token');
+  await call(remove, yes, { ...admin, ...temporary }, 401);
+  await team.changeHook('promote member');
+  assert.deepEqual(await call(list, {}, member), all);
+  await preview(member, { ...incoming, sure: false }, '“Alerts”, into a private channel');
+  await team.changeHook('demote member');
+  await call(remove, yes, member, 403);
+  assert.equal(await team.webhookEffects(), before);
+
+  // Fail the last write. Neither the bot, its event nor a live delivery may change on rollback.
+  const held = team.runHooks(now, 'hold');
+  const stop = Date.now() + 5000;
+  while (!(await team.hookState()).posted && Date.now() < stop) await wait(20);
+  assert.equal((await team.hookState()).posted, 1);
+  await preview(admin, outgoing, '“Reader”, to hooks.example');
+  await team.changeHook('refuse action');
+  for (const hook of [incoming, outgoing]) {
+    const failure = await call(remove, { ...hook, sure: true }, admin, 500);
+    assert.doesNotMatch(JSON.stringify(failure), /private action failure|whsec|not-a-real/);
+  }
+  assert.deepEqual(await call(list, {}), all);
+  assert.equal(await team.webhookEffects(), before);
+  assert.ok(!(await team.hookState()).aborted);
+  await team.changeHook('allow action');
+  assert.deepEqual(await call(remove, yes, manage), {});
+  assert.equal((await call(list, {})).items[0].waiting, 2);
+  assert.ok(!(await team.hookState()).aborted);
+  await call(remove, yes, manage, 404);
+  assert.deepEqual(await call(remove, { ...outgoing, sure: true }), {});
+  assert.equal((await team.hookState()).aborted, true);
+  await team.resumeHook(now + 1, 204);
+  await held;
+  assert.deepEqual(await call(list, {}), empty);
+  assert.equal((await team.hookState()).alarm, null);
+  const { actions, bot, channels, events } = JSON.parse(await team.webhookEffects());
+  assert.deepEqual(actions, [
+    { by_id: 1, key: 'token', token_id: 3, asked_by: null, on: 'webhook', target_id: 1, channel_id: 2 },
+    { by_id: 1, key: 'session', token_id: null, asked_by: null, on: 'webhook', target_id: 2, channel_id: null },
+  ]);
+  assert.ok(bot.deactivated_at);
+  assert.equal(bot.posts, 1);
+  assert.deepEqual(channels, [{ channel_id: 3 }]); // direct messages keep their participants
+  assert.equal(events.length, 1);
+  const user = JSON.parse(events[0].payload).user;
+  assert.deepEqual([events[0].channel_id, events[0].user_id, user.id, user.deactivated_at], [null, null, 3, bot.deactivated_at]);
+  console.log('PASS: public webhook list and delete, private previews, revocation, rollback, bot event, audit and cancellation');
+}
+
 export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -92,6 +188,7 @@ export async function routing(run) {
     await call('bikes/channel.show', general, member, 404);
     await call('harbour/channel.show', { channel: 'plans' }, admin);
     await call('harbour/channel.show', { channel: 'plans' }, member, 404);
+    await webhookOperations(call, team(1));
     await team(2).seed();
     const bikes = { url: link.url.replace('/harbour/', '/bikes/') };
     await server.faultAt('after Join');
