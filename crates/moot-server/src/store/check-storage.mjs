@@ -25,6 +25,7 @@ export class Fixture extends DurableObject {
   values() { return this.workspace().values(); }
   ordered() { return this.workspace().ordered(); }
   searchPages() { return this.workspace().search_pages(); }
+  webhookStep(step) { return this.workspace().webhook_step(step); }
 
   rename(index, fault) {
     const db = this.workspace();

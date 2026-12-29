@@ -1,4 +1,6 @@
-//! One writer scenario for native SQLite, PostgreSQL and local workerd. Not in distribution builds.
+//! Storage scenarios for native databases and local workerd. Not in distribution builds.
+pub mod webhooks;
+
 use moot_api::{EventBody, Time, Workspace};
 
 use super::{Error, Out, Result, Sent, Transaction};

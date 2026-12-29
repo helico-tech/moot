@@ -265,7 +265,6 @@ pub fn channel(tx: &Transaction, channel_id: i64) -> Result<Channel> {
 }
 
 /// The same, when it is one that everyone in the workspace may see.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn public_channel(tx: &Transaction, channel_id: i64) -> Result<Option<Channel>> {
     let sql = format!("SELECT {CHANNEL} FROM channels c WHERE c.id = ?1 AND c.kind = 'public'");
     Ok(tx.prepare_cached(&sql)?.query_row([channel_id], channel_of).optional()?)

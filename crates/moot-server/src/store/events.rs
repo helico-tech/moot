@@ -25,7 +25,7 @@ pub struct Out {
     /// a workspace.
     pub check: Vec<i64>,
     /// Events lost in the clean-up, to report after commit: workspace, webhook, count.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
     pub(super) lost: Vec<(i64, i64, Option<i64>)>,
 }
 
@@ -124,12 +124,12 @@ pub struct Page {
 }
 
 /// How long an event stays: 30 days.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 const KEPT: i64 = 30 * 86_400_000;
 
 /// Up to the first one that is young enough, so that no event is missing between two others. The newest one always stays: its
 /// `seq` is where the next one goes on.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> Result<i64> {
     let sql = "SELECT coalesce((SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1),
                                (SELECT max(seq) FROM events), 0)";

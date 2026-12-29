@@ -150,5 +150,12 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  for (const steps of [['create', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
+    await run(async object => {
+      const team = object('webhooks');
+      for (const step of steps) assert.equal(await team.webhookStep(step), true, step);
+    });
+  }
+  console.log('PASS: shared webhook queries, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }
