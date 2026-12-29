@@ -3,7 +3,7 @@
 What a host can set, where it stands, and which one counts. Why it is so: [ADR 0010](../adr/0010-settings.md), and [the plan](../../work/config.md)
 with what was tried and how others do it. The sections have the numbers that they have there, so 6, 8 and 9 are missing.
 
-The table, the order, `moot config` and the deployments are built. What comes with a later story says so.
+The table, the order, `moot config` and the deployments are built. [ADR 0014](../adr/0014-startup-settings.md) defines the 0.10.0 changes to storage, command scope and secret handling. Until implemented, the examples below describe 0.9.0.
 
 ## 1. The file
 
