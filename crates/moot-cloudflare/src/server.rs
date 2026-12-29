@@ -43,7 +43,7 @@ struct Request {
     origin: Option<String>,
     fetch_site: Option<String>,
     content_type: Option<String>,
-    body: String,
+    body: Option<String>,
 }
 
 impl Request {
@@ -317,7 +317,10 @@ impl Server {
             self.touch(&asks);
             return answer;
         }
-        let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
+        let body = request
+            .body
+            .ok_or_else(input::broke_off)
+            .and_then(|b| input::json(request.content_type.as_deref(), b.as_bytes()));
         access::admit(&asks, op.who).map_err(|mut e| {
             if op.id == "invite.join" {
                 e.open_url = body
@@ -461,11 +464,6 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
         Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
     };
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
-}
-
-#[wasm_bindgen]
-pub fn interrupted_request() -> std::result::Result<JsValue, JsValue> {
-    response(Err(input::broke_off()))
 }
 
 /// The private Server counts active transfers, not sessions, tokens or attempts over time.

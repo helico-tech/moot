@@ -20,21 +20,22 @@ const worker = `
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
       if (request.headers.has('slow-json')) {
         const budget = 50 * 1024 * 1024;
-        let cancelled = false;
-        const ready = Promise.withResolvers();
-        const body = new ReadableStream({
-          start(controller) { controller.enqueue(Uint8Array.of(123)); },
-          pull() { ready.resolve(); return new Promise(() => {}); },
-          cancel() { cancelled = true; },
-        }, { highWaterMark: 0 });
-        const call = body => worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload',
-          { method: 'POST', body }), env, ctx);
-        const results = await withUploadBuffers(budget - 256 * 1024, async () => {
-          const pending = call(body);
-          await ready.promise;
+        let cancelled = 0;
+        const callers = [{}, { authorization: 'Bearer moot_not-a-real-token' },
+          { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL }];
+        const ready = callers.map(() => Promise.withResolvers());
+        const call = (body, headers) => worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload',
+          { method: 'POST', body, headers }), env, ctx);
+        const results = await withUploadBuffers(budget - callers.length * 256 * 1024, async () => {
+          const pending = callers.map((headers, i) => call(new ReadableStream({
+            start(controller) { controller.enqueue(Uint8Array.of(123)); },
+            pull() { ready[i].resolve(); return new Promise(() => {}); },
+            cancel() { cancelled++; },
+          }, { highWaterMark: 0 }), headers));
+          await Promise.all(ready.map(r => r.promise));
           const extra = await call('{}');
-          const expired = await pending;
-          return [extra.status, expired.status, (await expired.json()).error.message, cancelled];
+          const expired = await Promise.all(pending);
+          return [extra.status, ...expired.map(r => r.status), (await expired[2].json()).error.message, cancelled];
         });
         return withUploadBuffers(budget, () => Response.json(results));
       }
@@ -187,13 +188,4 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
-  await run(async (_, mf) => {
-    const start = performance.now();
-    const result = await mf.dispatchFetch('http://127.0.0.1/', {
-      headers: { 'slow-json': 'yes' }, signal: AbortSignal.timeout(40_000),
-    });
-    assert.deepEqual(await result.json(), [503, 400, 'The request broke off.', true]);
-    assert.ok(performance.now() - start >= 29_000);
-    console.log('PASS: incomplete inline JSON holds a bounded reservation, times out and releases it');
-  });
 } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -91,7 +91,7 @@ pub enum Command {
         site: String,
         op: String,
         content_type: Option<String>,
-        body: String,
+        body: Option<String>,
         staged: Option<Box<Staged>>,
     },
     VerifyPurge,
@@ -197,7 +197,8 @@ impl Database {
                 })?;
                 let asks = Asks { account: None, caller: Some(caller) };
                 access::admit(&asks, row.who)?;
-                let input = input::json(content_type.as_deref(), body.as_bytes());
+                let input =
+                    body.ok_or_else(input::broke_off).and_then(|b| input::json(content_type.as_deref(), b.as_bytes()));
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;

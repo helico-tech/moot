@@ -97,6 +97,13 @@ async function inlineFiles(mf, server, call, team) {
   const png = Buffer.from('\x89PNG\r\n\x1a\nand so on', 'latin1');
   const input = { name: '../folder\\Frame 1.png', content: png.toString('base64'), type: 'text/plain', width: 5, height: 6 };
   await team.seedWriter();
+  const started = performance.now();
+  const result = await mf.dispatchFetch('http://127.0.0.1/', {
+    headers: { 'slow-json': 'yes' }, signal: AbortSignal.timeout(40_000),
+  });
+  assert.deepEqual(await result.json(), [503, 401, 403, 400, 'The request broke off.', 3]);
+  assert.ok(performance.now() - started >= 29_000);
+  console.log('PASS: incomplete inline JSON releases buffers and reports timeout only after admission');
   for (const [who, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
     [{ ...admin, origin: 'https://other.example' }, 403], [{ 'x-moot-user': '1' }, 401]]) await upload(input, who, status);
   await call('bikes/file.upload', input, writer, 401);

@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { discardInline, stageInline, withUploadBuffers } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync, interrupted_request, upload_refusal } from './moot_cloudflare.js';
+import { initSync, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -80,7 +80,7 @@ export default {
     try {
       const uploading = match[2] === 'file.upload';
       const body = uploading ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
-      if (body === undefined) return answer(...JSON.parse(interrupted_request()));
+      // An interrupted body is omitted. Report it only after admission.
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
       const get = name => request.headers.get(name);
       const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
@@ -90,7 +90,7 @@ export default {
       if (!uploading) return answer(...JSON.parse(await send()));
       // The public isolate can differ from Server's. Charge both strings as UTF-16 while
       // awaiting RPC.
-      const pending = withUploadBuffers(2 * (body.length + message.length), send);
+      const pending = withUploadBuffers(2 * ((body?.length ?? 0) + message.length), send);
       return answer(...JSON.parse(await finish(ctx, pending)));
     } catch {
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
