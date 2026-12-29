@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T10:08:19.876Z",
+  "updated": "2026-12-29T10:20:00.786Z",
   "phase": "build",
-  "now": "0.10.0: check the guide, examples, flags and versioned references",
+  "now": "0.10.0: release gates on the integrated configuration and navigation changes",
   "milestones": [
     {
       "id": "M0",
@@ -849,15 +849,15 @@
         {
           "id": "M5.7-05",
           "title": "Publish and verify the concise configuration guide",
-          "status": "doing",
-          "note": "Publish the concise guide and check generated documentation against the binary.",
+          "status": "done",
+          "note": "lane/M5.7-all 9f4bdb5e: gen twice byte-identical; 43 unit, 85 CLI checks and Clippy passed. Independent operator review and six offline checks. Extended real-binary TOML tests to deployment and design examples; all 14 configuration checks passed.",
           "ui": false
         },
         {
           "id": "M5.7-06",
           "title": "Release 0.10.0",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Verify the merged milestone and release 0.10.0 only after all gates pass.",
           "ui": false,
           "release": true
         }
@@ -930,6 +930,18 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T10:20:00.763Z",
+      "text": "M5.7-06 doing: Verify the merged milestone and release 0.10.0 only after all gates pass."
+    },
+    {
+      "at": "2026-12-29T10:20:00.739Z",
+      "text": "CI 52495324293: deployment gates passed but quick Forward then Back left the app. Fixed at 2a3beed. Reproduced on old build; 24 guarded Chromium navigation checks passed with the fix."
+    },
+    {
+      "at": "2026-12-29T10:20:00.716Z",
+      "text": "M5.7-05 done: lane/M5.7-all 9f4bdb5e: gen twice byte-identical; 43 unit, 85 CLI checks and Clippy passed. Independent operator review and six offline checks. Extended real-binary TOML tests to deployment and design examples; all 14 configuration checks passed."
+    },
     {
       "at": "2026-12-29T10:08:19.852Z",
       "text": "M5.7-05 doing: Publish the concise guide and check generated documentation against the binary."
@@ -1037,18 +1049,6 @@
     {
       "at": "2026-12-28T18:17:22.523Z",
       "text": "M5.5-05 done: Integrated on lane/M5.5-all at bdfcaf05. All six binary cases passed in Docker on GitHub 52353963129, including multipart uploads and Postgres restart without the local folder. Standard Linux and Apple Silicon packages built."
-    },
-    {
-      "at": "2026-12-28T18:17:22.491Z",
-      "text": "M5.5-03 done: Integrated on lane/M5.5-all. Private attachments, ranges, shared bytes, deletion and restart passed on RustFS and Azurite in Docker at bdfcaf05 (GitHub 52353963129). Hosted AWS/Azure and workload identity remain unverified."
-    },
-    {
-      "at": "2026-12-28T17:30:51.180Z",
-      "text": "M5.5-05 doing: Integrated on lane/M5.5-all at 5ee6fed4. Real CLI passkey setup, send, download and restart passed on both databases with local uploads. CI: 1,471 passed. Apple Silicon package built and extracted. Four cloud cases await authorized resources."
-    },
-    {
-      "at": "2026-12-28T17:22:31.708Z",
-      "text": "M5.5-09 done: Integrated on lane/M5.5-all at 27293a60 with database and upload examples. Compose passed config, HTTPS, persistence and optional mounts on GitHub in runs 52336251363 and 52338748878."
     }
   ]
 }
