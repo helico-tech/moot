@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T09:14:10.410Z",
+  "updated": "2026-12-29T09:33:50.479Z",
   "phase": "build",
-  "now": "0.10.0: implement the shared configuration resolver",
+  "now": "0.10.0: offline inspection and first-start switches",
   "milestones": [
     {
       "id": "M0",
@@ -828,15 +828,15 @@
         {
           "id": "M5.7-02",
           "title": "Resolve every startup setting through one model",
-          "status": "doing",
-          "note": "Resolve settings before storage or log side effects.",
+          "status": "done",
+          "note": "lane/M5.7-all 09c05b96: just ci passed (1001 Rust, 489 Vitest). Review fixes for blank files and all six endpoint exclusions: gen, Clippy, 37 unit and 79 CLI checks passed.",
           "ui": false
         },
         {
           "id": "M5.7-03",
           "title": "Inspect configuration and separate first-start actions",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Inspect settings offline and separate first-start switches.",
           "ui": false
         },
         {
@@ -930,6 +930,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T09:33:50.454Z",
+      "text": "M5.7-03 doing: Inspect settings offline and separate first-start switches."
+    },
+    {
+      "at": "2026-12-29T09:33:50.428Z",
+      "text": "M5.7-02 done: lane/M5.7-all 09c05b96: just ci passed (1001 Rust, 489 Vitest). Review fixes for blank files and all six endpoint exclusions: gen, Clippy, 37 unit and 79 CLI checks passed."
+    },
     {
       "at": "2026-12-29T09:14:10.386Z",
       "text": "M5.7-02 doing: Resolve settings before storage or log side effects."
@@ -1041,14 +1049,6 @@
     {
       "at": "2026-12-28T16:42:13.889Z",
       "text": "M5.5-06 done: Integrated on lane/M5.5-all at bdbee895. GitHub run 52336251363 passed chart install, upgrade, retained data and network policy checks. Public chart publication remains a release check."
-    },
-    {
-      "at": "2026-12-28T16:30:35.974Z",
-      "text": "M5.5-03 doing: Implementation integrated on lane/M5.5-all at 58b30e35. Full local CI passed; live S3 and Azure credentials, rotation and cleanup checks still required."
-    },
-    {
-      "at": "2026-12-28T15:53:17.641Z",
-      "text": "M5.5-08 done: Integrated on lane/M5.5-all at 984a9a21. 67 CLI tests and full CI passed after review."
     }
   ]
 }
