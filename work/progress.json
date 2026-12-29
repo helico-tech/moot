@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T22:58:01.589Z",
+  "updated": "2026-12-29T23:56:23.357Z",
   "phase": "build",
-  "now": "M5.9-05: passkeys, sessions, setup and recovery on the Worker.",
+  "now": "M5.9-05–09: local Worker checks and reviews on the five implementation branches. M5.9-04 is the latest integrated story.",
   "milestones": [
     {
       "id": "M0",
@@ -944,35 +944,35 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "Implement passkeys, setup, sessions and recovery on lane/M5.9-05 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Reserve ADR 0018 for the Worker WebAuthn clock. Local checks only.",
+          "note": "lane/M5.9-05: setup, rescue, sessions, accounts, passkeys and Server browser approvals passed local checks. Testing provider sign-in with a local issuer. Provider management and Workspace approvals remain.",
           "ui": true
         },
         {
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "Reserve ADR 0019 for ordering Worker socket sends with sign-out. Local workerd passed forced hibernation, a lost join reply, interrupted replay with private access removed, stream capacity and immediate credential rechecks on lane/M5.9-06. Review, typing, presence and load checks remain.",
+          "note": "lane/M5.9-06 through 3c7faa41: reviewed hibernation, replay, typing, presence, boot, message reads, edits and reactions, channel lists and private read state. Workerd, SQLite and selected PostgreSQL checks passed. Sending, remaining operations, reconnect and load checks remain.",
           "ui": true
         },
         {
           "id": "M5.9-07",
           "title": "Private R2 uploads and shared upload protection",
           "status": "doing",
-          "note": "Begin shared upload protection on lane/M5.9-07 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7 alongside M5.9-05. Serialize Worker interfaces and migrations. Local fixtures only.",
+          "note": "lane/M5.9-07: shared quota, private R2 staging, inline uploads and simultaneous transfer checks passed locally. Downloads, streamed routes, cleanup and refill limits remain.",
           "ui": false
         },
         {
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Begin shared webhook delivery queries on lane/M5.9-08 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep delivery state and tests local; no hosted or external sends.",
+          "note": "lane/M5.9-08: reviewed shared webhook protocol, retries with local fake receivers, list, deletion and hourly counts. No production delivery yet. Push, incoming hooks and integration surfaces remain.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "Claimed lane/M5.9-09 at ad10e75d. Start with shared request limits, including ordinary session and token requests identified in account review.",
+          "note": "lane/M5.9-09 through 2fda6878: both action lists, authenticated and public limits, clock reversal and populated upgrade checks passed locally. Cleanup, settings, diagnostics and connecting charges to the other stories remain.",
           "ui": true
         },
         {
@@ -1081,6 +1081,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T23:56:23.357Z",
+      "text": "M5.9-09 doing: lane/M5.9-09 through 2fda6878: both action lists, authenticated and public limits, clock reversal and populated upgrade checks passed locally. Cleanup, settings, diagnostics and connecting charges to the other stories remain."
+    },
+    {
+      "at": "2026-12-29T23:56:23.329Z",
+      "text": "M5.9-08 doing: lane/M5.9-08: reviewed shared webhook protocol, retries with local fake receivers, list, deletion and hourly counts. No production delivery yet. Push, incoming hooks and integration surfaces remain."
+    },
+    {
+      "at": "2026-12-29T23:56:23.302Z",
+      "text": "M5.9-07 doing: lane/M5.9-07: shared quota, private R2 staging, inline uploads and simultaneous transfer checks passed locally. Downloads, streamed routes, cleanup and refill limits remain."
+    },
+    {
+      "at": "2026-12-29T23:56:23.272Z",
+      "text": "M5.9-06 doing: lane/M5.9-06 through 3c7faa41: reviewed hibernation, replay, typing, presence, boot, message reads, edits and reactions, channel lists and private read state. Workerd, SQLite and selected PostgreSQL checks passed. Sending, remaining operations, reconnect and load checks remain."
+    },
+    {
+      "at": "2026-12-29T23:56:23.243Z",
+      "text": "M5.9-05 doing: lane/M5.9-05: setup, rescue, sessions, accounts, passkeys and Server browser approvals passed local checks. Testing provider sign-in with a local issuer. Provider management and Workspace approvals remain."
+    },
+    {
       "at": "2026-12-29T22:58:01.588Z",
       "text": "M5.9-06 doing: Reserve ADR 0019 for ordering Worker socket sends with sign-out. Local workerd passed forced hibernation, a lost join reply, interrupted replay with private access removed, stream capacity and immediate credential rechecks on lane/M5.9-06. Review, typing, presence and load checks remain."
     },
@@ -1179,26 +1199,6 @@
     {
       "at": "2026-12-29T15:31:03.808Z",
       "text": "M5.9-05 planned: Passkeys, sessions, setup and recovery"
-    },
-    {
-      "at": "2026-12-29T15:31:03.784Z",
-      "text": "M5.9-04 planned: Server and workspace routing, creation and repair"
-    },
-    {
-      "at": "2026-12-29T15:31:03.761Z",
-      "text": "M5.9-03 planned: Durable Object SQLite and migrations"
-    },
-    {
-      "at": "2026-12-29T15:31:03.738Z",
-      "text": "M5.9-02 planned: Separate host code from shared operations"
-    },
-    {
-      "at": "2026-12-29T15:31:03.713Z",
-      "text": "M5.9-01 planned: Prove current Rust handlers on Cloudflare"
-    },
-    {
-      "at": "2026-12-29T15:31:03.680Z",
-      "text": "M5.9 planned for 0.11.0: Cloudflare hosting"
     }
   ]
 }
