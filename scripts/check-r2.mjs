@@ -10,8 +10,34 @@ const part = 5 * 1024 * 1024;
 const worker = `
   import { read, upload } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
+
+  // Stall nine unknown lengths and two half parts in one isolate. Bound bytes, not people or requests.
+  async function pressure(bucket) {
+    const held = [], pending = [];
+    const outcome = promise => promise.then(() => 'stored', error => error.message);
+    for (let id = 1; id <= 11; id++) {
+      const length = id <= 9 ? null : ${part / 2};
+      const ready = Promise.withResolvers();
+      const body = new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array(length ?? 65_537)); },
+        pull(controller) { ready.resolve(controller); },
+      }, { highWaterMark: 0 });
+      const result = outcome(upload(bucket, { ...workspace, id }, body, length));
+      pending.push(result);
+      held.push(await Promise.race([ready.promise, result]));
+    }
+    const extra = await outcome(upload(bucket, workspace, new Response('x').body, 1));
+    for (const [i, controller] of held.entries()) {
+      if (typeof controller === 'string') continue; // An early return fails the results check.
+      if (i % 2) controller.close();
+      else controller.error(new Error('interrupted'));
+    }
+    return Response.json({ extra, results: await Promise.all(pending) });
+  }
+
   export default {
     async fetch(request, { FILES }) {
+      if (request.headers.has('pressure')) return pressure(FILES);
       if (request.headers.has('read')) {
         try {
           const bytes = await read(FILES, ...await request.json());
@@ -26,7 +52,7 @@ const worker = `
       const trace = [];
       if (fault) {
         // Stop after a real R2 part. No pull for the next chunk before the write returns.
-        let first = true;
+        let first = true, empties = 0;
         body = new ReadableStream({
           pull(controller) {
             if (first) {
@@ -35,6 +61,13 @@ const worker = `
               return;
             }
             trace.push('pull');
+            if (fault === 'empty-chunks' && empties++ < 2) {
+              return new Promise(resolve => setTimeout(() => {
+                controller.enqueue(new Uint8Array());
+                resolve();
+              }, 8_000));
+            }
+            if (fault === 'stall' || fault === 'empty-chunks') return new Promise(() => {});
             if (fault === 'source') throw new Error('private source failure');
             if (fault === 'overflow') controller.enqueue(Uint8Array.of(1));
             controller.close();
@@ -42,6 +75,7 @@ const worker = `
           cancel() { trace.push('cancel'); },
         }, { highWaterMark: 0 });
         bucket = {
+          async delete() { trace.push('delete'); },
           async createMultipartUpload(key) {
             const pending = await FILES.createMultipartUpload(key);
             return {
@@ -91,8 +125,8 @@ try {
   assert.equal(url.hostname, '127.0.0.1');
   const bucket = await mf.getR2Bucket('FILES');
   const keys = async () => (await bucket.list()).objects.map(item => item.key).sort();
-  const send = (body, headers) => fetch(url, { method: 'POST', headers, body, duplex: 'half',
-    redirect: 'error', signal: AbortSignal.timeout(30_000) });
+  const send = (body, headers, timeout = 30_000) => fetch(url, { method: 'POST', headers, body, duplex: 'half',
+    redirect: 'error', signal: AbortSignal.timeout(timeout) });
   const upload = async (body, headers) => (await send(body, headers)).json();
   const read = (...args) => send(JSON.stringify(args), { read: 'yes' });
   const bytes = Buffer.from('RIFF1234WEBPprivate bytes');
@@ -164,14 +198,32 @@ try {
     const headers = { fault, declared, limit: fault === 'overflow' ? part : part + 1 };
     assert.deepEqual(await upload(null, headers), { error, trace });
   }
+  // Both sources stop delivering bytes after a real part. Empty chunks at 8s and 16s
+  // must not move the 30s deadline. A reset would outlast the 40s client deadline.
+  const start = performance.now();
+  await Promise.all(['stall', 'empty-chunks'].map(async fault => {
+    const reply = await send(null, { fault, declared: part + 1 }, 40_000);
+    const pulls = fault === 'stall' ? ['pull'] : ['pull', 'pull', 'pull'];
+    assert.deepEqual(await reply.json(), { error: 'interrupted', trace: ['part', ...pulls, 'cancel', 'abort'] });
+    assert.ok(performance.now() - start >= 29_000);
+  }));
   assert.deepEqual(await keys(), before);
   const lost = await upload(null, { fault: 'lost', declared: part });
   assert.equal(lost.error, 'unavailable');
   assert.deepEqual(lost.trace.slice(0, 3), ['part', 'pull', 'complete']);
+  assert.ok(!lost.trace.includes('delete'));
   const after = await keys();
   assert.equal(after.length, before.length + 1);
   assert.ok(before.every(name => after.includes(name)));
-  console.log('PASS: oversized, empty, truncated, interrupted and failed writes abort; a lost completion never deletes bytes');
+  console.log('PASS: refusals, empty chunks, idle timeouts and write failures abort; a lost completion never deletes bytes');
+
+  // A queued request would wait for the stalls to time out. Repeat to catch leaked reservations.
+  for (let round = 0; round < 2; round++) {
+    const reply = await send(null, { pressure: 'yes' }, 5_000);
+    assert.deepEqual(await reply.json(), { extra: 'unavailable',
+      results: Array.from({ length: 11 }, (_, i) => i % 2 ? 'stored' : 'interrupted') });
+  }
+  console.log('PASS: shared buffer budget refuses without waiting and recovers after success and interruption');
 } finally {
   await mf.dispose();
   rmSync(dir, { recursive: true, force: true });

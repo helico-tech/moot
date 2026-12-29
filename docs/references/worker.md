@@ -29,10 +29,12 @@ Deletion and restoration advance the generation on both sides. Closing copies th
 
 [`r2.mjs`](../../crates/moot-cloudflare/r2.mjs) is a byte transport, not a route. Pass a private bucket and the trusted `{ id, stamp }` from the workspace key, never an address, file name or object path from a request. Rust checks access and limits, decides the media type, owns sharing and publication, and handles HTTP ranges and headers.
 
-- `upload(bucket, workspace, body, length, limit)` takes a byte stream, a parsed byte count or `null` if unknown, and the effective per-file limit (default 50 000 000 bytes). It checks the count as bytes arrive and again at the end. The 30-second timeout applies between reads, not to the whole upload. Only after R2 confirms the size does it return `{ name, size, sha256, head }`. The name is 32 fresh random bytes in lower-case hex under `workspaces/<id>/<stamp>/`, **not** the digest. `sha256` is lower-case hex. `head` is the first 12 bytes or fewer, for `files.rs`.
+- `upload(bucket, workspace, body, length, limit)` takes a byte stream, a parsed byte count or `null` if unknown, and the effective per-file limit (default 50 000 000 bytes). It checks the count as bytes arrive and again at the end. The 30-second timeout applies while waiting for bytes, not to the whole upload. Empty chunks do not restart it. Only after R2 confirms the size does it return `{ name, size, sha256, head }`. The name is 32 fresh random bytes in lower-case hex under `workspaces/<id>/<stamp>/`, **not** the digest. `sha256` is lower-case hex. `head` is the first 12 bytes or fewer, for `files.rs`.
 - `read(bucket, workspace, name, size, offset, length)` takes the stored name and size. Omit the last two arguments for the whole file. It checks the returned size and interval and returns the R2 body stream, or `null` for a missing object. A storage error is not proof of absence.
 
-In local workerd 1.20261217.1, [R2](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) rejects a plain stream of unknown length for both `put` and `uploadPart`. Use [DigestStream](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/) for SHA-256 and one 5 MiB buffer at most per transfer, plus the current input chunk. A shorter file fits in that buffer and uses one `put`. Otherwise wait for each part before reading more. No second stream queues up behind the slower writer.
+In local workerd 1.20261217.1, [R2](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) rejects a plain stream of unknown length for both `put` and `uploadPart`. Use [DigestStream](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/) for SHA-256. A file shorter than 5 MiB uses one `put`. Otherwise wait for each part before reading more. No second stream queues up behind the slower writer.
+
+Each isolate reserves at most 50 MiB in total for upload buffers, leaving room within the [128 MB limit](../../proof/cloudflare/README.md) for Wasm, input chunks and R2 calls. Before reading, reserve the smaller of one 5 MiB part and the declared length (or the file limit if unknown). For unknown lengths start with at most 64 KiB and grow only if needed. If the reservation cannot fit, return `unavailable` for retry without waiting. Release the reservation on every exit. This is not a change to the per-person limits.
 
 Upload failures report `empty`, `too_large`, `interrupted` or `unavailable`, never a provider message. Try to abort only the pending multipart upload. An abort can fail or a completion reply can be lost. Never delete an object on that evidence. The owner must resolve uncertain outcomes and check references before cleanup ([ADR 0012](../adr/0012-remote-uploads.md)).
 
@@ -50,7 +52,7 @@ cp crates/moot-cloudflare/r2.mjs scripts/check-r2.mjs target/check-worker/
 )
 ```
 
-This uses temporary Miniflare storage on loopback. It checks a chunked 50 MB transfer and reads across parts, not hosted R2 limits, permissions or durability. The failure cases interrupt real local part writes or drop their replies in the fixture only.
+This uses temporary Miniflare storage on loopback. It checks a chunked 50 MB transfer, reads across parts, simultaneous stalled uploads and recovery of buffer space. Allow 30 seconds for the idle checks. Only the fixture interrupts local writes or drops replies. This does not check hosted R2 limits, permissions or durability.
 
 ## Local check
 

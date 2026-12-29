@@ -7,11 +7,20 @@ function path({ id, stamp }, name) {
 
 class UploadError extends Error {}
 
+async function piece(reader) {
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done || chunk.value.byteLength) return chunk;
+    // Even a source of immediately available empty chunks must let the idle timer run.
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+}
+
 async function next(reader) {
   let timer;
   try {
     const idle = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
-    return await Promise.race([reader.read(), idle]);
+    return await Promise.race([piece(reader), idle]);
   } catch {
     throw new UploadError('interrupted');
   } finally { clearTimeout(timer); }
@@ -20,14 +29,21 @@ async function next(reader) {
 // R2 needs a known length even for uploadPart. Keep one part, the smallest allowed before
 // the last. Await each write before taking more input. No tee with an unbounded slow side.
 const partSize = 5 * 1024 * 1024;
+// One isolate shares 128 MB with Wasm, incoming chunks and R2. Reserve before reading,
+// without waiting or changing the uploader's allowance. Never share buffers across requests.
+let bufferBytesLeft = 50 * 1024 * 1024;
 
 export async function upload(bucket, workspace, body, length = null, limit = 50_000_000) {
-  let reader, multipart;
+  let reader, multipart, reserved = 0;
   try {
     reader = body?.getReader();
     if (!Number.isSafeInteger(limit) || limit <= 0 ||
         (length !== null && (!Number.isSafeInteger(length) || length < 0))) throw new Error('unavailable');
     if (length !== null && length > limit) throw new UploadError('too_large');
+    const capacity = Math.min(partSize, length ?? limit);
+    if (capacity > bufferBytesLeft) throw new Error('unavailable');
+    reserved = capacity;
+    bufferBytesLeft -= reserved;
     const name = crypto.getRandomValues(new Uint8Array(32)).toHex();
     const key = path(workspace, name);
     const digest = new crypto.DigestStream('SHA-256');
@@ -38,13 +54,18 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
     while (reader) {
       const { value, done } = await next(reader);
       if (done) break;
-      if (!value.byteLength) continue;
       if (size + value.byteLength > limit) throw new UploadError('too_large');
       if (length !== null && size + value.byteLength > length) throw new UploadError('interrupted');
       if (size < head.length) head.set(value.subarray(0, head.length - size), size);
       size += value.byteLength;
       await hash.write(value);
-      part ??= new Uint8Array(Math.min(partSize, length ?? limit));
+      // A short chunked body need not allocate the full reservation.
+      part ??= new Uint8Array(length === null ? Math.min(reserved, 64 * 1024) : reserved);
+      if (part.length < reserved && used + value.length > part.length) {
+        const larger = new Uint8Array(reserved);
+        larger.set(part);
+        part = larger;
+      }
       for (let at = 0; at < value.length;) {
         const count = Math.min(value.length - at, part.length - used);
         part.set(value.subarray(at, at + count), used);
@@ -75,7 +96,10 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
     // A lost completion reply is ambiguous. Abort only this upload, never delete an object.
     try { await multipart?.abort(); } catch { /* R2 may already have completed it. */ }
     throw error instanceof UploadError ? error : new Error('unavailable');
-  } finally { reader?.releaseLock(); }
+  } finally {
+    bufferBytesLeft += reserved;
+    reader?.releaseLock();
+  }
 }
 
 export async function read(bucket, workspace, name, size, offset = 0, length = size - offset) {
