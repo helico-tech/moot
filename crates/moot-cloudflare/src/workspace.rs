@@ -234,6 +234,16 @@ impl Database {
                         let input: ListEvents = input::read(fields)?;
                         json(db.read(|tx| store::list_events(tx, caller.id, input))?)
                     }
+                    "channel.list" => json(db.read(chat::list(caller.id, input::read(fields)?)?)?),
+                    "channel.list_members" => json(db.read(chat::list_members(caller.id, input::read(fields)?)?)?),
+                    "channel.mark_read" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, out| chat::mark_read(tx, out, caller.id, input), |_| {})?)
+                    }
+                    "channel.set_notify" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, out| chat::set_notify(tx, out, caller.id, input), |_| {})?)
+                    }
                     "channel.show" => {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)

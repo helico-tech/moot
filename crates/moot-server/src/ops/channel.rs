@@ -4,10 +4,10 @@ use moot_api::{
     OneChat, OneMember, Role, SetNotify, UpdateChannel, User, UserKind, UserRef,
 };
 
-use super::{Cx, Page, invalid};
+use super::{Cx, invalid};
 use crate::auth::Caller;
 pub use crate::chat::can_write;
-use crate::chat::{is_in, open};
+use crate::chat::{self, open};
 pub use crate::membership::enter;
 use crate::membership::{seen, show_channel};
 use crate::store::{self, Out, Sent, Transaction};
@@ -34,10 +34,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel,
 }
 
 pub async fn list(app: &App, cx: &Cx, input: ListChannels) -> Result<List<Channel>, ApiError> {
-    let me = cx.caller()?.id;
-    let page = Page::of(input.limit, input.cursor.as_deref())?;
-    let channels = app.store.read(move |tx| store::channels(tx, me, input.include_archived, page.after, page.most()));
-    Ok(page.list(channels.await?, |channel| channel.id))
+    Ok(app.store.read(chat::list(cx.caller()?.id, input)?).await?)
 }
 
 pub async fn show(app: &App, cx: &Cx, input: OneChat) -> Result<Channel, ApiError> {
@@ -244,13 +241,7 @@ pub async fn leave(app: &App, cx: &Cx, input: LeaveChannel) -> Result<Done, ApiE
 }
 
 pub async fn list_members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Member>, ApiError> {
-    let me = cx.caller()?.id;
-    let page = Page::of(input.limit, input.cursor.as_deref())?;
-    let members = app.store.read(move |tx| {
-        let channel = store::readable(tx, &input.channel, me)?;
-        store::members(tx, channel, page.after, page.most())
-    });
-    Ok(page.list(members.await?, |member| member.user_id))
+    Ok(app.store.read(chat::list_members(cx.caller()?.id, input)?).await?)
 }
 
 pub async fn add_member(app: &App, cx: &Cx, input: OneMember) -> Result<Member, ApiError> {
@@ -282,48 +273,12 @@ pub async fn remove_member(app: &App, cx: &Cx, input: OneMember, actor: store::A
 
 pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership, ApiError> {
     let me = cx.caller()?.id;
-    let membership = app.store.write(move |tx, out| {
-        let id = store::readable(tx, &input.channel, me)?;
-        // An archived one can be read too, and so marked.
-        is_in(&store::door(tx, id, me)?)?;
-        let newest = match input.message_id {
-            None => store::newest_message(tx, id)?,
-            Some(message) => match store::channel_of_message(tx, message)? {
-                Some(channel) if channel == id => message,
-                Some(channel) if store::can_read(tx, channel, me)? => {
-                    return Err(invalid("That message is in another channel.").at("message_id").into());
-                }
-                // The same words for one that they may not know of.
-                _ => return Err(ApiError::new(ErrorCode::NotFound, "That message is gone.").into()),
-            },
-        };
-        let moved = store::mark_read(tx, id, me, newest)?;
-        let membership = store::membership(tx, id, me)?;
-        if moved {
-            let body = EventBody::ReadUpdated { membership: membership.clone() };
-            out.events.push(Sent { channel_id: None, user_id: Some(me), body });
-        }
-        Ok(membership)
-    });
-    Ok(membership.await?)
+    Ok(app.store.write(move |tx, out| chat::mark_read(tx, out, me, input)).await?)
 }
 
 pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membership, ApiError> {
     let me = cx.caller()?.id;
-    let membership = app.store.write(move |tx, out| {
-        let id = store::readable(tx, &input.channel, me)?;
-        // An archived one too: it can be opened again.
-        is_in(&store::door(tx, id, me)?)?;
-        let changed = store::set_notify(tx, id, me, input.notify)?;
-        let membership = store::membership(tx, id, me)?;
-        if changed {
-            let notify = store::me(tx, me)?.notify;
-            let body = EventBody::NotifyUpdated { notify, membership: Some(membership.clone()) };
-            out.events.push(Sent { channel_id: None, user_id: Some(me), body });
-        }
-        Ok(membership)
-    });
-    Ok(membership.await?)
+    Ok(app.store.write(move |tx, out| chat::set_notify(tx, out, me, input)).await?)
 }
 
 /// Takes somebody out of a channel. Who is not in it stays out of it, and nobody hears of that.

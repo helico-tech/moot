@@ -179,8 +179,8 @@ pub fn message_with_nonce(tx: &Transaction, user_id: i64, nonce: &str) -> Result
 
 /// The channel that a message is in, also when it is a reply or deleted.
 pub fn channel_of_message(tx: &Transaction, id: i64) -> Result<Option<i64>> {
-    let sql = "SELECT channel_id FROM messages WHERE id = ?1";
-    Ok(tx.prepare_cached(sql)?.query_row([id], |r| r.get(0)).optional()?)
+    let sql = "SELECT channel_id FROM messages WHERE id = CAST(?1 AS BIGINT)";
+    Ok(tx.prepare_cached(sql)?.query_row([super::bind::comparison(id)], |r| r.get(0)).optional()?)
 }
 
 /// How many somebody can read in a channel, replies too.
