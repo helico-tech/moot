@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T20:14:15.317Z",
+  "updated": "2026-12-29T20:14:15.646Z",
   "phase": "build",
-  "now": "M5.9-03 next: Durable Object SQLite and migrations.",
+  "now": "M5.9-03: adapt SQLite transactions and numbered migrations for Durable Objects.",
   "milestones": [
     {
       "id": "M0",
@@ -929,8 +929,8 @@
         {
           "id": "M5.9-03",
           "title": "Durable Object SQLite and migrations",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Implement Durable Object SQLite transactions, migrations and workerd tests on lane/M5.9-03 from 22068c92e8cd10a1c51afc471fb8fcb10fe0a667. Local checks only.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T20:14:15.623Z",
+      "text": "M5.9-03 doing: Implement Durable Object SQLite transactions, migrations and workerd tests on lane/M5.9-03 from 22068c92e8cd10a1c51afc471fb8fcb10fe0a667. Local checks only."
+    },
+    {
       "at": "2026-12-29T20:14:15.293Z",
       "text": "M5.9-02 done: Reviewed and integrated from 93b30763 at 4ac6dcce on lane/M5.9-all. Native CI passed; local workerd matched OpenAPI and 97 scopes, eight browser checks passed. Same native dependencies, binary 16 bytes smaller, message.send p95 4.9 ms. Existing browser latency miss tracked for M5.9-12."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.706Z",
       "text": "M5.8-01 done: lane/M5.8-all cf2c5922: integrated c06e040. Both reviews passed. CI 52509279448 verified read-only refusal, private multipart upload, anonymous denial and restart from a SAS file in Azurite. No hosted Azure tests."
-    },
-    {
-      "at": "2026-12-29T11:48:35.680Z",
-      "text": "M5.8 doing"
     }
   ]
 }
