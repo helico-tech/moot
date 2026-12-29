@@ -1,5 +1,6 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
+import { stageInline } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { initSync } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
@@ -116,7 +117,8 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const reply = this.db.receive(message, creating ? await pushKey() : undefined);
+      const stage = (checked, bytes, digest) => stageInline(this.env.FILES, key, checked, bytes, digest);
+      const reply = await this.db.receive(message, creating ? await pushKey() : undefined, stage);
       if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.

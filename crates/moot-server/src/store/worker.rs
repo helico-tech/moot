@@ -33,8 +33,8 @@ pub use channels::{
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
-    remove_file, remove_loose_files, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
+    loose_file, remove_file, remove_loose_files, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,

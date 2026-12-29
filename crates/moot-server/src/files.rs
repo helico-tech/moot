@@ -26,7 +26,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use crate::addresses::{self, Addresses, Claim, Coming};
+use crate::addresses::{self, Addresses, Claim};
 use crate::auth::{self, Address, Browser};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
@@ -34,6 +34,8 @@ use crate::log::{self, Request, event, via, within};
 use crate::ops::file::{find, gone};
 use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
+pub use crate::upload::said;
+use crate::upload::{Coming, HEAD, SHOWN, empty};
 use crate::uploads::Remote;
 use crate::{App, limits, text};
 
@@ -118,7 +120,7 @@ impl Part {
                 file.sync_all()?;
             }
             self.hash.update(&self.waiting);
-            let sha256 = self.hash.finalize_reset().iter().map(|b| format!("{b:02x}")).collect();
+            let sha256 = crate::upload::digest(&self.hash.finalize_reset());
             Ok((self, sha256))
         });
         Ok(written.await?)
@@ -454,67 +456,6 @@ impl HttpBody for Pieces {
     }
 }
 
-/// What a browser shows in place. Everything else is a download.
-const SHOWN: [&str; 13] = [
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-    "image/avif",
-    "video/mp4",
-    "video/quicktime",
-    "audio/mp4",
-    "video/webm",
-    "audio/mpeg",
-    "audio/ogg",
-    "audio/wav",
-    "application/pdf",
-];
-/// How many bytes `found` looks at.
-const HEAD: usize = 12;
-
-/// The one of [`SHOWN`] that these first bytes are.
-fn found(head: &[u8]) -> Option<&'static str> {
-    let at = |from: usize| head.get(from..).unwrap_or_default();
-    Some(match head {
-        _ if head.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
-        _ if head.starts_with(b"\xff\xd8\xff") => "image/jpeg",
-        _ if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") => "image/gif",
-        _ if head.starts_with(b"RIFF") && at(8).starts_with(b"WEBP") => "image/webp",
-        _ if head.starts_with(b"RIFF") && at(8).starts_with(b"WAVE") => "audio/wav",
-        _ if at(4).starts_with(b"ftyp") => match at(8) {
-            b"avif" => "image/avif",
-            b"qt  " => "video/quicktime",
-            b"M4A " => "audio/mp4",
-            b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V " => "video/mp4",
-            _ => return None,
-        },
-        _ if head.starts_with(b"\x1a\x45\xdf\xa3") => "video/webm",
-        _ if [&b"ID3"[..], b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"].iter().any(|b| head.starts_with(b)) => "audio/mpeg",
-        _ if head.starts_with(b"OggS") => "audio/ogg",
-        _ if head.starts_with(b"%PDF-") => "application/pdf",
-        _ => return None,
-    })
-}
-
-/// What a client says of the type of a file: `text/plain`, when it has the form of one. What `curl` says of all that it sends is none.
-pub fn said(text: &str) -> Option<String> {
-    let said = text.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
-    let token =
-        |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&-^_.+".contains(&b));
-    let fine = said.len() <= 127 && said.split_once('/').is_some_and(|(kind, sub)| token(kind) && token(sub));
-    (fine && said != "application/x-www-form-urlencoded").then_some(said)
-}
-
-/// The type of a file: what its first bytes are, and else what the client says, as long as nothing is shown because of that.
-fn kind(head: &[u8], said: Option<&str>) -> String {
-    match (found(head), said.and_then(self::said)) {
-        (Some(kind), _) => kind.into(),
-        (None, Some(said)) if !SHOWN.contains(&said.as_str()) && said != "text/html" => said,
-        _ => "application/octet-stream".into(),
-    }
-}
-
 /// `50 MB`
 pub fn size(bytes: u64) -> String {
     let (count, unit) = match bytes {
@@ -626,7 +567,7 @@ async fn take(
         let text = "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf";
         return Err(invalid(text));
     }
-    let Coming { name, said, shown } = match &claim {
+    let coming = match &claim {
         Some(claim) => claim.coming.clone(),
         None => {
             let name = asked.get("name");
@@ -636,7 +577,7 @@ async fn take(
         }
     };
     let limit = app.upload_limit();
-    let too_big = || too_big(&name, limit);
+    let too_big = || too_big(&coming.name, limit);
     if header(header::CONTENT_LENGTH).and_then(|v| v.parse().ok()).is_some_and(|length: u64| length > limit) {
         return Err(too_big());
     }
@@ -662,7 +603,7 @@ async fn take(
     let to_the_end = auth::to_the_end(async move {
         let _place = place;
         let mut claim = claim;
-        let file = keep(&app, me, part, name, said.as_deref(), shown).await?;
+        let file = keep(&app, me, part, coming).await?;
         if let Some(claim) = &mut claim {
             claim.used_up();
         }
@@ -675,23 +616,9 @@ fn too_big(name: &str, limit: u64) -> ApiError {
     ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)))
 }
 
-fn empty() -> ApiError {
-    invalid("This file is empty.")
-}
-
-/// All of it has come in. `said`: its type, as the client has it.
-async fn keep(
-    app: &App,
-    me: i64,
-    part: Part,
-    name: String,
-    said: Option<&str>,
-    shown: Option<(u16, u16)>,
-) -> Result<File, ApiError> {
-    let (kind, size) = (kind(&part.head, said), part.size);
-    let shown = shown.filter(|_| kind.starts_with("image/"));
+async fn keep(app: &App, me: i64, part: Part, coming: Coming) -> Result<File, ApiError> {
     let (part, sha256) = part.end().await?;
-    let file = NewFile { name, kind, size, sha256, shown };
+    let file = coming.complete(&part.head, part.size, sha256);
     app.files.keep(app, part, me, file, app.clock.now()).await
 }
 
@@ -704,13 +631,17 @@ pub async fn add(
     said: Option<&str>,
     shown: Option<(u16, u16)>,
 ) -> Result<File, ApiError> {
-    let name = text::file_name(name);
+    let coming = Coming { name: text::file_name(name), said: said.map(str::to_owned), shown };
+    add_bytes(app, me, coming, bytes).await
+}
+
+pub(crate) async fn add_bytes(app: &App, me: i64, coming: Coming, bytes: &[u8]) -> Result<File, ApiError> {
     if bytes.is_empty() {
         return Err(empty());
     }
     let limit = app.upload_limit();
     if bytes.len() as u64 > limit {
-        return Err(too_big(&name, limit));
+        return Err(too_big(&coming.name, limit));
     }
     // Inline uploads are already in the detached task. They share the remote transfer limit with streamed uploads.
     let _place = if app.limits && app.files.remote.is_some() {
@@ -719,7 +650,7 @@ pub async fn add(
         None
     };
     let part = app.files.begin().await?.push(bytes).await?;
-    keep(app, me, part, name, said, shown).await
+    keep(app, me, part, coming).await
 }
 
 /// `GET /<workspace>/files/{id}/{name}`: any name gives the file. With `?key=…` it is an address of `file.download`.
@@ -911,7 +842,7 @@ mod tests {
         // Stand in for a full allowance without allocating the gigabyte.
         let mut part = app.files.begin().await.unwrap().push(b"keep").await.unwrap();
         part.size = 1_000_000_000;
-        keep(&app, me, part, "first".into(), None, None).await.unwrap();
+        keep(&app, me, part, Coming { name: "first".into(), said: None, shown: None }).await.unwrap();
         for bytes in [b"keep", b"drop"] {
             let error = add(&app, me, "next", bytes, None, None).await.unwrap_err();
             assert_eq!(error.code, ErrorCode::TooLarge);
@@ -983,45 +914,6 @@ mod tests {
         assert!(pieces.is_end_stream());
         drop(pieces);
         assert_eq!(places.available_permits(), 1);
-    }
-
-    #[test]
-    fn the_first_bytes_say_what_it_is() {
-        for (head, said, is) in [
-            (&b"\x89PNG\r\n\x1a\nIHDR"[..], Some("text/html"), "image/png"),
-            (b"\xff\xd8\xff\xe0", None, "image/jpeg"),
-            (b"GIF87a", None, "image/gif"),
-            (b"GIF89a=1;/*<script", Some("text/javascript"), "image/gif"),
-            (b"RIFF\0\0\0\0WEBP", None, "image/webp"),
-            (b"RIFF\0\0\0\0WAVE", None, "audio/wav"),
-            (b"RIFF\0\0\0\0AVI ", Some("video/avi"), "video/avi"),
-            (b"\0\0\0\x1cftypavif", None, "image/avif"),
-            (b"\0\0\0\x1cftypqt  ", None, "video/quicktime"),
-            (b"\0\0\0\x1cftypM4A ", None, "audio/mp4"),
-            (b"\0\0\0\x1cftypisom", None, "video/mp4"),
-            (b"\0\0\0\x1cftypM4V ", None, "video/mp4"),
-            (b"\0\0\0\x1cftypheic", Some("image/heic"), "image/heic"),
-            (b"\0\0\0\x1cftypheic", Some("video/mp4"), "application/octet-stream"),
-            (b"\x1a\x45\xdf\xa3", None, "video/webm"),
-            (b"ID3\x04", None, "audio/mpeg"),
-            (b"\xff\xfb\x90", None, "audio/mpeg"),
-            (b"OggS", None, "audio/ogg"),
-            (b"%PDF-1.7", Some("text/plain"), "application/pdf"),
-            (b"<html>", Some("image/png"), "application/octet-stream"),
-            (b"<html>", Some("Text/HTML; charset=utf-8"), "application/octet-stream"),
-            (b"<svg>", Some("image/svg+xml"), "image/svg+xml"),
-            (b"hi", Some("Text/Plain; charset=utf-8"), "text/plain"),
-            (b"hi", None, "application/octet-stream"),
-            (b"hi", Some("text"), "application/octet-stream"),
-            (b"hi", Some("text/"), "application/octet-stream"),
-            (b"hi", Some("a/b/c"), "application/octet-stream"),
-            (b"hi", Some("te xt/plain"), "application/octet-stream"),
-            (b"hi", Some("application/x-www-form-urlencoded"), "application/octet-stream"),
-            (b"hi", Some(&format!("a/{}", "b".repeat(126))), "application/octet-stream"),
-            (b"", None, "application/octet-stream"),
-        ] {
-            assert_eq!(kind(head, said), is, "{head:?}, {said:?}");
-        }
     }
 
     #[test]

@@ -26,6 +26,8 @@ pub mod row;
 pub mod secrets;
 pub mod text;
 pub mod time;
+#[path = "ops/upload.rs"]
+pub mod upload;
 pub use text::{OURS, unseen};
 
 #[cfg(target_arch = "wasm32")]

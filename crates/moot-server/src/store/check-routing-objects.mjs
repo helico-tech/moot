@@ -1,5 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace } from './worker.mjs';
+import { read } from './r2.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -65,6 +66,65 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  constructor(ctx, env) {
+    const bucket = env.FILES;
+    const files = {
+      list: (...args) => bucket.list(...args),
+      delete: (...args) => bucket.delete(...args),
+      get: (...args) => {
+        if (this.fault === 'get') throw new Error('private storage failure');
+        if (this.fault === 'missing reply') return undefined;
+        return bucket.get(...args);
+      },
+      put: async (...args) => {
+        if (this.fault === 'put') throw new Error('private storage failure');
+        const object = await bucket.put(...args);
+        if (this.fault === 'lost put') throw new Error('private lost reply');
+        return object;
+      },
+    };
+    super(ctx, { ...env, FILES: files });
+  }
+  faultAt(fault) { this.fault = fault; }
+  // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
+  async receive(message) {
+    const reply = await super.receive(message);
+    const [key, command] = JSON.parse(message);
+    if (command.Call?.op === 'file.show') {
+      this.inspected = null;
+      const file = JSON.parse(reply).Ok?.Ok;
+      if (file && this.inspect) {
+        const sql = this.ctx.storage.sql;
+        const { object_key } = sql.exec(`SELECT object_key FROM files JOIN upload_objects USING (sha256)
+          WHERE id = ?`, file.id).one();
+        const body = await read(this.env.FILES, key, object_key, file.size);
+        if (body) this.inspected = (await new Response(body).bytes()).toHex();
+      }
+    }
+    return reply;
+  }
+  inspectShows(enabled) { this.inspect = enabled; }
+  inspectedBytes() { return this.inspected; }
+  fileCounts() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT count(*) AS files, (SELECT count(*) FROM upload_objects) AS objects
+      FROM files`).one());
+  }
+  async seedWriter() {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'writer', 'write', 1, ?)`,
+      await hash('moot_not-a-real-writer'), Date.now());
+  }
+  shareFixtures(privateFile, avatar) {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec(`INSERT INTO messages (channel_id, user_id, text, created_at) VALUES (2, 1, '', ?) RETURNING id`,
+      Date.now()).one();
+    sql.exec('UPDATE files SET message_id = ? WHERE id = ?', id, privateFile);
+    sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', avatar);
+  }
+  fillAllowance() {
+    this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at)
+      VALUES (2, 'large', 'text/plain', 1000000000, 'synthetic', ?)`, Date.now());
+  }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

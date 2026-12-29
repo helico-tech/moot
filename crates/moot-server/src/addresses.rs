@@ -7,20 +7,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use moot_api::{ApiError, ErrorCode, Time};
 
 use crate::auth::{self, Asks, Still};
-use crate::{App, files};
+use crate::{App, files, upload::Coming};
 
 /// How long one works.
 const LASTS: i64 = 10 * 60_000;
 /// How many one person can have. Then the one that ends first goes.
 const MOST: usize = 1000;
-
-/// What `file.upload` was told of the file that is to come.
-#[derive(Debug, Clone)]
-pub struct Coming {
-    pub name: String,
-    pub said: Option<String>,
-    pub shown: Option<(u16, u16)>,
-}
 
 #[derive(Debug, Clone)]
 enum For {

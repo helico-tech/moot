@@ -57,17 +57,23 @@ fn file_of(r: &Row) -> QueryResult<File> {
 /// The most a workspace user can have waiting to be sent, even when several files share the same bytes.
 pub(crate) const MAX_LOOSE_BYTES: u64 = 1_000_000_000;
 
-/// Its bytes are in their place already. Count in this write so two uploads cannot take the same space.
-pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Result<File> {
+/// The Worker also checks before writing to R2. Only the check inside `add_file` reserves the space.
+pub fn check_upload_size(tx: &Transaction, user_id: i64, size: u64) -> Result<()> {
     let sql = format!(
         "SELECT CAST(coalesce(sum(f.size), 0) AS BIGINT) FROM files f
          WHERE f.user_id = ?1 AND f.message_id IS NULL AND NOT {AVATAR}"
     );
     let used: i64 = tx.prepare_cached(&sql)?.query_row([user_id], |r| r.get(0))?;
-    if (used as u64).saturating_add(file.size) > MAX_LOOSE_BYTES {
+    if (used as u64).saturating_add(size) > MAX_LOOSE_BYTES {
         let text = "You can have up to 1 GB of unsent files here. Send or delete some files, then try again.";
         return Err(ApiError::new(ErrorCode::TooLarge, text).into());
     }
+    Ok(())
+}
+
+/// Its bytes are in their place already. Count in this write so two uploads cannot take the same space.
+pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Result<File> {
+    check_upload_size(tx, user_id, file.size)?;
     let (width, height) = file.shown.unzip();
     let id: i64 = tx.query_row(
         "INSERT INTO files (user_id, name, type, size, sha256, width, height, created_at)

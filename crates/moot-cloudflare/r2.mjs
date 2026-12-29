@@ -48,7 +48,7 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
     const key = path(workspace, name);
     const digest = new crypto.DigestStream('SHA-256');
     const hash = digest.getWriter();
-    const head = new Uint8Array(12); // files.rs: HEAD
+    const head = new Uint8Array(12); // ops/upload.rs: HEAD
     const parts = [];
     let size = 0, used = 0, part;
     while (reader) {
@@ -108,11 +108,31 @@ export async function read(bucket, workspace, name, size, offset = 0, length = s
   const key = path(workspace, name);
   try {
     const object = await bucket.get(key, { range: { offset, length } });
-    if (!object) return null;
+    if (object === null) return null;
+    if (!object?.body) throw new Error('unavailable');
     if (object.size !== size || object.range?.offset !== offset || object.range.length !== length) {
       await object.body.cancel();
       throw new Error('unavailable');
     }
     return object.body;
   } catch { throw new Error('unavailable'); }
+}
+
+// Only for decoded, bounded file.upload content. Return the checked generation if every byte
+// matches. Only an absent object (not a failed or short read) permits a new generation.
+export async function stageInline(bucket, workspace, checked, bytes, digest) {
+  if (checked !== undefined) {
+    const body = await read(bucket, workspace, checked, bytes.length);
+    if (body !== null) {
+      let at = 0;
+      for await (const chunk of body) {
+        for (const byte of chunk) if (byte !== bytes[at++]) throw new Error('unavailable');
+      }
+      if (at !== bytes.length) throw new Error('unavailable');
+      return checked;
+    }
+  }
+  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length);
+  if (staged.sha256 !== digest) throw new Error('unavailable');
+  return staged.name;
 }

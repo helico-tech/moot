@@ -26,6 +26,110 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function inlineFiles(mf, server, call, team) {
+  const bucket = await mf.getR2Bucket('FILES');
+  const prefix = `workspaces/1/${(await server.info('harbour')).incarnation}/`;
+  const counts = async () => JSON.parse(await team.fileCounts());
+  const keys = async () => (await bucket.list({ prefix })).objects.map(o => o.key);
+  const upload = (body, who, status) => call('harbour/file.upload', body, who, status);
+  const show = (file_id, who, status) => call('harbour/file.show', { file_id }, who, status);
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const png = Buffer.from('\x89PNG\r\n\x1a\nand so on', 'latin1');
+  const input = { name: '../folder\\Frame 1.png', content: png.toString('base64'), type: 'text/plain', width: 5, height: 6 };
+  await team.seedWriter();
+  for (const [who, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
+    [{ ...admin, origin: 'https://other.example' }, 403], [{ 'x-moot-user': '1' }, 401]]) await upload(input, who, status);
+  await call('bikes/file.upload', input, writer, 401);
+  await upload({ ...input, object_key: 'mine' }, admin, 400);
+  await upload({ ...input, user_id: 2 }, admin, 400);
+  await upload({ ...input, width: 65536 }, admin, 400);
+  await upload({ name: 'url' }, admin, 503);
+  for (const [content, message] of [['!', 'This is not base64.'], [' \n', 'This file is empty.']]) {
+    const { error } = await upload({ name: 'a', content }, admin, 400);
+    assert.deepEqual([error.message, error.field], [message, 'content']);
+  }
+  const over = await upload({ name: 'a', content: Buffer.alloc(180001).toString('base64') }, admin, 413);
+  assert.deepEqual([over.error.code, over.error.field], ['too_large', 'content']);
+  await upload({ name: 'a', content: 'a'.repeat(256 * 1024) }, admin, 413);
+  assert.deepEqual(await counts(), { files: 0, objects: 0 });
+  assert.deepEqual(await keys(), []);
+
+  const first = await upload(input, { ...writer, 'x-moot-user': '2', 'x-moot-workspace': '2' });
+  const id = first.file.id;
+  assert.deepEqual(first, { upload_url: null, expires_at: null, file: { id, user_id: 1, message_id: null, name: 'Frame 1.png',
+    type: 'image/png', size: png.length, width: 5, height: 6, url: `/harbour/files/${id}/Frame%201.png`, created_at: first.file.created_at } });
+  const [original] = await keys();
+  assert.match(original.slice(prefix.length), /^[a-f0-9]{64}$/);
+  assert.deepEqual(Buffer.from(await (await bucket.get(original)).arrayBuffer()), png);
+  assert.equal((await mf.dispatchFetch(site + first.file.url)).status, 404);
+  await team.inspectShows(true);
+  assert.deepEqual(await show(id, workspaceToken), first.file);
+  assert.equal(await team.inspectedBytes(), png.toString('hex'));
+  const denied = await show(id, member, 404);
+  assert.equal(await team.inspectedBytes(), null);
+  assert.deepEqual(denied, await show(999, member, 404));
+  await show(id, {}, 401);
+  await call('bikes/file.show', { file_id: id }, admin, 404);
+  for (const inline of [false, true]) await call('harbour/file.download', { file_id: id, inline }, admin, 503);
+  await call('harbour/file.delete', { file_id: id, sure: true }, admin, 503);
+
+  const copies = await Promise.all([upload(input), upload(input)]);
+  assert.notEqual(copies[0].file.id, copies[1].file.id);
+  assert.deepEqual(await keys(), [original]);
+  await team.shareFixtures(id, copies[0].file.id);
+  await show(id, member, 404); // private channel
+  assert.equal(await team.inspectedBytes(), null);
+  await show(copies[0].file.id, member); // avatar
+  assert.equal(await team.inspectedBytes(), png.toString('hex'));
+
+  for (const fault of ['get', 'missing reply']) {
+    await team.faultAt(fault);
+    const failed = await upload(input, admin, 503);
+    assert.ok(!JSON.stringify(failed).includes('private'));
+  }
+  await team.faultAt(null);
+  for (const broken of [Buffer.alloc(1), Buffer.alloc(png.length)]) {
+    await bucket.put(original, broken);
+    await upload(input, admin, 503);
+    assert.deepEqual(await keys(), [original]);
+  }
+  assert.deepEqual(await counts(), { files: 3, objects: 1 });
+  await bucket.delete(original);
+  await team.faultAt('put');
+  await upload(input, admin, 503);
+  assert.deepEqual(await counts(), { files: 3, objects: 1 });
+  await team.faultAt(null);
+  await upload(input);
+  const [replacement] = await keys();
+  assert.notEqual(replacement, original);
+  await show(id);
+  assert.equal(await team.inspectedBytes(), png.toString('hex'));
+  await team.inspectShows(false);
+
+  const small = { name: '..', type: 'image/png', content: 'aGk', width: 1, height: 2 };
+  await team.faultAt('lost put');
+  await upload(small, admin, 503);
+  await team.faultAt(null);
+  assert.deepEqual(await counts(), { files: 4, objects: 1 });
+  assert.equal((await keys()).length, 2); // ambiguous writes are left for a sweep
+  await server.faultAt('after Call');
+  await upload(small, admin, 503);
+  await server.faultAt(null);
+  assert.deepEqual(await counts(), { files: 5, objects: 2 });
+  const retry = (await upload(small)).file;
+  assert.deepEqual([retry.name, retry.type, retry.width, retry.height], ['file', 'application/octet-stream', null, null]);
+  assert.equal((await keys()).length, 3);
+  const lines = Buffer.alloc(180000, 97).toString('base64').match(/.{1,76}/g).join('\r\n');
+  assert.equal((await upload({ name: 'large', content: lines })).file.size, 180000);
+  await team.fillAllowance();
+  const before = await keys(), rows = await counts();
+  for (const content of ['aGk=', 'eA==']) assert.match((await upload({ name: 'a', content }, member, 413)).error.message, /1 GB/);
+  assert.deepEqual(await keys(), before);
+  assert.deepEqual(await counts(), rows);
+  console.log('PASS: HTTP inline uploads, authorized R2 read-back, private files and avatars, limits, verified sharing, repair and lost replies');
+  return retry;
+}
+
 export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -109,8 +213,17 @@ export async function routing(run) {
     assert.equal(await server.armed(), true);
     assert.equal((await server.info('repair')).ready, 0);
   });
+  let saved;
+  await run(async (_, mf) => {
+    const { server, call, team } = await fixture(mf);
+    saved = await inlineFiles(mf, server, call, team(1));
+  });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    await team(1).inspectShows(true);
+    assert.deepEqual(await call('harbour/file.show', { file_id: saved.id }), saved);
+    assert.equal(await team(1).inspectedBytes(), Buffer.from('hi').toString('hex'));
+    await team(1).inspectShows(false);
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);

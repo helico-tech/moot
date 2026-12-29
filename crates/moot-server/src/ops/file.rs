@@ -1,20 +1,15 @@
 use base64::Engine;
-use base64::alphabet;
-use base64::engine::DecodePaddingMode;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
+use base64::engine::general_purpose::STANDARD;
 use moot_api::{
     ApiError, DeleteFile, Done, DownloadFile, ErrorCode, File, FileDownload, FileUpload, Limit, OneFile, UploadFile,
     UserRef,
 };
 
 use super::{Cx, invalid};
-use crate::addresses::Coming;
 pub use crate::attachments::gone;
 use crate::store::{self, Out, Transaction};
-use crate::{App, attachments, auth, files, text};
+use crate::{App, attachments, auth, files, text, upload};
 
-/// The most bytes in `content`: with that a call is still below the most of a request.
-const CONTENT: usize = 180_000;
 /// The pictures that an agent can look at, and the most bytes of one.
 pub const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PICTURE: u64 = 1_000_000;
@@ -33,10 +28,8 @@ fn here(app: &App, cx: &Cx) -> String {
 
 pub async fn upload(app: &App, cx: &Cx, input: UploadFile) -> Result<FileUpload, ApiError> {
     let me = cx.caller()?.id;
-    let UploadFile { name, content, r#type, width, height } = input;
-    let (said, shown) = (r#type.as_deref().and_then(files::said), width.zip(height));
+    let (coming, content) = upload::split(input);
     let Some(content) = content else {
-        let coming = Coming { name: text::file_name(&name), said, shown };
         let (key, until) = app.files.addresses.for_upload(&cx.asks, coming, app.clock.now())?;
         let upload_url = format!("{}/api/v1/files?key={key}", here(app, cx));
         return Ok(FileUpload { file: None, upload_url: Some(upload_url), expires_at: Some(until) });
@@ -44,26 +37,11 @@ pub async fn upload(app: &App, cx: &Cx, input: UploadFile) -> Result<FileUpload,
     if app.limits {
         app.buckets.check(cx, Limit::Uploads)?;
     }
-    let bytes = decoded(&content).map_err(|e| e.at("content"))?;
+    let bytes = upload::decoded(&content)?;
     let app = app.clone();
-    let kept = auth::to_the_end(async move { files::add(&app, me, &name, &bytes, said.as_deref(), shown).await });
+    let kept = auth::to_the_end(async move { files::add_bytes(&app, me, coming, &bytes).await });
     let file = kept.await.map_err(|e| if e.code == ErrorCode::Invalid { e.at("content") } else { e })?;
-    Ok(FileUpload { file: Some(file), upload_url: None, expires_at: None })
-}
-
-/// The bytes in `content`. Many programs break base64 into lines, and some leave out the `=` at its end.
-fn decoded(content: &str) -> Result<Vec<u8>, ApiError> {
-    const EITHER: GeneralPurpose = GeneralPurpose::new(
-        &alphabet::STANDARD,
-        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
-    );
-    let content: Vec<u8> = content.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    let bytes = EITHER.decode(content).map_err(|_| invalid("This is not base64."))?;
-    if bytes.len() > CONTENT {
-        let text = "content takes a file of up to 180 KB. Leave it out, and send the bytes to the upload_url.";
-        return Err(ApiError::new(ErrorCode::TooLarge, text));
-    }
-    Ok(bytes)
+    Ok(upload::uploaded(file))
 }
 
 pub async fn download(app: &App, cx: &Cx, input: DownloadFile) -> Result<FileDownload, ApiError> {

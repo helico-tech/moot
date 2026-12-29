@@ -1,12 +1,17 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use moot_api::{ApiError, May, OneChat, Scope, Time};
+use js_sys::{
+    Function, Promise, Uint8Array,
+    futures::{JsFuture, future_to_promise},
+};
+use moot_api::{ApiError, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
-    self, Handles, Kind, Uid,
+    self, Handles, Kind, Store, Uid,
     lifecycle::{self, Key},
+    uploads,
 };
-use moot_server::{Clock, access, input, row};
+use moot_server::{Clock, access, attachments, input, row, upload};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -56,16 +61,27 @@ pub enum Command {
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
-        let result = serde_json::from_str(message)
-            .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push));
-        serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
+    pub fn receive(&self, message: &str, push: Option<Vec<u8>>, stage: Function) -> Promise {
+        let db = Database(self.0.clone());
+        let request = serde_json::from_str(message);
+        future_to_promise(async move {
+            let result = match request {
+                Ok((key, command)) => db.apply(key, command, push, stage).await,
+                Err(_) => Err(unavailable()),
+            };
+            serde_json::to_string(&result).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+        })
     }
 }
 
 impl Database {
-    fn apply(&self, key: Key, command: Command, push: Option<Vec<u8>>) -> Result<Value, ApiError> {
+    async fn apply(
+        &self,
+        key: Key,
+        command: Command,
+        push: Option<Vec<u8>>,
+        stage: Function,
+    ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -157,13 +173,21 @@ impl Database {
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
-                let answer = (|| match row.id {
-                    "channel.show" => {
-                        let chat: OneChat = input::read(fields)?;
-                        json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
+                let answer = async {
+                    match row.id {
+                        "channel.show" => {
+                            let chat: OneChat = input::read(fields)?;
+                            json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
+                        }
+                        "file.show" => {
+                            let file: OneFile = input::read(fields)?;
+                            json(db.read(|tx| attachments::find(tx, caller.id, file.file_id))?.0)
+                        }
+                        "file.upload" => inline_upload(db, &key, caller.id, input::read(fields)?, stage).await,
+                        _ => Err(unavailable()),
                     }
-                    _ => Err(unavailable()),
-                })();
+                }
+                .await;
                 if let Some(id) = caller.token() {
                     let before = Time(now.0 - identity::HOUR);
                     if caller.used_at.is_none_or(|at| at.0 <= before.0) {
@@ -178,4 +202,41 @@ impl Database {
             }
         }
     }
+}
+
+/// Only bounded inline bytes cross this binding. The object's turn, not a transaction, spans R2.
+async fn inline_upload(db: &Store, key: &Key, me: i64, input: UploadFile, stage: Function) -> Result<Value, ApiError> {
+    let (coming, content) = upload::split(input);
+    let bytes = upload::decoded(&content.ok_or_else(unavailable)?)?;
+    let file = coming.inline(&bytes);
+    let checked = db.read(|tx| {
+        store::check_upload_size(tx, me, file.size)?;
+        uploads::key(tx, &file.sha256)
+    })?;
+    let pending = stage
+        .call3(
+            &JsValue::UNDEFINED,
+            &checked.as_deref().into(),
+            &Uint8Array::from(bytes.as_slice()),
+            &file.sha256.as_str().into(),
+        )
+        .and_then(JsCast::dyn_into::<Promise>)
+        .map_err(|_| unavailable())?;
+    let name = JsFuture::from(pending).await.map_err(|_| unavailable())?.as_string().ok_or_else(unavailable)?;
+    let object = if checked.as_ref() == Some(&name) {
+        uploads::Object::Shared(name)
+    } else {
+        uploads::Object::Fresh { name, missing: checked }
+    };
+    // Never discard bytes on an uncertain reply. A later sweep can check committed references.
+    let kept = db
+        .write(
+            |tx, _| {
+                lifecycle::gate(tx, key, false)?;
+                uploads::record(tx, me, &file, &object, Clock.now())
+            },
+            |_| {},
+        )?
+        .ok_or_else(unavailable)?;
+    json(upload::uploaded(kept))
 }
