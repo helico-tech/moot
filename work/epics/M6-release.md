@@ -28,7 +28,7 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
 
 **Goal.** Proof that it holds together: an old folder, a long day, a full room and a large history.
 
-**Depends on:** [M5.7-06, Release 0.10.0](M5.7-configuration.md#m57-06-release-0100). The hosting and site pages use that release’s configuration contract and generated reference rather than rebuilding the settings inventory.
+**Depends on:** [M5.8-02, Release 0.10.1](M5.8-azure-sas.md#m58-02-release-0101). The hosting and site pages use that release’s configuration contract and generated reference rather than rebuilding the settings inventory.
 
 **Done when**
 
@@ -68,7 +68,7 @@ M6-01 was dropped. Operators handle backup and recovery with their database and 
 - [ ] Use the Compose file shipped in [M5.5-09](M5.5-storage.md#m55-09-docker-compose-with-caddy). Verify the instructions for mounting `config.toml` and a secret, including `chown`, and for changing settings on the public host.
 - [ ] On a machine with a public name, the comment at the top of the file is all it takes to get a certificate, the setup link and a working chat.
       The owner lends the name.
-- [ ] Pull the public image with `MOOT_VERSION=0.10.0` and `docker compose pull`.
+- [ ] Pull the public image with `MOOT_VERSION=0.10.1` and `docker compose pull`.
 - [ ] Check the host instructions for going back to an older version, `tailscale serve` and the Cloudflare Tunnel.
 - [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push,
       and the rate limit per
@@ -123,7 +123,7 @@ Design source: variant A and its repository view in `site/prototype/README.md` a
 - [ ] README.md is that of release 10, at most two screens, with its pictures. Someone who follows it from an empty machine has a running
       moot.
 - [ ] Every sentence of both was checked against the product. No Homebrew command in either, as long as the tap is private.
-- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.10.0.
+- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.10.1.
 
 **Test**
 

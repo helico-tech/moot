@@ -32,6 +32,16 @@ async fn sqlite_azure() {
 }
 
 #[tokio::test]
+#[ignore = "only inside scripts/storage/docker.sh with disposable Azurite credentials"]
+async fn sqlite_azure_sas() {
+    assert!(Path::new("/usr/local/share/ca-certificates/moot-test.crt").is_file());
+    assert!(env::var_os("AZURE_STORAGE_ACCOUNT_KEY").is_none());
+    assert!(required("TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME") == "mootstorage");
+    assert!(required("TEST_MOOT_AZURE_CONTAINER") == "moot-files");
+    round_trip("sqlite", "azure_sas").await;
+}
+
+#[tokio::test]
 #[ignore = "needs scripts/test-postgres.sh, TEST_MOOT_STORAGE_CASE=postgres_s3 and a private S3 test prefix"]
 async fn postgres_s3() {
     round_trip("postgres", "s3").await;
@@ -62,16 +72,37 @@ fn check_refusal(command: &mut Command, reason: &str) {
     assert!(text(out.stderr).contains(reason), "expected: {reason}");
 }
 
+fn check_read_only_sas(serve: &mut Command) {
+    serve.env("MOOT_UPLOAD_INIT", "1").env("MOOT_AZURE_SAS_TOKEN", required("TEST_MOOT_AZURE_READ_ONLY_SAS_TOKEN"));
+    // Unlike must_end, never print the process output on timeout: a provider error could contain the query.
+    let mut child = serve.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("a read-only SAS did not prevent startup");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Cannot check the upload store."));
+    assert!(!stderr.contains("sig="));
+}
+
 /// The Postgres helper clears MOOT_* settings. Never take a deployment's target or pass on its whole environment.
-fn remote_settings(database: &str, uploads: &str, serve: &mut Command) -> Vec<(&'static str, String)> {
-    let case = format!("{database}_{uploads}");
+fn remote_settings(database: &str, uploads: &str, sas: bool, serve: &mut Command) -> Vec<(&'static str, String)> {
+    let case = if sas { "sqlite_azure_sas".into() } else { format!("{database}_{uploads}") };
     assert!(required("TEST_MOOT_STORAGE_CASE") == case, "Set TEST_MOOT_STORAGE_CASE={case}.");
     assert!(required("TEST_MOOT_UPLOADS") == uploads, "Set TEST_MOOT_UPLOADS={uploads}.");
     assert!(required("TEST_MOOT_UPLOAD_INIT") == "1", "Set TEST_MOOT_UPLOAD_INIT=1.");
     let prefix = required("TEST_MOOT_UPLOAD_PREFIX");
     assert!(prefix.starts_with("moot-test-"), "Use a fresh disposable moot-test- prefix.");
 
-    // Have the binary validate the destination and refuse it before even reading real credentials.
+    // Outside Azurite's SAS case the destination must be refused before reading real credentials.
     let mut vars = vec![("MOOT_UPLOAD_PREFIX", prefix)];
     let credentials: &[&str] = match uploads {
         "s3" => {
@@ -89,6 +120,11 @@ fn remote_settings(database: &str, uploads: &str, serve: &mut Command) -> Vec<(&
         "azure" => {
             vars.push(("MOOT_AZURE_CONTAINER", required("TEST_MOOT_AZURE_CONTAINER")));
             vars.push(("AZURE_STORAGE_ACCOUNT_NAME", required("TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME")));
+            if sas {
+                check_read_only_sas(serve.envs(vars.iter().map(|(key, value)| (*key, value))));
+                vars.push(("MOOT_AZURE_SAS_TOKEN", required("TEST_MOOT_AZURE_SAS_TOKEN")));
+                return vars;
+            }
             serve.env("AZURE_STORAGE_ACCOUNT_KEY", STANDARD.encode("not-a-real-key"));
             &["AZURE_STORAGE_ACCOUNT_KEY", "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_FEDERATED_TOKEN_FILE"]
         }
@@ -113,6 +149,8 @@ fn remote_settings(database: &str, uploads: &str, serve: &mut Command) -> Vec<(&
 }
 
 async fn round_trip(database: &str, uploads: &str) {
+    let sas = uploads == "azure_sas";
+    let uploads = if sas { "azure" } else { uploads };
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let mut data = tempfile::tempdir_in(home).unwrap();
@@ -127,7 +165,7 @@ async fn round_trip(database: &str, uploads: &str) {
     let mut serve = moot(home);
     serve.args(["serve", "--addr", "127.0.0.1:0"]).args(args).envs(db.iter().copied()).env("MOOT_UPLOADS", uploads);
     let settings = if remote {
-        remote_settings(database, uploads, &mut serve)
+        remote_settings(database, uploads, sas, &mut serve)
     } else {
         if postgres {
             check_refusal(&mut serve, "The Postgres server schema is missing.");
@@ -171,6 +209,10 @@ async fn round_trip(database: &str, uploads: &str) {
         assert!(has("postgres_url_file", "MOOT_POSTGRES_URL"));
         assert!(!report.contains("/tmp/moot-pg."));
     }
+    if sas {
+        assert!(has("azure_sas_token_file", "MOOT_AZURE_SAS_TOKEN"));
+        assert!(!report.contains("sig="));
+    }
     if remote {
         assert!(has("upload_init", if postgres { "--upload-init" } else { "MOOT_UPLOAD_INIT" }));
         assert!(!report.contains(&required("TEST_MOOT_UPLOAD_PREFIX")));
@@ -199,9 +241,22 @@ async fn round_trip(database: &str, uploads: &str) {
         bytes.extend_from_slice(b"end of plan");
     }
     fs::write(home.join("plan.pdf"), &bytes).unwrap();
-    let sent = json(&["send", "general", "The new plan.", "--files", "plan.pdf"]);
+    let channel = if sas {
+        let created = json(&["channel", "create", "plans", "--kind", "private"]);
+        assert_eq!(created["kind"], "private");
+        "plans"
+    } else {
+        "general"
+    };
+    let sent = json(&["send", channel, "The new plan.", "--files", "plan.pdf"]);
     let message = sent["id"].as_i64().unwrap().to_string();
     let file = sent["files"][0]["id"].as_i64().unwrap().to_string();
+    if sas {
+        let path = format!("/harbour-bikes/files/{file}/plan.pdf");
+        assert!(sent["files"][0]["url"] == path);
+        let anonymous = reqwest::get(format!("{}{path}", server.url())).await.unwrap();
+        assert_eq!(anonymous.status(), 401);
+    }
     let read_back = |path: &str| {
         let shown = json(&["message", "show", &message]);
         assert_eq!(shown["id"], sent["id"]);
@@ -211,15 +266,29 @@ async fn round_trip(database: &str, uploads: &str) {
         assert_eq!(saved["file"]["id"], sent["files"][0]["id"]);
         assert!(fs::read(home.join(path)).unwrap() == bytes, "download differs: {path}");
     };
+    let stop = async |server: Server| {
+        let (status, stdout, log) = server.end("-TERM").await;
+        assert!(status.success());
+        if sas {
+            assert!(!stdout.contains("sig=") && !log.contains("sig="));
+        }
+    };
     read_back("before.pdf");
-    assert!(server.end("-TERM").await.0.success());
+    stop(server).await;
 
     if postgres && remote {
         // Drop the original folder, including its instance marker, before the next process starts.
         data = tempfile::tempdir_in(home).unwrap();
     }
+    if sas {
+        let mut file = tempfile::NamedTempFile::new_in(home).unwrap();
+        writeln!(file, "?{}", required("TEST_MOOT_AZURE_SAS_TOKEN")).unwrap();
+        file.persist(home.join("azure-sas")).unwrap();
+        env.retain(|(name, _)| *name != "MOOT_AZURE_SAS_TOKEN");
+        env.push(("MOOT_AZURE_SAS_TOKEN_FILE", "azure-sas"));
+    }
     let server = Server::start_ready(home, &["--data", data.path().to_str().unwrap()], &env);
     sign_in(&server);
     read_back("after.pdf");
-    assert!(server.end("-TERM").await.0.success());
+    stop(server).await;
 }

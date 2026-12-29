@@ -28,6 +28,7 @@ Keep the 0.9 definitions, defaults and validators for `addr`, `data`, `url`, `ma
 | `azure_container` | Required for Azure | — |
 | `azure_storage_account_name` | Required for Azure | `AZURE_STORAGE_ACCOUNT_NAME` |
 | `azure_storage_account_key_file` | **secret**, Azure static key | `AZURE_STORAGE_ACCOUNT_KEY` |
+| `azure_sas_token_file` | **secret**, Azure container SAS (from 0.10.1) | `AZURE_STORAGE_SAS_TOKEN` |
 | `azure_tenant_id` | Azure workload identity triple | `AZURE_TENANT_ID` |
 | `azure_client_id` | Azure workload identity triple | `AZURE_CLIENT_ID` |
 | `azure_federated_token_file` | Azure workload identity triple, renewable token path | `AZURE_FEDERATED_TOKEN_FILE` |

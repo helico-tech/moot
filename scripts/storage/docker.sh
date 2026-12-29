@@ -28,7 +28,7 @@ openssl x509 -req -in "$box/server.csr" -CA "$box/ca.crt" -CAkey "$box/ca.key" -
   -extfile <(echo "subjectAltName=DNS:$s3,DNS:$azure") -out "$box/server.crt"
 docker build -t "$name" - <<'EOF'
 FROM postgres:17-trixie
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl procps openssl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl procps openssl python3 && rm -rf /var/lib/apt/lists/*
 EOF
 # The test network has no route to real providers. Credentials exist only for these containers.
 docker network create --internal "$name" >/dev/null
@@ -47,5 +47,6 @@ docker run --name "$name-tests" --network "$name" --entrypoint bash \
   -v "$box/ca.crt:/usr/local/share/ca-certificates/moot-test.crt:ro" \
   -v "$binary:$binary:ro" -v "$(<"$box/cli"):/cli:ro" -v "$(<"$box/it"):/it:ro" \
   -v "$PWD/scripts/test-postgres.sh:/postgres:ro" -v "$PWD/scripts/storage/test.sh:/test.sh:ro" \
+  -v "$PWD/scripts/storage/azurite-sas.py:/azurite-sas.py:ro" \
   -e AWS_SECRET_ACCESS_KEY="$secret" -e AZURE_STORAGE_ACCOUNT_KEY="$key" \
   "$name" -ec 'update-ca-certificates >/dev/null; exec gosu postgres bash /test.sh'

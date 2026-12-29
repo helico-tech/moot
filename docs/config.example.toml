@@ -108,6 +108,10 @@ max_upload = "100MB"
 # Instead of a file, supply the contents in MOOT_AZURE_STORAGE_ACCOUNT_KEY or AZURE_STORAGE_ACCOUNT_KEY.
 #azure_storage_account_key_file = "/run/secrets/azure-key"
 
+# Azure container SAS token file.
+# Instead of a file, supply the contents in MOOT_AZURE_SAS_TOKEN or AZURE_STORAGE_SAS_TOKEN.
+#azure_sas_token_file = "/run/secrets/azure-sas-token"
+
 # The tenant for Azure workload identity.
 # The provider's AZURE_TENANT_ID also sets this.
 #azure_tenant_id = "example.onmicrosoft.com"

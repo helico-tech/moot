@@ -36,8 +36,8 @@ wait_for() { # workflow file, commit
 # ---- 1. Check
 # One line for the first thing that is wrong, and then the panel's file is again as it was.
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || stop "a version is X.Y.Z, not \"$version\""
-milestone="$(jq -r --arg v "${version%.*}." '.milestones[] | select(.version | startswith($v)) | .id' work/progress.json)"
-[ -n "$milestone" ] || stop "no milestone has the version ${version%.*}"
+milestone="$(jq -r --arg v "$version" '.milestones[] | select(.version == $v) | .id' work/progress.json)"
+[ -n "$milestone" ] || stop "no milestone has the version $version"
 [ "$(git branch --show-current)" = main ] || stop "the branch is not main"
 tags="$(git ls-remote --tags --refs origin 'v*' 2> /dev/null | sed 's|.*refs/tags/||' | sort -V)" || stop "cannot read the tags on GitHub"
 last="$(tail -n 1 <<< "$tags")"

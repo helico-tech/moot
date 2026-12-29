@@ -354,6 +354,9 @@ settings! {
     /// Azure account key file
     azure_storage_account_key: Option<Secret>, Azure, "file", "", "/run/secrets/azure-key",
         SECRET_FILE, upload_secret_rules!("For Azure only. Use a base64-encoded key, not together with workload identity."), "AZURE_STORAGE_ACCOUNT_KEY";
+    /// Azure container SAS token file
+    azure_sas_token: Option<Secret>, Azure, "file", "", "/run/secrets/azure-sas-token",
+        SECRET_FILE, upload_secret_rules!("For Azure only. Use a container SAS query, with or without the leading ?, not a URL. Do not combine with an account key or workload identity. Replace it and restart before it expires."), "AZURE_STORAGE_SAS_TOKEN";
     /// The tenant for Azure workload identity
     azure_tenant_id: Option<String>, Azure, "tenant", "", "example.onmicrosoft.com",
         "Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed.",

@@ -45,6 +45,16 @@ azure_storage_account_name = "exampleteam"
 azure_storage_account_key_file = "/run/secrets/azure-key"
 ```
 
+To use a [container SAS](../../docs/design/settings.md#azure-container-sas) instead of the account key, mount only `azure-sas-token` for Azure. Put the query string in that file, not a URL. Use this block instead of the one above:
+
+```toml
+uploads = "azure"
+upload_prefix = "team-chat"
+azure_container = "team-uploads"
+azure_storage_account_name = "exampleteam"
+azure_sas_token_file = "/run/secrets/azure-sas-token"
+```
+
 ## Check, start and make links
 
 Under `environment`, uncomment `MOOT_POSTGRES_INIT: "1"` for a **new** Postgres database and `MOOT_UPLOAD_INIT: "1"` for a **new** remote upload prefix. If you need both, enable both on the same first start. Never use them to repair an existing installation.

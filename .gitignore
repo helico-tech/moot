@@ -15,3 +15,8 @@
 /deploy/compose/uploads.env
 /deploy/compose/config.toml
 /deploy/compose/oidc-secret
+/deploy/compose/postgres-url
+/deploy/compose/aws-id
+/deploy/compose/aws-key
+/deploy/compose/azure-key
+/deploy/compose/azure-sas-token

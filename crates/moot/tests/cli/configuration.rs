@@ -6,6 +6,9 @@ use moot_server::settings::{self, ALL};
 
 use super::*;
 
+const AZURE_SAS: &str = "sv=2023-11-03&sp=rcwdl&st=2025-01-01T00%3A00%3A00Z&se=2099-01-01T00%3A00%3A00Z\
+                         &spr=https&sr=c&sig=not-a-real-signature%3D";
+
 /// The formula supplies only a log path. A separate shell must see the same server without it.
 #[test]
 fn homebrew_service_and_shell_share_the_settings_file() {
@@ -283,20 +286,28 @@ fn generated_config_examples() {
         "azure_federated_token_file",
     ];
     for database in ["sqlite", "postgres"] {
-        for (uploads, workload) in [("local", false), ("s3", false), ("s3", true), ("azure", false), ("azure", true)] {
+        for (uploads, method) in [
+            ("local", "none"),
+            ("s3", "key"),
+            ("s3", "workload"),
+            ("azure", "key"),
+            ("azure", "sas"),
+            ("azure", "workload"),
+        ] {
             let mut toml = String::new();
             for setting in ALL {
                 let name = setting.name;
                 let (value, line) = &examples[name];
                 let provider = name.starts_with("s3_") || name.starts_with("azure_");
+                let secret_method = if name == "azure_sas_token" { "sas" } else { "key" };
                 match name {
                     "database" if value != database => toml.push_str(&format!("database = \"{database}\"")),
                     "uploads" if value != uploads => toml.push_str(&format!("uploads = \"{uploads}\"")),
                     "postgres_url" if database != "postgres" => continue,
                     "upload_prefix" if uploads == "local" => continue,
                     _ if provider && !name.starts_with(uploads) => continue,
-                    _ if provider && workload && setting.secret => continue,
-                    _ if !workload && identity.contains(&name) => continue,
+                    _ if provider && setting.secret && method != secret_method => continue,
+                    _ if method != "workload" && identity.contains(&name) => continue,
                     _ => toml.push_str(assignments[*line - 1]),
                 }
                 toml.push('\n');
@@ -329,6 +340,7 @@ fn check_example(toml: &str) {
                 let contents = match setting.name {
                     "postgres_url" => format!("postgresql://moot:{secret}@db.example.invalid/team"),
                     "azure_storage_account_key" => azure_key.clone(),
+                    "azure_sas_token" => format!("{AZURE_SAS}\n"),
                     _ => secret.into(),
                 };
                 fs::write(&path, contents).unwrap();
@@ -347,6 +359,7 @@ fn check_example(toml: &str) {
         assert_eq!((code, why.as_str()), (Some(0), ""), "{toml}");
         assert!(page.contains("# Offline check"));
         assert!(!page.contains(secret) && !page.contains(&azure_key) && !page.contains("db.example.invalid"));
+        assert!(!page.contains("not-a-real-signature") && !page.contains("sv=2023-11-03"));
         assert_eq!(required_environment(&page), None);
         let shown = settings::parse(page.as_bytes()).unwrap();
         assert_eq!(shown.len(), example.len(), "{page}");
@@ -367,9 +380,9 @@ fn check_example(toml: &str) {
 #[test]
 fn secrets_are_neither_flags_nor_toml_values() {
     let home = tempfile::tempdir().unwrap();
-    let secret = "not-a-real-secret";
     for setting in ALL.iter().filter(|setting| setting.secret) {
         let key = setting.name;
+        let secret = if key == "azure_sas_token" { AZURE_SAS } else { "not-a-real-secret" };
         let flag = format!("--{}", key.replace('_', "-"));
         fs::write(home.path().join("secret.toml"), format!("{key} = \"{secret}\"\n")).unwrap();
         for name in ["serve", "config"] {
@@ -378,26 +391,100 @@ fn secrets_are_neither_flags_nor_toml_values() {
                 let out = must_end(moot(home.path()).arg(name).args(args));
                 let why = text(out.stderr);
                 assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(2), ""), "{why}");
-                assert!(why.contains(&hint) && !why.contains(secret), "{why}");
+                assert!(why.contains(&hint) && !why.contains("not-a-real"), "{why}");
             }
         }
     }
+}
+
+const AZURE_UPLOADS: [(&str, &str); 4] = [
+    ("MOOT_UPLOADS", "azure"),
+    ("MOOT_UPLOAD_PREFIX", "team"),
+    ("MOOT_AZURE_CONTAINER", "example-uploads"),
+    ("MOOT_AZURE_STORAGE_ACCOUNT_NAME", "exampleaccount"),
+];
+
+#[test]
+fn azure_sas_direct_variables_are_private_and_only_the_selected_alias_counts() {
+    let home = tempfile::tempdir().unwrap();
+    let config = |vars: &[(&str, &str)]| run_in(moot(home.path()).args(["config", "--data", "data"]), vars);
+    let direct = ("MOOT_AZURE_SAS_TOKEN", AZURE_SAS);
+    let alias = ("AZURE_STORAGE_SAS_TOKEN", AZURE_SAS);
+    let query = format!("?{AZURE_SAS}");
+    for vars in [&[direct][..], &[(alias.0, query.as_str())], &[direct, alias]] {
+        let (code, page, why) = config(&[&AZURE_UPLOADS[..], vars].concat());
+        assert_eq!((code, why.as_str()), (Some(0), ""));
+        let source = vars[0].0;
+        assert_eq!(required_environment(&page), Some(source));
+        let line = page.lines().find(|line| line.starts_with("# azure_sas_token_file ")).unwrap();
+        assert!(line.ends_with(&format!("# {source}, not shown")));
+        assert!(!page.contains("not-a-real-signature") && !page.contains("sv=2023-11-03"));
+    }
+    assert_eq!(config(&[alias]), config(&[]));
+    let (code, page, why) = config(&[direct]);
+    assert_eq!((code, page.as_str()), (Some(2), ""));
+    assert!(why.contains("Azure") && !why.contains("not-a-real-signature"));
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn azure_sas_rejects_mixed_credentials_without_disclosing_them() {
+    let home = tempfile::tempdir().unwrap();
+    let key = STANDARD.encode("not-a-real-key");
+    let other = AZURE_SAS.replace("not-a-real-signature", "not-a-real-other");
+    let direct = ("MOOT_AZURE_SAS_TOKEN", AZURE_SAS);
+    let alias = ("AZURE_STORAGE_SAS_TOKEN", AZURE_SAS);
+    let file = ("MOOT_AZURE_SAS_TOKEN_FILE", "missing");
+    let workload = [
+        alias,
+        ("AZURE_TENANT_ID", "example.invalid"),
+        ("AZURE_CLIENT_ID", "not-a-real-client"),
+        ("AZURE_FEDERATED_TOKEN_FILE", "/run/secrets/example-token"),
+    ];
+    for (vars, hint) in [
+        (&[direct, (alias.0, other.as_str())][..], "disagree"),
+        (&[direct, file], "both set"),
+        (&[alias, file], "both set"),
+        (&[direct, ("AZURE_STORAGE_ACCOUNT_KEY", key.as_str())], "azure_sas_token_file"),
+        (&workload, "azure_sas_token_file"),
+    ] {
+        let (code, page, why) = run_in(moot(home.path()).args(["config", "--data", "data"]).envs(AZURE_UPLOADS), vars);
+        assert_eq!((code, page.as_str()), (Some(2), ""));
+        assert!(why.contains(hint) && !why.contains("not-a-real") && !why.contains(&key), "{why}");
+    }
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }
 
 #[test]
 fn invalid_client_settings_come_before_the_lock_and_log() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
+    let invalid = format!("https://example.invalid/container?{AZURE_SAS}");
+    let file = home.path().join("sas");
+    fs::write(&file, AZURE_SAS.replace("sr=c", "sr=b")).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
     let check = || {
-        let mut command = moot(home.path());
-        command.args(["serve", "--data", "data", "--log-file", "server.log", "--addr", "127.0.0.1:0"]);
-        command.args(["--uploads", "azure", "--upload-prefix", "team", "--azure-container", "example-uploads"]);
-        command.args(["--azure-storage-account-name", "exampleaccount"]);
-        let out = must_end(command.env("AZURE_STORAGE_ACCOUNT_KEY", "not-a-real-key"));
-        let why = text(out.stderr);
-        assert_eq!(out.status.code(), Some(2), "{why}");
-        assert!(why.to_lowercase().contains("azure") && !why.contains("not-a-real-key"), "{why}");
-        assert!(!home.path().join("server.log").exists());
+        for (name, value) in [
+            ("AZURE_STORAGE_ACCOUNT_KEY", "not-a-real-key"),
+            ("MOOT_AZURE_SAS_TOKEN", invalid.as_str()),
+            ("AZURE_STORAGE_SAS_TOKEN", invalid.as_str()),
+            ("MOOT_AZURE_SAS_TOKEN_FILE", "sas"),
+        ] {
+            for command in ["config", "serve"] {
+                let mut cmd = moot(home.path());
+                cmd.args([command, "--data", "data", "--log-file", "server.log", "--addr", "127.0.0.1:0"]);
+                cmd.args(["--uploads", "azure", "--upload-prefix", "team", "--azure-container", "example-uploads"]);
+                cmd.args(["--azure-storage-account-name", "exampleaccount"]);
+                let out = must_end(cmd.env(name, value));
+                let why = text(out.stderr);
+                assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(2), ""), "{name}: {why}");
+                assert!(why.to_lowercase().contains("azure"), "{why}");
+                for hidden in ["not-a-real", "example.invalid", "sv=2023-11-03"] {
+                    assert!(!why.contains(hidden), "{why}");
+                }
+                assert!(!home.path().join("server.log").exists());
+            }
+        }
     };
     check();
     assert!(!data.exists());
@@ -415,6 +502,7 @@ fn demo_rejects_explicit_storage_and_login_settings() {
         ("--database", "sqlite"),
         ("--uploads", "local"),
         ("--s3-region", "eu-west-1"),
+        ("--azure-sas-token-file", "missing"),
         ("--oidc-name", "Harbour ID"),
         ("--oidc-client-secret-file", "missing"),
     ] {
@@ -430,7 +518,7 @@ async fn links_use_the_database_without_loading_upload_secrets_or_initializing()
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let file = "uploads = 's3'\nupload_prefix = 'team'\ns3_bucket = 'example-uploads'\ns3_region = 'eu-west-1'\n\
-                s3_secret_access_key_file = '~/missing'\n";
+                s3_secret_access_key_file = '~/missing'\nazure_sas_token_file = '~/missing-sas'\n";
     fs::write(home.join("links.toml"), file).unwrap();
     let link = |args: &[&str]| {
         let mut command = moot(home);
@@ -442,8 +530,10 @@ async fn links_use_the_database_without_loading_upload_secrets_or_initializing()
     for args in [setup, sign_in] {
         let (code, stdout, why) = link(args);
         assert_eq!((code, stdout.as_str()), (Some(4), ""), "{why}");
-        let (code, _, why) = link(&[args, &["--uploads", "local"]].concat());
-        assert!(code == Some(2) && why.contains("--uploads"), "{why}");
+        for (flag, value) in [("--uploads", "local"), ("--azure-sas-token-file", "missing")] {
+            let (code, _, why) = link(&[args, &[flag, value]].concat());
+            assert!(code == Some(2) && why.contains(flag), "{why}");
+        }
         assert!(!home.join("data").exists());
     }
     let server = Server::start_ready(

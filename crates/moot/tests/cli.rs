@@ -945,6 +945,7 @@ fn upload_settings_keep_credentials_private_and_refuse_fallback() {
         assert!(shown.contains(&format!("# {name}, not shown")), "{shown}");
     }
     assert_eq!(required_environment(&shown), Some("AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"));
+    assert_eq!(config(&[("AZURE_STORAGE_SAS_TOKEN", "not-a-real-sas")]), (code, shown, warning));
     let (code, shown, warning) = config(&[("MOOT_UPLOAD_INIT", "1")]);
     assert_eq!((code, warning.as_str()), (Some(0), ""));
     assert!(shown.contains("# MOOT_UPLOAD_INIT, not shown") && !shown.contains("not-a-real"));
@@ -989,6 +990,9 @@ async fn the_demo_is_in_memory() {
         ("MOOT_UPLOADS", "s3"),
         ("MOOT_UPLOAD_INIT", "1"),
         ("MOOT_S3_SECRET_ACCESS_KEY_FILE", "missing"),
+        ("MOOT_AZURE_SAS_TOKEN_FILE", "missing"),
+        ("MOOT_AZURE_SAS_TOKEN", "not-a-real-sas"),
+        ("AZURE_STORAGE_SAS_TOKEN", "not-a-real-other-sas"),
         ("MOOT_OIDC_CLIENT_SECRET_FILE", "missing"),
         ("MOOT_OIDC_ISSUER", "not-a-real-issuer"),
     ];
@@ -1027,7 +1031,7 @@ async fn the_demo_is_in_memory() {
 
     let (status, stdout, log) = server.end("-TERM").await;
     assert_eq!((status.code(), stdout.as_str()), (Some(0), ""), "{log}");
-    for ignored in ["not-a-real", "MOOT_POSTGRES", "MOOT_OIDC", "MOOT_UPLOAD", "MOOT_S3"] {
+    for ignored in ["not-a-real", "MOOT_POSTGRES", "MOOT_OIDC", "MOOT_UPLOAD", "MOOT_S3", "AZURE"] {
         assert!(!log.contains(ignored), "{log}");
     }
     let made: Vec<_> = fs::read_dir(home.path()).unwrap().map(|e| e.unwrap().file_name()).collect();

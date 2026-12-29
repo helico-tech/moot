@@ -16,11 +16,12 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 8 | [M5.3 Configuration, logging and observability](epics/M5.3-observability.md) | 0.8.0 | configure moot in one file, diagnose failures, inspect server health and admin actions, and collect metrics |
 | 9 | [M5.5 Storage and hosting](epics/M5.5-storage.md) | 0.9.0 | host with serve only, choose SQLite or Postgres and local, AWS S3 or Azure uploads; deploy with Docker Compose or Kubernetes |
 | 10 | [M5.7 Configuration consistency](epics/M5.7-configuration.md) | 0.10.0 | configure ordinary startup settings through a file, environment or flag, handle secrets consistently, and follow one checked reference |
-| 11 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
+| 11 | [M5.8 Azure SAS](epics/M5.8-azure-sas.md) | 0.10.1 | use a container SAS instead of giving moot the Azure account key |
+| 12 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
 
 The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.
 
-M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. M6 starts after that release.
+M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. Azure container SAS support requires 0.10.1. M6 starts after that release.
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
