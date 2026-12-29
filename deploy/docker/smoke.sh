@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Starts an image the strict way (read-only, one volume) and checks that it works, keeps its data and reads its file. On Linux:
-# elsewhere a file that is mounted has another owner than it has on the machine.
-#   deploy/docker/smoke.sh moot:ci
+# Disposable GitHub Linux runners only: the owner on a file mount must be the one on the host.
 set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]] || { echo 'Run only in the Linux Docker job.' >&2; exit 1; }
 image="$1"
-name="moot-smoke-$$"
 work="$(mktemp -d)"
+name="moot-smoke-${work##*/}"
 cleanup() {
   status=$?
   [ "$status" -eq 0 ] || docker logs "$name" || true
@@ -60,8 +59,12 @@ logs 'place="data in /data"'
 docker restart --time 30 "$name" > /dev/null   # and it starts on its own data
 wait_healthy
 
-# ---- With a file that has only the address in it: the data stays where it is, and a command there knows both
-echo 'url = "https://chat.example.com"' > "$work/config.toml"
+# ---- The image pins the port and data folder even when the file says otherwise.
+cat > "$work/config.toml" << 'EOF'
+url = "https://chat.example.com"
+addr = "127.0.0.1:9000"
+data = "/elsewhere"
+EOF
 chmod 644 "$work/config.toml"
 start --volume "$work/config.toml:/etc/moot/config.toml:ro" "$image"
 says '"open_url":"https://chat.example.com"'
@@ -69,6 +72,7 @@ logs "settings in /etc/moot/config.toml, data in /data"
 settings="$(docker exec "$name" moot config)"
 grep --quiet '^url = "https://chat.example.com" *# line 1$' <<< "$settings" || fail "$settings"
 grep --quiet '^data = "/data" *# MOOT_DATA$' <<< "$settings" || fail "$settings"
+grep --quiet '^addr = "0.0.0.0:8484" *# MOOT_ADDR$' <<< "$settings" || fail "$settings"
 link="$(docker exec "$name" moot setup-link)"
 [[ "$link" = https://chat.example.com/setup#* ]] || fail "no setup link: $link"
 # The same file by its name.
@@ -93,9 +97,13 @@ EOF
 echo not-a-real-secret > "$work/oidc-secret"
 chmod 600 "$work/oidc-secret"
 secret=(--volume "$work/config.toml:/etc/moot/config.toml:ro" --volume "$work/oidc-secret:/run/secrets/oidc-secret:ro")
-refuses "moot cannot read /run/secrets/oidc-secret. It runs as the user moot (10001). Give the file to that user." \
-  "${secret[@]}" "$image"
+unreadable="moot cannot read /run/secrets/oidc-secret. It runs as the user moot (10001). Give the file to that user."
+refuses "$unreadable" "${secret[@]}" "$image" config
+refuses "$unreadable" "${secret[@]}" "$image" serve
 docker run --rm --user 0 --entrypoint sh --volume "$work:/w" "$image" -c 'chown 10001 /w/oidc-secret && chmod 400 /w/oidc-secret'
+settings="$(docker run --rm "${strict[@]}" "${secret[@]}" "$image" config)"
+grep --quiet '^oidc_client_secret_file = "/run/secrets/oidc-secret" *# line ' <<< "$settings" || fail 'missing secret path'
+[[ $settings != *not-a-real-secret* ]] || fail 'config printed the secret'
 start "${secret[@]}" "$image"
 says '"provider":"Harbour ID"'
 

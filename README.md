@@ -80,10 +80,10 @@ at the name where it was made.
 and [where the file is](docs/design/settings.md#3-the-order). `moot config` shows what counts and checks the file. After a change, with Docker:
 
 ```sh
-docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot
+docker exec moot moot config > /dev/null && docker restart moot
 ```
 
-There is [such a line for each way](docs/design/release.md#the-settings) to install moot.
+Check the file **inside the container**. If you replaced a mounted file or changed mounts or variables, recreate the container with the same data volume and the new inputs instead. See [settings by installation](docs/design/settings.md#4-moot-config).
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Write the new
 one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
@@ -97,7 +97,7 @@ See [what to back up](docs/design/release.md#backup), [how to test recovery](doc
 
 ## Kubernetes
 
-The [Helm chart](deploy/helm/moot/README.md) runs one server with a persistent volume. Choose an Ingress or an HTTPRoute and provide TLS through your cluster. The chart keeps the data volume when you uninstall it.
+The [Helm chart](deploy/helm/moot/README.md) runs one server with SQLite and local uploads only, on a persistent volume. Choose an Ingress or an HTTPRoute and provide TLS through your cluster. The chart keeps the data volume when you uninstall it.
 
 ## Docker Compose with Caddy
 
@@ -125,49 +125,7 @@ curl -fsS https://chat.example.com/healthz   # your name here; expect ok
 docker compose logs --tail 100 moot caddy
 ```
 
-**Other settings.** Make [config.toml](docs/design/settings.md#2-the-table) beside the Compose file. Uncomment its mount and
-make sure user 10001 can read it. For a login provider, also uncomment both `secrets` sections. In `config.toml`, set
-`oidc_client_secret_file = "/run/secrets/oidc-secret"`. Keep the [secret](docs/design/settings.md#5-secrets) in `oidc-secret`
-beside the Compose file. On Linux, run `sudo chown 10001 oidc-secret && sudo chmod 400 oidc-secret`. Never put credentials in
-the Compose file or in Git. `moot config` can warn about an unreadable secret without failing. If you use a login provider,
-check the mount as the container user first. Stop if this command fails:
-
-```sh
-docker compose run --rm --no-deps --entrypoint sh moot -c 'test -r /run/secrets/oidc-secret && test -s /run/secrets/oidc-secret'
-```
-
-Check the settings before applying them:
-
-```sh
-docker compose run --rm --no-deps moot config > /dev/null && docker compose up --detach --wait --force-recreate
-```
-
-**Storage choices (from 0.9.0).** SQLite and local uploads need no extra settings. For a new installation, add
-`env_file: [uploads.env]` under the `moot` service, next to `environment`. Compose does not pass `.env` to the server
-automatically. Keep `uploads.env` private, outside version control. Do not share the output of `docker compose config`:
-it can include secrets. These settings do not move existing data.
-
-**Postgres.** To keep records in an existing Postgres 17 server, give moot an empty UTF-8 database and a role that can
-create schemas in it. Put `MOOT_DATABASE=postgres` in `uploads.env`. Supply `MOOT_POSTGRES_URL` as a secret in that
-file or through your host's secret manager. The address must be reachable from the container and the certificate must
-match its host. For example, the address without a password looks like `postgresql://moot@db.example.com/moot`.
-Set `MOOT_POSTGRES_INIT=1` in the same file for the first start only. Remove it and run
-`docker compose up --detach --wait --force-recreate moot`. Keep the data volume if uploads are local. Run only one
-server per database. The link commands use the same database settings as `serve`.
-
-**Remote uploads (experimental).** We tested the S3 and Azure Blob APIs in Docker with RustFS and Azurite, not on hosted AWS or Azure. With either database, put one set of upload settings in `uploads.env`:
-
-```dotenv
-MOOT_UPLOADS=s3
-MOOT_S3_BUCKET=example-private-uploads
-AWS_REGION=eu-west-1
-MOOT_UPLOAD_PREFIX=team-chat
-```
-
-For Azure, replace the first three lines with `MOOT_UPLOADS=azure`, `MOOT_AZURE_CONTAINER=uploads` and
-`AZURE_STORAGE_ACCOUNT_NAME=exampleteam`. Supply credentials separately as described in the upload settings. Set
-`MOOT_UPLOAD_INIT=1` only for the first start with a fresh, empty prefix. Remove it and recreate the container. Keep the
-data volume if you use SQLite. See [storage settings](docs/design/settings.md) for credentials and first-start checks.
+**Other settings.** Follow the [Compose guide](deploy/compose/README.md) to mount `config.toml` and secret files, check changes and restart. `.env` supplies Compose substitutions, not the server’s environment. SQLite and local uploads need no extra settings. Postgres 17 is optional. S3 and Azure Blob uploads are experimental: we tested their APIs in Docker, not on hosted services. **Changing storage settings does not move existing data.**
 
 **Upgrade.** Change `MOOT_VERSION` in `.env`, then run `docker compose pull` and `docker compose up --detach --wait`.
 To stop, run `docker compose down`. Start again with `docker compose up --detach --wait`. Keep the same project name:

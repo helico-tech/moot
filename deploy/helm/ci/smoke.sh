@@ -25,9 +25,17 @@ trap cleanup EXIT
 helm lint --strict "$chart" --set host="$host"
 if helm template moot "$chart" >"$work/error" 2>&1; then fail 'accepted a missing host'; fi
 grep -q host "$work/error" || fail 'did not say to set host'
-for wrong in replicas=2 config.url=x config.addr=x config.data=x metrics.enabled=true gateway.name=edge,ingress.className=traefik; do
+for wrong in replicas=2 config.url=x config.addr=x config.data=x config.metrics=x metrics.enabled=true \
+  gateway.name=edge,ingress.className=traefik config.database=postgres config.postgres_url_file=/run/secrets/moot/db \
+  config.uploads=s3 config.uploads=azure config.s3_web_identity_token_file=/run/token \
+  config.azure_federated_token_file=/run/token config.oidc_client_secret=not-a-real-secret; do
   if helm template moot "$chart" --set host="$host" --set "$wrong" >/dev/null 2>&1; then fail "accepted $wrong"; fi
 done
+
+# The chart takes a path, not the login secret, and needs its mount.
+login=(--set-string config.oidc_issuer=https://id.example.com,config.oidc_client_id=moot \
+  --set-string 'config.oidc_name=Harbour ID,config.oidc_client_secret_file=/run/secrets/moot/oidc-secret')
+if helm template moot "$chart" --set host="$host" "${login[@]}" >/dev/null 2>&1; then fail 'accepted a missing secretName'; fi
 
 # Settings are text, including a size given as a number of bytes.
 for wrong in config.log=loud 'config.log=info\,push=loud' config.log=pish=debug 'config.log=info\,' \
@@ -85,7 +93,9 @@ kubectl -n moot logs moot-0 | jq -es '
   any(.event == "server.ready") and all(.event != "server.setting" and (. | tostring | contains("/setup#") | not))'
 uid() { kubectl -n moot get "$1" -o jsonpath='{.metadata.uid}'; }
 claim=$(uid pvc/data-moot-0)
-options+=(--reset-values --set ingress.className=traefik)
+echo not-a-real-secret >"$work/oidc-secret"
+kubectl -n moot create secret generic moot-login --from-file=oidc-secret="$work/oidc-secret"
+options+=(--reset-values --set ingress.className=traefik,secretName=moot-login "${login[@]}")
 helm upgrade "${options[@]}"
 kubectl -n moot get ingress moot -o json | jq -e --arg host "$host" '
   .spec | .ingressClassName == "traefik" and [.rules[].host] == [$host]
@@ -100,6 +110,19 @@ ready() {
   request healthz --retry 45 --retry-delay 2 --retry-all-errors --retry-max-time 100 | grep -qx ok
 }
 ready
+# Check as the service user, with the same environment, ConfigMap, Secret and disk.
+[[ $(kubectl -n moot exec moot-0 -- id -u) = 10001 ]] || fail 'wrong service user'
+access=$(kubectl -n moot exec moot-0 -- stat -Lc '%a:%g' /run/secrets/moot/oidc-secret)
+[[ $access = 440:10001 ]] || fail 'wrong secret permissions or group'
+settings=$(kubectl -n moot exec moot-0 -- moot config)
+grep -Fxq '# /etc/moot/config.toml' <<<"$settings"
+grep -q '^addr = "0\.0\.0\.0:8484" *# MOOT_ADDR$' <<<"$settings"
+grep -q '^data = "/data" *# MOOT_DATA$' <<<"$settings"
+grep -q '^# database = "sqlite" *# default$' <<<"$settings"
+grep -q '^# uploads = "local" *# default$' <<<"$settings"
+grep -q '^oidc_client_secret_file = "/run/secrets/moot/oidc-secret" *# line ' <<<"$settings"
+[[ $settings != *not-a-real-secret* ]] || fail 'config printed the login secret'
+request api/v1/server.info --json '{}' | jq -e '.provider == "Harbour ID"'
 link=$(kubectl -n moot exec moot-0 -- moot setup-link)
 [[ $link == "https://$host/setup#"?* ]] || fail 'wrong setup address'
 # Use the same software passkey as the browser tests. No link, challenge or cookie goes to the log.
@@ -128,6 +151,8 @@ kubectl -n moot wait --for=create pod/moot-0 --timeout=60s
 kubectl -n moot wait --for=condition=Ready pod/moot-0 --timeout=90s
 [[ $(uid pod/moot-0) != "$second" ]] || fail 'the pod was not replaced'
 read_back
+link=$(kubectl -n moot exec moot-0 -- moot sign-in-link mia)
+[[ $link == "https://$host/link#"?* ]] || fail 'wrong sign-in address'
 
 # The gateway namespace can reach the same Service, but not its Prometheus port.
 for ns in monitoring kube-system; do

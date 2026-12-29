@@ -47,7 +47,7 @@ Each GitHub release has, from 0.5.0:
 | `SHA256SUMS` | |
 
 In each, in a folder with the name of the file: `moot`, both licences, and on Linux
-[`moot.service`](../../deploy/systemd/moot.service) for systemd (its own user, `StateDirectory=moot`, `Restart=on-failure`). No install
+[`moot.service`](../../deploy/systemd/moot.service) and its [`moot-admin`](../../deploy/systemd/moot-admin) helper for systemd. No install
 script, no `.deb`, no `.rpm`. `just program` makes the one for the machine it runs on, and starts what came out. The workflow of the
 release makes them so, beside the image and from the same tag. The release fails when one is missing.
 
@@ -55,13 +55,11 @@ release makes them so, beside the image and from the same tag. The release fails
 `~/.config/moot/config.toml` with Homebrew and by hand. [settings.md, section 3](settings.md#3-the-order) has each place and what comes
 before what. The variables work too, for a host that gives a program nothing else, and they beat the file.
 
-With systemd, follow the commands at the top of `moot.service` as root. They write `data` and `url` into the file and use `curl`
-to wait up to about 30 seconds for `/healthz` before making the setup link. If the check fails, see `journalctl -u moot`.
-Run `moot setup-link` and `moot sign-in-link` as root. They read the same file. The service runs as a user systemd creates (`DynamicUser`), and
-only root can look into `/var/lib/moot`. The unit keeps `MOOT_DATA`, so the service has its folder without the file too. After a change:
-`moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot`. A wrong file stops moot with exit code 2, and
-systemd does not start it again and again (`RestartPreventExitStatus=2`): `journalctl -u moot` has the reason. The unit of 0.5.0 and
-its `/etc/moot.env` go on working with a newer moot. In that one `RestartPreventExitStatus` is missing, so there it tries every 5 seconds.
+For systemd, follow the commands at the top of `moot.service` as root. The unit sets `MOOT_CONFIG=/etc/moot/config.toml` unless `/etc/moot.env` selects another file. It sets `MOOT_DATA=/var/lib/moot` for the writable state directory. Keep `/etc/moot.env` even when empty. Use the `LoadCredential` and `Environment` pairs in the unit for secrets, not paths into another unit’s private directory.
+
+Use `moot-admin config > /dev/null && systemctl restart moot` after changes. Wait for `/healthz` before running `moot-admin setup-link` or `moot-admin sign-in-link <handle>`. The helper asks systemd to run the existing commands with the service’s inputs. Root’s shell might otherwise choose another database. See `journalctl -u moot` if startup fails. Invalid settings exit with code 2 and the unit does not retry.
+
+Older units still work with the binary. Follow the upgrade notes in the new unit before using its helper. A custom unit needs its own matching administrative commands.
 
 `deploy/systemd/smoke.sh` does all of that in CI, with the lines as they are written, and with the unit of 0.5.0.
 

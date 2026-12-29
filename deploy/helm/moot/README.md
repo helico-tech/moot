@@ -1,8 +1,12 @@
 # moot on Kubernetes
 
-Run one moot with SQLite and uploads on the same persistent disk. You need Helm, a storage class that
-provides a writable `ReadWriteOnce` disk, and a name with HTTPS in front. **Do not use a network share**
-such as NFS or EFS. Choose the name before signing in: passkeys belong to it.
+**This chart supports SQLite and local uploads only.** It runs one moot with both on the same
+persistent disk at `/data`. Postgres, S3, Azure Blob Storage and workload identity are not supported
+by the chart. Leave storage settings such as `database` and `uploads` out of `config`.
+
+You need Helm, a storage class that provides a writable `ReadWriteOnce` disk, and a name with HTTPS
+in front. **Do not use a network share** such as NFS or EFS. Choose the name before signing in:
+passkeys belong to it.
 
 ## Install
 
@@ -47,12 +51,17 @@ other policy grants access.
 | `storage.size`, `storage.className` | `5Gi` and the cluster's default class. Choose at install time. |
 | `resources` | Kubernetes `requests` and `limits` for the container, empty by default. |
 | `image` | Full image reference instead of `ghcr.io/helico-tech/moot` tagged with the chart's app version. |
-| `config` | [Settings](https://github.com/helico-tech/moot/blob/main/docs/design/settings.md#2-the-table) as strings. `log_format` defaults to `json`. |
+| `config` | [Settings the chart accepts](https://github.com/helico-tech/moot/blob/main/docs/configuration.md#helm-config) as strings. `log_format` defaults to `json`. |
 | `secretName` | An existing Secret in the same namespace. Its keys become files under `/run/secrets/moot`, mode `0440`. |
 
-The chart writes `url` from `host` into `/etc/moot/config.toml` and sets `metrics` when enabled.
-The image sets `addr` to `0.0.0.0:8484` and `data` to `/data`. Don't put those four keys in `config`.
-A change to the ConfigMap through Helm restarts moot. Use strings for settings, even numbers.
+The chart mounts `/etc/moot/config.toml` from a read-only ConfigMap. It sets `url` from `host`
+and, when enabled, `metrics` to `0.0.0.0:9464`. Don't put a second file at `/data/.config/moot/config.toml`:
+the image sets `HOME=/data`, so moot would read that file instead. A change to the ConfigMap through
+Helm restarts moot.
+
+The image sets `MOOT_ADDR=0.0.0.0:8484` for the Service and `MOOT_DATA=/data` for the persistent disk.
+These variables override the file. Don't put `url`, `metrics`, `addr` or `data` in `config`. Use strings
+even for numbers.
 
 `config.log` takes `error`, `warn`, `info` or `debug`, including per-part levels like `"info,push=debug"`.
 Leave `config.log_file` unset for `kubectl logs`. To write to disk instead, use a `.log` file directly
@@ -61,8 +70,10 @@ files together, from `5MB` to `100GB` inclusive. Leave room for chat and uploads
 
 ### A login provider
 
-Keep secrets out of Helm values. Create a Secret from the provider's file, then add all four settings
-to your values file. Register `https://chat.example.com/oidc/callback` with the provider.
+Keep secrets out of Helm values. The pod runs as user and group 10001. `fsGroup: 10001` lets it
+read the Secret mounted read-only at `/run/secrets/moot`. Create the Secret from the provider's
+file, then add all four settings to your values file. Register `https://chat.example.com/oidc/callback`
+with the provider.
 
 ```sh
 kubectl -n moot create secret generic moot-login --from-file=oidc-secret=./oidc-secret
@@ -104,6 +115,11 @@ kubectl -n moot logs moot-0
 kubectl -n moot exec moot-0 -- moot config
 kubectl -n moot exec moot-0 -- moot sign-in-link tom
 ```
+
+Run `config`, `setup-link` and `sign-in-link` in the moot container as shown. They share the server's
+user, environment and mounts. Don't add `--data`: it skips the file with the public URL. `moot config`
+checks the mounted settings and secret files offline, not the running process. The link commands use
+the same SQLite database and public URL as the server. They don't need the login provider secret.
 
 Replace `tom` with the handle of someone who lost their passkeys. Send the link only to that person.
 It works once, for an hour. Restrict who can run commands in the pod: they can sign in as anyone.

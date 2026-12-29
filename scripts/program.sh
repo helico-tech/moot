@@ -31,6 +31,7 @@ install -m 644 LICENSE-MIT LICENSE-APACHE "$work/in/$name/"
 owner=(--uid 0 --gid 0 --uname root --gname root) # the tar of macOS
 if [ "${machine#*-}" = linux ]; then
   install -m 644 deploy/systemd/moot.service "$work/in/$name/"
+  install -m 755 deploy/systemd/moot-admin "$work/in/$name/"
   owner=(--owner root:0 --group root:0)
 fi
 COPYFILE_DISABLE=1 tar -C "$work/in" "${owner[@]}" -czf "$work/$name.tar.gz" "$name"
@@ -39,6 +40,8 @@ COPYFILE_DISABLE=1 tar -C "$work/in" "${owner[@]}" -czf "$work/$name.tar.gz" "$n
 tar -C "$work/out" -xzf "$work/$name.tar.gz"
 moot="$work/out/$name/moot"
 if [ "${machine#*-}" = linux ]; then
+  test -x "$work/out/$name/moot-admin"
+  test -f "$work/out/$name/moot.service"
   headers="$(readelf --program-headers --wide "$moot")" # by itself: without readelf the script ends here
   if grep INTERP <<< "$headers"; then
     echo "program: it needs a library of the system, so it does not run on every Linux" >&2

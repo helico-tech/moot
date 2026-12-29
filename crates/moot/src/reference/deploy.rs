@@ -1,4 +1,4 @@
-//! Inputs to the shipped Compose file and chart, not extra settings of `moot serve`.
+//! Deployment inputs and overrides, not extra settings of `moot serve`.
 use std::collections::{BTreeMap, BTreeSet};
 
 use moot_server::settings;
@@ -241,6 +241,24 @@ pub(super) fn schema() -> Value {
 
 pub(super) fn records() -> Vec<Value> {
     let mut rows = compose(COMPOSE);
+    rows.push(record(
+        "Docker image", "Keep the listener on the published port and data on the volume.",
+        "MOOT_ADDR and MOOT_DATA override addr and data in the mounted file.",
+        "0.0.0.0:8484 and /data", "docker exec moot moot config",
+        "Mount /etc/moot/config.toml and secret files read-only. Keep /data writable by UID 10001. Recreate the container for changed mounts or environment variables.",
+    ));
+    rows.push(record(
+        "Homebrew service", "Write the service log under the Homebrew prefix.",
+        "MOOT_LOG_FILE overrides log_file. The service reads ~/.config/moot/config.toml.",
+        "var/log/moot/moot.log under the Homebrew prefix", "moot config --config ~/.config/moot/config.toml",
+        "Include the log override when checking the service. A shell does not inherit the service’s moot.env. Use the same database, data path, credentials and URL for links.",
+    ));
+    rows.push(record(
+        "systemd moot-admin", "Run an administrative command with the supplied unit’s settings.",
+        "config, setup-link or sign-in-link <handle>. Supply the account handle only for sign-in-link. No other arguments or flags.",
+        "Command required. The unit sets MOOT_DATA=/var/lib/moot.", "moot-admin config",
+        "Run as root with the matching unit. The unit sets MOOT_CONFIG=/etc/moot/config.toml. The required /etc/moot.env can be empty or select another file. The selected file must exist. Use paired LoadCredential and Environment directives for private files. Restart after changes before making links. Keep links private.",
+    ));
     let mut defaults = helm_defaults();
     let mut default = |path: &str| defaults.remove(path).unwrap_or_else(|| panic!("missing Helm default: {path}"));
     let schema = schema();
