@@ -1,10 +1,13 @@
 //! One Workspace alarm. SQLite owns delivery and failures; the small scheduling hints can be lost.
 use std::collections::BTreeMap;
 
+use js_sys::Function;
 use moot_api::Time;
+use moot_server::counts::Minutes;
 use moot_server::secrets;
 use moot_server::store::{self, Delivery, Due, Kind, PendingHook, Transaction, Uid, lifecycle};
 use moot_server::webhook_protocol::{self, KEPT, RETRY_SECONDS};
+use moot_server::webhooks::MOST;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -42,8 +45,35 @@ struct Plan {
     wake: Option<Time>,
 }
 
-fn owner(key: &lifecycle::Key) -> store::Result<[u8; 32]> {
+pub(super) fn owner(key: &lifecycle::Key) -> store::Result<[u8; 32]> {
     Ok(secrets::hash(&serde_json::to_string(key)?))
+}
+
+/// A separate KV entry: losing scheduling hints must not also lose the last hour.
+#[derive(Serialize, Deserialize)]
+struct Arrivals {
+    owner: [u8; 32],
+    hooks: BTreeMap<i64, Minutes>,
+}
+
+/// Only after a successful SQL turn. A failed statistics read or write must never replay a delivery.
+pub(super) fn arrivals(kv: &Function, owner: [u8; 32], update: impl FnOnce(&mut BTreeMap<i64, Minutes>)) {
+    let Ok(value) = kv.call0(&JsValue::UNDEFINED) else { return };
+    let saved = value.as_string().unwrap_or_default();
+    let mut counts = serde_json::from_str::<Arrivals>(&saved)
+        .ok()
+        .filter(|counts| counts.owner == owner && counts.hooks.len() <= MOST as usize)
+        .unwrap_or_else(|| Arrivals { owner, hooks: BTreeMap::new() });
+    update(&mut counts.hooks);
+    let next = if counts.hooks.is_empty() {
+        String::new()
+    } else {
+        let Ok(next) = serde_json::to_string(&counts) else { return };
+        next
+    };
+    if next != saved {
+        let _ = kv.call1(&JsValue::UNDEFINED, &next.into());
+    }
 }
 
 fn ready_at(pending: &PendingHook, now: Time) -> Time {
@@ -163,12 +193,18 @@ struct Outcome {
     answer: Answer,
 }
 
-fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<String> {
+struct Finished {
+    schedule: String,
+    delivered: Option<([u8; 32], i64)>,
+}
+
+fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<Finished> {
     let Outcome { claim, tag, answer } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
     if !current(tx, &schedule, &claim, now)? {
-        return Ok(saved.to_owned());
+        return Ok(Finished { schedule: saved.to_owned(), delivered: None });
     }
+    let mut delivered = None;
     schedule.leases.remove(&claim.id);
     let id = claim.id;
     if let Due::Send(event) = store::next_for(tx, id, 0)?
@@ -176,6 +212,7 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
     {
         if matches!(answer, Answer::Status(200..=299)) {
             store::delivered(tx, id, now, Some(event.seq))?;
+            delivered = Some((schedule.owner, id));
         } else {
             let reason = match answer {
                 Answer::BrokenKey => "broken_key",
@@ -189,7 +226,7 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
             }
         }
     }
-    Ok(serde_json::to_string(&schedule)?)
+    Ok(Finished { schedule: serde_json::to_string(&schedule)?, delivered })
 }
 
 fn failed(_: store::Error) -> JsError {
@@ -214,7 +251,29 @@ impl Database {
         self.0.write(|tx, _| prepare(tx, saved, claim, site, Time(now)), |_| {}).map_err(failed)
     }
 
-    pub fn finish_webhook(&self, saved: &str, outcome: &str, site: &str, now: i64) -> Result<String, JsError> {
-        self.0.write(|tx, _| finish(tx, saved, outcome, site, Time(now)), |_| {}).map_err(failed)
+    pub fn finish_webhook(
+        &self,
+        saved: &str,
+        outcome: &str,
+        site: &str,
+        now: i64,
+        counts: &Function,
+    ) -> Result<String, JsError> {
+        let now = Time(now);
+        let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
+        if let Some((owner, id)) = finished.delivered {
+            arrivals(counts, owner, |hooks| {
+                // Recover a missed deletion without growing beyond the workspace's limit.
+                if hooks.len() >= MOST as usize && !hooks.contains_key(&id) {
+                    let Ok(live) = self.0.read(store::outgoing) else { return };
+                    hooks.retain(|id, _| live.contains(id));
+                    if hooks.len() >= MOST as usize {
+                        return;
+                    }
+                }
+                hooks.entry(id).or_insert_with(|| Minutes::new(now)).record(now);
+            });
+        }
+        Ok(finished.schedule)
     }
 }

@@ -1,4 +1,4 @@
-//! How much somebody did in the last hour, in memory: `last_hour` in an answer, and `http.busy`. docs/design/log.md, section 3.
+//! How much somebody did in the last hour: `last_hour` in an answer, and `http.busy`. docs/design/log.md, section 3.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,17 +15,47 @@ const MANY: usize = 1000;
 pub struct Counts(Mutex<HashMap<(i64, i64), Minutes>>);
 
 /// One number for each minute of the last hour, at the place of the minute in its hour.
-#[derive(Debug)]
-struct Minutes {
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct Minutes {
     newest: i64,
+    #[serde(with = "bins")]
     each: [u32; HOUR],
 }
 
+// Serde implements fixed arrays only up to length 32. Reject any other ring size on read.
+mod bins {
+    use super::HOUR;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(bins: &[u32; HOUR], serializer: S) -> Result<S::Ok, S::Error> {
+        bins.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u32; HOUR], D::Error> {
+        Vec::deserialize(deserializer)?.try_into().map_err(|_| D::Error::custom("Expected one hour of counts"))
+    }
+}
+
 impl Minutes {
+    pub fn new(now: Time) -> Self {
+        Self { newest: now.0.div_euclid(MINUTE), each: [0; HOUR] }
+    }
+
+    pub fn record(&mut self, now: Time) {
+        self.go_to(now.0.div_euclid(MINUTE));
+        let here = &mut self.each[place(self.newest)];
+        *here = here.saturating_add(1);
+    }
+
+    pub fn last_hour(&mut self, now: Time) -> u32 {
+        self.go_to(now.0.div_euclid(MINUTE));
+        self.in_the_last(HOUR)
+    }
+
     /// Whatever stands there is of the last hour after this.
     fn go_to(&mut self, minute: i64) {
         // When the clock goes back, it goes on in the newest one.
-        let passed = (minute - self.newest).clamp(0, HOUR as i64);
+        let passed = minute.saturating_sub(self.newest).clamp(0, HOUR as i64);
         for n in 1..=passed {
             self.each[place(self.newest + n)] = 0;
         }
@@ -54,10 +84,8 @@ impl Counts {
         if all.len() >= MANY && !all.contains_key(&key) {
             all.retain(|_, one| minute - one.newest < HOUR as i64);
         }
-        let one = all.entry(key).or_insert(Minutes { newest: minute, each: [0; HOUR] });
-        one.go_to(minute);
-        let here = &mut one.each[place(one.newest)];
-        *here = here.saturating_add(1);
+        let one = all.entry(key).or_insert_with(|| Minutes::new(now));
+        one.record(now);
         one.in_the_last(minutes)
     }
 

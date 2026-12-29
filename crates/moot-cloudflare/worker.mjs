@@ -99,6 +99,7 @@ async function pushKey() {
 }
 
 const hooks = 'webhooks';
+const counts = 'webhook-counts';
 
 // One alarm per object. Keep an earlier wake and restore a later one when our work finishes.
 async function wake(storage, state, at, now) {
@@ -183,7 +184,7 @@ async function attempt(workspace, db, claim) {
     if (db !== workspace.db) return;
     const state = storage.kv.get(hooks);
     if (outcome && state?.schedule) {
-      state.schedule = db.finish_webhook(state.schedule, outcome, workspace.env.MOOT_URL, now);
+      state.schedule = db.finish_webhook(state.schedule, outcome, workspace.env.MOOT_URL, now, workspace.webhookCounts);
       storage.kv.put(hooks, state);
     }
     await schedule(workspace, false);
@@ -192,6 +193,12 @@ async function attempt(workspace, db, claim) {
 
 export class Workspace extends DurableObject {
   webhookNow = () => Date.now();
+  webhookCounts = value => {
+    const kv = this.ctx.storage.kv;
+    if (value === undefined) return kv.get(counts);
+    if (value === '') kv.delete(counts);
+    else kv.put(counts, value);
+  };
   sending = new Map();
   trackAttempts = attempts => {
     for (const work of attempts) this.ctx.waitUntil(work);
@@ -238,10 +245,13 @@ export class Workspace extends DurableObject {
       const watch = this.sendWebhook && key.id > 0 && (command.Call?.op === 'webhook.delete' ||
         ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)));
       if (watch) await guard(this, false);
-      const reply = this.db.receive(message, creating ? await pushKey() : undefined);
+      const reply = this.db.receive(message, creating ? await pushKey() : undefined,
+        this.webhookCounts, BigInt(this.webhookNow()));
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
       if (ok && command.Advance?.closed) {
         for (const controller of this.sending.values()) controller.abort();
+        // A restored workspace has a different generation even if this best-effort cleanup fails.
+        try { storage.kv.delete(counts); } catch {}
       }
       if (watch) await schedule(this, false);
       if (!ok) return reply;

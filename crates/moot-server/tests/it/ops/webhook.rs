@@ -270,6 +270,26 @@ mod delete {
     }
 
     #[tokio::test]
+    async fn a_native_webhook_id_keeps_all_its_bits() {
+        let s = TestServer::start().await;
+        let owner = s.owner();
+        let input = json!({"kind": "incoming", "name": "Deploys", "channel": "general"});
+        owner.call("webhook.create", input).await;
+        let id = (1_i64 << 53) + 1;
+        s.app
+            .store
+            .write(move |tx, _| {
+                tx.execute("UPDATE webhooks SET id = ?1 WHERE id = 1", [id])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let input = json!({"webhook_id": id});
+        assert_eq!(owner.asks("webhook.delete", input.clone()).await["input"], input);
+        assert_eq!(owner.call("webhook.delete", input).await, nothing());
+    }
+
+    #[tokio::test]
     async fn refused() {
         refused_without_a_session("webhook.delete", json!({"webhook_id": 1})).await;
         let s = TestServer::start().await;

@@ -109,9 +109,20 @@ export class CheckWorkspace extends Workspace {
     sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
               VALUES ('incoming', 'Alerts', 2, 3, ?, 1, ?)`, await hash('not-a-real-incoming-secret'), at);
     // The last two events are the public join and a private read update.
-    sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
-              VALUES ('outgoing', 'Reader', 'https://hooks.example:8443/not-a-real-path?key=not-a-real-query',
-                'whsec_not/a/real/key/not/a/real/key/not/a/real/00=', (SELECT max(seq) - 2 FROM events), 1, ?)`, at);
+    this.seedReader(1, sql.exec('SELECT max(seq) - 2 AS cursor FROM events').one().cursor);
+  }
+  seedReader(creator, cursor = 0) {
+    this.ctx.storage.sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
+      VALUES ('outgoing', 'Reader', 'https://hooks.example:8443/not-a-real-path?key=not-a-real-query',
+        'whsec_not/a/real/key/not/a/real/key/not/a/real/00=', ?, ?, ?)`, cursor, creator, Date.now());
+  }
+  savedCounts() { return this.ctx.storage.kv.get('webhook-counts'); }
+  staleCounts() {
+    // Missed removals filled the allotted space. None belongs to the current reader.
+    const { owner, hooks } = JSON.parse(this.savedCounts());
+    const [old] = Object.values(hooks);
+    const stale = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [100 + i, old]));
+    this.webhookCounts(JSON.stringify({ owner, hooks: stale }));
   }
   webhookEffects() {
     const sql = this.ctx.storage.sql;
@@ -128,7 +139,13 @@ export class CheckWorkspace extends Workspace {
     this.answer = answer;
     this.held = undefined;
     this.posts = [];
-    if (interrupt) {
+    const counts = this.webhookCounts;
+    if (interrupt === 'counts') {
+      this.webhookCounts = value => {
+        if (value !== undefined) throw Error('private counters failure');
+        return counts();
+      };
+    } else if (interrupt) {
       const finish = this.db.finish_webhook.bind(this.db);
       this.db.finish_webhook = (...args) => {
         if (interrupt === 'after') finish(...args);
@@ -137,7 +154,7 @@ export class CheckWorkspace extends Workspace {
     }
     // Manual clock turns wait for their own batch. Real alarms use the production follow-up path.
     this.trackAttempts = attempts => Promise.all(attempts);
-    try { await this.alarm(); } catch { return false; }
+    try { await this.alarm(); } catch { return false; } finally { this.webhookCounts = counts; }
     return this.posts;
   }
   async hookState() {
@@ -164,7 +181,7 @@ export class CheckWorkspace extends Workspace {
       case 'refuse action':
         return void sql.exec(`CREATE TRIGGER refuse BEFORE INSERT ON actions
           BEGIN SELECT RAISE(ABORT, 'private action failure'); END`);
-      case 'allow action': return void sql.exec('DROP TRIGGER refuse');
+      case 'allow write': return void sql.exec('DROP TRIGGER refuse');
       case 'refuse pass-over':
         return void sql.exec(`CREATE TRIGGER refuse BEFORE UPDATE OF cursor_seq ON webhooks
           BEGIN SELECT RAISE(ABORT, 'interrupted pass-over'); END`);

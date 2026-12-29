@@ -9,6 +9,7 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+pub mod counts;
 #[path = "ops/directory.rs"]
 pub mod directory;
 pub mod identity;

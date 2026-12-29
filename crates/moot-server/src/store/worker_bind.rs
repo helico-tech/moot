@@ -26,7 +26,7 @@ impl<T: Value> Value for Option<T> {
 
 impl Value for i64 {
     fn parameter(&self) -> Result<JsValue> {
-        if self.unsigned_abs() > (1 << 53) - 1 {
+        if !super::exact_integer(*self) {
             return Err(Error::Value);
         }
         Ok(JsValue::from_f64(*self as f64))

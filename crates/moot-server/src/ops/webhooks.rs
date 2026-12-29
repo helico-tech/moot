@@ -7,7 +7,7 @@ use crate::{membership, text};
 use moot_api::{DeleteWebhook, EventBody, List, Role, Time, UserRef, Webhook, WebhookKind};
 
 /// How many a workspace can have.
-pub(crate) const MOST: u32 = 50;
+pub const MOST: u32 = 50;
 
 /// The id of whoever asks, when they are still an admin: that can have changed since they were let in.
 pub(crate) fn may(tx: &Transaction, caller: &Caller, now: Time) -> store::Result<i64> {

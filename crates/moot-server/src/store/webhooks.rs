@@ -61,9 +61,12 @@ pub fn webhooks(tx: &Transaction) -> Result<Vec<Webhook>> {
 }
 
 pub fn webhook(tx: &Transaction, id: i64) -> Result<Webhook> {
+    let missing = || Error::Api(ApiError::new(ErrorCode::NotFound, "That webhook doesn’t exist."));
+    if !super::bind::exact_integer(id) {
+        return Err(missing());
+    }
     let sql = format!("SELECT {WEBHOOK} FROM webhooks WHERE id = ?1");
-    let webhook = tx.prepare_cached(&sql)?.query_row([id], webhook_of).optional()?;
-    webhook.ok_or_else(|| Error::Api(ApiError::new(ErrorCode::NotFound, "That webhook doesn’t exist.")))
+    tx.prepare_cached(&sql)?.query_row([id], webhook_of).optional()?.ok_or_else(missing)
 }
 
 pub fn remove_webhook(tx: &Transaction, id: i64) -> Result<()> {

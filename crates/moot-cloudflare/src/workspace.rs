@@ -1,4 +1,5 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+use js_sys::Function;
 use moot_api::{ApiError, DeleteWebhook, Done, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -13,6 +14,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::Database;
 use crate::server::{json, unavailable};
+use crate::webhooks::{arrivals, owner};
 
 #[derive(Serialize, Deserialize)]
 pub enum Principal {
@@ -56,16 +58,29 @@ pub enum Command {
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
+    pub fn receive(
+        &self,
+        message: &str,
+        push: Option<Vec<u8>>,
+        counts: &Function,
+        webhook_now: i64,
+    ) -> Result<String, JsError> {
         let result = serde_json::from_str(message)
             .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push));
+            .and_then(|(key, command)| self.apply(key, command, push, counts, Time(webhook_now)));
         serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
     }
 }
 
 impl Database {
-    fn apply(&self, key: Key, command: Command, push: Option<Vec<u8>>) -> Result<Value, ApiError> {
+    fn apply(
+        &self,
+        key: Key,
+        command: Command,
+        push: Option<Vec<u8>>,
+        counts: &Function,
+        webhook_now: Time,
+    ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -162,7 +177,19 @@ impl Database {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
                     }
-                    "webhook.list" => json(db.read(|tx| webhooks::list(tx, caller, now))?),
+                    "webhook.list" => {
+                        let mut list = db.read(|tx| webhooks::list(tx, caller, now))?;
+                        arrivals(counts, owner(&key)?, |hooks| {
+                            hooks.retain(|id, minutes| {
+                                let Some(item) = list.items.iter_mut().find(|hook| hook.id == *id) else {
+                                    return false;
+                                };
+                                item.last_hour = minutes.last_hour(webhook_now);
+                                true
+                            });
+                        });
+                        json(list)
+                    }
                     "webhook.delete" => {
                         let input: DeleteWebhook = input::read(fields)?;
                         if !input.sure {
@@ -174,7 +201,11 @@ impl Database {
                             return Err(preview::sure_first(about));
                         }
                         let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
+                        let owner = owner(&key)?;
                         db.write(|tx, out| webhooks::delete(tx, out, caller, input.webhook_id, actor, now), |_| {})?;
+                        arrivals(counts, owner, |hooks| {
+                            hooks.remove(&input.webhook_id);
+                        });
                         json(Done {})
                     }
                     _ => Err(unavailable()),

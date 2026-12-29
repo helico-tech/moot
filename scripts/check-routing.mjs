@@ -54,7 +54,11 @@ async function webhookOperations(call, team) {
     assert.equal((await call(remove, body, manage, 400)).error.code, 'invalid');
   }
   for (const sure of [false, true]) {
-    assert.equal((await call(remove, { webhook_id: 99, sure }, admin, 404)).error.code, 'not_found');
+    const missing = await call(remove, { webhook_id: 99, sure }, admin, 404);
+    assert.equal(missing.error.code, 'not_found');
+    for (const webhook_id of [Number.MAX_SAFE_INTEGER, 2 ** 53, -(2 ** 53)]) {
+      assert.deepEqual(await call(remove, { webhook_id, sure }, admin, 404), missing);
+    }
   }
   const all = await call(list, {}, manage);
   assert.deepEqual(await call(list, {}), all);
@@ -97,7 +101,7 @@ async function webhookOperations(call, team) {
   assert.deepEqual(await call(list, {}), all);
   assert.equal(await team.webhookEffects(), before);
   assert.ok(!(await team.hookState()).aborted);
-  await team.changeHook('allow action');
+  await team.changeHook('allow write');
   assert.deepEqual(await call(remove, yes, manage), {});
   assert.equal((await call(list, {})).items[0].waiting, 2);
   assert.ok(!(await team.hookState()).aborted);
@@ -122,7 +126,96 @@ async function webhookOperations(call, team) {
   console.log('PASS: public webhook list and delete, private previews, revocation, rollback, bot event, audit and cancellation');
 }
 
+const minute = 60_000;
+
+async function reader(call) {
+  const { items } = await call('bikes/webhook.list', {});
+  assert.equal(items.length, 1);
+  assert.equal(items[0].host, 'hooks.example');
+  assert.doesNotMatch(JSON.stringify(items), /whsec|not-a-real|:8443|secret|private|post_url/);
+  return items[0];
+}
+
+async function startCounts(call, team, now) {
+  await team.changeHook('promote member');
+  await team.seedReader(2);
+  await team.runHooks(now, 503);
+  const failed = await reader(call);
+  assert.deepEqual([failed.arrived_at, failed.failed_at, failed.reason, failed.last_hour, failed.waiting],
+    [null, now, 'status', 0, 6]);
+  assert.equal(await team.savedCounts(), undefined);
+  await team.runHooks(now + 5000, 299);
+  await team.runHooks(now + 5100, 204);
+  assert.equal((await reader(call)).last_hour, 2);
+  // Lose the reply after a successful commit, then evict the Workspace without scheduling hints.
+  assert.equal(await team.runHooks(now + minute, 200, 'after'), false);
+  await team.changeHook('forget hints');
+  const saved = await team.savedCounts();
+  assert.doesNotMatch(saved, /whsec|signature|hooks\.example|not-a-real|Reader|payload|body|workspace|event|bikes/);
+  const { hooks } = JSON.parse(saved);
+  assert.deepEqual(Object.keys(hooks), ['1']);
+  assert.equal(hooks[1].each.length, 60);
+  assert.equal(hooks[1].each.reduce((a, b) => a + b), 3);
+}
+
+async function finishCounts(call, team, now) {
+  await team.setNow(now + 60 * minute - 1);
+  const back = await reader(call);
+  assert.deepEqual([back.arrived_at, back.failed_at, back.reason, back.last_hour, back.waiting],
+    [now + minute, now, 'status', 3, 3]);
+  await team.setNow(now + 60 * minute);
+  assert.equal((await reader(call)).last_hour, 1);
+  // A backwards jump cannot revive expired bins. New successes count in the latest observed minute.
+  await team.runHooks(now + 5 * minute, 204);
+  assert.equal((await reader(call)).last_hour, 2);
+  await team.setNow(now + 61 * minute);
+  assert.equal((await reader(call)).last_hour, 1);
+  const at = now + 62 * minute;
+  const before = await reader(call);
+  const held = team.runHooks(at, 'hold');
+  const stop = Date.now() + 5000;
+  while (!(await team.hookState()).posted && Date.now() < stop) await wait(20);
+  await team.changeHook('demote member');
+  await team.resumeHook(at + 1, 200);
+  await held;
+  assert.deepEqual(await reader(call), before); // the creator no longer has authority
+  assert.deepEqual(await team.runHooks(at + 101, 204), []);
+  assert.deepEqual(await reader(call), { ...before, waiting: 0 });
+  await team.setNow(now + 120 * minute);
+  assert.equal((await reader(call)).last_hour, 0);
+  await call('bikes/webhook.delete', { webhook_id: back.id, sure: true });
+  assert.equal(await team.savedCounts(), undefined);
+  await team.seedReader(1);
+  const replacement = await reader(call);
+  assert.notEqual(replacement.id, back.id);
+  assert.deepEqual([replacement.arrived_at, replacement.failed_at, replacement.last_hour], [null, null, 0]);
+  // A 2xx that rolls back must not count. A failed statistics write must not replay a committed 2xx.
+  await team.changeHook('refuse pass-over');
+  assert.equal(await team.runHooks(at, 200), false);
+  assert.deepEqual(await reader(call), replacement);
+  assert.equal(await team.savedCounts(), undefined);
+  await team.changeHook('allow write');
+  const retry = at + 30_000;
+  const [first] = await team.runHooks(retry, 200, 'counts');
+  assert.equal((await reader(call)).arrived_at, retry);
+  assert.equal(await team.savedCounts(), undefined);
+  const [second] = await team.runHooks(retry + 100, 200);
+  assert.notEqual(JSON.parse(first.body).seq, JSON.parse(second.body).seq);
+  assert.equal((await reader(call)).last_hour, 1);
+  await team.staleCounts();
+  await team.runHooks(retry + 200, 200);
+  assert.deepEqual(Object.keys(JSON.parse(await team.savedCounts()).hooks), [String(replacement.id)]);
+  assert.equal((await reader(call)).last_hour, 1);
+  await team.changeHook('disable');
+  await call('bikes/webhook.delete', { webhook_id: replacement.id, sure: true });
+  assert.equal(await team.savedCounts(), undefined);
+  await team.seedReader(1);
+  assert.equal((await reader(call)).last_hour, 0);
+  console.log('PASS: public webhook delivery counts across eviction, expiry, clock reversal, creator loss, replacement and KV failure');
+}
+
 export async function routing(run) {
+  const now = Math.floor(Date.now() / minute) * minute + 86_400_000;
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
     await server.seed();
@@ -200,6 +293,7 @@ export async function routing(run) {
     assert.equal((await server.info('bikes')).memberships, 2);
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
     await call('workspace.restore', { address: 'bikes' });
+    await startCounts(call, team(2), now);
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
     await server.faultAt('after Initialize');
     await create('repair', 503);
@@ -208,6 +302,7 @@ export async function routing(run) {
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    await finishCounts(call, team(2), now);
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);

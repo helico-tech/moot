@@ -11,6 +11,11 @@ pub(super) use params;
 mod driver;
 pub use driver::{Bind, Value};
 
+/// The Worker passes integers through JavaScript numbers. Native drivers keep all 64 bits.
+pub(super) fn exact_integer(value: i64) -> bool {
+    !cfg!(target_arch = "wasm32") || value.unsigned_abs() < (1 << 53)
+}
+
 impl Bind for &[&dyn Value] {
     fn values(&self) -> impl ExactSizeIterator<Item = &dyn Value> {
         self.iter().copied()
