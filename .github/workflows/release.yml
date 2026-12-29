@@ -196,7 +196,8 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "::error::no section $version in CHANGELOG.md"; exit 1; }
-          printf '\n[Configuration and command reference for %s](https://github.com/%s/blob/%s/docs/configuration.md)\n' "$version" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
+          docs="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs"
+          printf '\nFor %s: [Guide](%s/guide.md) · [Settings](%s/configuration.md) · [Example](%s/config.example.toml) · [Commands](%s/commands.md)\n' "$version" "$docs" "$docs" "$docs" "$docs" >> notes.md
           cd programs   # sha256sum fails when one of the three is missing, and then there is no release
           sha256sum "moot-$version-"{x86_64-linux,aarch64-linux,aarch64-macos}.tar.gz > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file ../notes.md SHA256SUMS ./*.tar.gz

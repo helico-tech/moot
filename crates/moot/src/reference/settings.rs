@@ -5,27 +5,48 @@ use serde_json::{Value, json};
 
 use crate::config::ENDPOINTS;
 
-const LOCAL: &str = "serve, config, setup-link, sign-in-link";
+pub(super) const DATA_DEFAULT: &str = "`~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux";
+const LOCAL: &str = "serve (except the demo), config, setup-link, sign-in-link";
 const OUTSIDE_DEMO: &str = "serve (except the demo), config";
 const CLIENT: &str = "login, logout, whoami, watch and operation commands";
 const TESTS: &str = "Tests only";
 
 pub(super) fn records() -> Vec<Value> {
-    let mut rows = vec![json!({
+    groups().into_iter().flat_map(|(_, rows)| rows).chain(tests_only()).collect()
+}
+
+pub(super) fn groups() -> Vec<(&'static str, Vec<Value>)> {
+    let mut groups = Vec::new();
+    for title in ["Server", "Database", "Uploads and providers", "Sign-in", "Logging and metrics"] {
+        let mut rows = Vec::new();
+        if title == "Server" {
+            rows.push(file_selection());
+        }
+        rows.extend(ALL.iter().filter(|setting| setting.group() == title).map(file_setting));
+        if title == "Uploads and providers" {
+            endpoints(&mut rows);
+        }
+        groups.push((title, rows));
+    }
+    groups.push(("First-start controls", ENV_ONLY.iter().map(initialization).collect()));
+    let mut clients = Vec::new();
+    client(&mut clients);
+    groups.push(("Client", clients));
+    let mut system = Vec::new();
+    platform(&mut system);
+    groups.push(("Platform", system));
+    groups
+}
+
+fn file_selection() -> Value {
+    json!({
         "name": "config", "purpose": "Choose the one server settings file to read.",
         "toml": "—", "env": "MOOT_CONFIG", "cli": "--config", "commands": LOCAL,
         "values": format!("Path to a regular UTF-8 TOML file, at most {LONGEST} bytes. Use top-level keys, quoted strings or decimal integers. No sections, duplicate keys or variable expansion."),
         "default": "First ~/.config/moot/config.toml, then /etc/moot/config.toml, then no file.",
         "example": "--config /etc/moot/config.toml",
         "rules": "An explicit --config wins. Otherwise --data skips all files, then MOOT_CONFIG wins over discovery. No working-folder search. An empty selection, missing named file or blank file is an error. Every command validates the whole file, even overridden lines. --demo ignores MOOT_CONFIG and conflicts with --config. Restart serve after changes."
-    })];
-    rows.extend(ALL.iter().map(file_setting));
-    rows.extend(ENV_ONLY.iter().map(initialization));
-    endpoints(&mut rows);
-    client(&mut rows);
-    platform(&mut rows);
-    tests_only(&mut rows);
-    rows
+    })
 }
 
 fn file_setting(setting: &Setting) -> Value {
@@ -38,7 +59,7 @@ fn file_setting(setting: &Setting) -> Value {
         values.push_str(&format!(" Parts: {}.", moot_server::log::PARTS.join(", ")));
     }
     let default = match (setting.name, setting.default) {
-        ("data", "") => "~/Library/Application Support/moot on macOS, ~/.local/share/moot on Linux",
+        ("data", "") => DATA_DEFAULT,
         ("url", "") => "From the request; local links use addr",
         ("log_file", "") => "stderr",
         ("metrics", "") => "Off",
@@ -104,7 +125,7 @@ fn endpoints(rows: &mut Vec<Value>) {
     for &(backend, names) in ENDPOINTS {
         for name in names {
             let rule = format!(
-                "With MOOT_UPLOADS={backend}, even an empty value is an error. Remove it before starting serve. Other backends ignore it."
+                "When the selected upload store is `{backend}`, even an empty value is an error. Unset this variable before running `config` or `serve`. Other backends ignore it."
             );
             rows.push(environment(
                 name,
@@ -222,7 +243,8 @@ fn platform(rows: &mut Vec<Value>) {
     }
 }
 
-fn tests_only(rows: &mut Vec<Value>) {
+pub(super) fn tests_only() -> Vec<Value> {
+    let mut rows = Vec::new();
     for (name, purpose, values, default, example, rules) in [
         (
             "MOOT_TEST_ETC",
@@ -336,6 +358,7 @@ fn tests_only(rows: &mut Vec<Value>) {
             &rule,
         ));
     }
+    rows
 }
 
 #[test]

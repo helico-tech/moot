@@ -20,6 +20,7 @@ enum Scope {
     Address,
     Data,
     Login,
+    Logging,
     Database,
     Uploads,
     S3,
@@ -87,6 +88,16 @@ impl Setting {
     /// The provider's variable. For a secret it holds the contents, never the path.
     pub fn alias(&self) -> Option<&'static str> {
         self.alias
+    }
+
+    pub fn group(&self) -> &'static str {
+        match self.scope {
+            Scope::Server | Scope::Address | Scope::Data => "Server",
+            Scope::Database => "Database",
+            Scope::Uploads | Scope::S3 | Scope::Azure => "Uploads and providers",
+            Scope::Login => "Sign-in",
+            Scope::Logging => "Logging and metrics",
+        }
     }
 
     pub fn storage(&self) -> bool {
@@ -205,7 +216,8 @@ macro_rules! settings {
 
 const ADDRESS: &str = "Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. \
                        IPv6 brackets are optional.";
-const TOKEN_FILE: &str = "Path to a renewable token file. The provider reads it when needed.";
+const TOKEN_FILE: &str = "Path to a renewable token file, without surrounding whitespace or control characters. \
+                          The provider reads it when needed.";
 const SECRET_FILE: &str = "File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. \
                            Trailing whitespace is removed from files only.";
 
@@ -225,6 +237,12 @@ macro_rules! secret_rules {
     };
 }
 
+macro_rules! upload_secret_rules {
+    ($rule:expr) => {
+        secret_rules!(concat!($rule, " No leading or trailing whitespace may remain after reading the credential."))
+    };
+}
+
 macro_rules! login_rules {
     ($rule:expr) => {
         concat!($rule, " Set all four login provider settings or none.")
@@ -237,8 +255,8 @@ settings! {
         ADDRESS, "For links, use the actual port or set url. Binding is checked at startup.";
     /// Local data and uploads in progress. --data skips file discovery but does not override an inherited database
     data: Option<PathBuf>, Data, "folder", "", "/srv/moot",
-        "Folder path.", path_rules!("Only --data skips file discovery, not MOOT_DATA. Neither cancels inherited Postgres settings. \
-            Keep this folder for SQLite or local uploads. The demo uses memory.");
+        "Folder path.", path_rules!("Without --config, --data skips file discovery and MOOT_CONFIG. MOOT_DATA does not. \
+            Neither cancels inherited Postgres settings. Keep this folder for SQLite or local uploads. The demo uses memory.");
     /// The address that people open, when HTTPS is in front
     url: Option<Url>, Address, "url", "", "https://chat.example.com",
         "HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query.",
@@ -263,25 +281,25 @@ settings! {
         "Text, 1–40 characters after trimming, without control characters.",
         login_rules!("The name is public on the sign-in page.");
     /// How much the log says: error, warn, info or debug, for all of it or for a part
-    log: Levels, Server, "level", "info", "info,push=debug",
+    log: Levels, Logging, "level", "info", "info,push=debug",
         "Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug.",
         "The last level for a part wins. Other parts use the last bare level or info. server.set_log can temporarily increase detail without restarting.";
     /// How a line of the log looks: text for people, json for a program that reads it
-    log_format: Format, Server, "text|json", "text", "json",
+    log_format: Format, Logging, "text|json", "text", "json",
         "text or json, ignoring case.", "JSON has one record per line and no terminal colours.";
     /// Where moot writes the log instead of stderr, or beside it at a terminal
-    log_file: Option<PathBuf>, Server, "file", "", "/var/log/moot/moot.log",
+    log_file: Option<PathBuf>, Logging, "file", "", "/var/log/moot/moot.log",
         "File path.", path_rules!("Use a new file, an empty file or an existing moot log, not a link. The demo always uses stderr.");
     /// How much room all five files of the log may take together, from 5MB to 100GB
-    log_size: LogSize, Server, "size", "50MB", "100MB",
+    log_size: LogSize, Logging, "size", "50MB", "100MB",
         "Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space.",
         "Applies only with log_file. Each of the five files gets one fifth of the budget.";
     /// From how long an answer takes the log says that it was slow: a time, or off
-    log_slow: Slow, Server, "time", "1s", "200ms",
+    log_slow: Slow, Logging, "time", "1s", "200ms",
         "off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter.",
         "Off disables slow request reporting, not request timeouts.";
     /// Where Prometheus can read /metrics, on a separate port. Off unless set
-    metrics: Option<Addr>, Server, "host:port", "", "127.0.0.1:9464",
+    metrics: Option<Addr>, Logging, "host:port", "", "127.0.0.1:9464",
         ADDRESS, "Use a different port from addr. Keep this unauthenticated listener private.";
 
     /// Where moot keeps records
@@ -290,12 +308,13 @@ settings! {
     /// The file with the connection URL for Postgres
     postgres_url: Option<Secret>, Database, "file", "", "/run/secrets/postgres-url",
         SECRET_FILE, secret_rules!("Required for Postgres only. Use a postgresql:// or postgres:// URL with one host, database and user. \
-            At most one port (1–65535). No whitespace, controls, fragment, options or hostaddr. Use key=value query fields, without encoded keys or repeated sslmode. \
+            At most one port (1–65535). No whitespace, controls, fragment, options or hostaddr. Encode @ in paths and queries as %40. \
+            Use key=value query fields, without encoded keys or repeated sslmode. \
             Use verified TLS for TCP (sslmode=require) or an absolute private socket folder (sslmode=disable). Omit sslmode to select automatically.");
     /// Where moot keeps uploads
     uploads: String, Uploads, "local|s3|azure", "local", "s3",
         "local, s3 or azure.", "Local rejects remote settings. Remote storage is experimental and needs a prefix, destination and one credential method. \
-            Only the selected provider's variables count. No automatic migration or fallback.";
+            Only the selected provider's aliases count. Explicit moot settings for another provider are errors. No automatic migration or fallback.";
     /// A prefix for this server's remote uploads
     upload_prefix: Option<String>, Uploads, "label", "", "team-chat",
         "1–63 lowercase ASCII letters or digits, with hyphens only inside.",
@@ -311,16 +330,17 @@ settings! {
         "Required for S3 only.", "AWS_REGION";
     /// The file with the AWS access key ID
     s3_access_key_id: Option<Secret>, S3, "file", "", "/run/secrets/aws-id",
-        SECRET_FILE, secret_rules!("For S3 with a secret access key, not workload identity."), "AWS_ACCESS_KEY_ID";
+        SECRET_FILE, upload_secret_rules!("For S3 with a secret access key, not workload identity."), "AWS_ACCESS_KEY_ID";
     /// AWS secret access key file
     s3_secret_access_key: Option<Secret>, S3, "file", "", "/run/secrets/aws-key",
-        SECRET_FILE, secret_rules!("For S3 with an access key ID, not workload identity."), "AWS_SECRET_ACCESS_KEY";
+        SECRET_FILE, upload_secret_rules!("For S3 with an access key ID, not workload identity."), "AWS_SECRET_ACCESS_KEY";
     /// The file with the AWS session token
     s3_session_token: Option<Secret>, S3, "file", "", "/run/secrets/aws-session",
-        SECRET_FILE, secret_rules!("Optional with the S3 access key pair only."), "AWS_SESSION_TOKEN";
+        SECRET_FILE, upload_secret_rules!("Optional with the S3 access key pair only."), "AWS_SESSION_TOKEN";
     /// The AWS role for workload identity
     s3_role_arn: Option<String>, S3, "arn", "", "arn:aws:iam::000000000000:role/not-a-real-role",
-        "Role ARN.", "For S3 with a web identity token file, not access keys.", "AWS_ROLE_ARN";
+        "Role ARN without surrounding whitespace or control characters.",
+        "For S3 with a web identity token file, not access keys.", "AWS_ROLE_ARN";
     /// The renewable AWS web identity token file
     s3_web_identity_token_file: Option<String>, S3, "file", "", "/run/secrets/aws-token",
         TOKEN_FILE, path_rules!("For S3 with a role ARN, not access keys."), "AWS_WEB_IDENTITY_TOKEN_FILE";
@@ -333,14 +353,15 @@ settings! {
         "3–24 lowercase ASCII letters or digits.", "Required for Azure only.", "AZURE_STORAGE_ACCOUNT_NAME";
     /// Azure account key file
     azure_storage_account_key: Option<Secret>, Azure, "file", "", "/run/secrets/azure-key",
-        SECRET_FILE, secret_rules!("For Azure only. Use a base64-encoded key, not together with workload identity."), "AZURE_STORAGE_ACCOUNT_KEY";
+        SECRET_FILE, upload_secret_rules!("For Azure only. Use a base64-encoded key, not together with workload identity."), "AZURE_STORAGE_ACCOUNT_KEY";
     /// The tenant for Azure workload identity
     azure_tenant_id: Option<String>, Azure, "tenant", "", "example.onmicrosoft.com",
         "Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed.",
         "For Azure with a client ID and token file, not an account key.", "AZURE_TENANT_ID";
     /// The client for Azure workload identity
     azure_client_id: Option<String>, Azure, "id", "", "not-a-real-client",
-        "Client ID.", "For Azure with a tenant ID and token file, not an account key.", "AZURE_CLIENT_ID";
+        "Client ID without surrounding whitespace or control characters.",
+        "For Azure with a tenant ID and token file, not an account key.", "AZURE_CLIENT_ID";
     /// The renewable Azure federated token file
     azure_federated_token_file: Option<String>, Azure, "file", "", "/run/secrets/azure-token",
         TOKEN_FILE, path_rules!("For Azure with a tenant ID and client ID, not an account key."), "AZURE_FEDERATED_TOKEN_FILE";
@@ -1240,7 +1261,7 @@ mod tests {
             ),
             (
                 "max_upload",
-                &["0", "-1", "1TB", "1.5GB", "MB", "0x10", "50 000", "99999999999GB", "50000000000000000000"],
+                &["0", "-1", "1TB", "1.5GB", "MB", "0x10", "50 000", "99999999999GB", "18446744073709551616"],
                 "write it like 50MB, 2GB, or as a number of bytes",
             ),
             (
@@ -1267,7 +1288,7 @@ mod tests {
             ),
             (
                 "log_slow",
-                &["1", "0s", "1m", "-1s", "never", "1.5s", "99999999999999999999s"],
+                &["1", "0s", "1m", "-1s", "never", "1.5s", "18446744073709552s", "18446744073709551616ms"],
                 "write it like 200ms or 2s, or off",
             ),
             ("oidc_name", &["a\nb", "ééééééééééééééééééééééééééééééééééééééééé"], "use 1 to 40 characters"),
@@ -1291,10 +1312,18 @@ mod tests {
 
     #[test]
     fn good_values() {
-        for (text, ms) in [("200ms", Some(200)), ("2 S", Some(2000)), ("Off", None)] {
+        for (text, ms) in
+            [("1ms", Some(1)), ("2 S", Some(2000)), ("18446744073709551615ms", Some(u64::MAX)), ("Off", None)]
+        {
             assert_eq!(Slow::read(text).ok().unwrap().0, ms.map(Duration::from_millis), "{text}");
         }
-        for (text, size) in [("100mb", 100_000_000), ("1 GB", 1_000_000_000), ("5Kb", 5_000), ("7", 7)] {
+        for (text, size) in [
+            ("100mb", 100_000_000),
+            ("1 GB", 1_000_000_000),
+            ("5Kb", 5_000),
+            ("1", 1),
+            ("18446744073709551615", u64::MAX),
+        ] {
             assert_eq!(Size::read(text).ok().unwrap().0, size, "{text}");
         }
         for (text, size) in [("5mb", 5_000_000), ("5000001", 5_000_001), ("100 GB", 100_000_000_000)] {
@@ -1528,17 +1557,31 @@ mod tests {
         assert_eq!(parse(b"# \xff").unwrap_err(), [": this is no text that moot can read (UTF-8)"]);
     }
 
-    /// The block for the page: a file that one can copy.
+    /// The same runnable example goes in the file and on the page.
     fn block() -> String {
-        let one = |setting: &Setting| {
+        let mut out = format!(
+            "# moot {} — example config.toml\n\
+             # Check with: moot config --config config.example.toml\n\
+             # Flags and environment variables override this file.\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        let mut group = "";
+        for setting in ALL {
+            if group != setting.group() {
+                group = setting.group();
+                out.push_str(&format!("\n# {group}\n"));
+            }
             let default = match setting.default {
-                "" if setting.name == "data" => " Without it that of the system.".into(),
+                "" if setting.name == "data" => " By default, moot uses the system's data folder.".into(),
                 "" => String::new(),
-                default => format!(" Without it {default}."),
+                default => format!(" Default: {default}."),
             };
-            let mut out = format!("# {}.{default}\n", setting.help);
+            out.push_str(&format!("\n# {}.{default}\n", setting.help));
+            if setting.name == "oidc_issuer" {
+                out.push_str("# Set all four login provider settings or none.\n");
+            }
             if setting.name == "uploads" {
-                out.push_str("# For remote uploads, choose one provider and one credential method.\n");
+                out.push_str("# For experimental remote uploads, choose one provider and one credential method.\n");
             }
             if let Some(name) = setting.direct() {
                 let names: Vec<_> = [name].into_iter().chain(setting.alias().map(String::from)).collect();
@@ -1546,15 +1589,16 @@ mod tests {
             } else if let Some(alias) = setting.alias() {
                 out.push_str(&format!("# The provider's {alias} also sets this.\n"));
             }
-            out.push_str(&format!("#{} = {}\n", setting.key(), quoted(setting.example)));
-            out
-        };
-        ALL.iter().map(one).collect::<Vec<_>>().join("\n")
+            let comment = if matches!(setting.name, "addr" | "max_upload") { "" } else { "#" };
+            out.push_str(&format!("{comment}{} = {}\n", setting.key(), quoted(setting.example)));
+        }
+        out
     }
 
     #[test]
     fn the_page_is_current() {
-        let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/settings.md");
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let page = docs.join("design/settings.md");
         let text = fs::read_to_string(&page).unwrap();
         let (before, rest) = text.split_once("<!-- just gen: the settings -->\n").unwrap();
         let (_, after) = rest.split_once("<!-- end -->\n").unwrap();
@@ -1562,23 +1606,36 @@ mod tests {
         for setting in ENV_ONLY {
             rows.push_str(&format!("| `--{}` | `{}=1` | {}. |\n", setting.option(), setting.variable(), setting.help));
         }
+        let example = block();
         let new = format!(
-            "{before}<!-- just gen: the settings -->\n```toml\n{}```\n\n\
-             | First-start switch on `serve` | Or set | What it does |\n|---|---|---|\n{rows}<!-- end -->\n{after}",
-            block()
+            "{before}<!-- just gen: the settings -->\n```toml\n{example}```\n\n\
+             | First-start switch on `serve` | Or set | What it does |\n|---|---|---|\n{rows}<!-- end -->\n{after}"
         );
-        if std::env::var_os("UPDATE_SETTINGS").is_some() {
-            fs::write(&page, &new).unwrap();
+        for (path, expected) in [(page, &new), (docs.join("config.example.toml"), &example)] {
+            if std::env::var_os("UPDATE_SETTINGS").is_some() {
+                fs::write(&path, expected).unwrap();
+            }
+            assert!(
+                fs::read(&path).is_ok_and(|bytes| bytes == expected.as_bytes()),
+                "{} is missing or stale: run just gen",
+                path.display()
+            );
         }
-        assert!(
-            fs::read_to_string(&page).unwrap() == new,
-            "docs/design/settings.md is not that of the table: run just gen"
-        );
 
-        // Every example parses individually. Providers and credential methods cannot all be enabled together.
-        assert!(parse(block().as_bytes()).unwrap().is_empty());
-        let lines: String =
-            block().lines().filter(|line| !line.starts_with("# ")).map(|l| l.replacen('#', "", 1) + "\n").collect();
-        assert_eq!(parse(lines.as_bytes()).unwrap().len(), ALL.len());
+        let active = parse(example.as_bytes()).unwrap();
+        assert_eq!(active.keys().copied().collect::<Vec<_>>(), ["addr", "max_upload"]);
+        assert!(active["addr"].0.parse::<SocketAddr>().unwrap().ip().is_loopback());
+
+        // Check every line, but do not try to use incompatible providers and credentials together.
+        let lines: String = example
+            .lines()
+            .filter(|line| !line.starts_with("# "))
+            .map(|line| line.strip_prefix('#').unwrap_or(line).to_owned() + "\n")
+            .collect();
+        let parsed = parse(lines.as_bytes()).unwrap();
+        assert_eq!(parsed.len(), ALL.len());
+        for setting in ALL {
+            assert_eq!(parsed[setting.name].0, setting.example, "{}", setting.key());
+        }
     }
 }

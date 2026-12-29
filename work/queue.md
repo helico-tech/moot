@@ -20,7 +20,7 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 
 The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.
 
-M5.7 builds on the 0.9.0 [configuration and CLI reference](../docs/configuration.md). The new storage settings in TOML and flags are planned for 0.10.0, not available in 0.9.0. M6 starts after that release.
+M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. M6 starts after that release.
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -54,6 +54,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
+| Fixed in M5.7 | [A quick Back during Forward could leave moot](issues/quick-back.md) |
 | M6-02 | [Chromium once did not show just the background on Back](issues/restored-background.md) |
 | when notification delivery is revisited | [A test push](issues/test-push.md), recovered with the 0.8.0 logging plan |
 | M2 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |

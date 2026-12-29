@@ -20,7 +20,7 @@ What works in version 0.9.0:
   programs. You choose what a token may do, and what gives somebody power still asks you in the browser.
 - **Bots and webhooks.** A bot is an account for a program. A webhook lets another tool post into a channel, or tells it what happens.
 - **You decide who does what.** Owners and admins give roles, take somebody out and let them back in. Admins can look up a year of changes.
-- **Look after the server.** Configure it in one file, check its health and look up errors by number. Prometheus can collect metrics on a separate port.
+- **Look after the server.** [Configure moot](docs/guide.md), check its health and look up errors by number. Prometheus can collect metrics on a separate port.
 
 [What comes when](work/queue.md) has the versions.
 
@@ -76,14 +76,11 @@ at the name where it was made.
    If the check fails, see `docker logs moot`. The systemd instructions include the check and link. In a terminal, `moot serve`
    prints the link itself. Keep it private: whoever has it can name the first workspace and make the first admin account.
 
-**The other settings** go into that file too, such as upload limits and a login provider. See the [configuration and CLI reference](docs/configuration.md)
-and [where the file is](docs/design/settings.md#3-the-order). `moot config` shows what counts and checks the file. After a change, with Docker:
+**Change settings.** See the [short guide](docs/guide.md), [example file](docs/config.example.toml) and [settings by group](docs/configuration.md).
+With Docker, check changes **inside the container** with `docker exec moot moot config`.
+If you see the settings you expect, run `docker restart moot`.
 
-```sh
-docker exec moot moot config > /dev/null && docker restart moot
-```
-
-Check the file **inside the container**. If you replaced a mounted file or changed mounts or variables, recreate the container with the same data volume and the new inputs instead. See [settings by installation](docs/design/settings.md#4-moot-config).
+If you replaced a mounted file or changed mounts or variables, recreate the container with the same data volume and the new inputs instead.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Write the new
 one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
@@ -125,7 +122,7 @@ curl -fsS https://chat.example.com/healthz   # your name here; expect ok
 docker compose logs --tail 100 moot caddy
 ```
 
-**Other settings.** Follow the [Compose guide](deploy/compose/README.md) to mount `config.toml` and secret files, check changes and restart. `.env` supplies Compose substitutions, not the server’s environment. SQLite and local uploads need no extra settings. Postgres 17 is optional. S3 and Azure Blob uploads are experimental: we tested their APIs in Docker, not on hosted services. **Changing storage settings does not move existing data.**
+**Other settings.** `.env` supplies Compose substitutions, not the server’s environment. See the [Compose guide](deploy/compose/README.md) for settings, secrets, Postgres and experimental remote uploads. **Changing storage settings does not move existing data.**
 
 **Upgrade.** Change `MOOT_VERSION` in `.env`, then run `docker compose pull` and `docker compose up --detach --wait`.
 To stop, run `docker compose down`. Start again with `docker compose up --detach --wait`. Keep the same project name:
@@ -166,9 +163,9 @@ moot download 12 plan.pdf                           # saves file 12 there, never
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
-Every [command](docs/configuration.md#commands) has `--help`, with examples, and `--json` for programs: then the answer is one line. `moot help` lists the rest:
-everything that you can do in the web app has a command. What gives somebody power, such as an invite or a new token, you allow in the
-browser: the command prints a link, and goes on when you said yes.
+See [all commands](docs/commands.md) or use `--help` for examples. For operations, `--json` prints the answer on one line.
+Everything that you can do in the web app has a command. What gives somebody power, such as an invite or a new token, you allow
+in the browser: the command prints a link, and goes on when you said yes.
 
 Always give `login` a workspace or server address. `--server <url>` picks one for a single command. Otherwise commands use your
 saved login, no matter which folder you are in. With no `--server` and no saved logins, only `moot server info` asks

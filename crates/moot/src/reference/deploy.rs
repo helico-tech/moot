@@ -187,10 +187,9 @@ fn config(key: &str) -> Value {
             "Use the mounted path only. Store the secret as one line of UTF-8, at most 64 KiB, in the Secret.",
         ),
         "oidc_name" => ("1 to 40 characters on one line.", "Use a nonblank name people recognize."),
-        "log" => (
-            "A comma-separated list of error, warn, info or debug, optionally as part=level.",
-            "Parts: server, http, auth, db, files, stream, push, hook, app and action. No trailing comma.",
-        ),
+        "log" => {
+            ("A comma-separated list of error, warn, info or debug, optionally as part=level.", "No trailing comma.")
+        }
         "log_format" => ("json or text", "The chart sets json unless you override it."),
         "log_file" => (
             "A .log file directly in /data or /data/logs. Before .log, use 1 to 230 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit.",
@@ -219,6 +218,10 @@ fn config(key: &str) -> Value {
     assert!(!example.trim().is_empty(), "missing Helm config.{key} example");
     let example = format!("config: {{{key}: {example:?}}}");
     let mut rules = rules.to_owned();
+    if key == "log" {
+        let (last, parts) = moot_server::log::PARTS.split_last().unwrap();
+        rules = format!("Parts: {} and {last}. {rules}", parts.join(", "));
+    }
     if key.starts_with("oidc_") {
         rules.push_str(" Set all four config.oidc_ keys and secretName together, or omit the provider.");
     }
@@ -255,7 +258,7 @@ pub(super) fn records() -> Vec<Value> {
     ));
     rows.push(record(
         "systemd moot-admin", "Run an administrative command with the supplied unit’s settings.",
-        "config, setup-link or sign-in-link <handle>. Supply the account handle only for sign-in-link. No other arguments or flags.",
+        "`config`, `setup-link` or `sign-in-link <handle>`. Supply the account handle only for sign-in-link. No other arguments or flags.",
         "Command required. The unit sets MOOT_DATA=/var/lib/moot.", "moot-admin config",
         "Run as root with the matching unit. The unit sets MOOT_CONFIG=/etc/moot/config.toml. The required /etc/moot.env can be empty or select another file. The selected file must exist. Use paired LoadCredential and Environment directives for private files. Restart after changes before making links. Keep links private.",
     ));
