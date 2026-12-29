@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T16:11:55.235Z",
+  "updated": "2026-12-29T18:13:58.573Z",
   "phase": "build",
-  "now": "",
+  "now": "M5.9-01 passed on Workers Paid. Prepare the host boundary for M5.9-02.",
   "milestones": [
     {
       "id": "M0",
@@ -915,8 +915,8 @@
         {
           "id": "M5.9-01",
           "title": "Prove current Rust handlers on Cloudflare",
-          "status": "doing",
-          "note": "Start the local Rust/Wasm proof on lane/M5.9-01. Hosted checks require separate owner approval.",
+          "status": "done",
+          "note": "Owner go on Workers Paid. Reviewed proof integrated on lane/M5.9-all at 1d6d3132. Eight local checks passed again there. Hosted HTTPS, restart, replay and teardown passed. Clock adaptation and limits recorded in proof/cloudflare/hosted.md.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T18:13:58.546Z",
+      "text": "M5.9-01 done: Owner go on Workers Paid. Reviewed proof integrated on lane/M5.9-all at 1d6d3132. Eight local checks passed again there. Hosted HTTPS, restart, replay and teardown passed. Clock adaptation and limits recorded in proof/cloudflare/hosted.md."
+    },
+    {
       "at": "2026-12-29T16:11:55.235Z",
       "text": "M5.9-01 doing: Start the local Rust/Wasm proof on lane/M5.9-01. Hosted checks require separate owner approval."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.634Z",
       "text": "M5.8-01 planned: Azure container SAS"
-    },
-    {
-      "at": "2026-12-29T11:48:35.606Z",
-      "text": "M5.8 planned for 0.10.1: Azure SAS"
     }
   ]
 }

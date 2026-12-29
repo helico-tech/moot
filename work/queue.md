@@ -22,7 +22,7 @@ The order of the work. One milestone at a time, its stories from top to bottom u
 
 The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.
 
-M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. Azure container SAS support requires 0.10.1. M5.9 starts with a hosted Rust proof. If it passes, ship 0.11.0 before M6. If it fails, stop and revisit the order with the owner.
+M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. Azure container SAS support requires 0.10.1. The M5.9 Rust proof passed on Workers Paid. The owner approved proceeding with 0.11.0 before M6.
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -39,7 +39,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | When | What |
 |---|---|
 | M5.7-04 | Only if promoting hosted AWS or Azure support: authorize disposable targets for verification. Routine tests use containers. |
-| M5.9-01 | Authorize a disposable Cloudflare test and its cost, sign in locally and decide whether to proceed on the evidence |
 | M5.9-11 to 14 | Authorize isolated deployment and usage tests, a test domain, and publication to the generated deployment repository |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-07 and M6-06 | Authorize disposable Cloudflare installs to verify the deploy page and the released package |
@@ -81,6 +80,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
 | M5.9-07 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
+| M5.9-12 | [My own message took longer than 50 ms to appear](issues/own-message-speed.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
