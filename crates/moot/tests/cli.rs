@@ -845,6 +845,13 @@ fn run_in(moot: &mut Command, env: &[(&str, &str)]) -> (Option<i32>, String, Str
     (out.status.code(), text(out.stdout), stderr)
 }
 
+fn required_environment(page: &str) -> Option<&str> {
+    let mut lines = page.lines().filter_map(|line| line.strip_prefix("# Required environment: "));
+    let names = lines.next();
+    assert!(lines.next().is_none(), "more than one list of required variables");
+    names
+}
+
 #[test]
 fn database_settings_are_private_and_checked_even_with_a_config_file() {
     let home = tempfile::tempdir().unwrap();
@@ -862,6 +869,7 @@ fn database_settings_are_private_and_checked_even_with_a_config_file() {
         assert!(shown.contains(&format!("\ndatabase = \"{}\"", vars[0].1)) && shown.contains("# MOOT_DATABASE\n"));
         assert_eq!(shown.contains("# MOOT_POSTGRES_URL, not shown"), vars.contains(&url));
         assert_eq!(shown.contains("# MOOT_POSTGRES_INIT, not shown"), vars.contains(&init));
+        assert_eq!(required_environment(&shown), vars.contains(&url).then_some("MOOT_POSTGRES_URL"));
         assert!(!shown.contains("not-a-real-password") && !shown.contains("db.example.invalid"));
     }
     for vars in [
@@ -936,9 +944,20 @@ fn upload_settings_keep_credentials_private_and_refuse_fallback() {
     for (name, _) in &vars[4..] {
         assert!(shown.contains(&format!("# {name}, not shown")), "{shown}");
     }
+    assert_eq!(required_environment(&shown), Some("AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"));
+    let (code, shown, warning) = config(&[("MOOT_UPLOAD_INIT", "1")]);
+    assert_eq!((code, warning.as_str()), (Some(0), ""));
+    assert!(shown.contains("# MOOT_UPLOAD_INIT, not shown") && !shown.contains("not-a-real"));
+    assert_eq!(required_environment(&shown), Some("AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"));
+    for value in ["", "0", "not-a-real-flag"] {
+        let (code, shown, why) = config(&[("MOOT_UPLOAD_INIT", value)]);
+        assert_eq!((code, shown.as_str()), (Some(2), ""));
+        assert!(why.contains("MOOT_UPLOAD_INIT") && !why.contains("not-a-real"), "{why}");
+    }
     let (code, shown, warning) = config(&[("MOOT_S3_REGION", "eu-west-1"), ("MOOT_S3_SECRET_ACCESS_KEY", secret)]);
     assert_eq!((code, warning.as_str()), (Some(0), ""));
     assert!(shown.contains("# MOOT_S3_REGION\n") && shown.contains("# MOOT_S3_SECRET_ACCESS_KEY,"));
+    assert_eq!(required_environment(&shown), Some("AWS_ACCESS_KEY_ID, MOOT_S3_SECRET_ACCESS_KEY"));
     assert!(!shown.contains("not-a-real"));
     for conflict in [("MOOT_S3_REGION", "eu-west-2"), ("MOOT_S3_SECRET_ACCESS_KEY", "not-a-real-other-key")] {
         let (code, shown, why) = config(&[conflict]);
@@ -3422,6 +3441,7 @@ async fn which_file() {
     let typed = folder("typed");
     let (_, shown, stderr) = run_in(moot(home).args(["config", "--config"]).arg(&only), &[("MOOT_DATA", &typed)]);
     assert!(shown.starts_with(&format!("# {}\n# For a moot that is started from this terminal. ", only.display())));
+    assert!(shown.lines().nth(2).unwrap().starts_with("# Offline check, not a complete export."), "{shown}");
     assert!(shown.contains(&format!("\ndata = \"{typed}\"")) && shown.contains(" # MOOT_DATA\n"), "{shown}");
     assert!(shown.contains("\nurl = \"https://only.example.com\"") && shown.contains("  # line 1\n"), "{shown}");
     assert_eq!(stderr, "A moot runs there. It can have other settings.\n");
@@ -3749,6 +3769,7 @@ fn the_secret_of_the_login_provider() {
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
     let line = "# oidc_client_secret_file                        # MOOT_OIDC_CLIENT_SECRET, not shown\n";
     assert!(page.contains(line) && !page.contains(SECRET), "{page}");
+    assert_eq!(required_environment(&page), Some("MOOT_OIDC_CLIENT_SECRET"));
     let both = [direct, ("MOOT_OIDC_CLIENT_SECRET_FILE", "/x")];
     let why = "MOOT_OIDC_CLIENT_SECRET_FILE and MOOT_OIDC_CLIENT_SECRET are both set. Take one away.\n";
     for command in ["serve", "config"] {

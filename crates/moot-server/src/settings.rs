@@ -134,6 +134,11 @@ pub struct EnvironmentSetting {
 }
 
 impl EnvironmentSetting {
+    /// A switch on `serve` only, without the two dashes.
+    pub fn option(&self) -> String {
+        self.name.replace('_', "-")
+    }
+
     pub fn variable(&self) -> String {
         variable_name(self.name)
     }
@@ -230,7 +235,7 @@ settings! {
     /// Where moot listens
     addr: Addr, Address, "host:port", "127.0.0.1:8484", "127.0.0.1:9000",
         ADDRESS, "For links, use the actual port or set url. Binding is checked at startup.";
-    /// The folder for local data and uploads in progress
+    /// Local data and uploads in progress. --data skips file discovery but does not override an inherited database
     data: Option<PathBuf>, Data, "folder", "", "/srv/moot",
         "Folder path.", path_rules!("Only --data skips file discovery, not MOOT_DATA. Neither cancels inherited Postgres settings. \
             Keep this folder for SQLite or local uploads. The demo uses memory.");
@@ -341,9 +346,9 @@ settings! {
         TOKEN_FILE, path_rules!("For Azure with a tenant ID and client ID, not an account key."), "AZURE_FEDERATED_TOKEN_FILE";
 
     @environment
-    /// Set to `1` on the first start only, to create moot's schemas in Postgres
+    /// Create moot's schemas in a new Postgres database on the first start only
     postgres_init;
-    /// Set to `1` on the first start only, to claim an empty prefix for remote uploads
+    /// Claim an empty prefix for remote uploads on the first start only
     upload_init;
 }
 
@@ -625,7 +630,7 @@ fn one(key: &str, value: &DeValue<'_>) -> Result<(&'static str, String), String>
 fn like(name: &str) -> String {
     let key = bare(name);
     if let Some(setting) = ENV_ONLY.iter().find(|setting| setting.name == key) {
-        return format!("Set {} in the environment instead.", setting.variable());
+        return format!("On first start, use moot serve --{} or set {}=1.", setting.option(), setting.variable());
     }
     let all: Vec<_> = ALL.iter().map(Setting::key).collect();
     match near(name, &all).or_else(|| akin(name, &all)) {
@@ -708,16 +713,6 @@ pub enum Source {
 /// By the name of the setting, what somebody can see of it: the text, and where it came from. That of a secret is its path, and
 /// empty when it came without one.
 pub type Shown = BTreeMap<&'static str, (String, Source)>;
-
-/// Record the source of each first-start opt-in, not its value.
-pub fn show_environment(shown: &mut Shown, env: &dyn Fn(&str) -> Option<OsString>) {
-    for setting in ENV_ONLY {
-        let name = setting.variable();
-        if env(&name).is_some() {
-            shown.insert(setting.name, (String::new(), Source::Variable(name)));
-        }
-    }
-}
 
 /// A selected secret must be readable, even for offline inspection.
 pub type Opened = Result<Option<String>, String>;
@@ -892,6 +887,7 @@ fn quoted(text: &str) -> String {
 /// What `moot config` prints. Direct secrets are named, never exported. `data`: the folder that counts.
 pub fn print(shown: &Shown, data: &Path) -> String {
     let mut out = String::new();
+    let mut required = Vec::new();
     for setting in ENV_ONLY {
         if let Some((_, Source::Variable(name))) = shown.get(setting.name) {
             out.push_str(&format!("# {name}, not shown\n"));
@@ -910,12 +906,18 @@ pub fn print(shown: &Shown, data: &Path) -> String {
         let from = match source {
             Source::Default if text.is_empty() && !is_data => "not set".into(),
             Source::Default => "default".into(),
-            Source::Variable(name) if text.is_empty() => format!("{name}, not shown"),
+            Source::Variable(name) if setting.secret && text.is_empty() => {
+                required.push(name.as_str());
+                format!("{name}, not shown")
+            }
             Source::Variable(name) => name.clone(),
             Source::Option => format!("--{}", setting.option()),
             Source::Line(number) => format!("line {number}"),
         };
         out.push_str(&format!("{line:<48} # {from}\n"));
+    }
+    if !required.is_empty() {
+        out.push_str(&format!("# Required environment: {}\n", required.join(", ")));
     }
     out
 }
@@ -1091,7 +1093,7 @@ mod tests {
             let (_, shown) = env.open(|_| true, |_, _| panic!("losing secret")).unwrap();
             assert_eq!(shown[one.name], (String::new(), Source::Variable(name.clone())));
             let printed = print(&shown, Path::new("/d"));
-            assert!(printed.contains(&name) && !printed.contains(SECRET));
+            assert!(printed.contains(&format!("# Required environment: {name}\n")) && !printed.contains(SECRET));
             let conflict = env.env(&one.variable(), SECRET);
             let why = conflict.wrong().concat();
             assert!(why.contains(&one.variable()) && why.contains(&name) && !why.contains(SECRET));
@@ -1106,6 +1108,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(shown[one.name], ("/selected".into(), Source::Option));
+            assert!(!print(&shown, Path::new("/d")).contains("# Required environment:"));
             let why = file.env(&name, format!("{SECRET}\n")).wrong().concat();
             assert!(why.contains(&name) && !why.contains(SECRET));
             let why = mistakes(&format!("{} = {}", one.name, quoted(SECRET))).concat();
@@ -1396,7 +1399,22 @@ mod tests {
     }
 
     #[test]
-    fn what_is_printed_is_a_file_that_says_the_same() {
+    fn required_environment_lists_only_the_direct_secrets_that_count() {
+        let shown = Says::default()
+            .env("MOOT_UPLOADS", "s3")
+            .env("AWS_ACCESS_KEY_ID", SECRET)
+            .env("AWS_SECRET_ACCESS_KEY", SECRET)
+            .env("MOOT_S3_SECRET_ACCESS_KEY", SECRET)
+            .env("MOOT_S3_SESSION_TOKEN_FILE", "/token")
+            .env("AZURE_STORAGE_ACCOUNT_KEY", SECRET)
+            .shown();
+        let printed = print(&shown, Path::new("/d"));
+        assert!(printed.contains("# Required environment: AWS_ACCESS_KEY_ID, MOOT_S3_SECRET_ACCESS_KEY\n"));
+        assert!(!printed.contains(SECRET));
+    }
+
+    #[test]
+    fn printed_file_settings_round_trip_without_direct_secrets() {
         let read = |text: &str| Says { file: text.into(), ..Default::default() }.shown();
         let data = Path::new("/d");
         // With all set.
@@ -1542,11 +1560,11 @@ mod tests {
         let (_, after) = rest.split_once("<!-- end -->\n").unwrap();
         let mut rows = String::new();
         for setting in ENV_ONLY {
-            rows.push_str(&format!("| `{}` | {}. |\n", setting.variable(), setting.help));
+            rows.push_str(&format!("| `--{}` | `{}=1` | {}. |\n", setting.option(), setting.variable(), setting.help));
         }
         let new = format!(
             "{before}<!-- just gen: the settings -->\n```toml\n{}```\n\n\
-             | First-start variable | What to set |\n|---|---|\n{rows}<!-- end -->\n{after}",
+             | First-start switch on `serve` | Or set | What it does |\n|---|---|---|\n{rows}<!-- end -->\n{after}",
             block()
         );
         if std::env::var_os("UPDATE_SETTINGS").is_some() {

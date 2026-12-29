@@ -31,6 +31,18 @@ fn setup_link_competing_serve_and_loss_of_the_postgres_lock() {
             .arg(home.path().join(data));
         cmd
     };
+    // A shell may still have the first-start variables. Neither link can create the missing schemas.
+    for (name, args) in [("setup-link", &[][..]), ("sign-in-link", &["mia"][..])] {
+        let mut link =
+            Process::start(moot(name, "empty").args(args).env("MOOT_POSTGRES_INIT", "1").env("MOOT_UPLOAD_INIT", "1"));
+        assert_eq!(link.exit().code(), Some(1), "{}", link.stderr());
+        assert!(link.stdout().is_empty());
+        assert!(link.stderr().contains("The Postgres server schema is missing."), "{}", link.stderr());
+    }
+    let mut uninitialized = Process::start(&mut moot("serve", "original"));
+    assert_eq!(uninitialized.exit().code(), Some(1), "{}", uninitialized.stderr());
+    assert!(uninitialized.stderr().contains("The Postgres server schema is missing."));
+
     let mut server = Process::start(moot("serve", "original").env("MOOT_POSTGRES_INIT", "1"));
     let port = server.listening();
 
@@ -68,9 +80,11 @@ fn setup_link_competing_serve_and_loss_of_the_postgres_lock() {
     assert_eq!(server.exit().code(), Some(1), "{}", server.stderr());
 
     // Even before setup, the database must not claim a second local upload folder.
-    let mut wrong = Process::start(&mut moot("serve", "empty"));
-    assert!(!wrong.exit().success());
-    assert!(wrong.stderr().contains("original data folder"), "{}", wrong.stderr());
+    for args in [&[][..], &["--postgres-init"]] {
+        let mut wrong = Process::start(moot("serve", "empty").args(args));
+        assert!(!wrong.exit().success());
+        assert!(wrong.stderr().contains("original data folder"), "{}", wrong.stderr());
+    }
 
     let mut restarted = Process::start(&mut moot("serve", "original"));
     restarted.listening();

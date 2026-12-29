@@ -95,7 +95,7 @@ fn remote_settings(database: &str, uploads: &str, serve: &mut Command) -> Vec<(&
         _ => unreachable!(),
     };
     serve.envs(vars.iter().map(|(key, value)| (*key, value)));
-    let why = "New remote uploads need an empty prefix. Set MOOT_UPLOAD_INIT=1 on the first start only.";
+    let why = "New remote uploads need an empty prefix.";
     if database == "postgres" {
         // Create the schemas so their absence cannot mask the refusal on an ordinary start.
         check_refusal(serve.env("MOOT_POSTGRES_INIT", "1"), why);
@@ -141,19 +141,47 @@ async fn round_trip(database: &str, uploads: &str) {
         env.push(("MOOT_LOG_FORMAT", "json"));
         env.extend(settings.iter().map(|(key, value)| (*key, value.as_str())));
     }
+    // Remote Postgres cases already created the schemas with MOOT_POSTGRES_INIT during the refusal check.
     let mut first = env.clone();
-    if remote {
+    let mut start = args.to_vec();
+    if postgres {
+        start.push(if remote { "--upload-init" } else { "--postgres-init" });
+    } else if remote {
         first.push(("MOOT_UPLOAD_INIT", "1"));
-    } else if postgres {
-        first.push(("MOOT_POSTGRES_INIT", "1"));
     }
-    let server = Server::start_ready(home, &args, &first);
-    let link = moot(home).arg("setup-link").args(args).envs(db).env("MOOT_ADDR", server.addr()).output().unwrap();
-    assert!(link.status.success());
-    let setup = open_setup_link(&server, text(link.stdout).trim_end()).await;
+    let server = Server::start_ready(home, &start, &first);
+    let link = |command: &[&str]| {
+        let mut link = moot(home);
+        link.args(command).args(args).envs(db.iter().copied()).env("MOOT_ADDR", server.addr());
+        let (code, url, _) = run_in(&mut link, &[("MOOT_POSTGRES_INIT", "1"), ("MOOT_UPLOAD_INIT", "1")]);
+        assert_eq!(code, Some(0));
+        url.trim_end().to_string()
+    };
+    let setup = open_setup_link(&server, &link(&["setup-link"])).await;
     assert_eq!(setup.status(), 200);
     let cookie = setup.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap();
+    let check = post(&server, "server.check", cookie, "{}".into()).await;
+    assert_eq!(check.status(), 200);
+    let check: Value = check.json().await.unwrap();
+    let report = check.to_string();
+    assert!(!report.contains(home.to_str().unwrap()) && !report.contains("postgresql://"));
+    let sources = check["settings"]["settings"].as_array().unwrap();
+    let has = |name, source| sources.contains(&json!({"name": name, "source": source}));
+    if postgres {
+        assert!(has("postgres_url_file", "MOOT_POSTGRES_URL"));
+        assert!(!report.contains("/tmp/moot-pg."));
+    }
+    if remote {
+        assert!(has("upload_init", if postgres { "--upload-init" } else { "MOOT_UPLOAD_INIT" }));
+        assert!(!report.contains(&required("TEST_MOOT_UPLOAD_PREFIX")));
+    } else if postgres {
+        assert!(has("postgres_init", "--postgres-init"));
+    }
     let key = token(&server, cookie).await;
+    let url = link(&["sign-in-link", "mia"]);
+    let secret = url.strip_prefix(&format!("{}/link#", server.url())).unwrap();
+    let used = post(&server, "auth.use_link", "", json!({"token": secret}).to_string()).await;
+    assert_eq!(used.status(), 200);
     let sign_in = |server: &Server| {
         assert_eq!(login(home, &format!("{}/harbour-bikes", server.url()), &key).0, Some(0));
     };

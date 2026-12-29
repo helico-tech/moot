@@ -22,8 +22,7 @@ const VERSION: &str = "  -V, --version       Print version";
 const SERVE_ENVIRONMENT: &str = concat!(
     "Use secret files or direct environment variables. Never put secret contents in flags or TOML.
 Remote uploads are experimental. Use static keys or workload identity, not both.
-First start only: MOOT_POSTGRES_INIT=1 for a new Postgres database,
-                  MOOT_UPLOAD_INIT=1 for an empty remote prefix. Remove before restarting.
+Remove first-start switches and variables before restarting. They cannot repair a missing ownership marker.
 ",
     env!("CARGO_PKG_REPOSITORY"),
     "/blob/v",

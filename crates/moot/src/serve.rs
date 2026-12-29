@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::{ErrorCode, Time};
 use moot_server::log::{self, Own, event};
-use moot_server::settings::{ALL, Config, Format, public_url};
+use moot_server::settings::{ALL, Config, ENV_ONLY, Format, public_url};
 use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, metrics, store};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -31,11 +31,19 @@ pub fn command() -> Command {
         .conflicts_with("config")
         .conflicts_with_all(ALL.iter().filter(|s| !s.demo()).map(|s| s.key()))
         .help("Show a made-up team. It is only in memory, and gone when it stops");
+    let switches = ENV_ONLY.iter().map(|setting| {
+        Arg::new(setting.name).long(setting.option()).action(ArgAction::SetTrue).conflicts_with("demo").help(format!(
+            "{} [env: {}=1]",
+            setting.help,
+            setting.variable()
+        ))
+    });
     let details =
         "It runs until you press Ctrl+C. moot config shows what counts of the options, the variables and the file.";
     let command = Command::new("serve")
         .about("Run the server, with the web app inside")
         .args(config::options(|_| true))
+        .args(switches)
         .arg(demo);
     help::page(
         command,

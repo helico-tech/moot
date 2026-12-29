@@ -72,18 +72,16 @@ fn file_setting(setting: &Setting) -> Value {
 
 fn initialization(setting: &EnvironmentSetting) -> Value {
     let rule = match setting.name {
-        "postgres_init" => {
-            "Postgres only. Only serve initializes a new database. config validates the value but never creates schemas. Link commands ignore it. Remove before the next start."
-        }
-        "upload_init" => {
-            "Remote uploads only. Only serve claims a new empty prefix, before any workspaces exist. Remove before the next start. Never use to repair a missing marker."
-        }
+        "postgres_init" => "Use a new empty Postgres database.",
+        "upload_init" => "Use an empty remote upload prefix before creating any workspaces.",
         name => panic!("Document the values and rules for {name}"),
     };
     json!({
         "name": setting.name, "purpose": format!("{}.", setting.help), "toml": "—", "env": setting.variable(),
-        "cli": "—", "commands": OUTSIDE_DEMO, "values": "1 or unset", "default": "Unset", "example": "1",
-        "rules": format!("{rule} Empty values are errors. Restart serve to apply changes.")
+        "cli": format!("--{}", setting.option()), "commands": "serve (except the demo)",
+        "values": "Flag without a value. The variable may be set to 1 with or without the flag. Any other value, including an empty one, fails even with the flag.",
+        "default": "No initialization", "example": format!("{}=1", setting.variable()),
+        "rules": format!("{rule} Remove the flag and variable after the first start. Neither bypasses ownership checks. `config` checks the variable without initializing. Link commands and the demo ignore the variable. The demo rejects the flag.")
     })
 }
 
