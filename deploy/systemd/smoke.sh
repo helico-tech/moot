@@ -34,7 +34,7 @@ show() { systemctl show --property "$1" --value moot; }
 log() { journalctl --sync; journalctl --no-pager --unit moot --output cat; }
 wait_until_it_answers() {
   for _ in $(seq 1 60); do
-    [ "$(curl --silent http://localhost:8484/healthz || true)" != ok ] || return 0
+    [ "$(curl --silent --max-time 2 http://localhost:8484/healthz || true)" != ok ] || return 0
     sleep 0.5
   done
   fail "it does not answer"
@@ -68,7 +68,6 @@ last=""
 while IFS= read -r line; do
   echo "+ $line"
   last="$(sh -ec "$line" < /dev/null)"
-  [[ "$line" != systemctl* ]] || wait_until_it_answers
 done < <(sed -n '/^#   install/,/^#$/s/^#   //p' moot.service)
 [[ "$last" = https://chat.example.com/setup#* ]] || fail "no setup link: $last"
 both_are_at https://chat.example.com

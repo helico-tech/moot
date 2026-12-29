@@ -57,6 +57,7 @@ gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
     UPDATE_SETTINGS=1 cargo test --quiet -p moot-server --lib the_page_is_current
     UPDATE_EXAMPLES=1 cargo test --quiet -p moot --bin moot every_example_works
+    UPDATE_REFERENCE=1 cargo test --quiet -p moot --bin moot configuration_reference_is_current
     cd {{ui}} && npm run gen
 
 # The program to download, for the kind of machine this runs on, into target/programs/

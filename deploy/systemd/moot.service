@@ -5,7 +5,7 @@
 #   install -d /etc/moot
 #   printf '%s\n' 'data = "/var/lib/moot"' 'url = "https://chat.example.com"' > /etc/moot/config.toml
 #   systemctl enable --now moot
-#   moot setup-link                                             # when it runs: the link to set it up with
+#   curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --retry-max-time 30 --max-time 2 http://127.0.0.1:8484/healthz -o /dev/null && moot setup-link
 #
 # url is the address that people will open. The other settings go into that file too:
 #                  https://github.com/helico-tech/moot/blob/main/docs/design/settings.md

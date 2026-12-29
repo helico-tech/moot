@@ -3691,6 +3691,17 @@ fn the_secret_of_the_login_provider() {
             assert_eq!(fails(command, &[]), why);
         }
     }
+    let mut at_limit = SECRET.as_bytes().to_vec();
+    at_limit.resize(moot_server::settings::LONGEST, b'x');
+    write(&at_limit, 0o600);
+    assert_eq!(serve(&[]), [""; 0]);
+    // Check the size before trimming a newline or decoding the extra byte.
+    for suffix in [&b"x"[..], b"\nand more", b"\xff"] {
+        write(&[at_limit.as_slice(), suffix].concat(), 0o600);
+        for command in ["config", "serve"] {
+            assert_eq!(fails(command, &[]), format!("{key}: {shown} is larger than 64 KB\n"));
+        }
+    }
     write(SECRET.as_bytes(), 0o000);
     let why = fails("serve", &[]);
     assert!(why.starts_with(&format!("{key}: moot cannot read {shown}. It runs as the user ")), "{why}");

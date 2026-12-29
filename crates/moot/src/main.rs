@@ -7,6 +7,8 @@ mod files;
 mod help;
 mod links;
 mod login;
+#[cfg(test)]
+mod reference;
 mod serve;
 mod show;
 mod watch;

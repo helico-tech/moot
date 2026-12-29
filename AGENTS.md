@@ -75,8 +75,8 @@ no service to start.
 - **The web app is thin.** It reads the cache and calls operations. Components come from
   `components/ui/`; colours, type and spacing come from tokens. A missing piece goes into
   `components/ui/`, not into a feature.
-- **Generated files are never edited by hand:** `docs/openapi.json`, `docs/api-examples.json`, the block in `docs/design/settings.md`, `schema.gen.ts`. Run `just gen`. `docs/openapi-released.json` is
-  that of the last release: only the release script writes it.
+- **Generated files are never edited by hand:** `docs/openapi.json`, `docs/api-examples.json`, the block in `docs/design/settings.md`, `docs/configuration.md`, `schema.gen.ts`. Run `just gen`. Only the release script writes
+  `docs/openapi-released.json` and `docs/configuration-released.json`. For settings and CLI changes see [the release checks](docs/design/release.md#6-releasing).
 - **What is in the document stays.** [What stays](docs/design/contract.md#what-stays) says what may change, and a test compares with the last
   release. Before 1.0.0 a change that it finds goes into the changelog, under "Changed for programs", by name.
 - **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.

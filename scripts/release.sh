@@ -90,6 +90,8 @@ undo() {
   rm -f Cargo.toml.bak CHANGELOG.md.bak README.md.bak "$chart.bak"
   # Before the first one was released git does not know this file.
   git restore -- docs/openapi-released.json 2> /dev/null || rm -f docs/openapi-released.json
+  git restore -- docs/configuration.md docs/design/settings.md
+  git restore -- docs/configuration-released.json 2> /dev/null || rm -f docs/configuration-released.json
   rm -rf "crates/moot-server/tests/data/$tag" # the two databases of this version
 }
 
@@ -117,6 +119,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
     rm "$chart.bak"
     cargo update --workspace --offline
     just gen
+    cp target/configuration.json docs/configuration-released.json
     cp docs/openapi.json docs/openapi-released.json # what the next version may not take away: nothing_was_taken_away
     sed -i.bak -E "s/(moot-|\/v|^MOOT_VERSION=|^What works in version )[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak # what it says to download
     UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open

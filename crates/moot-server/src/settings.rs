@@ -124,7 +124,7 @@ macro_rules! settings {
 settings! {
     /// Where moot listens
     addr: Addr, "host:port", "127.0.0.1:8484", "127.0.0.1:9000";
-    /// The folder where moot keeps everything
+    /// The folder for local data and uploads in progress
     data: Option<PathBuf>, "folder", "", "/srv/moot";
     /// The address that people open, when HTTPS is in front
     url: Option<Url>, "url", "", "https://chat.example.com";

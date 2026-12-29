@@ -1,8 +1,7 @@
 # moot behind Caddy, which gets and renews the certificate. This file is all you need:
 #
 #   echo MOOT_HOST=chat.example.com > .env      # beside this file; the name people will open
-#   docker compose up --detach
-#   docker compose exec moot moot setup-link
+#   docker compose up --wait --wait-timeout 60 && docker compose exec moot moot setup-link
 #
 # Do this before the first person signs in: a passkey belongs to the name.
 # The name must already point at this machine, with ports 80 and 443 open.

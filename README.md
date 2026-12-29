@@ -26,13 +26,14 @@ What works in version 0.8.0:
 
 ## Look at it
 
-With Docker. Run the second command in another terminal. Open the link it prints to name your workspace, choose its address and make your account.
+Try a made-up team with Docker. No setup or passkey needed:
 
 ```sh
-docker run --rm --name moot --log-driver json-file --log-opt max-size=10m --log-opt max-file=5 \
-  -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot
-docker exec moot moot setup-link
+docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo
 ```
+
+Open http://localhost:8484 and pick who you want to be. Press Ctrl+C to stop the demo before starting your own server.
+Nothing you do in the demo is kept.
 
 ## Run it for your team
 
@@ -41,7 +42,8 @@ at the name where it was made.
 
 1. **Pick the name** that everybody will open, such as `chat.example.com`, and put HTTPS in front of port 8484. Caddy,
    `tailscale serve` or a Cloudflare Tunnel on the same machine does that, with [a few lines for each](docs/design/release.md#https-in-front).
-2. **Write that address into a file, and start moot.** In a folder of your own, where the file stays:
+2. **Write that address into a file, and start moot.** Use a folder of your own, where the file stays.
+   For a new server, check that the container name `moot` and volume name `moot-data` are unused. Docker reuses existing volumes.
 
    ```sh
    echo 'url = "https://chat.example.com"' > config.toml
@@ -64,12 +66,18 @@ at the name where it was made.
    `/var/lib/moot`, and starts empty there. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
    `aarch64-macos`, and `shasum -a 256 -c` checks it; use `curl`, because macOS stops what a browser downloaded.
 
-3. **Make the setup link** with `docker exec moot moot setup-link`, and open it. With systemd it is `moot setup-link`, as root.
-   Whoever starts `moot serve` in a terminal sees the link there. It is never in a log: whoever has it can set up your moot.
+3. **Wait for moot and open the setup link.** With Docker, run this on the host:
 
-**The other settings** go into that file too: how large a file can be, a login provider. [All of them](docs/design/settings.md#2-the-table),
-and [where the file is](docs/design/settings.md#3-the-order) with each way to install moot. `moot config` shows what counts, and says what
-is wrong in the file before you use it. After a change, with Docker:
+   ```sh
+   curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --retry-max-time 30 --max-time 2 http://127.0.0.1:8484/healthz -o /dev/null &&
+     docker exec moot moot setup-link
+   ```
+
+   If the check fails, see `docker logs moot`. The systemd instructions include the check and link. In a terminal, `moot serve`
+   prints the link itself. Keep it private: whoever has it can name the first workspace and make the first admin account.
+
+**The other settings** go into that file too, such as upload limits and a login provider. See the [configuration and CLI reference](docs/configuration.md)
+and [where the file is](docs/design/settings.md#3-the-order). `moot config` shows what counts and checks the file. After a change, with Docker:
 
 ```sh
 docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot
@@ -81,10 +89,9 @@ There is [such a line for each way](docs/design/release.md#the-settings) to inst
 one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
 new passkey. Then make a link for each of the others, in the server settings.
 
-Keep the data on a local disk, not in a synced folder or on a network share. [Running it for real](docs/design/release.md#8-running-it-for-real) has the rest: backups, upgrades and a checklist.
-
-To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
-http://localhost:8484 and pick who you want to be.
+**Back up before upgrading.** With SQLite and local uploads, keep the data on a local disk, not a network share or a synced folder.
+Stop moot, copy the whole data folder or volume, then restart it. That copy does not include Postgres records or remote uploads.
+See [backup in 0.9](docs/design/release.md#backup) and the [host checklist](docs/design/release.md#checklist-for-a-host).
 
 ## Kubernetes
 
@@ -104,11 +111,11 @@ MOOT_VERSION=0.8.0
 ```
 
 ```sh
-docker compose up --detach --wait
-docker compose exec moot moot setup-link
+docker compose up --wait --wait-timeout 60 && docker compose exec moot moot setup-link
 ```
 
 Open the link yourself. Keep it private: whoever has it can set up the server. Make sure the name is right before you make a passkey.
+If startup times out, check the services and logs:
 
 ```sh
 docker compose ps
@@ -199,7 +206,7 @@ moot download 12 plan.pdf                           # saves file 12 there, never
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
-Every command has `--help`, with examples, and `--json` for programs: then the answer is one line. `moot help` lists the rest:
+Every [command](docs/configuration.md#commands) has `--help`, with examples, and `--json` for programs: then the answer is one line. `moot help` lists the rest:
 everything that you can do in the web app has a command. What gives somebody power, such as an invite or a new token, you allow in the
 browser: the command prints a link, and goes on when you said yes.
 

@@ -373,7 +373,7 @@ fn secret(file: &str, in_file: bool, what: For, notes: &mut Notes) -> settings::
         // Not a folder that somebody named by mistake: its owner could not go into it any more.
         is_open = about.is_file() && is_everybodys(file, about.permissions().mode());
         let mut text = Vec::new();
-        open.take(settings::LONGEST as u64).read_to_end(&mut text).map(|_| text)
+        open.take(settings::LONGEST as u64 + 1).read_to_end(&mut text).map(|_| text)
     };
     let text = read();
     if is_open {
@@ -382,6 +382,7 @@ fn secret(file: &str, in_file: bool, what: For, notes: &mut Notes) -> settings::
         notes.push(Own::says(what, &[Own::folder(file), Own::in_a_shell(file)]));
     }
     let text = match text {
+        Ok(text) if text.len() > settings::LONGEST => return Err(format!("{shown} is larger than 64 KB")),
         Ok(text) => text,
         // Whoever only looks need not be who runs moot, and that folder is there only while the service runs.
         Err(e) if what == For::Show && (e.kind() == ErrorKind::PermissionDenied || is_of_systemd) => {

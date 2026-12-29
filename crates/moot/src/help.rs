@@ -19,11 +19,40 @@ const JSON: &str = "      --json          Answer with one line of JSON, for prog
 const HELP: &str = "  -h, --help          Print help";
 const VERSION: &str = "  -V, --version       Print version";
 
+const SERVE_ENVIRONMENT: &str = concat!(
+    "Storage (environment only, ignored by --demo):
+  MOOT_DATABASE: sqlite (default) or postgres. Postgres needs MOOT_POSTGRES_URL (secret).
+  MOOT_UPLOADS: local (default), s3 or azure. Remote uploads need MOOT_UPLOAD_PREFIX.
+  First start only: MOOT_POSTGRES_INIT=1 for a new Postgres database,
+                    MOOT_UPLOAD_INIT=1 for an empty remote prefix.
+
+Remote uploads (experimental): use keys or workload identity, not both.
+  S3: MOOT_S3_BUCKET and AWS_REGION
+    AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (optional AWS_SESSION_TOKEN)
+    or AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE
+  Azure: MOOT_AZURE_CONTAINER and AZURE_STORAGE_ACCOUNT_NAME
+    AZURE_STORAGE_ACCOUNT_KEY
+    or AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_FEDERATED_TOKEN_FILE
+
+Login provider: use a secret file or MOOT_OIDC_CLIENT_SECRET, not both.
+",
+    env!("CARGO_PKG_REPOSITORY"),
+    "/blob/v",
+    env!("CARGO_PKG_VERSION"),
+    "/docs/configuration.md"
+);
+
 /// The page of a command: its text comes first, then how to type it, the examples, and at the end what every command has.
 /// `asks`: whether it asks a server, so whether it has `--server` and `--json`.
 pub fn page(command: Command, details: &str, examples: &[&str], asks: bool) -> Command {
     let details = if details.is_empty() { String::new() } else { format!("\n{details}\n") };
-    let end = if asks { format!("\n\nWith every command:\n{SERVER}\n{JSON}\n{HELP}") } else { String::new() };
+    let end = if asks {
+        format!("\n\nWith every command:\n{SERVER}\n{JSON}\n{HELP}")
+    } else if command.get_name() == "serve" {
+        format!("\n\n{SERVE_ENVIRONMENT}")
+    } else {
+        String::new()
+    };
     let command = command
         .help_template(format!(
             "{{about-with-newline}}{details}\n{{usage-heading}} {{usage}}\n\n{{all-args}}{{after-help}}"
@@ -34,6 +63,15 @@ pub fn page(command: Command, details: &str, examples: &[&str], asks: bool) -> C
     }
     let help = Arg::new("help").short('h').long("help").action(ArgAction::Help).hide(true);
     command.disable_help_flag(true).arg(help)
+}
+
+#[test]
+fn serve_help_names_every_setting_variable() {
+    let page = crate::serve::command().render_long_help().to_string();
+    let words: Vec<_> = page.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').collect();
+    for name in moot_server::settings::variables() {
+        assert!(words.contains(&name.as_str()), "missing {name} in serve --help");
+    }
 }
 
 /// Every command under its title.

@@ -45,7 +45,7 @@ A file setting has a check, what to write, a default and an example. A secret ha
 # Where moot listens. Without it 127.0.0.1:8484.
 #addr = "127.0.0.1:9000"
 
-# The folder where moot keeps everything. Without it that of the system.
+# The folder for local data and uploads in progress. Without it that of the system.
 #data = "/srv/moot"
 
 # The address that people open, when HTTPS is in front.

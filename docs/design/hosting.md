@@ -27,7 +27,7 @@ Deploy. They have no disk that stays, or only a network share, or start a second
 |---|---|---|---|
 | wants to look | `docker run … serve --demo` | 0.1.0 | README |
 | has no server and wants none | Cloudflare: one button | deferred | original trial only; not a supported deployment |
-| has a Linux server with a name | the compose file with Caddy | 1.0.0 | M6-03 |
+| has a Linux server with a name | [Docker Compose with Caddy](../../README.md#docker-compose-with-caddy) | 0.9.0 | [M5.5-09](../../work/epics/M5.5-storage.md#m55-09-docker-compose-with-caddy) in CI with a local certificate; public HTTPS trial planned for [M6-03](../../work/epics/M6-release.md#m6-03-compose-with-caddy-and-the-pages-for-a-host) |
 | has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-06 |
 | has a machine at home or in an office | the same, or Docker, with Tailscale or a Cloudflare Tunnel in front | 1.0.0 | M6-03 |
 | has a Kubernetes cluster | the chart | 0.9.0 | M5.5-06 |
@@ -55,8 +55,9 @@ release makes them so, beside the image and from the same tag. The release fails
 `~/.config/moot/config.toml` with Homebrew and by hand. [settings.md, section 3](settings.md#3-the-order) has each place and what comes
 before what. The variables work too, for a host that gives a program nothing else, and they beat the file.
 
-With systemd the head of the unit makes that file, with `data` and `url`. So the commands that work beside the server, such as
-`moot setup-link`, need no option. They are for root: the user is one that systemd makes (`DynamicUser`), so nobody has to add it, and
+With systemd, follow the commands at the top of `moot.service` as root. They write `data` and `url` into the file and use `curl`
+to wait up to about 30 seconds for `/healthz` before making the setup link. If the check fails, see `journalctl -u moot`.
+Run `moot setup-link` and `moot sign-in-link` as root. They read the same file. The service runs as a user systemd creates (`DynamicUser`), and
 only root can look into `/var/lib/moot`. The unit keeps `MOOT_DATA`, so the service has its folder without the file too. After a change:
 `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot`. A wrong file stops moot with exit code 2, and
 systemd does not start it again and again (`RestartPreventExitStatus=2`): `journalctl -u moot` has the reason. The unit of 0.5.0 and
@@ -80,8 +81,8 @@ publishes it after the image, with the same version. The first time, the owner m
 ```sh
 helm install moot oci://ghcr.io/helico-tech/charts/moot --namespace moot --create-namespace \
   --set host=chat.example.com --set gateway.name=public --set gateway.namespace=gateway \
-  --set networkPolicy.from=gateway --wait
-kubectl -n moot exec moot-0 -- moot setup-link        # open the link that it prints
+  --set networkPolicy.from=gateway --wait &&
+  kubectl -n moot exec moot-0 -- moot setup-link        # open the link that it prints
 ```
 
 **The way in.** Set `host` to the name people open. Choose a Gateway (`gateway.name` and optionally `gateway.namespace`) for an
