@@ -57,6 +57,17 @@ impl Database {
         matches!(moot_server::store::checks::search_pages(&self.0), Ok(true))
     }
 
+    pub fn upload_metadata(&self, step: &str) -> String {
+        use moot_server::store::checks::upload_metadata;
+        match self.0.write(|tx, out| upload_metadata::step(tx, out, step), |_| {}) {
+            Ok(true) => "ok",
+            Err(Error::Api(e)) if e.code == moot_api::ErrorCode::TooLarge => "too_large",
+            Err(Error::Storage) => "storage",
+            _ => "failed",
+        }
+        .into()
+    }
+
     pub fn rename(&self, index: usize, publish: Function) -> bool {
         use moot_server::store::{Live, checks};
         let result = self.0.write(

@@ -108,6 +108,13 @@ try {
     assert.ok(!(await state(team)).tables.includes('never_committed'));
     published = await writers(team, 0);
     assert.equal(await object('reentrant').ordered(), true);
+    const uploads = object('upload-metadata');
+    assert.equal(await uploads.uploadMetadata('seed'), 'ok');
+    const copies = await Promise.all([uploads.uploadMetadata('copy'), uploads.uploadMetadata('copy')]);
+    assert.deepEqual(copies.sort(), ['ok', 'too_large']);
+    for (const step of ['over-new', 'over-repair']) assert.equal(await uploads.uploadMetadata(step), 'too_large', step);
+    assert.equal(await uploads.uploadMetadata('rollback'), 'ok');
+    assert.equal(await uploads.uploadMetadata('repair', true), 'storage');
     assert.equal(await object('server').migrate('workspace'), 'This is not the expected moot database.');
     for (const fault of ['sql', 'commit']) {
       const db = object(fault);
@@ -126,6 +133,13 @@ try {
     }
   });
   await run(async object => {
+    const uploads = object('upload-metadata');
+    for (const step of ['restart', 'attach', 'expire', 'delete', 'last', 'reupload']) {
+      assert.equal(await uploads.uploadMetadata(step), 'ok', step);
+    }
+    const [seq, more, frames] = JSON.parse(await uploads.replay(0));
+    assert.deepEqual([seq, more, frames.map(text => JSON.parse(text).type)], [1, false, ['message.deleted']]);
+    console.log('PASS: shared upload quota, rollback, repair after lost reply, stale generation, visibility, expiry and retirement');
     const team = object('writers');
     published.push(...await writers(team, published.length));
     let cursor = 0;

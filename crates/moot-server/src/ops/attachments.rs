@@ -1,0 +1,58 @@
+//! File visibility and removal inside the workspace transaction. Bytes are retired only after commit.
+use crate::identity::Caller;
+use crate::input::invalid;
+use crate::store::{self, Actor, Out, Sent, Transaction};
+use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Role, Time};
+
+/// The same words for one that somebody else has: nobody learns that there is one.
+pub fn gone() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "That file is gone.")
+}
+
+pub fn find(tx: &Transaction, me: i64, id: i64) -> store::Result<(File, String)> {
+    store::file_for(tx, id, me)?.ok_or_else(|| gone().into())
+}
+
+/// A file that somebody can delete, and the sha256 of its bytes.
+pub(crate) fn deletable(tx: &Transaction, input: &DeleteFile, caller: &Caller) -> store::Result<(File, String)> {
+    let (file, sha256) = find(tx, caller.id, input.file_id)?;
+    if file.user_id != caller.id && caller.role == Role::Member {
+        return Err(caller.refusal("Only an admin can do this, or the person who uploaded it.").into());
+    }
+    if store::is_avatar(tx, file.id)? {
+        return Err(invalid("This is somebody’s picture. Change it in their profile.").into());
+    }
+    if input.only_unsent && file.message_id.is_some() {
+        return Err(ApiError::new(ErrorCode::Conflict, "This file is on a message now, so it stays.").into());
+    }
+    Ok((file, sha256))
+}
+
+pub fn delete(
+    tx: &Transaction,
+    out: &mut Out,
+    input: &DeleteFile,
+    caller: &Caller,
+    actor: Actor,
+    now: Time,
+) -> store::Result<String> {
+    let (file, sha256) = deletable(tx, input, caller)?;
+    store::remove_file(tx, file.id)?;
+    // Of one that nobody has sent, nobody has heard.
+    let Some(id) = file.message_id else { return Ok(sha256) };
+    let left = store::message(tx, id)?;
+    out.note(actor.on("file", file.id).of(file.user_id).in_channel(left.channel_id));
+    let empty = left.text.is_empty() && left.files.is_empty();
+    if empty {
+        store::delete_message(tx, id, now)?;
+    }
+    let message = if empty { store::message(tx, id)? } else { left };
+    let (channel_id, thread) = (Some(message.channel_id), store::thread_of(tx, &message)?);
+    let body = if empty {
+        EventBody::MessageDeleted { message, thread }
+    } else {
+        EventBody::MessageUpdated { message, thread }
+    };
+    out.events.push(Sent { channel_id, user_id: None, body });
+    Ok(sha256)
+}

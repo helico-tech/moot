@@ -43,42 +43,28 @@ impl Files {
 
             let mut turn = self.turn.lock().await;
             app.still_open()?;
-            let fresh = if shared {
-                None
-            } else {
-                // Protect the new name from the sweep without holding up other uploads during the transfer.
-                let key: String = auth::hash(&auth::secret()?).iter().map(|b| format!("{b:02x}")).collect();
-                turn.insert(key.clone());
-                drop(turn);
-                let sent = remote.put(self.workspace, &key, &staged.path).await;
-                turn = self.turn.lock().await;
-                turn.remove(&key);
-                sent.map_err(store::Error::from)?;
-                app.still_open()?;
-                Some(key)
+            let object = match checked {
+                Some(key) if shared => uploads::Object::Shared(key),
+                missing => {
+                    // Protect the new name from the sweep without holding up other uploads during the transfer.
+                    let key: String = auth::hash(&auth::secret()?).iter().map(|b| format!("{b:02x}")).collect();
+                    turn.insert(key.clone());
+                    drop(turn);
+                    let sent = remote.put(self.workspace, &key, &staged.path).await;
+                    turn = self.turn.lock().await;
+                    turn.remove(&key);
+                    sent.map_err(store::Error::from)?;
+                    app.still_open()?;
+                    uploads::Object::Fresh { name: key, missing }
+                }
             };
 
-            // Only reuse or repair the generation we checked. A replacement repairs all earlier references too.
-            let (upload, new) = (file.clone(), fresh.clone());
-            let row = app
-                .store
-                .write(move |tx, _| {
-                    if uploads::key(tx, &upload.sha256)? != checked {
-                        return Ok(None);
-                    }
-                    if let Some(new) = new {
-                        match checked {
-                            Some(old) => uploads::replace(tx, &upload.sha256, &old, &new)?,
-                            None => uploads::publish(tx, &upload.sha256, &new)?,
-                        }
-                    }
-                    store::add_file(tx, user_id, &upload, now).map(Some)
-                })
-                .await;
+            let (upload, checked) = (file.clone(), object.clone());
+            let row = app.store.write(move |tx, _| uploads::record(tx, user_id, &upload, &checked, now)).await;
             drop(turn);
             // A refusal or a changed mapping never published our fresh name. Leave uncertain commits to the sweep.
             if matches!(row, Ok(None) | Err(store::Error::Api(_)))
-                && let Some(key) = fresh
+                && let uploads::Object::Fresh { name: key, .. } = object
             {
                 self.discard(remote, &key).await;
             }

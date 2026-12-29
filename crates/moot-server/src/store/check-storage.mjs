@@ -17,6 +17,7 @@ export class Fixture extends DurableObject {
           return ok;
         });
         this.committed = true;
+        if (this.loseReply) throw Error('lost commit reply');
         return result;
       },
     }, 'workspace');
@@ -25,6 +26,17 @@ export class Fixture extends DurableObject {
   values() { return this.workspace().values(); }
   ordered() { return this.workspace().ordered(); }
   searchPages() { return this.workspace().search_pages(); }
+
+  uploadMetadata(step, loseReply = false) {
+    const db = this.workspace();
+    this.loseReply = loseReply;
+    this.committed = false;
+    try {
+      const status = db.upload_metadata(step);
+      if (loseReply && !this.committed) throw Error('did not commit');
+      return status;
+    } finally { this.loseReply = false; }
+  }
 
   rename(index, fault) {
     const db = this.workspace();
