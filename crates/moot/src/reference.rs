@@ -107,12 +107,16 @@ fn configuration_reference_is_current() {
         if !changes.is_empty() {
             let notes = fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
             let pending = notes.split("\n## ").nth(1).unwrap().strip_prefix("Unreleased\n").unwrap();
-            for name in changes {
-                assert!(
-                    pending.lines().any(|line| line.contains(&format!("`{name}`")) && line.contains("Migration:")),
-                    "Review the changed or removed `{name}`. Add a named line with Migration: under Unreleased."
-                );
-            }
+            let missing: Vec<_> = changes
+                .into_iter()
+                .filter(|name| {
+                    !pending.lines().any(|line| line.contains(&format!("`{name}`")) && line.contains("Migration:"))
+                })
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "Review these changes and add named lines with Migration: under Unreleased: {missing:?}"
+            );
         }
     }
     if std::env::var_os("UPDATE_REFERENCE").is_some() {

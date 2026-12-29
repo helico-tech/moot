@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use clap::{Arg, ArgAction, Command};
 use moot_api::{OPS, Op, Scope};
+use moot_server::settings::ALL;
 use serde_json::{Value, json};
 
 pub(super) fn records() -> Vec<Value> {
@@ -153,6 +154,11 @@ fn arguments(command: &Command, first: &str, op: Option<&Op>) -> String {
         if let Some(pattern) = field["pattern"].as_str() {
             notes.push(format!("pattern: `{pattern}`"));
         }
+        if local(command)
+            && let Some(setting) = ALL.iter().find(|setting| setting.key() == id)
+        {
+            notes.push(setting.values().trim_end_matches('.').into());
+        }
         let more = constraints(op.map_or(command.get_name(), |op| op.id), id);
         if !more.is_empty() {
             notes.push(more.into());
@@ -167,6 +173,31 @@ fn local(command: &Command) -> bool {
         .get_bin_name()
         .and_then(|path| path.strip_prefix("moot "))
         .is_some_and(|path| crate::ASK_NO_SERVER.contains(&path))
+}
+
+#[test]
+fn local_flags_match_the_settings_reference() {
+    let mut root = crate::command();
+    root.build();
+    let settings = super::settings::records();
+    for name in crate::ASK_NO_SERVER {
+        let command = root.find_subcommand(name).unwrap();
+        let flags: BTreeSet<_> = command
+            .get_arguments()
+            .filter_map(Arg::get_long)
+            .filter(|flag| !matches!(*flag, "help" | "server"))
+            .map(|flag| format!("--{flag}"))
+            .collect();
+        let mut documented: BTreeSet<_> = settings
+            .iter()
+            .filter(|row| row["cli"] != "—" && super::text(row, "commands").split([',', ' ']).any(|word| word == name))
+            .map(|row| super::text(row, "cli").to_owned())
+            .collect();
+        if name == "serve" {
+            documented.insert("--demo".into());
+        }
+        assert_eq!(flags, documented, "moot {name}");
+    }
 }
 
 #[test]
@@ -213,18 +244,12 @@ fn constraints(command: &str, field: &str) -> &'static str {
     match (command, field) {
         ("watch", "since") => "whole event number, at least 0",
         (name, "server") if !crate::ASK_NO_SERVER.contains(&name) => "HTTP or HTTPS; before or after the command",
-        ("serve", "max_upload" | "log_size") => "positive whole bytes, or KB, MB or GB (decimal)",
-        ("serve", "log_slow") | ("server.set_log", "slow") => "positive whole milliseconds (ms), seconds (s) or off",
+        ("server.set_log", "slow") => "positive whole milliseconds (ms), seconds (s) or off",
         ("server.set_log", "for") => "1m to 24h, whole minutes or hours; requires a level or `--slow`",
-        ("serve", "oidc_issuer") => "HTTPS, or HTTP on localhost",
-        ("serve", "oidc_client_id") => "one nonblank line without control characters",
-        ("serve", "log_file") => "default: stderr",
-        ("serve", "url") => "HTTP or HTTPS, without a path; default: from the request",
-        ("setup-link" | "sign-in-link", "url") => "HTTP or HTTPS, without a path; default: from `--addr`",
-        ("serve", "oidc_name") => "1 to 40 characters",
-        ("serve", "oidc_client_secret_file") => "one line of UTF-8, file at most 64 KiB",
+        ("serve" | "config", "log_file") => "default: stderr",
+        ("serve" | "config", "url") => "default: from the request",
+        ("setup-link" | "sign-in-link", "url") => "default: from `--addr`",
         (_, "config") => "UTF-8 TOML, at most 64 KiB",
-        (_, "addr" | "metrics") => "port 0 to 65535; 0 asks for a free port",
         ("login" | "logout", "address") => "HTTP or HTTPS, optionally followed by the workspace address",
         ("webhook.create", "url") => "HTTP or HTTPS, at most 2000 characters",
         ("message.search", "from" | "to") => "UTC date, days (d) or hours (h) ago, or Unix milliseconds",
@@ -284,7 +309,7 @@ fn rules(command: &Command, details: &str, op: Option<&Op>) -> String {
     let extra = match id {
         "help" => "Give a command path without the initial `moot`. With no path this prints the first page.",
         "serve" => {
-            "Set all four login provider settings or none. `--demo` uses no settings file, data folder or log file. `--log-size` applies only with a log file."
+            "Set all four login provider settings or none. `--demo` uses no settings file, data folder or log file. It rejects storage and login provider flags and ignores their environment variables. `--log-size` applies only with a log file."
         }
         "channel.remove_member" => "When removing yourself, only a private channel asks for confirmation.",
         "token.create" => "With `--user` for a bot, `--may` must be `read` or `write`.",

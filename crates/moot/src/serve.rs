@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::{ErrorCode, Time};
 use moot_server::log::{self, Own, event};
-use moot_server::settings::{Config, Format, public_url};
+use moot_server::settings::{ALL, Config, Format, public_url};
 use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, metrics, store};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -29,6 +29,7 @@ pub fn command() -> Command {
         .long("demo")
         .action(ArgAction::SetTrue)
         .conflicts_with("config")
+        .conflicts_with_all(ALL.iter().filter(|s| !s.demo()).map(|s| s.key()))
         .help("Show a made-up team. It is only in memory, and gone when it stops");
     let details =
         "It runs until you press Ctrl+C. moot config shows what counts of the options, the variables and the file.";
@@ -78,10 +79,6 @@ impl From<store::Error> for NotStarted {
 /// `?` with a word for the log.
 fn because<T: ToString>(reason: &'static str) -> impl Fn(T) -> NotStarted {
     move |why| NotStarted { reason, failure: failed(why.to_string()) }
-}
-
-fn invalid(why: impl Into<String>) -> NotStarted {
-    NotStarted { reason: "settings", failure: Failure::here(ErrorCode::Invalid, why) }
 }
 
 pub fn run(args: &ArgMatches) -> Result<(), Failure> {
@@ -150,7 +147,7 @@ fn with(
     began: Instant,
 ) -> Result<(), NotStarted> {
     let sources = if lock.is_some() { found.sources() } else { Vec::new() };
-    let Found { config, data, file, config_file, .. } = found;
+    let Found { config, data, file, config_file, database, uploads, provider, .. } = found;
     let data = lock.as_ref().map(|_| data.as_path());
     // Whoever looks for a setting that does nothing sees whether moot read their file. The number is for whose server hangs.
     let parts = [file.as_deref().map(Path::new), data];
@@ -162,7 +159,6 @@ fn with(
     let shown = Own::says(sentence, &parts.into_iter().flatten().map(Own::folder).collect::<Vec<_>>());
     event::server::starting { version: VERSION, process: std::process::id().into(), place: shown }.log();
     tell_of(notes);
-    let provider = config.provider().map_err(because("settings"))?;
 
     let lock = lock.transpose()?;
     if let Some(lock) = &lock {
@@ -189,13 +185,12 @@ fn with(
         last_stop_unclean: lock.as_ref().is_some_and(|lock| lock.unclean.is_some()),
         ..Default::default()
     };
-    let database = if data.is_some() { config::database().map_err(invalid)? } else { None };
     let mut instance = match &database {
         Some((db, _)) => Some(runtime.block_on(db.lock()).map_err(because("data"))?),
         None => None,
     };
     let done = runtime.block_on(async {
-        let serving = serve(data, settings, &config, began, database);
+        let serving = serve(data, settings, &config, began, database, uploads);
         let Some(lock) = &mut instance else { return serving.await };
         // Keep the server outside select! so lock loss does not wait for its destructors either.
         let serving = std::pin::pin!(serving);
@@ -221,17 +216,15 @@ async fn serve(
     config: &Config,
     began: Instant,
     database: Option<(store::Database, bool)>,
+    uploads: moot_server::uploads::Uploads,
 ) -> Result<(), NotStarted> {
     let addr = &config.addr.0;
     let metrics = config.metrics.as_ref().map(|addr| (metrics::start(began), &addr.0));
     let server = match data {
-        Some(data) => {
-            let uploads = moot_server::uploads::Uploads::from_env(&config::env).map_err(invalid)?;
-            match database {
-                Some((db, initialize)) => Server::open_postgres(data, settings, uploads, db, initialize).await?,
-                None => Server::open_with_uploads(data, settings, uploads).await?,
-            }
-        }
+        Some(data) => match database {
+            Some((db, initialize)) => Server::open_postgres(data, settings, uploads, db, initialize).await?,
+            None => Server::open_with_uploads(data, settings, uploads).await?,
+        },
         None => demo::server(settings).await?,
     };
 

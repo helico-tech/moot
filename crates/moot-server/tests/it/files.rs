@@ -176,18 +176,51 @@ async fn private_attachment_in_an_object_store() {
 #[tokio::test]
 #[ignore = "needs a private S3 bucket or Azure container with a fresh moot-test- prefix"]
 async fn private_attachment_on_a_remote_service() {
+    use moot_server::settings::{Sources, choose};
+
     let provider = std::env::var("TEST_MOOT_UPLOADS").unwrap();
     assert!(matches!(provider.as_str(), "s3" | "azure"));
     assert!(std::env::var("TEST_MOOT_STORAGE_CASE").is_ok_and(|case| case == format!("attachment_{provider}")));
     assert!(std::env::var("TEST_MOOT_UPLOAD_INIT").as_deref() == Ok("1"));
-    assert!(std::env::var("TEST_MOOT_UPLOAD_PREFIX").is_ok_and(|prefix| prefix.starts_with("moot-test-")));
-    let settings = |name: &str| match name {
+    let prefix = std::env::var("TEST_MOOT_UPLOAD_PREFIX").unwrap();
+    assert!(prefix.starts_with("moot-test-"));
+    // This test bypasses the CLI. Keep its endpoint guard and use only test destinations.
+    let (endpoints, credentials): (&[&str], &[&str]) = if provider == "s3" {
+        (
+            &["AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_STS", "AWS_ENDPOINT"],
+            &[
+                "AWS_ACCESS_KEY_ID",
+                "AWS_SECRET_ACCESS_KEY",
+                "AWS_SESSION_TOKEN",
+                "AWS_ROLE_ARN",
+                "AWS_WEB_IDENTITY_TOKEN_FILE",
+            ],
+        )
+    } else {
+        (
+            &["AZURE_STORAGE_ENDPOINT", "AZURE_ENDPOINT"],
+            &["AZURE_STORAGE_ACCOUNT_KEY", "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_FEDERATED_TOKEN_FILE"],
+        )
+    };
+    assert!(endpoints.iter().all(|name| std::env::var_os(name).is_none()));
+    let env = |name: &str| match name {
+        "MOOT_UPLOADS" => Some(provider.as_str().into()),
+        "MOOT_UPLOAD_PREFIX" => Some(prefix.as_str().into()),
+        "MOOT_S3_BUCKET" | "MOOT_AZURE_CONTAINER" => std::env::var_os(format!("TEST_{name}")),
         "AWS_REGION" => std::env::var_os("TEST_MOOT_AWS_REGION"),
         "AZURE_STORAGE_ACCOUNT_NAME" => std::env::var_os("TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME"),
-        _ if name.starts_with("MOOT_") => std::env::var_os(format!("TEST_{name}")),
-        _ => std::env::var_os(name),
+        _ if credentials.contains(&name) => std::env::var_os(name),
+        _ => None,
     };
-    private_attachment(Uploads::from_env(&settings).unwrap(), true).await;
+    let from = Sources {
+        typed: &|_| None,
+        env: &env,
+        wants: &|_| true,
+        whole: &|path, _| Ok(path.into()),
+        open: &|_, _| panic!("expected only provider credentials"),
+    };
+    let (config, _) = choose(&Default::default(), &from).unwrap();
+    private_attachment(Uploads::from_config(&config, true).unwrap(), true).await;
 }
 
 async fn private_attachment(uploads: Uploads, remote: bool) {

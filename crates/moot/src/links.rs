@@ -68,9 +68,8 @@ fn make(
 ) -> Result<String, Failure> {
     let found = config::look(args, For::Link)?;
     let settings = Settings::default();
-    let database = config::database().map_err(|why| Failure::here(ErrorCode::Invalid, why))?;
     let runtime = runtime::Builder::new_current_thread().enable_all().build().map_err(|e| failed(e.into()))?;
-    let accounts = match database {
+    let accounts = match found.database {
         Some((db, _)) => runtime.block_on(db.beside(settings.clock.clone())).map_err(failed)?,
         None => folder::beside(&found.data, &settings).map_err(failed)?.ok_or_else(|| {
             let text =

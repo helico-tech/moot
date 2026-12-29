@@ -3,7 +3,7 @@
 What a host can set, where it stands, and which one counts. Why it is so: [ADR 0010](../adr/0010-settings.md), and [the plan](../../work/config.md)
 with what was tried and how others do it. The sections have the numbers that they have there, so 6, 8 and 9 are missing.
 
-The table, the order, `moot config` and the deployments are built. [ADR 0014](../adr/0014-startup-settings.md) defines the 0.10.0 changes to storage, command scope and secret handling. Until implemented, the examples below describe 0.9.0.
+[ADR 0014](../adr/0014-startup-settings.md) defines the 0.10.0 changes to storage, command scope and secret handling. For older installations use the [0.9.0 reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md).
 
 ## 1. The file
 
@@ -61,6 +61,7 @@ A file setting has a check, what to write, a default and an example. A secret ha
 #oidc_client_id = "moot"
 
 # The file with the secret that the login provider gave.
+# Instead of a file, supply the contents in MOOT_OIDC_CLIENT_SECRET.
 #oidc_client_secret_file = "~/.config/moot/oidc-secret"
 
 # What stands on the button, after "Sign in with".
@@ -83,24 +84,82 @@ A file setting has a check, what to write, a default and an example. A secret ha
 
 # Where Prometheus can read /metrics, on a separate port. Off unless set.
 #metrics = "127.0.0.1:9464"
+
+# Where moot keeps records. Without it sqlite.
+#database = "postgres"
+
+# The file with the connection URL for Postgres.
+# Instead of a file, supply the contents in MOOT_POSTGRES_URL.
+#postgres_url_file = "/run/secrets/postgres-url"
+
+# Where moot keeps uploads. Without it local.
+# For remote uploads, choose one provider and one credential method.
+#uploads = "s3"
+
+# A prefix for this server's remote uploads.
+#upload_prefix = "team-chat"
+
+# The private AWS S3 bucket.
+#s3_bucket = "example-team-uploads"
+
+# The AWS region of the S3 bucket.
+# The provider's AWS_REGION also sets this.
+#s3_region = "eu-west-1"
+
+# The file with the AWS access key ID.
+# Instead of a file, supply the contents in MOOT_S3_ACCESS_KEY_ID or AWS_ACCESS_KEY_ID.
+#s3_access_key_id_file = "/run/secrets/aws-id"
+
+# AWS secret access key file.
+# Instead of a file, supply the contents in MOOT_S3_SECRET_ACCESS_KEY or AWS_SECRET_ACCESS_KEY.
+#s3_secret_access_key_file = "/run/secrets/aws-key"
+
+# The file with the AWS session token.
+# Instead of a file, supply the contents in MOOT_S3_SESSION_TOKEN or AWS_SESSION_TOKEN.
+#s3_session_token_file = "/run/secrets/aws-session"
+
+# The AWS role for workload identity.
+# The provider's AWS_ROLE_ARN also sets this.
+#s3_role_arn = "arn:aws:iam::000000000000:role/not-a-real-role"
+
+# The renewable AWS web identity token file.
+# The provider's AWS_WEB_IDENTITY_TOKEN_FILE also sets this.
+#s3_web_identity_token_file = "/run/secrets/aws-token"
+
+# The private Azure Blob Storage container.
+#azure_container = "team-uploads"
+
+# The Azure account that owns the container.
+# The provider's AZURE_STORAGE_ACCOUNT_NAME also sets this.
+#azure_storage_account_name = "exampleteam"
+
+# Azure account key file.
+# Instead of a file, supply the contents in MOOT_AZURE_STORAGE_ACCOUNT_KEY or AZURE_STORAGE_ACCOUNT_KEY.
+#azure_storage_account_key_file = "/run/secrets/azure-key"
+
+# The tenant for Azure workload identity.
+# The provider's AZURE_TENANT_ID also sets this.
+#azure_tenant_id = "example.onmicrosoft.com"
+
+# The client for Azure workload identity.
+# The provider's AZURE_CLIENT_ID also sets this.
+#azure_client_id = "not-a-real-client"
+
+# The renewable Azure federated token file.
+# The provider's AZURE_FEDERATED_TOKEN_FILE also sets this.
+#azure_federated_token_file = "/run/secrets/azure-token"
 ```
 
-| Environment only | What to set |
+| First-start variable | What to set |
 |---|---|
-| `MOOT_DATABASE` | Where moot keeps records: `sqlite` (the default) or `postgres`. |
-| `MOOT_POSTGRES_URL` | The secret connection URL, required for `postgres` only. |
 | `MOOT_POSTGRES_INIT` | Set to `1` on the first start only, to create moot's schemas in Postgres. |
-| `MOOT_UPLOADS` | Where moot keeps uploads: `local` (the default), `s3` or `azure`. |
-| `MOOT_UPLOAD_PREFIX` | A prefix for this server's remote uploads. Use 1 to 63 lower-case letters or digits, with hyphens only inside. |
-| `MOOT_S3_BUCKET` | The private AWS S3 bucket, for `s3` only. |
-| `MOOT_AZURE_CONTAINER` | The private Azure Blob Storage container, for `azure` only. |
 | `MOOT_UPLOAD_INIT` | Set to `1` on the first start only, to claim an empty prefix for remote uploads. |
 <!-- end -->
 
-Choose the database and where to keep uploads separately, in the environment that starts moot. Neither goes in `config.toml` or on the command line. A wrong setting stops moot. It does not fall back to local storage. Changing the settings does not move records or uploads ([ADR 0011](../adr/0011-configurable-storage.md)).
+Choose the database and uploads separately. Use `database` and `uploads` in `config.toml`, `MOOT_DATABASE` and `MOOT_UPLOADS` in the environment or `--database` and `--uploads` on the command line. A wrong setting stops moot. It does not fall back to local storage. Changing the settings does not move records or uploads ([ADR 0011](../adr/0011-configurable-storage.md)).
 
-- **SQLite** needs no settings. With `MOOT_DATABASE=sqlite` or without `MOOT_DATABASE`, leave both Postgres variables unset.
-- **Postgres** needs `MOOT_DATABASE=postgres`. Give `MOOT_POSTGRES_URL` to the process as a secret. The URL must name one host, a database and a user. Network connections use verified TLS. For a new server, provide an empty database and set `MOOT_POSTGRES_INIT=1` for the first `moot serve` only. Remove it before restarting. Give `setup-link` and `sign-in-link` the same database choice and URL as the server.
+- **SQLite** needs no settings. For SQLite, leave all Postgres settings unset.
+- **Postgres** needs `database = "postgres"`. Set `postgres_url_file` or supply `MOOT_POSTGRES_URL` as a secret. The URL must name one host, a database and a user. Network connections use verified TLS. For a new server, provide an empty database and set `MOOT_POSTGRES_INIT=1` for the first `moot serve` only. Remove it before restarting. Give `setup-link` and `sign-in-link` the same database choice and URL as the server.
 - **Remote uploads** need the provider's credentials as secrets or its workload identity. See [Remote uploads](#6-remote-uploads).
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
@@ -109,9 +168,9 @@ The login provider needs all four or none. With some of them moot stops and name
 
 `metrics` opens a separate port for [Prometheus](release.md#prometheus). It is off by default.
 
-- **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
-- `serve` has every option. `config`, `setup-link` and `sign-in-link` have `--config` and `--data`; the two links also `--addr` and `--url`.
-- **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA`, `MOOT_CONFIG` or the environment-only storage settings: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
+- **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` reads no settings file. It rejects `--config`, storage and login provider flags and ignores inherited storage and login provider settings. `MOOT_TEST_*` stay in debug builds only.
+- `serve` and `config` accept all ordinary options. `setup-link` and `sign-in-link` accept `--config`, `--data`, `--addr`, `--url`, `--database` and `--postgres-url-file`. The links ignore initialization variables. `--data` does not cancel an inherited database selection.
+- **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA`, `MOOT_CONFIG` or the selected storage settings: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
 - **`addr`** may have an IPv6 address without brackets, as in 0.7.0: `:::8484` is `[::]:8484`. `fe80::1%en0:8484` works too. With `127.0.0.1:0` the system picks a free port. For a link, pass `--addr` with the actual port or set `url`.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB`.
 - **No setting is ever called `port`, `host` or `version`, or ends in `_port`.** Kubernetes puts `MOOT_PORT=tcp://10.0.0.11:8484` into each pod beside a Service called `moot` ([manual](https://kubernetes.io/docs/concepts/services-networking/service/#environment-variables)). A test holds the names against that list.
@@ -205,7 +264,7 @@ With `--config` the check fails if that file is missing. With Docker it is a con
 
 ## 5. Secrets
 
-The login provider can take its secret from a file. The Postgres URL comes only from `MOOT_POSTGRES_URL`. Remote upload credentials come from the provider's environment variables or workload identity, never from `config.toml`.
+Use a file for the login provider secret, Postgres URL or upload keys. Only the path goes in TOML or a flag. For direct environment values, drop `_FILE`. The [reference](../configuration.md) also lists provider aliases. If the environment wins, aliases must agree and a direct value conflicts with a file variable. A file flag wins over both.
 
 - **Never an option:** everybody on the machine can read those. **Never in `config.toml`:** so that file has no secret, and one can show it, paste it and put it in git. `oidc_client_secret = "…"` there is an error that says what to do.
 - `oidc_client_secret_file` names a file that has it: as key, as option, and as `MOOT_OIDC_CLIENT_SECRET_FILE`. That is how [Docker](https://docs.docker.com/compose/how-tos/use-secrets/) and Kubernetes hand them out. White space at its end does not count.
@@ -215,7 +274,7 @@ The login provider can take its secret from a file. The Postgres URL comes only 
 - `MOOT_OIDC_CLIENT_SECRET` of 0.7.0 stays, and Cloudflare needs it. Both variables at once are an error.
 - **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. moot also warns when everybody can write `config.toml`.
 - With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, where it stands with a `#` in front because systemd starts nothing when that file is missing, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
-- Only `serve` needs it. `moot config` looks whether it can be read. When it cannot, because you are not who runs moot, it says so and that is no error. The same below `/run/credentials`, which is there only while the service runs.
+- `moot config` must be able to read each selected secret file, just like `serve`. Run it with the same credentials and mounts. The service’s `/run/credentials` directory may not exist in your shell. Link commands only need the database secret.
 
 ### Choosing storage for a new server
 

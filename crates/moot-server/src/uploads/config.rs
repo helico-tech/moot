@@ -1,6 +1,5 @@
-//! Read only the selected provider's settings. Never format a client or a builder: their Debug output can include keys.
+//! Build only the selected provider's client. Never format a client or a builder: their Debug output can include keys.
 
-use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,128 +10,154 @@ use object_store::client::{HttpClient, HttpConnector, HttpError, HttpRequest, Ht
 use object_store::{ClientOptions, RetryConfig};
 
 use super::Target;
+use crate::settings::{Config, Secret};
 
-pub(super) fn configured(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<Target>, &'static str> {
-    Environment(env).select()
+fn check_text(value: &str) -> Result<(), &'static str> {
+    if value.is_empty() || value.trim() != value || value.contains(char::is_control) {
+        return Err("write a value without extra white space or control characters");
+    }
+    Ok(())
 }
 
-struct Environment<'a>(&'a dyn Fn(&str) -> Option<OsString>);
-
-impl Environment<'_> {
-    fn get(&self, name: &str) -> Result<Option<String>, &'static str> {
-        let Some(value) = (self.0)(name) else { return Ok(None) };
-        let text = value.into_string().map_err(|_| "Upload settings need UTF-8 text.")?;
-        if text.is_empty() || text.trim() != text || text.contains(char::is_control) {
-            return Err("An upload setting is empty or has extra white space or control characters.");
+/// Check one value even when an option or variable overrides its line in the file.
+pub(crate) fn check_setting(name: &str, value: &str) -> Result<(), &'static str> {
+    check_text(value)?;
+    let (valid, why) = match name {
+        "uploads" => (matches!(value, "local" | "s3" | "azure"), "write local, s3 or azure"),
+        "upload_prefix" => (label(value), "use 1 to 63 lower-case letters or digits, with hyphens only inside"),
+        "s3_bucket" => (bucket_name(value), "write an S3 bucket name"),
+        "s3_region" => (region_name(value), "write an AWS region"),
+        "azure_container" => {
+            (value.len() >= 3 && label(value) && !value.contains("--"), "write an Azure container name")
         }
-        Ok(Some(text))
+        "azure_storage_account_name" => (
+            (3..=24).contains(&value.len()) && value.bytes().all(lower_or_digit),
+            "write an Azure storage account name",
+        ),
+        // The client puts the tenant directly into the token URL.
+        "azure_tenant_id" => (value.to_ascii_lowercase().split('.').all(label), "write an Azure tenant id"),
+        "s3_role_arn" | "s3_web_identity_token_file" | "azure_client_id" | "azure_federated_token_file" => {
+            return Ok(());
+        }
+        _ => return Err("unknown upload setting"),
+    };
+    valid.then_some(()).ok_or(why)
+}
+
+pub(super) fn configured(config: &Config) -> Result<Option<Target>, &'static str> {
+    let backend = config.uploads.as_str();
+    check_setting("uploads", backend)?;
+    if backend != "s3"
+        && (config.s3_bucket.is_some()
+            || config.s3_region.is_some()
+            || config.s3_access_key_id.is_some()
+            || config.s3_secret_access_key.is_some()
+            || config.s3_session_token.is_some()
+            || config.s3_role_arn.is_some()
+            || config.s3_web_identity_token_file.is_some())
+    {
+        return Err("Only S3 uploads take s3_ settings.");
     }
-
-    fn select(&self) -> Result<Option<Target>, &'static str> {
-        let backend = self.get("MOOT_UPLOADS")?;
-        let prefix = self.get("MOOT_UPLOAD_PREFIX")?;
-        let bucket = self.get("MOOT_S3_BUCKET")?;
-        let container = self.get("MOOT_AZURE_CONTAINER")?;
-        let backend = backend.as_deref().unwrap_or("local");
-        match backend {
-            "local" if prefix.is_none() && bucket.is_none() && container.is_none() => return Ok(None),
-            "local" => return Err("Local uploads take no MOOT_UPLOAD_PREFIX, MOOT_S3_BUCKET or MOOT_AZURE_CONTAINER."),
-            "s3" if container.is_some() => return Err("Take MOOT_AZURE_CONTAINER away for S3 uploads."),
-            "azure" if bucket.is_some() => return Err("Take MOOT_S3_BUCKET away for Azure uploads."),
-            "s3" | "azure" => {}
-            _ => return Err("Set MOOT_UPLOADS to local, s3 or azure."),
-        }
-        let prefix = prefix
-            .filter(|p| label(p))
-            .ok_or("Set MOOT_UPLOAD_PREFIX to 1 to 63 lower-case letters or digits, with hyphens only inside.")?;
-        if backend == "s3" {
-            let bucket = bucket.filter(|b| bucket_name(b)).ok_or("Set MOOT_S3_BUCKET to an S3 bucket name.")?;
-            self.s3(bucket, prefix).map(Some)
-        } else {
-            let container = container
-                .filter(|c| c.len() >= 3 && label(c) && !c.contains("--"))
-                .ok_or("Set MOOT_AZURE_CONTAINER to an Azure container name.")?;
-            self.azure(container, prefix).map(Some)
-        }
+    if backend != "azure"
+        && (config.azure_container.is_some()
+            || config.azure_storage_account_name.is_some()
+            || config.azure_storage_account_key.is_some()
+            || config.azure_tenant_id.is_some()
+            || config.azure_client_id.is_some()
+            || config.azure_federated_token_file.is_some())
+    {
+        return Err("Only Azure uploads take azure_ settings.");
     }
+    if backend == "local" {
+        return if config.upload_prefix.is_none() { Ok(None) } else { Err("Local uploads take no upload_prefix.") };
+    }
+    let prefix = config.upload_prefix.as_deref().ok_or("Set upload_prefix for remote uploads.")?;
+    check_setting("upload_prefix", prefix)?;
+    if backend == "s3" { s3(config, prefix).map(Some) } else { azure(config, prefix).map(Some) }
+}
 
-    fn s3(&self, bucket: String, prefix: String) -> Result<Target, &'static str> {
-        if ["AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_STS", "AWS_ENDPOINT"]
-            .iter()
-            .any(|name| (self.0)(name).is_some())
-        {
-            return Err("S3 uploads cannot use a custom endpoint.");
+fn credential(secret: &Secret) -> Result<&str, &'static str> {
+    let value = secret.expose();
+    check_text(value).map_err(|_| "An upload credential is empty or has extra white space or control characters.")?;
+    Ok(value)
+}
+
+fn s3(config: &Config, prefix: &str) -> Result<Target, &'static str> {
+    let bucket = config.s3_bucket.as_deref().ok_or("Set s3_bucket for S3 uploads.")?;
+    let region = config.s3_region.as_deref().ok_or("Set s3_region for S3 uploads.")?;
+    check_setting("s3_bucket", bucket)?;
+    check_setting("s3_region", region)?;
+    let location = format!("s3/{region}/{bucket}/{prefix}");
+    let builder = AmazonS3Builder::new()
+        .with_region(region)
+        .with_bucket_name(bucket)
+        .with_http_connector(ProviderHttp)
+        .with_retry(retries());
+    let builder = match (
+        &config.s3_access_key_id,
+        &config.s3_secret_access_key,
+        &config.s3_session_token,
+        config.s3_role_arn.as_deref(),
+        config.s3_web_identity_token_file.as_deref(),
+    ) {
+        (Some(id), Some(secret), token, None, None) => {
+            let builder = builder.with_access_key_id(credential(id)?).with_secret_access_key(credential(secret)?);
+            if let Some(token) = token { builder.with_token(credential(token)?) } else { builder }
         }
-        let region = self.get("AWS_REGION")?.filter(|r| region_name(r)).ok_or("Set AWS_REGION to an AWS region.")?;
-        let location = format!("s3/{region}/{bucket}/{prefix}");
-        let builder = AmazonS3Builder::new()
-            .with_region(region)
-            .with_bucket_name(bucket)
-            .with_http_connector(ProviderHttp)
-            .with_retry(retries());
-        let builder = match (
-            self.get("AWS_ACCESS_KEY_ID")?,
-            self.get("AWS_SECRET_ACCESS_KEY")?,
-            self.get("AWS_SESSION_TOKEN")?,
-            self.get("AWS_ROLE_ARN")?,
-            self.get("AWS_WEB_IDENTITY_TOKEN_FILE")?,
-        ) {
-            (Some(id), Some(secret), token, None, None) => {
-                let builder = builder.with_access_key_id(id).with_secret_access_key(secret);
-                if let Some(token) = token { builder.with_token(token) } else { builder }
-            }
-            (None, None, None, Some(role), Some(file)) => builder
+        (None, None, None, Some(role), Some(file)) => {
+            check_setting("s3_role_arn", role)?;
+            check_setting("s3_web_identity_token_file", file)?;
+            builder
                 .with_config(AmazonS3ConfigKey::RoleArn, role)
-                .with_config(AmazonS3ConfigKey::WebIdentityTokenFile, file),
-            _ => {
-                return Err("Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (optionally AWS_SESSION_TOKEN), or \
-                             AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE, not both.");
-            }
-        };
-        let client = builder.build().map_err(|_| "Could not set up S3 uploads.")?;
-        Ok(Target { client: Arc::new(client), location, prefix })
-    }
-
-    fn azure(&self, container: String, prefix: String) -> Result<Target, &'static str> {
-        if ["AZURE_STORAGE_ENDPOINT", "AZURE_ENDPOINT"].iter().any(|name| (self.0)(name).is_some()) {
-            return Err("Azure uploads cannot use a custom endpoint.");
+                .with_config(AmazonS3ConfigKey::WebIdentityTokenFile, file)
         }
-        let account = self
-            .get("AZURE_STORAGE_ACCOUNT_NAME")?
-            .filter(|a| (3..=24).contains(&a.len()) && a.bytes().all(lower_or_digit))
-            .ok_or("Set AZURE_STORAGE_ACCOUNT_NAME to an Azure storage account name.")?;
-        let location = format!("azure/{account}/{container}/{prefix}");
-        let builder = MicrosoftAzureBuilder::new()
-            .with_account(account)
-            .with_container_name(container)
-            .with_http_connector(ProviderHttp)
-            .with_retry(retries());
-        let builder = match (
-            self.get("AZURE_STORAGE_ACCOUNT_KEY")?,
-            self.get("AZURE_TENANT_ID")?,
-            self.get("AZURE_CLIENT_ID")?,
-            self.get("AZURE_FEDERATED_TOKEN_FILE")?,
-        ) {
-            (Some(key), None, None, None) => builder.with_credential_type("access_key").with_access_key(key),
-            (None, Some(tenant), Some(id), Some(file)) => {
-                // The client puts the tenant directly into the token URL.
-                if !tenant.to_ascii_lowercase().split('.').all(label) {
-                    return Err("Set AZURE_TENANT_ID to an Azure tenant id.");
-                }
-                builder
-                    .with_credential_type("workload_identity")
-                    .with_tenant_id(tenant)
-                    .with_client_id(id)
-                    .with_federated_token_file(file)
-            }
-            _ => {
-                return Err("Set AZURE_STORAGE_ACCOUNT_KEY or AZURE_TENANT_ID, AZURE_CLIENT_ID and \
-                             AZURE_FEDERATED_TOKEN_FILE, not both.");
-            }
-        };
-        let client = builder.build().map_err(|_| "Could not set up Azure uploads. Check the account key if set.")?;
-        Ok(Target { client: Arc::new(client), location, prefix })
-    }
+        _ => {
+            return Err(
+                "Set s3_access_key_id_file and s3_secret_access_key_file (optionally s3_session_token_file), or \
+                         s3_role_arn and s3_web_identity_token_file, not both.",
+            );
+        }
+    };
+    let client = builder.build().map_err(|_| "Could not set up S3 uploads.")?;
+    Ok(Target { client: Arc::new(client), location, prefix: prefix.into() })
+}
+
+fn azure(config: &Config, prefix: &str) -> Result<Target, &'static str> {
+    let container = config.azure_container.as_deref().ok_or("Set azure_container for Azure uploads.")?;
+    let account =
+        config.azure_storage_account_name.as_deref().ok_or("Set azure_storage_account_name for Azure uploads.")?;
+    check_setting("azure_container", container)?;
+    check_setting("azure_storage_account_name", account)?;
+    let location = format!("azure/{account}/{container}/{prefix}");
+    let builder = MicrosoftAzureBuilder::new()
+        .with_account(account)
+        .with_container_name(container)
+        .with_http_connector(ProviderHttp)
+        .with_retry(retries());
+    let builder = match (
+        &config.azure_storage_account_key,
+        config.azure_tenant_id.as_deref(),
+        config.azure_client_id.as_deref(),
+        config.azure_federated_token_file.as_deref(),
+    ) {
+        (Some(key), None, None, None) => builder.with_credential_type("access_key").with_access_key(credential(key)?),
+        (None, Some(tenant), Some(id), Some(file)) => {
+            check_setting("azure_tenant_id", tenant)?;
+            check_setting("azure_client_id", id)?;
+            check_setting("azure_federated_token_file", file)?;
+            builder
+                .with_credential_type("workload_identity")
+                .with_tenant_id(tenant)
+                .with_client_id(id)
+                .with_federated_token_file(file)
+        }
+        _ => {
+            return Err("Set azure_storage_account_key_file or azure_tenant_id, azure_client_id and \
+                         azure_federated_token_file, not both.");
+        }
+    };
+    let client = builder.build().map_err(|_| "Could not set up Azure uploads. Check the account key if set.")?;
+    Ok(Target { client: Arc::new(client), location, prefix: prefix.into() })
 }
 
 fn lower_or_digit(b: u8) -> bool {
@@ -220,9 +245,12 @@ impl HttpService for ProviderRequests {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use base64::{Engine, engine::general_purpose::STANDARD};
 
     use super::*;
+    use crate::settings::{Sources, choose};
 
     const S3: &[(&str, &str)] = &[
         ("MOOT_UPLOADS", "s3"),
@@ -248,8 +276,20 @@ mod tests {
         ("AZURE_FEDERATED_TOKEN_FILE", "/not-a-real-token"),
     ];
 
-    fn select(vars: &[(&str, &str)]) -> Result<Option<Target>, &'static str> {
-        Environment(&|name| vars.iter().rev().find(|(k, _)| *k == name).map(|(_, v)| OsString::from(v))).select()
+    fn resolve(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Config, String> {
+        let from = Sources {
+            typed: &|_| None,
+            env,
+            wants: &|_| true,
+            whole: &|path, _| Ok(path.into()),
+            open: &|_, _| panic!("workload token files are read by the provider, not by settings"),
+        };
+        choose(&Default::default(), &from).map(|(config, _)| config).map_err(|why| why.join("\n"))
+    }
+
+    fn select(vars: &[(&str, &str)]) -> Result<Option<Target>, String> {
+        let config = resolve(&|name| vars.iter().rev().find(|(k, _)| *k == name).map(|(_, v)| OsString::from(v)))?;
+        configured(&config).map_err(String::from)
     }
 
     #[tokio::test]
@@ -300,8 +340,8 @@ mod tests {
         {
             use std::os::unix::ffi::OsStringExt;
 
-            let invalid = Environment(&|name| (name == "MOOT_UPLOADS").then(|| OsString::from_vec(vec![0xff])));
-            assert!(invalid.select().is_err());
+            let invalid = resolve(&|name| (name == "MOOT_UPLOADS").then(|| OsString::from_vec(vec![0xff])));
+            assert!(invalid.is_err());
         }
     }
 
@@ -350,14 +390,35 @@ mod tests {
     }
 
     #[test]
-    fn no_other_backend_or_endpoint() {
+    fn no_fallback_credentials_or_settings_for_another_backend() {
         assert!(select(&[S3, &[("AWS_PROFILE", "default")]].concat()).is_err());
         assert!(select(&[AZURE, &[("AZURE_USE_AZURE_CLI", "true")]].concat()).is_err());
-        for name in ["MOOT_AZURE_CONTAINER", "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_STS"] {
-            assert!(select(&[S3, AWS_KEYS, &[(name, "another")]].concat()).is_err());
+        // Unselected provider variables are ignored; explicit moot settings are not.
+        assert!(select(&[S3, AWS_KEYS, AZURE_IDENTITY].concat()).is_ok());
+        assert!(select(&[AZURE, AZURE_IDENTITY, AWS_KEYS].concat()).is_ok());
+        let key = STANDARD.encode("not-a-real-key");
+        for field in [
+            ("MOOT_AZURE_CONTAINER", "another"),
+            ("MOOT_AZURE_STORAGE_ACCOUNT_NAME", "another"),
+            ("MOOT_AZURE_STORAGE_ACCOUNT_KEY", key.as_str()),
+            ("MOOT_AZURE_TENANT_ID", "not-a-real-tenant"),
+            ("MOOT_AZURE_CLIENT_ID", "not-a-real-client"),
+            ("MOOT_AZURE_FEDERATED_TOKEN_FILE", "/not-a-real-token"),
+        ] {
+            assert!(select(&[S3, AWS_KEYS, &[field]].concat()).is_err(), "{}", field.0);
+            assert!(select(&[field]).is_err(), "{}", field.0);
         }
-        for name in ["MOOT_S3_BUCKET", "AZURE_STORAGE_ENDPOINT"] {
-            assert!(select(&[AZURE, AZURE_IDENTITY, &[(name, "another")]].concat()).is_err());
+        for field in [
+            ("MOOT_S3_BUCKET", "another"),
+            ("MOOT_S3_REGION", "eu-west-1"),
+            ("MOOT_S3_ACCESS_KEY_ID", "not-a-real-id"),
+            ("MOOT_S3_SECRET_ACCESS_KEY", "not-a-real-secret"),
+            ("MOOT_S3_SESSION_TOKEN", "not-a-real-token"),
+            ("MOOT_S3_ROLE_ARN", "not-a-real-role"),
+            ("MOOT_S3_WEB_IDENTITY_TOKEN_FILE", "/not-a-real-token"),
+        ] {
+            assert!(select(&[AZURE, AZURE_IDENTITY, &[field]].concat()).is_err(), "{}", field.0);
+            assert!(select(&[field]).is_err(), "{}", field.0);
         }
     }
 
@@ -367,11 +428,16 @@ mod tests {
             assert!(select(&[S3, AWS_KEYS, &[("MOOT_UPLOAD_PREFIX", value)]].concat()).is_err());
         }
         for bucket in ["ab", "a..b", "a/b", "1.2.3.4", "xn--test", "name--x-s3", "name-s3alias"] {
-            assert!(!bucket_name(bucket));
+            assert!(check_setting("s3_bucket", bucket).is_err());
         }
-        assert!(region_name("us-gov-west-1"));
+        assert!(check_setting("s3_region", "us-gov-west-1").is_ok());
         for region in ["us", "EU-west-1", "eu--1", "eu-west-0", "us-east-1/", "us-east-1.example.com"] {
-            assert!(!region_name(region));
+            assert!(check_setting("s3_region", region).is_err());
+        }
+        for name in ["s3_role_arn", "s3_web_identity_token_file", "azure_client_id", "azure_federated_token_file"] {
+            for value in ["", " leading", "trailing ", "two\nlines", "a\0b"] {
+                assert!(check_setting(name, value).is_err(), "{name}");
+            }
         }
         for (name, value) in [
             ("MOOT_AZURE_CONTAINER", "file--store"),

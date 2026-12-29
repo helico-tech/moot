@@ -20,21 +20,10 @@ const HELP: &str = "  -h, --help          Print help";
 const VERSION: &str = "  -V, --version       Print version";
 
 const SERVE_ENVIRONMENT: &str = concat!(
-    "Storage (environment only, ignored by --demo):
-  MOOT_DATABASE: sqlite (default) or postgres. Postgres needs MOOT_POSTGRES_URL (secret).
-  MOOT_UPLOADS: local (default), s3 or azure. Remote uploads need MOOT_UPLOAD_PREFIX.
-  First start only: MOOT_POSTGRES_INIT=1 for a new Postgres database,
-                    MOOT_UPLOAD_INIT=1 for an empty remote prefix.
-
-Remote uploads (experimental): use keys or workload identity, not both.
-  S3: MOOT_S3_BUCKET and AWS_REGION
-    AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (optional AWS_SESSION_TOKEN)
-    or AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE
-  Azure: MOOT_AZURE_CONTAINER and AZURE_STORAGE_ACCOUNT_NAME
-    AZURE_STORAGE_ACCOUNT_KEY
-    or AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_FEDERATED_TOKEN_FILE
-
-Login provider: use a secret file or MOOT_OIDC_CLIENT_SECRET, not both.
+    "Use secret files or direct environment variables. Never put secret contents in flags or TOML.
+Remote uploads are experimental. Use static keys or workload identity, not both.
+First start only: MOOT_POSTGRES_INIT=1 for a new Postgres database,
+                  MOOT_UPLOAD_INIT=1 for an empty remote prefix. Remove before restarting.
 ",
     env!("CARGO_PKG_REPOSITORY"),
     "/blob/v",

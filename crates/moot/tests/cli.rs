@@ -35,6 +35,8 @@ mod samples;
 #[allow(dead_code)]
 mod small;
 
+#[path = "cli/configuration.rs"]
+mod configuration;
 #[path = "cli/metrics.rs"]
 mod metrics;
 #[path = "cli/private.rs"]
@@ -853,17 +855,14 @@ fn database_settings_are_private_and_checked_even_with_a_config_file() {
     let sqlite = ("MOOT_DATABASE", "sqlite");
     let url = ("MOOT_POSTGRES_URL", "postgresql://moot:not-a-real-password@db.example.invalid/team");
     let init = ("MOOT_POSTGRES_INIT", "1");
-    let (code, defaults, warning) = run(home.path(), &args);
-    assert_eq!((code, warning.as_str()), (Some(0), ""));
     for vars in [&[sqlite][..], &[postgres, url], &[postgres, url, init]] {
-        let (code, mut shown, warning) = run_in(moot(home.path()).args(args), vars);
+        let (code, shown, warning) = run_in(moot(home.path()).args(args), vars);
         assert_eq!((code, warning.as_str()), (Some(0), ""));
-        for (name, _) in vars {
-            let comment = format!("# {name}, not shown\n");
-            assert!(shown.contains(&comment));
-            shown = shown.replace(&comment, "");
-        }
-        assert_eq!(shown, defaults);
+        assert!(shown.contains("\nmax_upload = \"20MB\""));
+        assert!(shown.contains(&format!("\ndatabase = \"{}\"", vars[0].1)) && shown.contains("# MOOT_DATABASE\n"));
+        assert_eq!(shown.contains("# MOOT_POSTGRES_URL, not shown"), vars.contains(&url));
+        assert_eq!(shown.contains("# MOOT_POSTGRES_INIT, not shown"), vars.contains(&init));
+        assert!(!shown.contains("not-a-real-password") && !shown.contains("db.example.invalid"));
     }
     for vars in [
         &[("MOOT_DATABASE", "")][..],
@@ -884,10 +883,7 @@ fn database_settings_are_private_and_checked_even_with_a_config_file() {
         assert_eq!((code, shown.as_str()), (Some(2), ""));
         assert!(warning.contains("MOOT_") && !warning.contains("not-a-real"));
     }
-    fs::write(file, format!("postgres_url = \"{}\"\n", url.1)).unwrap();
-    let (code, shown, warning) = run(home.path(), &args);
-    assert_eq!((code, shown.as_str()), (Some(2), ""));
-    assert!(warning.contains("MOOT_POSTGRES_URL") && !warning.contains("not-a-real-password"));
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 1, "config made something");
 }
 
 #[test]
@@ -900,6 +896,7 @@ fn a_bad_postgres_url_never_opens_sqlite_or_appears_in_the_log() {
                 .args(args)
                 .arg("--data")
                 .arg(&data)
+                .env("MOOT_LOG_FILE", "server.log")
                 .env("MOOT_DATABASE", "postgres")
                 .env("MOOT_POSTGRES_URL", "postgresql://moot:not-a-real-password@db.example.invalid/"),
         );
@@ -908,7 +905,7 @@ fn a_bad_postgres_url_never_opens_sqlite_or_appears_in_the_log() {
         let why = text(out.stderr);
         assert!(why.contains("MOOT_POSTGRES_URL"));
         assert!(!why.contains("not-a-real-password") && !why.contains("db.example.invalid"));
-        assert!(!data.join("server.db").exists());
+        assert!(!data.exists() && !home.path().join("server.log").exists());
     }
 }
 
@@ -917,8 +914,6 @@ fn upload_settings_keep_credentials_private_and_refuse_fallback() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
     let secret = "not-a-real-secret";
-    let mut command = moot(home.path());
-    command.arg("config");
     let vars = [
         ("MOOT_UPLOADS", "s3"),
         ("MOOT_UPLOAD_PREFIX", "team-test"),
@@ -927,23 +922,39 @@ fn upload_settings_keep_credentials_private_and_refuse_fallback() {
         ("AWS_ACCESS_KEY_ID", "not-a-real-key"),
         ("AWS_SECRET_ACCESS_KEY", secret),
     ];
-    let (code, shown, warning) = run_in(&mut command, &vars);
-    assert_eq!(code, Some(0), "{warning}");
-    assert!(shown.contains("# Uploads: s3 (MOOT_UPLOADS)"));
+    let config = |more: &[(&str, &str)]| run_in(moot(home.path()).arg("config").envs(vars), more);
+    let (code, shown, warning) = config(&[]);
+    assert_eq!((code, warning.as_str()), (Some(0), ""));
+    assert!(!shown.contains("not-a-real"), "{shown}");
     for (name, _) in vars {
         assert!(!shown.contains(&format!("{name} is no setting")));
     }
-    assert!(!shown.contains(secret) && !warning.contains(secret));
+    for (name, value) in &vars[..4] {
+        let line = shown.lines().find(|line| line.ends_with(&format!("# {name}"))).unwrap();
+        assert!(line.contains(&format!("= \"{value}\"")), "{line}");
+    }
+    for (name, _) in &vars[4..] {
+        assert!(shown.contains(&format!("# {name}, not shown")), "{shown}");
+    }
+    let (code, shown, warning) = config(&[("MOOT_S3_REGION", "eu-west-1"), ("MOOT_S3_SECRET_ACCESS_KEY", secret)]);
+    assert_eq!((code, warning.as_str()), (Some(0), ""));
+    assert!(shown.contains("# MOOT_S3_REGION\n") && shown.contains("# MOOT_S3_SECRET_ACCESS_KEY,"));
+    assert!(!shown.contains("not-a-real"));
+    for conflict in [("MOOT_S3_REGION", "eu-west-2"), ("MOOT_S3_SECRET_ACCESS_KEY", "not-a-real-other-key")] {
+        let (code, shown, why) = config(&[conflict]);
+        assert_eq!((code, shown.as_str()), (Some(2), ""));
+        assert!(why.contains(conflict.0) && !why.contains("not-a-real"), "{why}");
+    }
     let out = must_end(
         moot(home.path())
-            .args(["serve", "--addr", "127.0.0.1:0", "--data"])
+            .args(["serve", "--addr", "127.0.0.1:0", "--log-file", "server.log", "--data"])
             .arg(&data)
             .envs(vars)
             .env_remove("AWS_ACCESS_KEY_ID"),
     );
     assert_eq!(out.status.code(), Some(2));
     assert!(!text(out.stderr).contains(secret));
-    assert!(!data.join("server.db").exists());
+    assert!(!data.exists() && !home.path().join("server.log").exists());
 }
 
 #[tokio::test]
@@ -956,6 +967,11 @@ async fn the_demo_is_in_memory() {
         ("MOOT_DATABASE", "postgres"),
         ("MOOT_POSTGRES_URL", "not-a-real-url"),
         ("MOOT_POSTGRES_INIT", "1"),
+        ("MOOT_UPLOADS", "s3"),
+        ("MOOT_UPLOAD_INIT", "1"),
+        ("MOOT_S3_SECRET_ACCESS_KEY_FILE", "missing"),
+        ("MOOT_OIDC_CLIENT_SECRET_FILE", "missing"),
+        ("MOOT_OIDC_ISSUER", "not-a-real-issuer"),
     ];
     let mut server = Server::start_ready(home.path(), &["--demo"], &env);
     let url = server.url();
@@ -992,7 +1008,9 @@ async fn the_demo_is_in_memory() {
 
     let (status, stdout, log) = server.end("-TERM").await;
     assert_eq!((status.code(), stdout.as_str()), (Some(0), ""), "{log}");
-    assert!(!log.contains("not-a-real-url") && !log.contains("MOOT_POSTGRES"));
+    for ignored in ["not-a-real", "MOOT_POSTGRES", "MOOT_OIDC", "MOOT_UPLOAD", "MOOT_S3"] {
+        assert!(!log.contains(ignored), "{log}");
+    }
     let made: Vec<_> = fs::read_dir(home.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(made, ["log"], "it wrote something");
 }
@@ -3706,12 +3724,8 @@ fn the_secret_of_the_login_provider() {
     let why = fails("serve", &[]);
     assert!(why.starts_with(&format!("{key}: moot cannot read {shown}. It runs as the user ")), "{why}");
     assert!(why.ends_with("). Give the file to that user.\n"), "{why}");
-    // Whoever only looks need not be who runs moot.
-    let look = |env: &[(&str, &str)]| run_in(moot(&home).args(["config", "--config"]).arg(&file), env);
-    let (code, page, note) = look(&[]);
-    assert!(code == Some(0) && page.contains("\noidc_client_secret_file = \"~/secret\""), "{page}");
-    assert_eq!(note, "Only whoever runs moot can read ~/secret, so nobody looked at what is in it.\n");
-    // And a link needs none.
+    assert_eq!(fails("config", &[]), why);
+    // A link needs no login provider secret.
     let link = run_in(moot(&home).args(["setup-link", "--config"]).arg(&file), &[]);
     assert_eq!((link.0, link.2.as_str()), (Some(0), ""));
 
@@ -3724,15 +3738,14 @@ fn the_secret_of_the_login_provider() {
     for command in ["serve", "config"] {
         assert_eq!(fails(command, &[]), format!("{key}: {no_file}"));
     }
-    // Below this there is nobody else, and there is none here.
-    settings("/run/credentials/moot.service/oidc");
-    assert_eq!(look(&[]).0, Some(0));
-    assert!(fails("serve", &[]).starts_with(&format!("{key}: cannot read /run/credentials/moot.service/oidc: ")));
+    // Even a missing systemd credential is an error for both commands.
+    settings("/run/credentials/not-a-real-service/oidc");
+    assert_eq!(fails("config", &[]), fails("serve", &[]));
 
     // The variable of 0.7.0 beats the file, and is never shown.
     let direct = ("MOOT_OIDC_CLIENT_SECRET", SECRET);
     serve(&[direct]);
-    let (code, page, stderr) = look(&[direct]);
+    let (code, page, stderr) = run_in(moot(&home).args(["config", "--config"]).arg(&file), &[direct]);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
     let line = "# oidc_client_secret_file                        # MOOT_OIDC_CLIENT_SECRET, not shown\n";
     assert!(page.contains(line) && !page.contains(SECRET), "{page}");
@@ -3754,9 +3767,7 @@ fn the_secret_of_the_login_provider() {
         assert_eq!(out, (Some(2), String::new(), format!("--oidc-client-secret-file: {no_file}")));
     }
 
-    // It is no option, and not in the file.
-    let (code, _, why) = run(&home, &["serve", "--oidc-client-secret", SECRET]);
-    assert!(code == Some(2) && !why.contains(SECRET), "{why}");
+    // A raw secret in TOML gets advice about where it belongs instead.
     fs::write(&file, format!("oidc_client_secret = \"{SECRET}\"\n")).unwrap();
     for command in ["serve", "config"] {
         let start = format!("{}, line 1: no secret stands in this file. ", file.display());

@@ -813,7 +813,7 @@ mod tests {
     fn the_commands_made_by_hand() {
         let root = tree();
         let contract = include_str!("../../../docs/design/contract.md");
-        let list = contract.split("**Made by hand** are only").nth(1).unwrap().split("and later").next().unwrap();
+        let list = contract.split("**Made by hand** are only").nth(1).unwrap().split_once(".\n").unwrap().0;
         let list: BTreeSet<_> = list.split('`').skip(1).step_by(2).collect();
         let is_made = |name: &str| {
             !SHORT.iter().any(|(short, ..)| *short == name)

@@ -11,6 +11,7 @@ use clap::{Arg, ArgMatches, Command};
 use moot_api::ErrorCode;
 use moot_server::log::{Own, tell};
 use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Source, Sources, variable};
+use moot_server::{provider::Provider, store::Database, uploads::Uploads};
 
 use crate::cli::Failure;
 use crate::help;
@@ -43,14 +44,16 @@ pub enum For {
     Link,
 }
 
-/// The settings that `setup-link` and `sign-in-link` need.
-const OF_A_LINK: [&str; 3] = ["addr", "data", "url"];
+/// Custom endpoints are not aliases. Do not silently use one with provider credentials.
+pub(crate) const ENDPOINTS: &[(&str, &[&str])] = &[
+    ("s3", &["AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL_STS", "AWS_ENDPOINT"]),
+    ("azure", &["AZURE_STORAGE_ENDPOINT", "AZURE_ENDPOINT"]),
+];
 
 pub fn command() -> Command {
     let command = Command::new("config").about("Show the settings that count, and where each came from");
-    let details = "It is about a server that you start from here. It prints a file that says the same, and says what is wrong in yours. \
-                   It starts nothing and writes nothing. For the one that runs: moot server check.";
-    let command = command.args(options(|setting| setting.name == "data"));
+    let details = "Check a start from this terminal, not the running service. It reads settings and secret files but does not connect to storage. For the running server: moot server check.";
+    let command = command.args(options(|_| true));
     help::page(command, details, &["moot config", "moot config --config ~/.config/moot/config.toml"], false)
 }
 
@@ -64,10 +67,14 @@ pub fn options(which: impl Fn(&Setting) -> bool) -> Vec<Arg> {
             (_, "") => String::new(),
             (_, default) => format!(" [default: {default}]"),
         };
+        let mut names: Vec<_> = setting.variables().collect();
+        if let Some(alias) = setting.alias() {
+            names.push(alias.into());
+        }
         Arg::new(setting.key()).long(setting.option()).value_name(setting.form).help(format!(
             "{} [env: {}]{default}",
             setting.help,
-            setting.variable()
+            names.join(", ")
         ))
     };
     [config].into_iter().chain(ALL.iter().filter(|setting| which(setting)).map(one)).collect()
@@ -75,7 +82,7 @@ pub fn options(which: impl Fn(&Setting) -> bool) -> Vec<Arg> {
 
 /// Those of the commands that make a link.
 pub fn options_of_a_link() -> Vec<Arg> {
-    options(|setting| OF_A_LINK.contains(&setting.name))
+    options(Setting::link)
 }
 
 /// The one file that is read.
@@ -88,6 +95,9 @@ enum Which {
 /// What counts.
 pub struct Found {
     pub config: Config,
+    pub database: Option<(Database, bool)>,
+    pub uploads: Uploads,
+    pub provider: Option<Provider>,
     /// The data folder, including the default. Empty for the demo.
     pub data: PathBuf,
     /// The file, for people.
@@ -125,31 +135,33 @@ fn all_wrong(mut all: Vec<String>) -> Failure {
     wrong(last).after(all)
 }
 
-pub(crate) fn env(name: &str) -> Option<std::ffi::OsString> {
+fn env(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name)
 }
 
-/// None means SQLite. Only the first `serve` may use the request to create the Postgres schemas.
-pub(crate) fn database() -> Result<Option<(moot_server::store::Database, bool)>, String> {
-    let backend = env("MOOT_DATABASE").unwrap_or_else(|| "sqlite".into());
-    let url = env("MOOT_POSTGRES_URL");
-    let init = env("MOOT_POSTGRES_INIT");
-    match backend.to_str() {
-        Some("sqlite") if url.is_none() && init.is_none() => return Ok(None),
-        Some("sqlite") => return Err("MOOT_POSTGRES_URL and MOOT_POSTGRES_INIT are only for Postgres.".into()),
-        Some("postgres") => {}
+fn initialize(name: &'static str, shown: &mut Shown) -> Result<bool, Failure> {
+    let variable = format!("MOOT_{}", name.to_uppercase());
+    let Some(value) = env(&variable) else { return Ok(false) };
+    if value != "1" {
+        return Err(wrong(format!("{variable} takes 1 on the first start only.")));
+    }
+    shown.insert(name, (String::new(), Source::Variable(variable)));
+    Ok(true)
+}
+
+/// None means SQLite. The caller cannot request creation through the link commands.
+fn database(config: &Config, initialize: bool) -> Result<Option<(Database, bool)>, String> {
+    match config.database.as_str() {
+        "sqlite" if config.postgres_url.is_none() && !initialize => return Ok(None),
+        "sqlite" => return Err("MOOT_POSTGRES_URL and MOOT_POSTGRES_INIT are only for Postgres.".into()),
+        "postgres" => {}
         _ => return Err("MOOT_DATABASE takes sqlite or postgres.".into()),
     }
-    let initialize = match init {
-        None => false,
-        Some(value) if value == "1" => true,
-        Some(_) => return Err("MOOT_POSTGRES_INIT takes 1 on the first start only.".into()),
-    };
-    let url = url.as_ref().and_then(|value| value.to_str()).ok_or("Postgres needs a URL in MOOT_POSTGRES_URL.")?;
+    let url = config.postgres_url.as_ref().ok_or("Postgres needs postgres_url_file or MOOT_POSTGRES_URL.")?.expose();
     if url.contains(char::is_whitespace) || url.contains(char::is_control) {
         return Err("MOOT_POSTGRES_URL cannot contain white space or control characters.".into());
     }
-    let database = moot_server::store::Database::parse(url).map_err(|why| format!("MOOT_POSTGRES_URL: {why}"))?;
+    let database = Database::parse(url).map_err(|why| format!("MOOT_POSTGRES_URL: {why}"))?;
     Ok(Some((database, initialize)))
 }
 
@@ -188,16 +200,29 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
         typed: &|setting| typed(&setting.key()),
         env: &env,
         wants: &|setting| match what {
+            For::Serve if is_demo => setting.demo(),
             For::Serve | For::Show => true,
-            For::Link => OF_A_LINK.contains(&setting.name),
+            For::Link => setting.link(),
         },
         whole: &whole,
-        open: &|file, in_file| secret(file, in_file, what, &mut seen.borrow_mut()),
+        open: &|file, in_file| secret(file, in_file, &mut seen.borrow_mut()),
     };
     let (config, mut shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
-    if !is_demo && what != For::Link {
-        settings::show_environment(&mut shown, &env);
-    }
+    let full = !is_demo && what != For::Link;
+    let postgres_init = full && initialize("postgres_init", &mut shown)?;
+    let database = database(&config, postgres_init).map_err(wrong)?;
+    let uploads = if full {
+        for (backend, names) in ENDPOINTS {
+            if config.uploads == *backend && names.iter().any(|name| env(name).is_some()) {
+                return Err(wrong(format!("{backend} uploads cannot use a custom endpoint.")));
+            }
+        }
+        let upload_init = initialize("upload_init", &mut shown)?;
+        Uploads::from_config(&config, upload_init).map_err(wrong)?
+    } else {
+        Uploads::default()
+    };
+    let provider = config.provider().map_err(wrong)?;
     let notes = seen.into_inner();
     if let Some(file) = file.as_ref().filter(|_| what == For::Serve) {
         for (variable, key, line) in settings::beaten(&lines, &shown, whole) {
@@ -210,7 +235,7 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
         Some(data) => data.clone(),
         None => home()?.join(DATA),
     };
-    Ok(Found { config, data, file, config_file, shown })
+    Ok(Found { config, database, uploads, provider, data, file, config_file, shown })
 }
 
 fn home() -> Result<PathBuf, Failure> {
@@ -326,6 +351,10 @@ fn read(shown: &str) -> Result<Lines, Failure> {
         }
         _ => wrong(format!("Cannot read {shown}: {e}")),
     })?;
+    // A truncated file must not turn a remote installation into a fresh local one.
+    if text.trim_ascii().is_empty() {
+        return Err(wrong(format!("{shown} is empty. Remove the file to use the defaults.")));
+    }
     settings::parse(&text).map_err(|all| all_wrong(all.into_iter().map(|why| format!("{shown}{why}")).collect()))
 }
 
@@ -361,7 +390,7 @@ fn is_everybodys(file: &str, mode: u32) -> bool {
 }
 
 /// The secret in this file. Nothing here says what stands in it. `in_file`: `config.toml` names it, where only a path can stand.
-fn secret(file: &str, in_file: bool, what: For, notes: &mut Notes) -> settings::Opened {
+fn secret(file: &str, in_file: bool, notes: &mut Notes) -> settings::Opened {
     let is_of_systemd = Path::new(file).starts_with("/run/credentials");
     // Somebody may have written the secret itself here, and then this is no file. In `config.toml` too: it can begin with `/`.
     let is_there = is_of_systemd || fs::symlink_metadata(file).is_ok();
@@ -384,12 +413,6 @@ fn secret(file: &str, in_file: bool, what: For, notes: &mut Notes) -> settings::
     let text = match text {
         Ok(text) if text.len() > settings::LONGEST => return Err(format!("{shown} is larger than 64 KB")),
         Ok(text) => text,
-        // Whoever only looks need not be who runs moot, and that folder is there only while the service runs.
-        Err(e) if what == For::Show && (e.kind() == ErrorKind::PermissionDenied || is_of_systemd) => {
-            let shown = if in_file || is_there { Own::folder(Path::new(file)) } else { "that file".into() };
-            notes.push(Own::says("Only whoever runs moot can read {}, so nobody looked at what is in it.", &[shown]));
-            return Ok(None);
-        }
         Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(cannot_read(shown)),
         Err(_) if !is_there => {
             return Err("there is no such file. Write the path of a file here, and not the secret itself.".into());
@@ -409,12 +432,6 @@ pub fn run(args: &ArgMatches) -> ExitCode {
         Ok(found) => found,
         Err(failure) => return failure.print(false),
     };
-    if let Err(why) = database() {
-        return wrong(why).print(false);
-    }
-    if let Err(why) = moot_server::uploads::Uploads::from_env(&env) {
-        return wrong(why).print(false);
-    }
     let mut page = match &found.file {
         Some(file) => format!("# {}\n", plain(file)),
         None => "# No file\n".into(),
@@ -449,7 +466,16 @@ mod tests {
             assert!(name.starts_with("MOOT_"));
             Some(private.into())
         });
-        let found = Found { config, data: "/data".into(), file: None, config_file: None, shown };
+        let found = Found {
+            config,
+            database: None,
+            uploads: Uploads::default(),
+            provider: None,
+            data: "/data".into(),
+            file: None,
+            config_file: None,
+            shown,
+        };
         let sources = found.sources();
         let page = settings::print(&found.shown, &found.data);
         assert_eq!(sources.len(), settings::ENV_ONLY.len());
