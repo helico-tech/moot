@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { Miniflare } from 'miniflare';
 import { hibernateServer, openSocket } from './check-hibernation.mjs';
+import { Presence } from './presence.mjs';
 
 const site = 'https://moot.example';
 const url = site + '/harbour/api/v1/events';
@@ -19,12 +20,37 @@ async function frame(reader, type, seq, ms) {
 async function close(reader, code, reason) {
   assert.deepEqual(await reader.next(50_000), { code, reason });
 }
-async function caughtUp(reader, seq) {
-  await frame(reader, 'presence');
+async function presence(reader, ids) {
+  assert.deepEqual(await frame(reader, 'presence'), { active_user_ids: ids });
+}
+async function caughtUp(reader, seq, ids = []) {
+  await presence(reader, ids);
   assert.ok((await frame(reader, 'ping', seq)).version);
 }
 
+// One observer can carry twelve extra words. A visible reconnect must displace an
+// invisible word, even if it is older and was added last. Simulate a fresh instance.
+function crowded() {
+  const key = { id: 1, stamp: 'test', generation: 1 };
+  const db = { presence: ids => [ids, ids] };
+  const live = new Presence(db);
+  const observer = { state: { next: { key, user: 1 } } };
+  for (let user = 2; user <= 14; user++) {
+    live.say({ key, user, active: true, token: user }, 80_000 + user, user === 2 ? 40_000 : undefined);
+  }
+  live.say({ key, user: 15, active: true, token: 15 }, 50_000, 99_000);
+  live.snapshot([observer], null, 100_000, false);
+  const restored = new Presence(db);
+  restored.snapshot([observer], null, 108_999, false);
+  assert.equal(observer.list.frame, '[15]');
+  const saved = JSON.parse(observer.state.spare).map(word => word[0]);
+  assert.deepEqual(saved, [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
+  restored.snapshot([observer], null, 109_000, false);
+  assert.equal(observer.list.frame, '[]');
+}
+
 export async function streams(config, resourcePersistencePath) {
+  crowded();
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
     resourcePersistencePath, workers: [{ config }] });
   const fixture = async step => {
@@ -33,7 +59,7 @@ export async function streams(config, resourcePersistencePath) {
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {
-    const prefix = op === 'typing.start' ? '/harbour' : '';
+    const prefix = op === 'typing.start' || op === 'presence.set' ? '/harbour' : '';
     const response = await mf.dispatchFetch(`${site}${prefix}/api/v1/${op}`, { method: 'POST',
       headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal(response.status, status, op);
@@ -62,10 +88,59 @@ export async function streams(config, resourcePersistencePath) {
       await frame(stream, 'user.created', 6);
       await frame(stream, 'member.joined', 7);
     }
-    const other = await openSocket(mf, url + '?since=7', member);
-    await frame(other, 'read.updated', 8);
-    await caughtUp(other, 8);
+    const say = (who, state, status) => post('presence.set', { state }, who, status);
+    await fixture('bot');
+    const bot = { authorization: 'Bearer moot_not-a-real-bot-token' };
+    assert.equal((await say(bot, 'active', 403)).error.message, 'Only a person can do this.');
+    await say(token, 'active', 403);
+    await say(member, 'busy', 400);
+    assert.deepEqual(await say(member, 'active'), {});
+    await assert.rejects(one.next(30), /timed out/); // no stream for this person yet
+    await hibernateServer(mf, 'CheckServer'); // the person has spoken but has no socket yet
+    const tab = await openSocket(mf, url + '?since=7', member);
+    await frame(tab, 'read.updated', 8);
+    await caughtUp(tab, 8, [2]);
+    await fixture('close member');
+    await hibernateServer(mf, 'CheckServer'); // reconnect within the grace period
+    const other = await openSocket(mf, url, member);
+    await caughtUp(other, 8, [2]);
+    const all = [one, program, other];
+    for (const stream of [one, program]) await presence(stream, [2]);
+    await say(owner, 'active');
+    await say(owner, 'active');
+    for (const stream of all) await presence(stream, [1, 2]);
     await hibernateServer(mf, 'CheckServer');
+    await say(member, 'away');
+    for (const stream of all) await presence(stream, [1]);
+    // A session that spoke without a socket must take its own claim away on logout.
+    await fixture('extra session');
+    await say(session('extra'), 'active');
+    await fixture('end extra');
+    for (const stream of all) await presence(stream, []);
+    // But not a later claim by another client of that account.
+    await fixture('extra session');
+    await say(session('extra'), 'active');
+    await say(owner, 'active');
+    await fixture('end extra');
+    for (const stream of all) await presence(stream, [1]);
+    await fixture('age presence');
+    for (const stream of all) await presence(stream, []);
+    const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+    for (const later of [false, true]) {
+      await fixture('give writer');
+      const writes = await openSocket(mf, url, writer);
+      await caughtUp(writes, 8);
+      await say(writer, 'active');
+      for (const stream of [...all, writes]) await presence(stream, [1]);
+      if (later) await say(owner, 'active');
+      await hibernateServer(mf, 'CheckServer');
+      await fixture('end writer');
+      if (later) {
+        await assert.rejects(one.next(40), /timed out/);
+        await say(owner, 'away');
+      }
+      for (const stream of all) await presence(stream, []);
+    }
     const typing = (channel, who, status) => post('typing.start', { channel }, who, status);
     await typing('plans', member, 404);
     await typing('general', token, 403);
@@ -110,6 +185,6 @@ export async function streams(config, resourcePersistencePath) {
     await Promise.all([close(excess, 4429, 'too many streams'), close(reset, 1000, 'reset'), close(bad, 4400, 'bad since'),
       close(absent, 4401, 'deactivated'), close(invalid, 4401, 'signed out'),
       close(one, 1001, 'new cookie'), close(program, 4401, 'signed out'), close(other, 4401, 'signed out')]);
-    console.log('PASS: WebSocket admission and cap, batched delivery after lost join, heartbeat, immediate revocation, interrupted replay and private removal across hibernation');
+    console.log('PASS: WebSocket admission and cap, lost join, presence and typing, heartbeat, immediate revocation, interrupted replay and private removal across hibernation');
   } finally { await mf.dispose(); }
 }

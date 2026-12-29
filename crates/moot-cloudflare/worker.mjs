@@ -89,7 +89,11 @@ export class Server extends DurableObject {
     try {
       const result = await this.env.WORKSPACES.getByName(id).receive(message);
       if (result.changed) this.streams.changed.add(id);
-      if (result.typing) this.streams.typing = { id, ...JSON.parse(result.typing) };
+      if (result.signal) {
+        const { Typing, Presence } = JSON.parse(result.signal);
+        if (Typing) this.streams.typing = { id, ...Typing };
+        if (Presence) this.streams.said = Presence;
+      }
       return result.reply;
     } catch (error) {
       // A transport failure may have happened after commit.
@@ -114,9 +118,13 @@ export class Server extends DurableObject {
 
   webSocketClose(socket, code, reason, clean) {
     if (!clean && socket.readyState === WebSocket.OPEN) socket.close(1001, 'restarting');
+    return turn(this.ctx, () => this.streams.leave(socket));
   }
 
-  webSocketError(socket) { socket.close(1001, 'restarting'); }
+  webSocketError(socket) {
+    socket.close(1001, 'restarting');
+    return turn(this.ctx, () => this.streams.leave(socket));
+  }
 
   async arm() {
     const storage = this.ctx.storage;
@@ -200,7 +208,7 @@ export class Workspace extends DurableObject {
         this.db?.free();
         this.db = undefined;
       }
-      return { reply, changed, typing: signal };
+      return { reply, changed, signal };
     });
   }
 }

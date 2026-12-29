@@ -270,6 +270,24 @@ impl Database {
         })
     }
 
+    pub fn here(&self, sessions: &str) -> std::result::Result<String, JsError> {
+        let sessions: Vec<i64> = serde_json::from_str(sessions).map_err(|_| JsError::new("Invalid sessions"))?;
+        let found = self
+            .0
+            .read(|tx| store::present_sessions(tx, &sessions, Clock.now()))
+            .map_err(|_| JsError::new("Session unavailable"))?;
+        serde_json::to_string(&found).map_err(|_| JsError::new("Invalid sessions"))
+    }
+
+    /// Keep a fixed-size marker in the socket even for a long list of active users.
+    pub fn presence(&self, users: &str) -> std::result::Result<js_sys::Array, JsError> {
+        let active_user_ids = serde_json::from_str(users).map_err(|_| JsError::new("Invalid presence"))?;
+        let frame =
+            event(None, EventBody::Presence { active_user_ids }).map_err(|_| JsError::new("Invalid presence"))?;
+        let tag = js_sys::Uint8Array::from(secrets::hash(users).as_slice());
+        Ok(js_sys::Array::of2(&tag, &frame.into()))
+    }
+
     pub fn ping(&self, seq: i64) -> std::result::Result<String, JsError> {
         event(Some(seq), EventBody::Ping { version: VERSION.into() }).map_err(|_| JsError::new("Invalid ping"))
     }

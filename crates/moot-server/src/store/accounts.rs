@@ -250,6 +250,20 @@ pub fn still_signed_in(tx: &Transaction, session: i64, now: Time) -> Result<bool
     Ok(tx.prepare_cached(sql)?.exists([session, now.0 - SESSION])?)
 }
 
+/// Recheck distinct presence sources in one indexed lookup per batch on a Worker wake.
+#[cfg(target_arch = "wasm32")]
+pub fn present_sessions(tx: &Transaction, sessions: &[i64], now: Time) -> Result<Vec<i64>> {
+    let mut found = Vec::new();
+    let mut active = tx.prepare_cached(
+        "SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(?1)) AND last_used_at > ?2",
+    )?;
+    for batch in sessions.chunks(64) {
+        let values = params![serde_json::to_string(batch)?, now.0 - SESSION];
+        found.extend(active.query_map(values, |row| row.get::<_, i64>(0))?.collect::<QueryResult<Vec<_>>>()?);
+    }
+    Ok(found)
+}
+
 /// Notes that this session is used now, unless it was after `before`. Says whether it did.
 pub fn use_session(tx: &Transaction, id: i64, now: Time, before: Time) -> Result<bool> {
     let sql = "UPDATE sessions SET last_used_at = ?2 WHERE id = ?1 AND last_used_at <= ?3";

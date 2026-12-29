@@ -56,22 +56,22 @@ pub enum Command {
 
 /// A private instruction for connected sockets, never part of the HTTP result or event log.
 #[derive(Serialize)]
-struct Typing {
-    users: Vec<i64>,
-    frame: String,
+enum Signal {
+    Typing { users: Vec<i64>, frame: String },
+    Presence { key: Key, user: i64, session: Option<i64>, token: Option<i64>, active: bool },
 }
 
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
     pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<js_sys::Array, JsError> {
-        let mut typing = None;
+        let mut signal = None;
         let result = serde_json::from_str(message)
             .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push, &mut typing));
+            .and_then(|(key, command)| self.apply(key, command, push, &mut signal));
         let invalid = |_| JsError::new("Invalid workspace response");
         let reply = serde_json::to_string(&result).map_err(invalid)?;
-        let signal = typing.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
+        let signal = signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
         Ok(js_sys::Array::of2(&reply.into(), &signal.into()))
     }
 }
@@ -82,7 +82,7 @@ impl Database {
         key: Key,
         command: Command,
         push: Option<Vec<u8>>,
-        typing: &mut Option<Typing>,
+        signal: &mut Option<Signal>,
     ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
@@ -181,7 +181,23 @@ impl Database {
                         let chat = input::read(fields)?;
                         let (body, users) = db.read(|tx| chat::typing(tx, caller.id, chat))?;
                         let frame = store::Frame::passing(now, body, None)?.text;
-                        *typing = Some(Typing { users, frame });
+                        *signal = Some(Signal::Typing { users, frame });
+                        json(moot_api::Done {})
+                    }
+                    "presence.set" => {
+                        let state: moot_api::SetPresence = input::read(fields)?;
+                        db.read(|tx| access::people_only(tx, caller.id))?;
+                        let session = match caller.key {
+                            identity::Key::Session(id) => Some(id),
+                            identity::Key::Token(_) => None,
+                        };
+                        *signal = Some(Signal::Presence {
+                            key,
+                            user: caller.id,
+                            session,
+                            token: caller.token(),
+                            active: state.state == moot_api::Presence::Active,
+                        });
                         json(moot_api::Done {})
                     }
                     "event.list" => {

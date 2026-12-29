@@ -6,6 +6,14 @@ use serde_json::Value;
 
 pub(crate) const ADMINS: &str = "Only an admin can do this.";
 
+pub fn people_only(tx: &crate::store::Transaction, user: i64) -> crate::store::Result<()> {
+    let user = crate::store::user(tx, &moot_api::UserRef::Id(user))?;
+    if user.kind == moot_api::UserKind::Bot {
+        return Err(ApiError::new(ErrorCode::Forbidden, "Only a person can do this.").into());
+    }
+    Ok(())
+}
+
 pub fn admit(cx: &Asks, who: Who) -> Result<(), ApiError> {
     let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
     match who {

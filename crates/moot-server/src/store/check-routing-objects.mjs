@@ -30,6 +30,34 @@ export class CheckServer extends Server {
     if (step === 'team') await team.seed();
     if (step === 'lose join') await team.loseJoin();
     if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'close member') {
+      const reader = this.streams.readers().find(reader => reader.state.next.user === 2);
+      reader.socket.close(1000, 'leaving');
+      await this.streams.leave(reader.socket);
+    }
+    if (step === 'give writer') await team.writer(true);
+    if (step === 'end writer') {
+      await team.writer(false);
+      this.streams.changed.add('1');
+      await this.streams.flush();
+    }
+    if (step === 'extra session') {
+      const now = Date.now();
+      this.extra = this.ctx.storage.sql.exec(`INSERT INTO sessions
+        (account_id, hash, created_at, verified_at, last_used_at) VALUES (11, ?, ?, ?, ?) RETURNING id`,
+        await hash('not-a-real-session-extra'), now, now, now).one().id;
+    }
+    if (step === 'end extra') {
+      if (!this.db.end_test_session(BigInt(this.extra), 11n)) throw new Error('No logout');
+      await this.streams.flush();
+    }
+    if (step === 'bot') await team.presenceBot();
+    if (step === 'age presence') {
+      for (const room of this.streams.presence.rooms.values()) {
+        for (const word of room.values()) word.at -= 600_000;
+      }
+      await this.streams.flush(true);
+    }
     if (step === 'defer typing') {
       await team.addToPlans(2);
       const read = this.streams.read.bind(this.streams);
@@ -169,6 +197,19 @@ export class CheckServer extends Server {
 
 export class CheckWorkspace extends Workspace {
   loseJoin() { this.lose = true; }
+  async writer(give) {
+    const sql = this.ctx.storage.sql;
+    if (give) {
+      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'writer', 'write', 1, ?)`,
+        await hash('moot_not-a-real-presence-token'), Date.now());
+    } else sql.exec("DELETE FROM tokens WHERE name = 'writer'");
+  }
+  async presenceBot() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', ?)", now);
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (3, ?, 'bot', 'write', 1, ?)`,
+      await hash('moot_not-a-real-bot-token'), now);
+  }
   async receive(message) {
     const result = await super.receive(message);
     if (this.lose && JSON.parse(message)[1].Join) {
