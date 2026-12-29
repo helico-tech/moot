@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T08:06:13.982Z",
+  "updated": "2026-12-29T08:57:59.251Z",
   "phase": "build",
-  "now": "Releasing 0.9.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -727,7 +727,7 @@
       "id": "M5.5",
       "title": "Storage and hosting",
       "version": "0.9.0",
-      "status": "doing",
+      "status": "released",
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -794,12 +794,16 @@
         {
           "id": "M5.5-07",
           "title": "Release 0.9.0",
-          "status": "doing",
-          "note": "Release 0.9.0 from lane/M5.5-all. Integrated Docker storage and deployment checks passed.",
+          "status": "done",
+          "note": "Released v0.9.0 from ac716554. CI 52477616157 passed after one browser rerun. Release 52482527604 passed: three checksums verified, anonymous image and chart pulls, Homebrew upgrade and isolated smoke passed.",
           "ui": false,
           "release": true
         }
-      ]
+      ],
+      "release": {
+        "tag": "v0.9.0",
+        "brew": true
+      }
     },
     {
       "id": "M6",
@@ -861,6 +865,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T08:57:59.226Z",
+      "text": "M5.5 released as v0.9.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-29T08:57:59.203Z",
+      "text": "M5.5-07 done: Released v0.9.0 from ac716554. CI 52477616157 passed after one browser rerun. Release 52482527604 passed: three checksums verified, anonymous image and chart pulls, Homebrew upgrade and isolated smoke passed."
+    },
     {
       "at": "2026-12-29T08:06:13.981Z",
       "text": "M6-01 dropped: Operators handle backup and recovery with their database and upload storage tools."
@@ -972,14 +984,6 @@
     {
       "at": "2026-12-28T14:00:52.877Z",
       "text": "M5.3 ci pass"
-    },
-    {
-      "at": "2026-12-28T13:47:34.319Z",
-      "text": "Planning reconciled with lane/M5.3-all at f0aaf4cd. Main has no 0.8.0 implementation; release gates not revalidated."
-    },
-    {
-      "at": "2026-12-28T13:47:34.296Z",
-      "text": "M5.3-09 doing: Release work recorded on lane/M5.3-all; not released. Gates must be verified before release."
     }
   ]
 }
