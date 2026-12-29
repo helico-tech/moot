@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T22:57:09.749Z",
+  "updated": "2026-12-29T22:58:01.589Z",
   "phase": "build",
   "now": "M5.9-05: passkeys, sessions, setup and recovery on the Worker.",
   "milestones": [
@@ -951,7 +951,7 @@
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "Start local hibernating WebSocket and eviction checks on lane/M5.9-06 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep the production authentication and alarm interfaces serialized with M5.9-05. No hosted checks.",
+          "note": "Reserve ADR 0019 for ordering Worker socket sends with sign-out. Local workerd passed forced hibernation, a lost join reply, interrupted replay with private access removed, stream capacity and immediate credential rechecks on lane/M5.9-06. Review, typing, presence and load checks remain.",
           "ui": true
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T22:58:01.588Z",
+      "text": "M5.9-06 doing: Reserve ADR 0019 for ordering Worker socket sends with sign-out. Local workerd passed forced hibernation, a lost join reply, interrupted replay with private access removed, stream capacity and immediate credential rechecks on lane/M5.9-06. Review, typing, presence and load checks remain."
+    },
+    {
       "at": "2026-12-29T22:57:09.748Z",
       "text": "M5.9-09 doing: Claimed lane/M5.9-09 at ad10e75d. Start with shared request limits, including ordinary session and token requests identified in account review."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T15:31:03.680Z",
       "text": "M5.9 planned for 0.11.0: Cloudflare hosting"
-    },
-    {
-      "at": "2026-12-29T12:45:32.948Z",
-      "text": "M5.8 released as v0.10.1, in Homebrew"
     }
   ]
 }
