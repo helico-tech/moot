@@ -6,19 +6,40 @@ mod workspace;
 
 use js_sys::Function;
 use moot_api::Scope;
-use moot_server::store::{Error, Kind, Store};
+use moot_server::{
+    Clock,
+    passkeys::Attempts,
+    settings,
+    store::{Error, Kind, Store, access_keys::Keys},
+};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
-pub struct Database(Rc<Store>);
+pub struct Database(Rc<Store>, Rc<Attempts>, Rc<Keys>);
+
+/// Only binding names cross this boundary, never their values.
+#[wasm_bindgen]
+pub fn access_settings() -> Vec<String> {
+    [settings::URL, settings::SETUP, settings::RESCUE].map(String::from).into()
+}
 
 #[wasm_bindgen]
 impl Database {
     #[wasm_bindgen(getter)]
     pub fn version(&self) -> usize {
         self.0.version()
+    }
+
+    /// Run once with trusted bindings in the Server constructor, never from a request body.
+    pub fn configure(&mut self, site: &str, setup: &str, rescue: &str, version: &str) -> Result<(), JsError> {
+        let keys = self
+            .0
+            .write(|tx, _| Keys::configure(tx, setup, rescue, version, site, Clock.now()), |_| {})
+            .map_err(|_| JsError::new("Could not check access settings."))?;
+        self.2 = Rc::new(keys);
+        Ok(())
     }
 
     pub fn empty(exec: Function) -> Result<bool, JsError> {
@@ -32,7 +53,7 @@ impl Database {
             "workspace" => Kind::Workspace,
             _ => return Err(JsError::new("Unknown database kind")),
         };
-        Store::open(database, run, exec).map(Rc::new).map(Self).map_err(|e| {
+        Store::open(database, run, exec).map(|store| Self(Rc::new(store), Rc::default(), Rc::default())).map_err(|e| {
             JsError::new(match e {
                 Error::Newer => "This database needs a newer moot.",
                 Error::WrongSchema => "This is not the expected moot database.",

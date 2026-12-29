@@ -15,6 +15,12 @@ Checked with local workerd 1.20261217.1. The [synchronous storage API](https://d
 
 workerd denies both forms of `PRAGMA user_version` with `SQLITE_AUTH`. Open each object with the numbered files from `store/migrations.rs` and a single `moot_schema` row for kind and version. Apply all pending files and the stamp together. Run each file whole so triggers keep their semicolons. Do not initialise over unknown tables or use a newer schema. Native SQLite keeps its own version and backup procedure.
 
+## Browser credentials
+
+Only the Server object holds WebAuthn attempts. Eviction interrupts an attempt, not the underlying one-use key. Check origin before taking any attempt or link. Rotate a session in the same transaction as the verified credential. Only the HTTP response writes the secure host-only cookie. Never include a cookie, a key or a credential in an error or in Workspace calls.
+
+The [version metadata binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/) supplies the Worker version ID, not an activation event. A `server.info` response carries `Moot-Deployment` from the Server object that observed its own settings. The [operator procedure](../design/hosting.md#5-cloudflare) requires this receipt for retirement. An upload timestamp alone would extend access if a later deployment copied an unused secret. Missing version metadata disables rescue. The local test supplies synthetic version IDs.
+
 ## Directory and workspaces
 
 `worker.mjs` accepts only the configured HTTPS origin. It constructs a fresh message with the operation, workspace address, body and authentication inputs. It does not forward identity headers. Only `Server` resolves accounts. A session supplies a 16-byte account uid. A workspace bearer supplies only its hash, never a fallback cookie. `Workspace` checks its own active membership or token and the operation’s rights before reporting input errors. Neither object exposes a public URL. For unknown or closed addresses, use one empty lookup object (id zero). It does the same indexed lookup but cannot grant access. Never allocate one object per guessed name.

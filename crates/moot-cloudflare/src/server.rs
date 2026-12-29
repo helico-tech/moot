@@ -1,4 +1,6 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+mod login;
+
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -12,10 +14,20 @@ use moot_server::store::{
     self, Kind, Store,
     lifecycle::{self, Entry, Key, Projection},
 };
-use moot_server::{Clock, access, directory, input, membership::Person, row, secrets};
+use moot_server::{
+    Clock, access, directory, input,
+    membership::Person,
+    passkeys::Attempts,
+    row, secrets,
+    store::access_keys::{self, Keys},
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::rc::Rc;
+use std::{
+    cell::OnceCell,
+    net::{IpAddr, Ipv4Addr},
+    rc::Rc,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::{
@@ -43,6 +55,8 @@ struct Request {
     origin: Option<String>,
     fetch_site: Option<String>,
     content_type: Option<String>,
+    user_agent: Option<String>,
+    address: Option<String>,
     body: String,
 }
 
@@ -53,6 +67,25 @@ impl Request {
         scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
     }
 
+    fn address(&self) -> IpAddr {
+        let address =
+            self.address.as_deref().and_then(|s| s.parse::<IpAddr>().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into());
+        match address.to_canonical() {
+            IpAddr::V6(v6) => IpAddr::V6((v6.to_bits() >> 64 << 64).into()),
+            v4 => v4,
+        }
+    }
+
+    fn check_origin(&self) -> Result<()> {
+        if self.origin.is_none() && self.fetch_site.is_none()
+            || self.origin.as_ref().is_some_and(|origin| origin != &self.site)
+            || self.fetch_site.as_deref().is_some_and(|site| site != "same-origin")
+        {
+            return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+        }
+        Ok(())
+    }
+
     fn session(&self) -> Result<Option<&str>> {
         let cookie = self
             .cookie
@@ -60,12 +93,8 @@ impl Request {
             .into_iter()
             .flat_map(|header| header.split(';'))
             .find_map(|pair| pair.trim().strip_prefix("__Host-moot_session="));
-        if cookie.is_some()
-            && (self.origin.is_none() && self.fetch_site.is_none()
-                || self.origin.as_ref().is_some_and(|origin| origin != &self.site)
-                || self.fetch_site.as_deref().is_some_and(|site| site != "same-origin"))
-        {
-            return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+        if cookie.is_some() {
+            self.check_origin()?;
         }
         Ok(cookie)
     }
@@ -74,9 +103,17 @@ impl Request {
 struct Server {
     db: Rc<Store>,
     binding: Function,
+    attempts: Rc<Attempts>,
+    keys: Rc<Keys>,
+    // Per turn, not per object. A new session or explicit sign-out wins over a refresh.
+    cookie: OnceCell<String>,
 }
 
 impl Server {
+    fn new(db: &Database, binding: Function) -> Self {
+        Self { db: db.0.clone(), binding, attempts: db.1.clone(), keys: db.2.clone(), cookie: OnceCell::new() }
+    }
+
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
     async fn call<T: DeserializeOwned>(&self, key: &Key, command: Command) -> Result<T> {
         let body = serde_json::to_string(&(key, command)).map_err(|_| unavailable())?;
@@ -104,18 +141,24 @@ impl Server {
         Ok(Asks { account, caller: None })
     }
 
-    fn touch(&self, asks: &Asks) {
+    fn touch(&self, asks: &Asks, request: &Request) {
         let now = Clock.now();
         if let Some(me) = &asks.account {
             let before = Time(now.0 - identity::HOUR);
             if me.used_at.is_none_or(|at| at.0 <= before.0) {
-                let _ = self.db.write(
+                let used = self.db.write(
                     |tx, _| match &me.with {
-                        With::Session(session) => store::use_session(tx, session.id, now, before).map(drop),
-                        With::Token(_) => store::use_account_token(tx, &me.hash, now, before),
+                        With::Session(session) => store::use_session(tx, session.id, now, before),
+                        With::Token(_) => store::use_account_token(tx, &me.hash, now, before).map(|_| false),
                     },
                     |_| {},
                 );
+                if matches!(used, Ok(true))
+                    && let Ok(Some(value)) = request.session()
+                    && secrets::is_secret(value)
+                {
+                    let _ = self.cookie.set(value.into());
+                }
             }
         }
     }
@@ -278,17 +321,23 @@ impl Server {
         json(one)
     }
 
-    async fn request(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn request(&self, request: Request) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, approved).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+        self.admit(request).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
 
-    async fn admit(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn admit(&self, mut request: Request) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
         let now = Clock.now();
+        if op.scope == Scope::Server && op.right.is_none() {
+            request.check_origin()?;
+            if request.bearer().is_some() {
+                return Err(identity::browsers_only());
+            }
+        }
         let asks = self.identify(&request, now)?;
         if let Some(address) = &request.workspace {
             let principal = if let Some(token) = request.bearer() {
@@ -300,13 +349,13 @@ impl Server {
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
             let command = Command::Call {
                 principal,
-                site: request.site,
-                op: request.op,
-                content_type: request.content_type,
-                body: request.body,
+                site: request.site.clone(),
+                op: request.op.clone(),
+                content_type: request.content_type.clone(),
+                body: std::mem::take(&mut request.body),
             };
             let answer = self.call::<Result<Value>>(&key, command).await?;
-            self.touch(&asks);
+            self.touch(&asks, &request);
             return answer;
         }
         let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
@@ -321,18 +370,34 @@ impl Server {
             }
             e
         })?;
+        if op.limit == moot_api::Limit::Links {
+            self.db.write(
+                |tx, _| {
+                    self.keys.expire(tx, now)?;
+                    access_keys::charge(tx, request.address(), now)
+                },
+                |_| {},
+            )?;
+        }
         access::key_opens(&asks, &op, body.as_ref().ok())?;
         let input = Value::Object(input::fields(&op, body?)?);
-        let answer = self.handle(&asks, op, input, &request.site, approved).await;
-        self.touch(&asks);
+        let answer = self.handle(&asks, op, input, &request).await;
+        self.touch(&asks, &request);
         answer
     }
 
-    async fn handle(&self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
+    async fn handle(&self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
+        let site = &request.site;
         let now = Clock.now();
-        // Never run an approval-only operation until its passkey step has succeeded.
-        if op.needs_a_person() && !approved {
+        if op.needs_a_person()
+            && (op.right == Some(moot_api::Right::Browser)
+                || asks.account()?.token().is_some()
+                || !input["question"].is_null())
+        {
             return Err(ApiError::new(ErrorCode::NeedsPerson, "A person must approve this in the browser."));
+        }
+        if op.needs_a_person() || matches!(op.id, "passkey.start" | "provider.start") {
+            self.fresh(asks.account()?, site, now)?;
         }
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
@@ -398,31 +463,31 @@ impl Server {
                 let InviteLink { url } = input::read(input)?;
                 self.invite(&url, site, asks, op.id == "invite.join").await
             }
-            _ => Err(unavailable()),
+            _ => self.login(asks, op, input, request).await,
         }
     }
 }
 
+#[wasm_bindgen]
 impl Database {
-    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+    pub fn request(&self, message: &str, binding: Function) -> Promise {
+        let server = Server::new(self, binding);
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
                 Ok(request) if server.db.kind() == Kind::Server => {
-                    let approved = approved_delete && request.op == "workspace.delete";
-                    response(server.request(request, approved).await)
+                    response(server.request(request).await, server.cookie.into_inner())
                 }
-                _ => response(Err(unavailable())),
+                _ => response(Err(unavailable()), None),
             }
         })
     }
 }
 
-fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
+fn response(result: Result<Value>, cookie: Option<String>) -> std::result::Result<JsValue, JsValue> {
     let encoded = match result {
-        Ok(value) => serde_json::to_string(&(200, value)),
-        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
+        Ok(value) => serde_json::to_string(&(200, value, cookie)),
+        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error }, cookie)),
     };
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }
@@ -431,22 +496,15 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
 impl Database {
     pub fn needs_repair_alarm(&self, message: &str) -> bool {
         serde_json::from_str::<Request>(message).is_ok_and(|r| {
-            matches!(r.op.as_str(), "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join")
+            matches!(
+                r.op.as_str(),
+                "workspace.create" | "workspace.delete" | "workspace.restore" | "invite.join" | "setup.finish"
+            )
         })
     }
 
-    pub fn request(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, false)
-    }
-
-    /// Local tests start at the approval boundary. No request parameter can supply approval.
-    #[cfg(feature = "worker-checks")]
-    pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, true)
-    }
-
     pub fn repair(&self, binding: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = Server::new(self, binding);
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);

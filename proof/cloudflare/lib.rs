@@ -75,6 +75,7 @@ mod setup {
     use super::*;
     use auth::{Opening, Way, add_person};
     use moot_api::{FinishPasskey, Start, StartSetup};
+    use moot_server::session::Wanted;
     use passkeys::{New, Person, What, Whose};
     include!("setup.rs");
 }

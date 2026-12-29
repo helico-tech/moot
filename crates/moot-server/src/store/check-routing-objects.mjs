@@ -30,6 +30,32 @@ export class CheckServer extends Server {
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
       await hash('moot_server_not-a-real-token'), now);
   }
+  access() {
+    const sql = this.ctx.storage.sql;
+    return sql.exec(`SELECT (SELECT count(*) FROM accounts) AS accounts,
+      (SELECT count(*) FROM sessions) AS sessions, (SELECT count(*) FROM passkeys) AS passkeys,
+      (SELECT count(*) FROM actions WHERE op = 'setup.finish') AS setup,
+      (SELECT count(*) FROM actions WHERE op = 'rescue' AND target_id = 1 AND by_id IS NULL) AS rescued,
+      (SELECT count(*) FROM access_keys WHERE used_at IS NOT NULL) AS used`).one();
+  }
+  // Only for the single, isolated expiry scenario. No other request runs in this isolate.
+  async expired(token, when) {
+    const site = this.env.MOOT_URL;
+    const message = { site, origin: site, op: 'auth.use_link', address: '192.0.2.9',
+      content_type: 'application/json', body: JSON.stringify({ token }) };
+    const now = Date.now;
+    try {
+      Date.now = () => when;
+      return JSON.parse(await this.request(JSON.stringify(message)))[0];
+    } finally { Date.now = now; }
+  }
+  earlier() { this.ctx.storage.sql.exec('UPDATE accounts SET created_at = created_at - ? WHERE id = 1', day); }
+  renameOwner(handle) { this.ctx.storage.sql.exec('UPDATE accounts SET handle = ? WHERE id = 1', handle); }
+  admin(value) { this.ctx.storage.sql.exec('UPDATE accounts SET server_admin = ? WHERE id = 1', Number(value)); }
+  async link(token, expires) {
+    this.ctx.storage.sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, 1, ?, ?)`,
+      await hash(token), Date.now(), expires);
+  }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
   info(address) {
@@ -46,7 +72,7 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      return JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      return JSON.parse(await this.db.request(JSON.stringify(message), this.send));
     });
   }
   age(address, days, jumped) {

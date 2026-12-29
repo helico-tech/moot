@@ -1,6 +1,9 @@
 //! Every setting of `moot serve`, once: the option, the variable, the key in `config.toml`, the help and the page for hosts come
 //! from the table here. No file is read here. docs/design/settings.md.
 
+#[cfg(test)]
+mod worker;
+
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::net::{Ipv6Addr, SocketAddr};

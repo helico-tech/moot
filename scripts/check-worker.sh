@@ -27,10 +27,10 @@ cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
-cp scripts/check-worker.mjs scripts/check-routing.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
+cp scripts/check-worker.mjs scripts/check-routing.mjs scripts/check-login.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
   crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
 cd "$out"
 unset MINIFLARE_WORKERD_PATH
 npm install --prefix . --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
-  miniflare@5.20261217.1 workerd@1.20261217.1
+  miniflare@5.20261217.1 workerd@1.20261217.1 playwright@1.66.1
 node check-worker.mjs

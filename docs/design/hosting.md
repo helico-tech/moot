@@ -164,6 +164,20 @@ across eviction and redeployment. Never reactivate an old key. Audit recovery wi
 adds a standing password. Rate-limit attempts, compare secrets in constant time and keep them out of source, logs, query
 strings and browser history. The binary keeps its existing commands.
 
+For both keys generate 32 random bytes and use unpadded base64url (43 characters). Never reuse the random part.
+For rescue set the dashboard secret to `handle:activation:random`. The handle is that of an existing server admin.
+Activation is the UTC Unix millisecond at which the operator generates the key, **before** editing the deployment.
+It expires ten minutes later even if nobody opens moot. Paste just the random part into the masked field at `/link`,
+not into the address bar. An admin or handle change retires the key. Setup takes just the random part at `/setup`.
+
+**Confirm deployment changes.** Bind Worker version metadata as `VERSION`. After deploying the rescue key, open
+`/link` and check that the new `server.info` response has the intended Worker version ID in `Moot-Deployment`.
+The Server object sends this receipt after it commits the settings, even if the key is invalid. The receipt is not
+proof that a key works. After use or cancellation, remove the secret, deploy and repeat the check against the **new**
+version ID. A missing or mismatched receipt is inconclusive. A dashboard edit followed by a rollback before moot saw
+the edit is not a completed retirement. Do not roll back until removal is confirmed. Once the Server has seen a new
+version, a retired or used rescue key stays dead, including after a rollback.
+
 **Upgrades and data.** The owner explicitly applies a release to the existing installation in the browser. Preserve object
 identities, R2 bindings, settings, secrets, domains, sessions and data. Migrate each object transactionally before use.
 Rolling back Worker code does not undo migrations. Refuse newer schemas and document which rollbacks work. The operator

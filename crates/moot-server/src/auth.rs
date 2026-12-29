@@ -7,12 +7,12 @@ pub use crate::identity::*;
 pub use crate::secrets::{SIGNING_KEY, hash, is_secret, secret, signing_key, uid};
 pub use crate::to_the_end;
 use http::{HeaderMap, HeaderName, HeaderValue, header};
-use moot_api::{ApiError, AskedHow, ErrorCode, May, Prove, Time};
+use moot_api::{ApiError, AskedHow, ErrorCode, May, Time};
 
+pub use crate::credentials::{Shows, passkey_first, provider_first};
 use crate::log::{Host, event};
 use crate::ops::Cx;
 use crate::passkeys::{self, Site};
-use crate::session::has_passkey;
 pub use crate::session::{Opening, Way, add_person};
 use crate::store::Transaction;
 use crate::{App, Shared, store};
@@ -277,29 +277,9 @@ impl Opening {
 }
 
 /// What somebody can show again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shows {
-    Passkey,
-    /// They have no passkey for an address that counts. Which address was asked plays no part: anybody can write that.
-    Provider,
-    /// The same, and they are connected with a provider that this server has no more. So the session can be one that came from there.
-    OldProvider,
-    Nothing,
-}
-
 pub async fn shows(server: &Shared, me: &SignedIn) -> Result<Shows, ApiError> {
     let (id, sites, issuer) = (me.id, server.sites().to_vec(), server.provider.as_ref().map(|one| one.issuer()));
-    let shows = server.accounts.read(move |tx| {
-        if has_passkey(tx, id, &sites)? {
-            return Ok(Shows::Passkey);
-        }
-        Ok(match store::connected_to(tx, id)? {
-            None => Shows::Nothing,
-            connected if connected == issuer => Shows::Provider,
-            Some(_) => Shows::OldProvider,
-        })
-    });
-    Ok(shows.await?)
+    Ok(server.accounts.read(move |tx| crate::credentials::shows(tx, id, &sites, issuer.as_deref())).await?)
 }
 
 /// Whether whoever asks for something that gives power or takes away everything showed a passkey or a link just now. Only `ops::call`
@@ -315,27 +295,7 @@ pub async fn fresh(server: &Shared, cx: &Cx) -> Result<(), ApiError> {
     if session.verified_at.0 >= server.clock.now().0 - FRESH {
         return Ok(());
     }
-    match (shows(server, me).await?, &server.provider) {
-        (Shows::Provider, Some(provider)) => Err(provider_first(provider.name())),
-        (Shows::OldProvider, _) if session.passkey.is_none() => {
-            let text = "Ask a server admin for a sign-in link to do this.";
-            Err(ApiError::new(ErrorCode::Forbidden, text))
-        }
-        // They came in with a link.
-        (Shows::Nothing, _) if session.passkey.is_none() => Ok(()),
-        _ => Err(passkey_first()),
-    }
-}
-
-pub fn passkey_first() -> ApiError {
-    let e = ApiError::new(ErrorCode::NeedsPerson, "Use your passkey again to do this.");
-    ApiError { prove: Some(Prove::Passkey), ..e }
-}
-
-/// The same for who has only the login provider with this name.
-pub fn provider_first(name: &str) -> ApiError {
-    let e = ApiError::new(ErrorCode::NeedsPerson, format!("Sign in with {name} again to do this."));
-    ApiError { prove: Some(Prove::Provider), ..e }
+    crate::credentials::prove(session, shows(server, me).await?, server.provider.as_ref().map(|one| one.name()))
 }
 
 /// Where a request comes from.

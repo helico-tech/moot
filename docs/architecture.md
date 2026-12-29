@@ -48,7 +48,7 @@ outside the local transaction. After a lost reply, check what committed before r
 `moot-server` builds operation lookup, input checks, token rights, identities and membership rules on both targets.
 The two SQLite hosts share the numbered application migrations, message and search queries, action and event writes and replay queries. The [Worker store](references/worker.md#durable-object-sqlite) uses a version row instead of `PRAGMA user_version`. Only the Worker runs the extra files in `migrations/worker` for [creation and repair](references/worker.md#directory-and-workspaces).
 `native.rs` owns the process and the handlers still tied to native storage. `wasm.rs` supplies isolate time.
-The local Worker now handles a first set of directory, invitation and channel operations. It does not yet serve the full application.
+The local Worker handles setup, passkeys, sessions, [operator recovery](design/hosting.md#5-cloudflare) and a first set of directory, invitation and channel operations. The [Worker-only clock](adr/0018-worker-passkey-clock.md) lets both hosts use the same passkey checks. The Worker does not yet serve the full application.
 Keep SQL and transaction adapters in `moot-server::store`. The Worker supplies bindings, hibernating WebSockets,
 alarms and outbound Fetch. The native process keeps its own runtime. See [ADR 0015](adr/0015-native-cloudflare.md)
 and [hosting](design/hosting.md#5-cloudflare).

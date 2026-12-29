@@ -49,8 +49,9 @@ export async function routing(run) {
               method: 'POST', headers: { ...headers, ...type }, body: new Uint8Array([byte]),
             });
             assert.equal(response.status, expected);
+            const { error } = await response.json();
+            if (expected === 401) assert.equal(error.open_url, `${site}/${address}/settings/tokens`);
             assert.equal(await server.lastLookup(), address === 'harbour' ? '1:Call' : '0:Call');
-            if (expected === 401) assert.equal((await response.json()).error.open_url, `${site}/${address}/settings/tokens`);
           }
         }
       }
@@ -69,7 +70,7 @@ export async function routing(run) {
     await call('account.show', {}, serverToken);
     await call('workspace.create', { name: 'Never', address: 'never' }, serverToken, 403);
     await call('workspace.list', {}, member, 403);
-    await call('workspace.delete', { address: 'harbour' }, admin, 403);
+    await call('workspace.delete', { address: 'harbour', question: 'not-a-real-question' }, admin, 403);
     for (const path of ['/receive', '/server', '/workspaces/1', '/api/internal/receive']) {
       assert.equal((await mf.dispatchFetch(site + path, { method: 'POST', headers: admin })).status, 404);
     }

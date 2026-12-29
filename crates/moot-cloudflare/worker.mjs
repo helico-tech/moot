@@ -1,13 +1,23 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync } from './moot_cloudflare.js';
+import { access_settings, initSync } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
-const answer = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const [address, setup, rescue] = access_settings();
+function answer(status, body, session, deployment) {
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  if (deployment) headers.set('moot-deployment', deployment);
+  if (session != null) {
+    headers.set('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
+    if (!session) headers.set('clear-site-data', '"cache"');
+  }
+  if (status === 429 && body.error?.retry_after) headers.set('retry-after', String(body.error.retry_after));
+  return Response.json(body, { status, headers });
+}
 const failure = (status, code, message) => answer(status, { error: { code, message } });
 
 async function text(request) {
@@ -31,14 +41,15 @@ async function text(request) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.protocol !== 'https:' || url.origin !== env.MOOT_URL) return new Response(null, { status: 404 });
+    if (url.protocol !== 'https:' || url.origin !== env[address]) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
     if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
     try {
       const body = await text(request);
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
       const get = name => request.headers.get(name);
-      const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
+      const message = JSON.stringify({ site: env[address], workspace: match[1], op: match[2], body,
+        address: get('cf-connecting-ip'), user_agent: get('user-agent')?.slice(0, 600),
         authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const result = await env.SERVER.getByName('server').request(message);
@@ -63,6 +74,8 @@ export class Server extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
+    this.deployment = env.VERSION?.id ?? '';
+    this.db.configure(env[address], env[setup] ?? '', env[rescue] ?? '', this.deployment);
   }
 
   send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
@@ -75,9 +88,16 @@ export class Server extends DurableObject {
 
   request(message) {
     return turn(this.ctx, async () => {
+      const request = JSON.parse(message);
+      if (request.site !== this.env[address]) throw new Error('Wrong server');
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
-      return this.db.request(message, this.send);
+      const reply = await this.db.request(message, this.send);
+      // A receipt for configuration committed by this object, not the version serving ingress.
+      if (request.op !== 'server.info') return reply;
+      const fields = JSON.parse(reply);
+      if (fields[0] === 200) fields.push(this.deployment);
+      return JSON.stringify(fields);
     });
   }
 

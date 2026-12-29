@@ -69,6 +69,26 @@ pub fn has_passkey(tx: &Transaction, account_id: i64, sites: &[Site]) -> store::
     Ok(false)
 }
 
+/// What the first person typed, checked before making a passkey.
+pub struct Wanted {
+    pub workspace_name: String,
+    pub address: String,
+    pub name: String,
+    pub handle: String,
+}
+
+impl Wanted {
+    pub fn of(workspace_name: &str, address: &str, name: &str, handle: &str) -> Result<Self, ApiError> {
+        use crate::text;
+        Ok(Self {
+            workspace_name: text::name(workspace_name).map_err(|e| e.at("workspace_name"))?,
+            address: text::address(address).map_err(|e| e.at("workspace_address"))?,
+            name: text::name(name).map_err(|e| e.at("name"))?,
+            handle: text::handle(handle).map_err(|e| e.at("handle"))?,
+        })
+    }
+}
+
 /// How somebody new signs in from now on.
 pub enum Way {
     Passkey(Box<New>),

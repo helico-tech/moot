@@ -13,7 +13,7 @@ use crate::log::event;
 use crate::store::View;
 use crate::{App, Server, auth, store, text, time};
 
-use crate::directory::admins_only;
+use crate::credentials::{make_link, whose_link, with_handle};
 pub use crate::directory::{by_name, still_admin};
 /// How many access tokens of the server one account can have.
 const MOST_TOKENS: u32 = 10;
@@ -282,32 +282,13 @@ pub mod asks {
     pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
         let asked = server.accounts.read(move |tx| {
-            let (_, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
+            let of = whose_link(tx, &me, input.account.as_deref(), now)?;
             let line = format!("@{0}. Whoever opens the link is @{0}.", of.handle);
             let input = MakeSignInLink { account: Some(of.handle), ..input };
             Ok(Asked::new(input, Some(vec![line.clone()]))?.fixed(vec![line, of.id.to_string()]))
         });
         Ok(asked.await?)
     }
-}
-
-/// Who asks for it, and whom it signs in.
-fn whose_link(
-    tx: &store::Transaction,
-    me: &SignedIn,
-    typed: Option<&str>,
-    now: Time,
-) -> store::Result<(Account, Account)> {
-    auth::still_there(tx, me, now)?;
-    let by = store::account(tx, me.id)?;
-    let Some(typed) = typed.filter(|typed| text::handle(typed).ok().as_ref() != Some(&by.handle)) else {
-        return Ok((by.clone(), by));
-    };
-    // Whether there is somebody with that handle is not for everybody.
-    if !by.server_admin {
-        return Err(admins_only().into());
-    }
-    Ok((by, store::account(tx, with_handle(tx, typed)?)?))
 }
 
 pub async fn sign_in_link(
@@ -318,27 +299,8 @@ pub async fn sign_in_link(
 ) -> Result<SignInLink, ApiError> {
     let me = cx.account()?.clone();
     let site = server.sites().first().unwrap_or(cx.site(server)?);
-    let (token, now) = (auth::secret()?, server.clock.now());
-    let url = format!("{}/link#{token}", site.address());
-    let (hash, for_program) = (auth::hash(&token), cx.browser.for_token.is_some());
-    let made = server.accounts.write(move |tx, out| {
-        let (_, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
-        out.note(actor.on("account", of.id).of(of.id));
-        Ok((store::add_sign_in_link(tx, of.id, Some(me.id), for_program, &hash, now)?, of.handle))
-    });
-    let (expires_at, handle) = made.await?;
-    Ok(SignInLink { url, expires_at, handle })
-}
-
-/// Whose account somebody means. Never by a number: in a workspace the same person has another one.
-fn with_handle(tx: &store::Transaction, typed: &str) -> store::Result<i64> {
-    let found = text::handle(typed).ok().map(|handle| store::account_with(tx, &handle)).transpose()?.flatten();
-    let typed = typed.trim().trim_start_matches('@');
-    let nobody = || {
-        let text = format!("There is nobody called @{typed} on this server.");
-        ApiError::new(ErrorCode::NotFound, text).at("account").into()
-    };
-    found.ok_or_else(nobody)
+    let make = make_link(me, input.account, site, actor, cx.browser.for_token.is_some(), server.clock.now())?;
+    Ok(server.accounts.write(make).await?)
 }
 
 /// A workspace as somebody who is in it sees it from outside: what its sidebar would say. `None` when they are not in it, or
