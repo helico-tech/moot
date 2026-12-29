@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T11:53:29.650Z",
+  "updated": "2026-12-29T12:45:32.971Z",
   "phase": "build",
-  "now": "Releasing 0.10.1: preparing the reviewed commit for CI",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -870,8 +870,11 @@
       "id": "M5.8",
       "title": "Azure SAS",
       "version": "0.10.1",
-      "status": "doing",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.10.1",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -963,6 +966,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T12:45:32.948Z",
+      "text": "M5.8 released as v0.10.1, in Homebrew"
+    },
+    {
+      "at": "2026-12-29T12:45:32.923Z",
+      "text": "0.10.1: CI 52515045722 passed all nine jobs including Azurite SAS, 617 browser tests and 660 screenshot checks after retrying a browser installation timeout. Release 52521223760 passed. Checked all three archive checksums, both image architectures, Helm chart, isolated upgrade and rollback, and Homebrew installation and tests."
+    },
     {
       "at": "2026-12-29T11:48:35.847Z",
       "text": "M5.8-02 doing: Check the exact 0.10.1 release commit before tagging."
@@ -1074,14 +1085,6 @@
     {
       "at": "2026-12-29T09:33:50.428Z",
       "text": "M5.7-02 done: lane/M5.7-all 09c05b96: just ci passed (1001 Rust, 489 Vitest). Review fixes for blank files and all six endpoint exclusions: gen, Clippy, 37 unit and 79 CLI checks passed."
-    },
-    {
-      "at": "2026-12-29T09:14:10.386Z",
-      "text": "M5.7-02 doing: Resolve settings before storage or log side effects."
-    },
-    {
-      "at": "2026-12-29T09:14:10.362Z",
-      "text": "M5.7-01 done: ADR 0014 on lane/M5.7-all at ba72468d. Reviewed storage, secret, demo and command boundaries against 0.9.0."
     }
   ]
 }
