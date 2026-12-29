@@ -30,7 +30,10 @@ function onBack(event: PopStateEvent) {
     const by = to - at;
     returning = () => leaving(() => history.go(by));
     history.go(-by);
-  } else return;
+  } else {
+    at = to; // Another Back can come before the router draws this page and the effect runs.
+    return;
+  }
   event.stopImmediatePropagation();
 }
 // Before the router has its own, which it gets when it is drawn: Chrome asks those of the window in the order in which they came.

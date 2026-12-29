@@ -326,6 +326,35 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
   expect(await moved()).toEqual([]);
 });
 
+test("Back before Forward has drawn the conversation stops at the list", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+  const general = page.getByRole("link", { name: "general" }), html = page.locator("html");
+  await general.tap();
+  await expect(composer(page)).toBeVisible();
+  await page.goBack();
+  await expect(general).toBeVisible();
+  await expect(html).not.toHaveAttribute("data-slide");
+
+  // Let both changes of address reach the router before it can draw either page.
+  const draw = await page.evaluateHandle(() => {
+    const slow = Promise.withResolvers<void>();
+    document.startViewTransition = (change) => {
+      const done = slow.promise.then(typeof change === "function" ? change : change?.update);
+      return { ready: done, finished: done } as ViewTransition;
+    };
+    return slow.resolve;
+  });
+  await page.goForward();
+  await expect(page).toHaveURL(server.at("/c/1"));
+  await expect(html).toHaveAttribute("data-slide", "in");
+  await page.goBack();
+  await expect(html).toHaveAttribute("data-slide", "out");
+  await draw.evaluate((go) => go());
+  await expect(html).not.toHaveAttribute("data-slide");
+  await expect(page).toHaveURL(server.at("/"));
+  await expect(general).toBeVisible();
+});
+
 test("a browser that cannot slide a page shows the next one at once", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
   await page.addInitScript(() => { delete (Document.prototype as Partial<Document>).startViewTransition; });
