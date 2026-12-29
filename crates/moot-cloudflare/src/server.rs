@@ -616,9 +616,13 @@ fn response(
     cookie: Option<String>,
     tie: Option<String>,
 ) -> std::result::Result<JsValue, JsValue> {
+    // Older ingress reads the fourth field as the public deployment receipt. Only Server fills it in.
+    let deployment = None::<String>;
     let encoded = match result {
-        Ok(value) => serde_json::to_string(&(200, value, cookie, tie)),
-        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error }, cookie, None::<String>)),
+        Ok(value) => serde_json::to_string(&(200, value, cookie, deployment, tie)),
+        Err(error) => {
+            serde_json::to_string(&(error.code.status(), ErrorBody { error }, cookie, deployment, None::<String>))
+        }
     };
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }

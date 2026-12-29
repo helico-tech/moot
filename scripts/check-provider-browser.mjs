@@ -37,6 +37,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
   const sessionOf = async (browser, age) => JSON.parse(await server.providerSession(browser, age));
   async function begin(session = '') {
     const response = await post(use, { to }, session);
+    assert.equal(response.headers.has('moot-deployment'), false);
     const tied = cookie(response, tie, 300);
     const { url } = await response.json();
     assert.ok(/^\/oidc\/start\?attempt=[A-Za-z0-9_-]{43}$/.test(url));
@@ -73,8 +74,16 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal((await (await post('server.info')).json()).provider, null);
     await post(use, {}, '', 404);
     for (const path of ['/oidc/start', '/oidc/callback']) assert.equal((await get(path)).status, 404);
+    await server.faultAt('previous server.info');
+    const previous = await post('server.info');
+    assert.equal(previous.headers.get('moot-deployment'), 'previous-deployment');
+    assert.equal(previous.headers.has('set-cookie'), false);
     await deploy('on');
     assert.equal((await (await post('server.info')).json()).provider, 'Harbour ID');
+    // An older ingress reads only the first four fields, exposing the fourth as a public header.
+    const wire = JSON.parse(await server.request(JSON.stringify({ site, origin: site, op: use,
+      content_type: 'application/json', body: '{}' })));
+    assert.ok(wire[0] === 200 && wire[3] === null && /^[A-Za-z0-9_-]{43}$/.test(wire[4]));
     for (const invalid of ['//bad.example', '/\\wrong', '/x#fragment', 'https://elsewhere.example', '/' + 'x'.repeat(1000)]) {
       assert.equal((await (await post(use, { to: invalid }, '', 400)).json()).error.field, 'to');
     }
@@ -156,6 +165,18 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await deploy('on');
     await follow(lost.callback, lost.browser, late);
     console.log('PASS: provider browser and session binding, one-use redirects, sign-in, unknown accounts, rotation, freshness, eviction and concurrent logout');
+    for (const when of ['before', 'after']) {
+      const attempt = await authorize();
+      await server.faultAt(`${when} redirect`);
+      await follow(attempt.callback, attempt.browser, '/login?provider=failed');
+      await server.faultAt(null);
+      if (when === 'after') await follow(attempt.callback, attempt.browser, late);
+    }
+    const removed = await authorize();
+    await deploy('');
+    await follow(removed.callback, removed.browser, late);
+    assert.equal((await get('/oidc/callback')).status, 404);
+    console.log('PASS: interrupted provider callbacks leave the code URL without cookies; deployment receipts keep their prior slot');
     for (const [fault, calls] of [['issuer', 1], ['redirect', 1], ['redirect-keys', 2], ['http-keys', 1],
       ['http-authorize', 2], ['http-token', 2], ['oversized', 1], ['exception', 1], ['timeout', 1]]) {
       await deploy(fault);

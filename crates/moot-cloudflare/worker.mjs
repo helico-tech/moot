@@ -13,7 +13,7 @@ function sessionCookie(headers, session) {
   headers.append('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
   if (!session) headers.set('clear-site-data', '"cache"');
 }
-function answer(status, body, session, tie, deployment) {
+function answer(status, body, session, deployment, tie) {
   const headers = new Headers({ 'cache-control': 'no-store' });
   if (deployment) headers.set('moot-deployment', deployment);
   sessionCookie(headers, session);
@@ -88,16 +88,21 @@ export function providerHttp(send) {
   };
 }
 
+function redirect(to, session) {
+  const headers = new Headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', location: to });
+  sessionCookie(headers, session);
+  return new Response(null, { status: 303, headers });
+}
+
 async function providerRedirect(env, url, browser) {
   const fields = url.pathname === '/oidc/start' ? ['attempt'] : ['state', 'code', 'error', 'iss'];
   const said = Object.fromEntries(fields.filter(key => url.searchParams.has(key)).map(key => [key, url.searchParams.get(key)]));
   const message = JSON.stringify({ ...browser, op: url.pathname, body: JSON.stringify(said) });
   const result = await env.SERVER.getByName('server').redirect(message);
-  if (result === null) return new Response(null, { status: 404 });
-  const [to, session] = JSON.parse(result);
-  const headers = new Headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', location: to });
-  sessionCookie(headers, session);
-  return new Response(null, { status: 303, headers });
+  if (result !== null) return redirect(...JSON.parse(result));
+  // The provider may have been removed while the browser was away. Never render a page at the code URL.
+  if (url.pathname === '/oidc/callback' && url.search) return redirect('/login?provider=late');
+  return new Response(null, { status: 404 });
 }
 
 export default {
@@ -121,6 +126,7 @@ export default {
       const result = await env.SERVER.getByName('server').request(message);
       return answer(...JSON.parse(result));
     } catch {
+      if (request.method === 'GET' && url.pathname === '/oidc/callback') return redirect('/login?provider=failed');
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
     }
   },
@@ -185,7 +191,7 @@ export class Server extends DurableObject {
       // A receipt for configuration committed by this object, not the version serving ingress.
       if (request.op !== 'server.info') return reply;
       const fields = JSON.parse(reply);
-      if (fields[0] === 200) fields.push(this.deployment);
+      if (fields[0] === 200) fields[3] = this.deployment;
       return JSON.stringify(fields);
     });
   }

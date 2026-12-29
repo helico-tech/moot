@@ -23,6 +23,17 @@ export class CheckServer extends Server {
       return reply;
     };
   }
+  async request(message) {
+    const reply = await super.request(message);
+    if (this.fault !== 'previous server.info' || JSON.parse(message).op !== 'server.info') return reply;
+    return JSON.stringify([...JSON.parse(reply).slice(0, 3), 'previous-deployment']);
+  }
+  async redirect(message) {
+    if (this.fault === 'before redirect') throw Error('Interrupted');
+    const reply = await super.redirect(message);
+    if (this.fault === 'after redirect') throw Error('Lost reply');
+    return reply;
+  }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
