@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T07:24:06.165Z",
+  "updated": "2026-12-29T07:55:29.362Z",
   "phase": "build",
   "now": "Releasing 0.9.0: local checks",
   "milestones": [
@@ -729,10 +729,10 @@
       "version": "0.9.0",
       "status": "doing",
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -869,6 +869,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T07:55:29.362Z",
+      "text": "M5.5 security pass"
+    },
+    {
+      "at": "2026-12-29T07:55:29.339Z",
+      "text": "M5.5 design pass"
+    },
+    {
+      "at": "2026-12-29T07:55:29.314Z",
+      "text": "M5.5 e2e pass"
+    },
+    {
+      "at": "2026-12-29T07:55:29.282Z",
+      "text": "M5.5 ci pass"
+    },
+    {
       "at": "2026-12-29T07:24:06.138Z",
       "text": "M5.5-07 doing: Release 0.9.0 from lane/M5.5-all. Integrated Docker storage and deployment checks passed."
     },
@@ -971,22 +987,6 @@
     {
       "at": "2026-12-28T13:47:34.272Z",
       "text": "M5.3-07 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
-    },
-    {
-      "at": "2026-12-28T13:47:34.250Z",
-      "text": "M5.3-06 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Branch records story as done; tests not rerun during planning reconciliation."
-    },
-    {
-      "at": "2026-12-28T13:47:34.228Z",
-      "text": "M5.3-08 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Keep a year of admin actions and show who made sign-in links. CI and Chromium passed."
-    },
-    {
-      "at": "2026-12-28T13:47:34.206Z",
-      "text": "M5.3-05 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Session-only browser reports, with no error message or page address. CI and Chromium passed."
-    },
-    {
-      "at": "2026-12-28T13:47:34.183Z",
-      "text": "M5.3-04 done: Integrated into lane/M5.3-all at f0aaf4cd; not yet on main. Report background failures, recoveries and webhook delivery health. CI and Chromium passed."
     }
   ]
 }
