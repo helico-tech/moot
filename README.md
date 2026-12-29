@@ -1,44 +1,53 @@
 # moot
 
-Team chat a small team hosts for itself.
+**Team chat you run yourself.** One program serves the web app and keeps your messages and files on your own machine by default.
 
-What works in version 0.10.1:
+[Host moot for your team](#run-it-for-your-team) · [Screenshots](#screenshots) · [Command line](#from-the-command-line) · [API](#from-a-program)
 
-- **Talk.** Public and private channels, direct messages, threads, reactions, mentions and messages with Markdown. You see what is new
-  and what is for you, and choose what you hear of each channel. In the browser, on a desktop and on a phone.
-- **Several teams on one server.** Each has a workspace with its own address, channels and people. You have one account for all of
-  them, and go from one to another in a menu.
-- **Files.** Paste, drop or pick pictures and documents, up to 50 MB each. Pictures, films and sound show in the conversation.
-- **Search.** Find any message that you may read, by its words, channel, person and time.
-- **On your phone.** Put moot on the Home Screen, and get a notification for what is for you, also when moot is closed. That needs
-  HTTPS. On an iPhone, add moot to the Home Screen first. It is not tried on Android yet.
-- **Who is there.** You see who is there and who is writing. Everybody has a picture and a status, such as "At the workshop".
-- **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link. If your team has a
-  login provider that speaks OpenID Connect, they can also [sign in with that](docs/design/release.md#a-login-provider). Our tests do
-  that with made-up providers: nobody has tried it with a real one yet.
-- **From a terminal, a script or an agent.** Everything that you can do in the browser has a command, a tool for agents and an address for
-  programs. You choose what a token may do, and what gives somebody power still asks you in the browser.
-- **Bots and webhooks.** A bot is an account for a program. A webhook lets another tool post into a channel, or tells it what happens.
-- **You decide who does what.** Owners and admins give roles, take somebody out and let them back in. Admins can look up a year of changes.
-- **Look after the server.** [Configure moot](docs/guide.md), check its health and look up errors by number. Prometheus can collect metrics on a separate port.
+## Try it with Docker
 
-[What comes when](work/queue.md) has the versions.
-
-## Look at it
-
-Try a made-up team with Docker. No setup or passkey needed:
+Explore a demo team. No setup or passkey needed.
 
 ```sh
 docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo
 ```
 
-Open http://localhost:8484 and pick who you want to be. Press Ctrl+C to stop the demo before starting your own server.
-Nothing you do in the demo is kept.
+Open [localhost:8484](http://localhost:8484), pick **Priya Nair** and send a message in **#general**.
+Press Ctrl+C to stop the demo and discard your changes before starting your own server.
+
+## Screenshots
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/conversation--thread-open--desktop-dark.png">
+  <img src="site/public/shots/conversation--thread-open--desktop-light.png" width="100%" alt="The Harbour Bikes team chatting in #general with a thread open alongside the conversation">
+</picture>
+
+Search across conversations on desktop or catch up on your phone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/search--results--desktop-dark.png">
+  <img src="site/public/shots/search--results--desktop-light.png" width="76%" alt="Search results for “frame” with filters for channel, author and date">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/conversation--long--phone-dark.png">
+  <img src="site/public/shots/conversation--long--phone-light.png" width="22%" alt="The same #general conversation on a phone, with a link to 14 replies">
+</picture>
+
+What works in version 0.10.1:
+
+- **Chat.** Public and private channels, direct messages, threads, reactions, mentions and Markdown. Share files up to 50 MB each by default.
+- **Workspaces.** Host several teams on one server. Each has its own channels and people. Sign in once with a passkey and switch between teams.
+- **Notifications.** Choose what to hear about in each channel. Phone notifications need HTTPS. On iPhone, add moot to the Home Screen first. Android is untested.
+- **Integrations.** Use the [CLI](#from-the-command-line), [HTTP API](#from-a-program), [MCP](#from-an-agent) or [webhooks](#from-other-tools). An optional [OpenID Connect provider](docs/design/release.md#a-login-provider) supports sign-in. We’ve only tested it with simulated providers.
+
+[What moot doesn’t do](docs/vision.md#not-building) · [Release notes](CHANGELOG.md)
 
 ## Run it for your team
 
-Do these in this order. People sign in with a passkey: browsers allow one only at an address with HTTPS and a name, and it works only
-at the name where it was made.
+Have a Linux server, a domain and Docker? [Use Docker Compose with Caddy](#docker-compose-with-caddy) to set up HTTPS.
+For a cluster, see [Kubernetes](#kubernetes). To use your own HTTPS proxy, follow the steps below.
+
+Choose the host name before anyone makes a passkey. Passkeys only work at the name where you created them.
 
 1. **Pick the name** that everybody will open, such as `chat.example.com`, and put HTTPS in front of port 8484. Caddy,
    `tailscale serve` or a Cloudflare Tunnel on the same machine does that, with [a few lines for each](docs/design/release.md#https-in-front).
@@ -254,13 +263,6 @@ change: a program of yours that calls moot needs [the new ones](CHANGELOG.md#cha
 
 **From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
 the data folder.
-
-## What it will be
-
-- One program and one folder of data, on a machine you pick. No other service, and no account anywhere else.
-- Channels, threads, direct messages, reactions, mentions, files and search, in the browser, on a desktop and on a phone.
-- Every action works the same from the browser, the command line, plain HTTP and MCP, so scripts and agents are users too.
-- Small on purpose: see [what it does not build](docs/vision.md#not-building).
 
 ## Read more
 
