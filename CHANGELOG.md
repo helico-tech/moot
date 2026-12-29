@@ -4,6 +4,9 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- `Settings: oidc_client_secret_file` and `Commands: moot config` now treat unreadable secret files as errors rather than warnings. Migration: check settings with the service’s identity and mounted credentials, not an unrelated shell.
+- `Commands: moot serve` adds storage flags. Migration: keep existing storage environment variables or use [the new settings](docs/adr/0014-startup-settings.md). Use file paths for secrets. Remove explicit storage and login provider flags from `--demo`.
+
 ## 0.9.0 (2026-12-29)
 
 - **When you upgrade:** `moot serve` is the only way to run the server. The `init`, `start`, `stop`, `status` and `logs` commands are gone. Use Homebrew, systemd or Docker to keep moot running, check the process and [read the log](docs/design/release.md#find-a-line-in-the-log). Server admins can use `moot server check` with a server token that may manage.
