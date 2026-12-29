@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T11:18:29.161Z",
+  "updated": "2026-12-29T11:48:35.869Z",
   "phase": "build",
-  "now": "Releasing 0.10.0: preparing the reviewed commit for CI",
+  "now": "Preparing 0.10.1 for final GitHub CI",
   "milestones": [
     {
       "id": "M0",
@@ -809,8 +809,11 @@
       "id": "M5.7",
       "title": "Configuration consistency",
       "version": "0.10.0",
-      "status": "doing",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.10.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -870,24 +873,24 @@
       "status": "doing",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
           "id": "M5.8-01",
           "title": "Azure container SAS",
-          "status": "review",
-          "note": "lane/M5.8-all: local CI passed; independent reviews found no blockers. Pending disposable Azurite test.",
+          "status": "done",
+          "note": "lane/M5.8-all cf2c5922: integrated c06e040. Both reviews passed. CI 52509279448 verified read-only refusal, private multipart upload, anonymous denial and restart from a SAS file in Azurite. No hosted Azure tests.",
           "ui": false
         },
         {
           "id": "M5.8-02",
           "title": "Release 0.10.1",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Check the exact 0.10.1 release commit before tagging.",
           "ui": false,
           "release": true
         }
@@ -961,24 +964,56 @@
   ],
   "log": [
     {
-      "at": "2026-12-29T11:18:29.161Z",
-      "text": "M5.8-01 review: lane/M5.8-all: local CI passed; independent reviews found no blockers. Pending disposable Azurite test."
+      "at": "2026-12-29T11:48:35.847Z",
+      "text": "M5.8-02 doing: Check the exact 0.10.1 release commit before tagging."
     },
     {
-      "at": "2026-12-29T11:18:29.135Z",
+      "at": "2026-12-29T11:48:35.824Z",
+      "text": "M5.8 design pass"
+    },
+    {
+      "at": "2026-12-29T11:48:35.800Z",
+      "text": "M5.8 security pass"
+    },
+    {
+      "at": "2026-12-29T11:48:35.777Z",
+      "text": "M5.8 e2e pass"
+    },
+    {
+      "at": "2026-12-29T11:48:35.752Z",
+      "text": "M5.8 ci pass"
+    },
+    {
+      "at": "2026-12-29T11:48:35.729Z",
+      "text": "0.10.1 local verification: just gen clean, 1,021 Rust and 489 Vitest passed, Chromium 498, shots 660 with 1,024 pictures and a clear UX scan; 22 speed budgets passed. No UI changes. Design and security reviews passed."
+    },
+    {
+      "at": "2026-12-29T11:48:35.706Z",
+      "text": "M5.8-01 done: lane/M5.8-all cf2c5922: integrated c06e040. Both reviews passed. CI 52509279448 verified read-only refusal, private multipart upload, anonymous denial and restart from a SAS file in Azurite. No hosted Azure tests."
+    },
+    {
+      "at": "2026-12-29T11:48:35.680Z",
       "text": "M5.8 doing"
     },
     {
-      "at": "2026-12-29T11:18:29.112Z",
+      "at": "2026-12-29T11:48:35.657Z",
       "text": "M5.8-02 planned: Release 0.10.1"
     },
     {
-      "at": "2026-12-29T11:18:29.089Z",
+      "at": "2026-12-29T11:48:35.634Z",
       "text": "M5.8-01 planned: Azure container SAS"
     },
     {
-      "at": "2026-12-29T11:18:29.064Z",
+      "at": "2026-12-29T11:48:35.606Z",
       "text": "M5.8 planned for 0.10.1: Azure SAS"
+    },
+    {
+      "at": "2026-12-29T11:48:20.562Z",
+      "text": "M5.7 released as v0.10.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-29T11:48:20.538Z",
+      "text": "0.10.0: CI 52504845101 all nine jobs passed, including 617 browser tests and the storage matrix. Release 52507359717 passed after retrying Mac runner allocation. Verified checksums, images, chart, Homebrew, isolated upgrade and rollback."
     },
     {
       "at": "2026-12-29T10:45:40.515Z",
@@ -1047,38 +1082,6 @@
     {
       "at": "2026-12-29T09:14:10.362Z",
       "text": "M5.7-01 done: ADR 0014 on lane/M5.7-all at ba72468d. Reviewed storage, secret, demo and command boundaries against 0.9.0."
-    },
-    {
-      "at": "2026-12-29T09:09:36.278Z",
-      "text": "M5.7-01 doing: Inventory 0.9.0 settings and specify the compatibility contract in ADR 0014."
-    },
-    {
-      "at": "2026-12-29T09:09:36.255Z",
-      "text": "M5.7 doing"
-    },
-    {
-      "at": "2026-12-29T09:02:57.807Z",
-      "text": "M6-08 planned: The docs and the API on the site"
-    },
-    {
-      "at": "2026-12-29T09:02:57.783Z",
-      "text": "M5.7-06 planned: Release 0.10.0"
-    },
-    {
-      "at": "2026-12-29T09:02:57.758Z",
-      "text": "M5.7-05 planned: Publish and verify the concise configuration guide"
-    },
-    {
-      "at": "2026-12-29T09:02:57.730Z",
-      "text": "M5.7-04 planned: Make deployments use the same configuration"
-    },
-    {
-      "at": "2026-12-29T09:02:57.706Z",
-      "text": "M5.7-03 planned: Inspect configuration and separate first-start actions"
-    },
-    {
-      "at": "2026-12-29T09:02:57.682Z",
-      "text": "M5.7-02 planned: Resolve every startup setting through one model"
     }
   ]
 }
