@@ -90,7 +90,7 @@ undo() {
   rm -f Cargo.toml.bak CHANGELOG.md.bak README.md.bak "$chart.bak"
   # Before the first one was released git does not know this file.
   git restore -- docs/openapi-released.json 2> /dev/null || rm -f docs/openapi-released.json
-  git restore -- docs/configuration.md docs/design/settings.md
+  git restore -- docs/configuration.md docs/commands.md docs/config.example.toml docs/design/settings.md
   git restore -- docs/configuration-released.json 2> /dev/null || rm -f docs/configuration-released.json
   rm -rf "crates/moot-server/tests/data/$tag" # the two databases of this version
 }

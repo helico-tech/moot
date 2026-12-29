@@ -1,5 +1,9 @@
 //! The startup settings as the installed command sees them (ADR 0014).
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use moot_server::settings::{self, ALL};
+
 use super::*;
 
 /// The formula supplies only a log path. A separate shell must see the same server without it.
@@ -100,7 +104,7 @@ const FIRST_START: [(&str, &str); 2] =
 #[test]
 fn flags_of_each_command() {
     let home = tempfile::tempdir().unwrap();
-    let all: Vec<_> = moot_server::settings::ALL.iter().map(|setting| format!("--{}", setting.option())).collect();
+    let all: Vec<_> = ALL.iter().map(|setting| format!("--{}", setting.option())).collect();
     let link = ["--addr", "--url", "--data", "--database", "--postgres-url-file"];
     for name in ["serve", "config", "setup-link", "sign-in-link"] {
         let mut command = moot(home.path());
@@ -233,11 +237,138 @@ fn config_checks_the_same_storage_example_three_ways() {
     assert_eq!(fs::read_dir(home).unwrap().count(), 2, "config made something");
 }
 
+fn document(name: &str) -> String {
+    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(name)).unwrap()
+}
+
+#[test]
+fn guide_toml_examples() {
+    for path in ["guide.md", "design/release.md", "design/settings.md", "../deploy/compose/README.md"] {
+        let guide = document(path);
+        let mut lines = guide.lines();
+        let mut found = false;
+        while lines.any(|line| line.trim() == "```toml") {
+            let mut snippet = Vec::new();
+            loop {
+                let line = lines.next().unwrap_or_else(|| panic!("unclosed TOML example in {path}"));
+                if line.trim() == "```" {
+                    break;
+                }
+                snippet.push(line);
+            }
+            check_example(&snippet.join("\n"));
+            found = true;
+        }
+        assert!(found, "no TOML example in {path}");
+    }
+}
+
+#[test]
+fn generated_config_examples() {
+    let sample = document("config.example.toml");
+    check_example(&sample);
+
+    // Uncomment all the assignments, then enable only compatible groups at a time.
+    let assignments: Vec<_> = sample
+        .lines()
+        .filter(|line| !line.starts_with("# ") && line.contains(" = \""))
+        .map(|line| line.strip_prefix('#').unwrap_or(line))
+        .collect();
+    let examples = settings::parse(assignments.join("\n").as_bytes()).unwrap();
+    let identity = [
+        "s3_role_arn",
+        "s3_web_identity_token_file",
+        "azure_tenant_id",
+        "azure_client_id",
+        "azure_federated_token_file",
+    ];
+    for database in ["sqlite", "postgres"] {
+        for (uploads, workload) in [("local", false), ("s3", false), ("s3", true), ("azure", false), ("azure", true)] {
+            let mut toml = String::new();
+            for setting in ALL {
+                let name = setting.name;
+                let (value, line) = &examples[name];
+                let provider = name.starts_with("s3_") || name.starts_with("azure_");
+                match name {
+                    "database" if value != database => toml.push_str(&format!("database = \"{database}\"")),
+                    "uploads" if value != uploads => toml.push_str(&format!("uploads = \"{uploads}\"")),
+                    "postgres_url" if database != "postgres" => continue,
+                    "upload_prefix" if uploads == "local" => continue,
+                    _ if provider && !name.starts_with(uploads) => continue,
+                    _ if provider && workload && setting.secret => continue,
+                    _ if !workload && identity.contains(&name) => continue,
+                    _ => toml.push_str(assignments[*line - 1]),
+                }
+                toml.push('\n');
+            }
+            check_example(&toml);
+        }
+    }
+}
+
+/// Keep the documented settings, but put every path under a private home, including renewable token files.
+fn check_example(toml: &str) {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let mut example = settings::parse(toml.as_bytes()).unwrap();
+    assert!(!example.is_empty(), "no active settings in {toml}");
+    let mut lines: Vec<_> = toml.split('\n').map(String::from).collect();
+    let secret = "not-a-real-fixture";
+    let azure_key = STANDARD.encode(secret);
+    let mut env = moot(home);
+    let mut flags = moot(home);
+    // Select a comments-only file explicitly, so even release builds ignore /etc/moot/config.toml.
+    fs::write(home.join("defaults.toml"), "# defaults\n").unwrap();
+    env.args(["config", "--config", "defaults.toml"]);
+    flags.args(["config", "--config", "defaults.toml"]);
+    for setting in ALL {
+        let Some((value, line)) = example.get_mut(setting.name) else { continue };
+        if matches!(setting.form, "file" | "folder") {
+            let path = home.join(setting.key());
+            if setting.secret || setting.name.ends_with("_token_file") {
+                let contents = match setting.name {
+                    "postgres_url" => format!("postgresql://moot:{secret}@db.example.invalid/team"),
+                    "azure_storage_account_key" => azure_key.clone(),
+                    _ => secret.into(),
+                };
+                fs::write(&path, contents).unwrap();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            *value = path.to_str().unwrap().into();
+            lines[*line - 1] = format!("{} = {path:?}", setting.key());
+        }
+        env.env(setting.variable(), value.as_str());
+        flags.arg(format!("--{}", setting.option())).arg(value.as_str());
+    }
+    fs::write(home.join("example.toml"), lines.join("\n")).unwrap();
+    let files = fs::read_dir(home).unwrap().count();
+    let check = |command: &mut Command, source: fn(&settings::Setting, usize) -> String| {
+        let (code, page, why) = run_in(command, &[]);
+        assert_eq!((code, why.as_str()), (Some(0), ""), "{toml}");
+        assert!(page.contains("# Offline check"));
+        assert!(!page.contains(secret) && !page.contains(&azure_key) && !page.contains("db.example.invalid"));
+        assert_eq!(required_environment(&page), None);
+        let shown = settings::parse(page.as_bytes()).unwrap();
+        assert_eq!(shown.len(), example.len(), "{page}");
+        for setting in ALL {
+            let Some((value, line)) = example.get(setting.name) else { continue };
+            let (actual, at) = &shown[setting.name];
+            assert_eq!(actual, value, "{}", setting.key());
+            let output = page.lines().nth(*at - 1).unwrap();
+            assert_eq!(output.rsplit_once(" # ").unwrap().1, source(setting, *line), "{output}");
+        }
+        assert_eq!(fs::read_dir(home).unwrap().count(), files, "config created data or a log");
+    };
+    check(moot(home).args(["config", "--config", "example.toml"]), |_, line| format!("line {line}"));
+    check(&mut env, |setting, _| setting.variable());
+    check(&mut flags, |setting, _| format!("--{}", setting.option()));
+}
+
 #[test]
 fn secrets_are_neither_flags_nor_toml_values() {
     let home = tempfile::tempdir().unwrap();
     let secret = "not-a-real-secret";
-    for setting in moot_server::settings::ALL.iter().filter(|setting| setting.secret) {
+    for setting in ALL.iter().filter(|setting| setting.secret) {
         let key = setting.name;
         let flag = format!("--{}", key.replace('_', "-"));
         fs::write(home.path().join("secret.toml"), format!("{key} = \"{secret}\"\n")).unwrap();

@@ -1,0 +1,121 @@
+# moot 0.9.0 — example config.toml
+# Check with: moot config --config config.example.toml
+# Flags and environment variables override this file.
+
+# Server
+
+# Where moot listens. Default: 127.0.0.1:8484.
+addr = "127.0.0.1:9000"
+
+# Local data and uploads in progress. --data skips file discovery but does not override an inherited database. By default, moot uses the system's data folder.
+#data = "/srv/moot"
+
+# The address that people open, when HTTPS is in front.
+#url = "https://chat.example.com"
+
+# The most that one file can have. Default: 50MB.
+max_upload = "100MB"
+
+# Sign-in
+
+# The login provider, to the letter as it writes its own address.
+# Set all four login provider settings or none.
+#oidc_issuer = "https://id.example.com"
+
+# What the login provider calls this moot.
+#oidc_client_id = "moot"
+
+# The file with the secret that the login provider gave.
+# Instead of a file, supply the contents in MOOT_OIDC_CLIENT_SECRET.
+#oidc_client_secret_file = "~/.config/moot/oidc-secret"
+
+# What stands on the button, after "Sign in with".
+#oidc_name = "Harbour ID"
+
+# Logging and metrics
+
+# How much the log says: error, warn, info or debug, for all of it or for a part. Default: info.
+#log = "info,push=debug"
+
+# How a line of the log looks: text for people, json for a program that reads it. Default: text.
+#log_format = "json"
+
+# Where moot writes the log instead of stderr, or beside it at a terminal.
+#log_file = "/var/log/moot/moot.log"
+
+# How much room all five files of the log may take together, from 5MB to 100GB. Default: 50MB.
+#log_size = "100MB"
+
+# From how long an answer takes the log says that it was slow: a time, or off. Default: 1s.
+#log_slow = "200ms"
+
+# Where Prometheus can read /metrics, on a separate port. Off unless set.
+#metrics = "127.0.0.1:9464"
+
+# Database
+
+# Where moot keeps records. Default: sqlite.
+#database = "postgres"
+
+# The file with the connection URL for Postgres.
+# Instead of a file, supply the contents in MOOT_POSTGRES_URL.
+#postgres_url_file = "/run/secrets/postgres-url"
+
+# Uploads and providers
+
+# Where moot keeps uploads. Default: local.
+# For experimental remote uploads, choose one provider and one credential method.
+#uploads = "s3"
+
+# A prefix for this server's remote uploads.
+#upload_prefix = "team-chat"
+
+# The private AWS S3 bucket.
+#s3_bucket = "example-team-uploads"
+
+# The AWS region of the S3 bucket.
+# The provider's AWS_REGION also sets this.
+#s3_region = "eu-west-1"
+
+# The file with the AWS access key ID.
+# Instead of a file, supply the contents in MOOT_S3_ACCESS_KEY_ID or AWS_ACCESS_KEY_ID.
+#s3_access_key_id_file = "/run/secrets/aws-id"
+
+# AWS secret access key file.
+# Instead of a file, supply the contents in MOOT_S3_SECRET_ACCESS_KEY or AWS_SECRET_ACCESS_KEY.
+#s3_secret_access_key_file = "/run/secrets/aws-key"
+
+# The file with the AWS session token.
+# Instead of a file, supply the contents in MOOT_S3_SESSION_TOKEN or AWS_SESSION_TOKEN.
+#s3_session_token_file = "/run/secrets/aws-session"
+
+# The AWS role for workload identity.
+# The provider's AWS_ROLE_ARN also sets this.
+#s3_role_arn = "arn:aws:iam::000000000000:role/not-a-real-role"
+
+# The renewable AWS web identity token file.
+# The provider's AWS_WEB_IDENTITY_TOKEN_FILE also sets this.
+#s3_web_identity_token_file = "/run/secrets/aws-token"
+
+# The private Azure Blob Storage container.
+#azure_container = "team-uploads"
+
+# The Azure account that owns the container.
+# The provider's AZURE_STORAGE_ACCOUNT_NAME also sets this.
+#azure_storage_account_name = "exampleteam"
+
+# Azure account key file.
+# Instead of a file, supply the contents in MOOT_AZURE_STORAGE_ACCOUNT_KEY or AZURE_STORAGE_ACCOUNT_KEY.
+#azure_storage_account_key_file = "/run/secrets/azure-key"
+
+# The tenant for Azure workload identity.
+# The provider's AZURE_TENANT_ID also sets this.
+#azure_tenant_id = "example.onmicrosoft.com"
+
+# The client for Azure workload identity.
+# The provider's AZURE_CLIENT_ID also sets this.
+#azure_client_id = "not-a-real-client"
+
+# The renewable Azure federated token file.
+# The provider's AZURE_FEDERATED_TOKEN_FILE also sets this.
+#azure_federated_token_file = "/run/secrets/azure-token"

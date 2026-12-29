@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use clap::{Arg, ArgAction, Command};
 use moot_api::{OPS, Op, Scope};
-use moot_server::settings::ALL;
+use moot_server::settings::{ALL, LONGEST};
 use serde_json::{Value, json};
 
 pub(super) fn records() -> Vec<Value> {
@@ -154,10 +154,12 @@ fn arguments(command: &Command, first: &str, op: Option<&Op>) -> String {
         if let Some(pattern) = field["pattern"].as_str() {
             notes.push(format!("pattern: `{pattern}`"));
         }
-        if local(command)
-            && let Some(setting) = ALL.iter().find(|setting| setting.key() == id)
-        {
-            notes.push(setting.values().trim_end_matches('.').into());
+        if local(command) {
+            if let Some(setting) = ALL.iter().find(|setting| setting.key() == id) {
+                notes.push(setting.values().trim_end_matches('.').into());
+            } else if id == "config" {
+                notes.push(format!("UTF-8 TOML, at most {LONGEST} bytes"));
+            }
         }
         let more = constraints(op.map_or(command.get_name(), |op| op.id), id);
         if !more.is_empty() {
@@ -230,11 +232,10 @@ fn argument_help(command: &Command, arg: &Arg, first: &str) -> String {
         }
     };
     assert!(!help.is_empty(), "empty help for {arg}");
-    if arg.get_id() == "data" {
+    if local(command) && arg.get_id() == "data" {
         // A checked-in reference must not depend on which OS produced it.
         let (text, _) = help.split_once(" [default: ").unwrap();
-        help =
-            format!("{text} [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux]");
+        help = format!("{text} [default: {}]", super::settings::DATA_DEFAULT);
     }
     help
 }
@@ -249,7 +250,6 @@ fn constraints(command: &str, field: &str) -> &'static str {
         ("serve" | "config", "log_file") => "default: stderr",
         ("serve" | "config", "url") => "default: from the request",
         ("setup-link" | "sign-in-link", "url") => "default: from `--addr`",
-        (_, "config") => "UTF-8 TOML, at most 64 KiB",
         ("login" | "logout", "address") => "HTTP or HTTPS, optionally followed by the workspace address",
         ("webhook.create", "url") => "HTTP or HTTPS, at most 2000 characters",
         ("message.search", "from" | "to") => "UTC date, days (d) or hours (h) ago, or Unix milliseconds",
