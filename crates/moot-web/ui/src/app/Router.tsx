@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { Router as Base, UNSAFE_createBrowserHistory as createBrowserHistory } from "react-router";
 import { onPhone } from "@/lib/phone";
 import { leave, slideOf } from "@/lib/slide";
+import { acceptedPosition } from "./back";
 
 let shown = false; // the browser has shown this Back already, under the finger that swiped
 window.addEventListener("popstate", (event) => { shown = event.hasUAVisualTransition; }, { capture: true });
@@ -33,6 +34,7 @@ export function Router({ basename, children }: { basename: string; children: Rea
       const { action, location } = page, now = window.history.state?.idx ?? 0, way = slideOf(from, location.pathname, action === "REPLACE" ? 0 : now - at), swiped = action === "POP" && shown;
       from = location.pathname;
       at = now;
+      acceptedPosition(now);
       newest = page;
       if (!way || swiped || !onPhone() || !("startViewTransition" in document)) change();
       else slide(way, () => flushSync(change));
