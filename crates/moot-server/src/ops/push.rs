@@ -4,11 +4,11 @@ use super::Cx;
 use super::allow::{did, going};
 use crate::auth::Key;
 use crate::store::{self, Subscription};
-use crate::{App, push};
+use crate::{App, push, push_protocol};
 
 pub async fn key(app: &App, _: &Cx, _: Nothing) -> Result<PushKey, ApiError> {
     let private = app.store.read(store::push_key).await?;
-    Ok(PushKey { key: push::public_key(private.as_deref())? })
+    Ok(push_protocol::public_key(private.as_deref()).map_err(|why| store::Error::Other(why.into()))?)
 }
 
 pub mod asks {
@@ -27,7 +27,7 @@ pub async fn keep(app: &App, cx: &Cx, input: KeepPush) -> Result<Done, ApiError>
     let KeepPush { endpoint, p256dh, auth, secret } = input;
     let question = secret.map(|secret| going(app, Some(app), cx, &secret, "push.subscribe")).transpose()?;
     let new = Subscription { user_id: me.id, session_id, endpoint, p256dh, auth };
-    push::check(&new)?;
+    push_protocol::check(&new)?;
     let now = app.clock.now();
     let ended = app.store.write(move |tx, _| store::add_subscription(tx, &new, now)).await?;
     for _ in 0..ended {
@@ -41,10 +41,5 @@ pub async fn keep(app: &App, cx: &Cx, input: KeepPush) -> Result<Done, ApiError>
 
 pub async fn unsubscribe(app: &App, cx: &Cx, input: UnsubscribePush) -> Result<Done, ApiError> {
     let me = cx.caller()?.id;
-    let remove = move |tx: &store::Transaction, _: &mut store::Out| match &input.endpoint {
-        Some(endpoint) => store::remove_subscription(tx, me, endpoint),
-        None => store::turn_pushes_off(tx, me),
-    };
-    app.store.write(remove).await?;
-    Ok(Done {})
+    Ok(app.store.write(move |tx, _| push_protocol::unsubscribe(tx, me, input)).await?)
 }

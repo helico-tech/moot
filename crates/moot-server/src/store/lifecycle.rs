@@ -266,15 +266,7 @@ pub fn probe(tx: &Transaction, key: &Key) -> Result<bool> {
     Ok(true)
 }
 
-pub fn initialize(
-    tx: &Transaction,
-    out: &mut Out,
-    key: &Key,
-    owner: &Person,
-    name: &str,
-    now: Time,
-    push: &[u8; 32],
-) -> Result<()> {
+pub fn initialize(tx: &Transaction, out: &mut Out, key: &Key, owner: &Person, name: &str, now: Time) -> Result<()> {
     if probe(tx, key)? {
         return Ok(());
     }
@@ -283,7 +275,7 @@ pub fn initialize(
     }
     store::set_place(tx, key.id, &key.address)?;
     tx.execute("UPDATE workspace SET incarnation = ?1", [&key.stamp])?;
-    membership::first_things(tx, out, owner, name, now, |tx| store::set_push_key(tx, push))
+    membership::first_things(tx, out, owner, name, now)
 }
 
 /// Refuse restoration from an older directory once removal of this object's files has begun.

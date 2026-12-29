@@ -1156,7 +1156,7 @@ There are no passwords: [passkeys.md](passkeys.md).
 ## Web Push
 
 ```rust
-// moot-server/src/push.rs
+// moot-server/src/push_protocol.rs
 use web_push_native::{
     Auth, WebPushBuilder,
     jwt_simple::algorithms::{ECDSAP256PublicKeyLike, ES256KeyPair},
@@ -1183,8 +1183,8 @@ pub fn request(private: &str, contact: &str, sub: &Subscription, body: &str) -> 
 }
 ```
 
-The time to live is the crate's default, 12 hours. The private key is `ES256KeyPair::generate().to_bytes()`, 32 bytes, made
-once per workspace. `contact` was
+The time to live is 12 hours. Both hosts use `p256::ecdsa::SigningKey::try_generate()` for the 32-byte private key, once per workspace.
+`ES256KeyPair::from_bytes` reads the same bytes as before. `contact` was
 an `https://` URL in the test; `mailto:` was not tried. The test decrypts the body with the browser's key and checks the
 signature.
 

@@ -11,7 +11,7 @@ use crate::auth::{Address, Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
 use crate::passkeys::New;
 use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid, Way};
-use crate::{App, Clock, Server, Settings, Shared, files, push};
+use crate::{App, Clock, Server, Settings, Shared, files, push_protocol};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -304,7 +304,7 @@ async fn workspace(
         let general = store::add_channel(tx, ChannelKind::Public, "general", "", owner, start)?;
         store::name_workspace(tx, name, general, start)?;
         store::set_place(tx, id, address)?;
-        push::make_key(tx)?;
+        push_protocol::make_key(tx)?;
         ids.into_iter().try_for_each(|id| store::add_member(tx, general, id, start))
     });
     inside.await?;

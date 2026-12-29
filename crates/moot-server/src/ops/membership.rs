@@ -21,19 +21,12 @@ impl Person {
 }
 
 /// What is in a new workspace: its name, its owner and `general`.
-pub fn first_things(
-    tx: &Transaction,
-    out: &mut Out,
-    owner: &Person,
-    name: &str,
-    now: Time,
-    make_key: impl FnOnce(&Transaction) -> Result<()>,
-) -> Result<()> {
+pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Person, name: &str, now: Time) -> Result<()> {
     let user = NewUser { account: Some(owner.uid), handle: &owner.handle, name: &owner.name, role: Role::Owner };
     let id = store::add_user(tx, &user, now)?;
     let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
     store::name_workspace(tx, name, general, now)?;
-    make_key(tx)?;
+    crate::push_protocol::make_key(tx)?;
     let bodies = [
         EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },
         EventBody::UserCreated { user: store::me(tx, id)?.user },

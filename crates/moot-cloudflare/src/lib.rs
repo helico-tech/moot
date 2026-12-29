@@ -58,6 +58,12 @@ impl Database {
         matches!(moot_server::store::checks::search_pages(&self.0), Ok(true))
     }
 
+    pub fn push_protocol(&self) -> bool {
+        use moot_server::store::checks::push;
+        let Ok(Some(ready)) = self.0.write(push::prepare, |_| {}) else { return false };
+        push::verify(ready, moot_server::Clock.now()).is_some()
+    }
+
     pub fn webhook_step(&self, step: &str) -> bool {
         use moot_server::store::checks;
         matches!(self.0.write(|tx, out| checks::webhooks::run(tx, out, step), |_| {}), Ok(true))

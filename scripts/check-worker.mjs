@@ -181,6 +181,8 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await run(async object => assert.equal(await object('push').pushProtocol(), true));
+  console.log('PASS: shared push service and key checks, recipient and payload refresh, VAPID verification and browser decryption');
   let firstPost;
   for (const steps of [['create', 'rights', 'protocol', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
     await run(async object => {

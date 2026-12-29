@@ -92,12 +92,6 @@ export class Server extends DurableObject {
   }
 }
 
-async function pushKey() {
-  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const { d } = await crypto.subtle.exportKey('jwk', pair.privateKey);
-  return Uint8Array.from(atob(d.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-}
-
 const hooks = 'webhooks';
 const counts = 'webhook-counts';
 
@@ -245,8 +239,7 @@ export class Workspace extends DurableObject {
       const watch = this.sendWebhook && key.id > 0 && (command.Call?.op === 'webhook.delete' ||
         ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)));
       if (watch) await guard(this, false);
-      const reply = this.db.receive(message, creating ? await pushKey() : undefined,
-        this.webhookCounts, BigInt(this.webhookNow()));
+      const reply = this.db.receive(message, this.webhookCounts, BigInt(this.webhookNow()));
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
       if (ok && command.Advance?.closed) {
         for (const controller of this.sending.values()) controller.abort();

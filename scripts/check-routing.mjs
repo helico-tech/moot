@@ -26,6 +26,45 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function pushOperations(call, team) {
+  const key = 'harbour/push.key', end = 'harbour/push.unsubscribe';
+  const write = { authorization: 'Bearer moot_not-a-real-writer' };
+  const phone = { endpoint: 'https://push.example/phone' };
+  await team.seedPushes();
+  const before = await team.state();
+  for (const path of [key, end]) {
+    await call(path, {}, {}, 401);
+    await call(path, {}, session('cal'), 404);
+    await call(path, {}, { ...admin, ...serverToken }, 401);
+    await call(path, {}, { ...admin, origin: 'https://elsewhere.example' }, 403);
+    await call(path, {}, { ...admin, ...workspaceToken }, 403); // a read token cannot use a step
+    await call(path.replace('harbour/', 'bikes/'), {}, write, 401);
+  }
+  await call(key, phone, admin, 400);
+  await call(end, { endpoint: 1 }, member, 400);
+  await call(end, { user_id: 1 }, member, 400);
+  await call('harbour/push.subscribe', {}, admin, 503);
+  await call('harbour/push.keep', { ...phone, p256dh: 'not-a-key', auth: 'not-an-auth-secret' }, admin, 503);
+  const publicKey = await call(key, {});
+  assert.deepEqual(Object.keys(publicKey), ['key']);
+  const point = Buffer.from(publicKey.key, 'base64url');
+  assert.deepEqual([point.length, point[0], point.toString('base64url')], [65, 4, publicKey.key]);
+  await crypto.subtle.importKey('raw', point, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.deepEqual(await call(key, {}, member), publicKey);
+  assert.deepEqual(await call(key, {}, write), publicKey);
+  assert.notDeepEqual(await call('bikes/push.key', {}), publicKey);
+  assert.deepEqual(await call(end, phone, member), {}); // someone else's browser
+  assert.deepEqual(await team.pushes(), [[1, 1, 0], [2, 1, 0], [3, 2, 0], [4, 2, 0]]);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await call(end, phone, write), {});
+    assert.deepEqual(await call(end, {}, member), {});
+    assert.deepEqual(await team.pushes(), [[2, 1, 0], [3, 2, 1], [4, 2, 1]]);
+  }
+  assert.equal(await team.state(), before); // no events
+  console.log('PASS: public push key, token and membership checks, own browser removal and persistent opt-out');
+  return publicKey;
+}
+
 async function webhookOperations(call, team) {
   const list = 'harbour/webhook.list', remove = 'harbour/webhook.delete';
   const temporary = { authorization: 'Bearer moot_not-a-real-temporary' };
@@ -215,6 +254,7 @@ async function finishCounts(call, team, now) {
 }
 
 export async function routing(run) {
+  let pushKey;
   const now = Math.floor(Date.now() / minute) * minute + 86_400_000;
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -282,6 +322,7 @@ export async function routing(run) {
     await call('harbour/channel.show', { channel: 'plans' }, admin);
     await call('harbour/channel.show', { channel: 'plans' }, member, 404);
     await webhookOperations(call, team(1));
+    pushKey = await pushOperations(call, team(1));
     await team(2).seed();
     const bikes = { url: link.url.replace('/harbour/', '/bikes/') };
     await server.faultAt('after Join');
@@ -309,6 +350,8 @@ export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
     await finishCounts(call, team(2), now);
+    assert.deepEqual(await call('harbour/push.key', {}), pushKey);
+    assert.deepEqual(await team(1).pushes(), [[2, 1, 0], [3, 2, 1], [4, 2, 1]]);
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);
@@ -362,7 +405,14 @@ export async function routing(run) {
     await call('harbour/channel.show', general, member);
     await call('harbour/channel.show', general, workspaceToken);
     assert.ok(await bucket.head(prefix + 'file'));
+    assert.deepEqual(await call('harbour/push.key', {}, member), pushKey);
     await team(1).deactivate();
+    await call('harbour/push.key', {}, member, 404);
+    await call('harbour/push.unsubscribe', {}, member, 404);
+    await team(1).breakPushKey();
+    const broken = await call('harbour/push.key', {}, admin, 500);
+    assert.equal(broken.error.code, 'internal');
+    assert.doesNotMatch(JSON.stringify(broken), /push_key|not-a-key|AAAA|private/);
     await call('harbour/channel.show', general, member, 404);
     await server.forget(12);
     await call('account.show', {}, member, 401);
@@ -387,6 +437,7 @@ export async function routing(run) {
     for (const key of other) assert.ok(await bucket.head(key));
     await call('bikes/channel.show', general);
     assert.ok((await create('harbour')).id > 2);
+    assert.notDeepEqual(await call('harbour/push.key', {}), pushKey);
     console.log('PASS: delete, restore, grace after a clock jump, stale-object refusal, retry after purge, unrelated objects and files untouched');
 
     // Seven active workspaces. Free one place and fill the four slots while one probe is uncertain.

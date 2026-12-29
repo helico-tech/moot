@@ -25,6 +25,7 @@ export class Fixture extends DurableObject {
   values() { return this.workspace().values(); }
   ordered() { return this.workspace().ordered(); }
   searchPages() { return this.workspace().search_pages(); }
+  pushProtocol() { return this.workspace().push_protocol(); }
   webhookStep(step) { return this.workspace().webhook_step(step); }
   signedPost(now) { return this.workspace().signed_post(BigInt(now)); }
 

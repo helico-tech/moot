@@ -7,7 +7,7 @@ use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, input, preview, row, webhooks};
+use moot_server::{Clock, access, input, preview, push_protocol, row, webhooks};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -58,29 +58,16 @@ pub enum Command {
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(
-        &self,
-        message: &str,
-        push: Option<Vec<u8>>,
-        counts: &Function,
-        webhook_now: i64,
-    ) -> Result<String, JsError> {
+    pub fn receive(&self, message: &str, counts: &Function, webhook_now: i64) -> Result<String, JsError> {
         let result = serde_json::from_str(message)
             .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push, counts, Time(webhook_now)));
+            .and_then(|(key, command)| self.apply(key, command, counts, Time(webhook_now)));
         serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
     }
 }
 
 impl Database {
-    fn apply(
-        &self,
-        key: Key,
-        command: Command,
-        push: Option<Vec<u8>>,
-        counts: &Function,
-        webhook_now: Time,
-    ) -> Result<Value, ApiError> {
+    fn apply(&self, key: Key, command: Command, counts: &Function, webhook_now: Time) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -109,8 +96,7 @@ impl Database {
         match command {
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
-                let push: [u8; 32] = push.and_then(|bytes| bytes.try_into().ok()).ok_or_else(unavailable)?;
-                db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now, &push), |_| {})?;
+                db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now), |_| {})?;
                 Ok(Value::Null)
             }
             Command::Advance { closed } => json(db.write(
@@ -176,6 +162,14 @@ impl Database {
                     "channel.show" => {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
+                    }
+                    "push.key" => {
+                        let private = db.read(store::push_key)?;
+                        json(push_protocol::public_key(private.as_deref()).map_err(|_| store::Error::Value)?)
+                    }
+                    "push.unsubscribe" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, _| push_protocol::unsubscribe(tx, caller.id, input), |_| {})?)
                     }
                     "webhook.list" => {
                         let mut list = db.read(|tx| webhooks::list(tx, caller, now))?;

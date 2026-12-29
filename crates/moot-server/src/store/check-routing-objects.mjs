@@ -93,6 +93,20 @@ export class CheckWorkspace extends Workspace {
                 SELECT kind, name, url, secret, cursor_seq, created_by, created_at FROM webhooks WHERE id = 2`);
     }
   }
+  async seedPushes() {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'push', 'write', 1, ?)`,
+      await hash('moot_not-a-real-writer'), Date.now());
+    for (const [user, device] of [[1, 'phone'], [1, 'desk'], [2, 'tablet'], [2, 'laptop']]) {
+      sql.exec(`INSERT INTO push_subscriptions (user_id, session_id, endpoint, p256dh, auth, created_at)
+                VALUES (?, ?, ?, 'not-a-key', 'not-an-auth-secret', ?)`, user, user, `https://push.example/${device}`, Date.now());
+    }
+  }
+  pushes() {
+    return Array.from(this.ctx.storage.sql.exec('SELECT id, user_id, off FROM push_subscriptions ORDER BY id').raw());
+  }
+  breakPushKey() { this.ctx.storage.sql.exec('UPDATE workspace SET push_key = zeroblob(32)'); }
+
   // Use an initialized Workspace with an owner, a member and the owner's private channel.
   async seedWebhookOperations(now) {
     this.now = now;
