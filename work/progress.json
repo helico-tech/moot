@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T22:01:41.018Z",
+  "updated": "2026-12-29T22:30:44.020Z",
   "phase": "build",
   "now": "M5.9-05: passkeys, sessions, setup and recovery on the Worker.",
   "milestones": [
@@ -964,8 +964,8 @@
         {
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Begin shared webhook delivery queries on lane/M5.9-08 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep delivery state and tests local; no hosted or external sends.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T22:30:44.019Z",
+      "text": "M5.9-08 doing: Begin shared webhook delivery queries on lane/M5.9-08 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep delivery state and tests local; no hosted or external sends."
+    },
+    {
       "at": "2026-12-29T22:01:41.018Z",
       "text": "M5.9-06 doing: Start local hibernating WebSocket and eviction checks on lane/M5.9-06 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep the production authentication and alarm interfaces serialized with M5.9-05. No hosted checks."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T12:45:32.923Z",
       "text": "0.10.1: CI 52515045722 passed all nine jobs including Azurite SAS, 617 browser tests and 660 screenshot checks after retrying a browser installation timeout. Release 52521223760 passed. Checked all three archive checksums, both image architectures, Helm chart, isolated upgrade and rollback, and Homebrew installation and tests."
-    },
-    {
-      "at": "2026-12-29T11:48:35.847Z",
-      "text": "M5.8-02 doing: Check the exact 0.10.1 release commit before tagging."
     }
   ]
 }
