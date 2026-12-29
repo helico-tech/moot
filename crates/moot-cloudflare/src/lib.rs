@@ -2,6 +2,7 @@
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
 mod server;
+mod webhooks;
 mod workspace;
 
 use js_sys::Function;

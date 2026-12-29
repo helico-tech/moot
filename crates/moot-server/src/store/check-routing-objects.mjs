@@ -1,5 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace } from './worker.mjs';
+import { open } from './storage.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -65,6 +66,72 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  // Only this local subclass can post. The receiver never opens a connection.
+  posts = [];
+  webhookNow = () => this.now ?? Date.now();
+  sendWebhook = async (post, signal) => {
+    this.posts.push(post);
+    if (this.answer === 'hold' && this.posts.length === 1) {
+      signal.addEventListener('abort', () => { this.aborted = true; });
+      return new Promise(resolve => { this.release = resolve; });
+    }
+    if (this.answer === 'throw') throw Error('private receiver details');
+    return typeof this.answer === 'number' ? this.answer : 204;
+  };
+  seedHooks(id, now, count = 1) {
+    const storage = this.ctx.storage;
+    this.db ??= open(storage, 'workspace');
+    if (!this.db.webhook_step('create')) throw Error('Fixture failed');
+    const sql = storage.sql;
+    sql.exec("UPDATE workspace SET incarnation = 'test', server_id = ?", id);
+    // A private tail must not keep an otherwise caught-up object awake.
+    sql.exec(`INSERT INTO events (seq, at, type, user_id, payload)
+              SELECT 7, at, type, user_id, payload FROM events WHERE seq = 2`);
+    sql.exec('UPDATE events SET at = ?', now);
+    for (let n = 1; n < count; n++) {
+      sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
+                SELECT kind, name, url, secret, cursor_seq, created_by, created_at FROM webhooks WHERE id = 2`);
+    }
+  }
+  async runHooks(now, answer) {
+    this.now = now;
+    this.answer = answer;
+    this.posts = [];
+    if (answer === 'interrupt' || answer === 'lost commit reply') {
+      const finish = this.db.finish_webhook.bind(this.db);
+      this.db.finish_webhook = (...args) => {
+        if (answer === 'lost commit reply') finish(...args);
+        throw Error('lost outcome');
+      };
+    }
+    try { await this.alarm(); } catch { return false; }
+    return this.posts;
+  }
+  async hookState() {
+    const storage = this.ctx.storage;
+    const hooks = storage.sql.exec(`SELECT id, cursor_seq, tries, failed_at, arrived_at, reason, missed
+      FROM webhooks WHERE kind = 'outgoing' ORDER BY id`).toArray();
+    return { hooks, alarm: await storage.getAlarm(), hints: storage.kv.get('webhooks'),
+      posted: this.posts.length, aborted: this.aborted };
+  }
+  changeHook(change) {
+    const sql = this.ctx.storage.sql;
+    switch (change) {
+      case 'url': return void sql.exec("UPDATE webhooks SET url = 'https://other.example/' WHERE id = 2");
+      case 'key': return void sql.exec("UPDATE webhooks SET secret = 'broken' WHERE id = 2");
+      case 'delete': return void sql.exec('DELETE FROM webhooks WHERE id = 2');
+      case 'cursor': return void sql.exec('UPDATE webhooks SET cursor_seq = 5, missed = 1 WHERE id = 2');
+      case 'reset': return void sql.exec('UPDATE webhooks SET cursor_seq = 99 WHERE id = 2');
+      case 'demote': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 1");
+      case 'purge': return void sql.exec('UPDATE workspace SET purging = 1');
+      case 'forget hints': return this.ctx.storage.kv.delete('webhooks');
+      case 'disable': this.sendWebhook = undefined; break;
+    }
+  }
+  repeatAlarm() { return this.alarm(); }
+  resumeHook(now, answer) { this.now = now; this.release(answer); }
+  armHooks(at) { return this.ctx.storage.setAlarm(at ?? Date.now()); }
+
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

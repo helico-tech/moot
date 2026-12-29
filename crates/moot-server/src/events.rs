@@ -76,7 +76,7 @@ impl Default for Times {
             close: Duration::from_secs(10),
             stop: Duration::from_secs(8),
             hook: Duration::from_secs(10),
-            hook_tries: [5, 30, 2 * 60, 10 * 60, 30 * 60].map(Duration::from_secs),
+            hook_tries: crate::webhook_protocol::RETRY_SECONDS.map(Duration::from_secs),
         }
     }
 }

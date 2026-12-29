@@ -11,6 +11,11 @@ use crate::secrets::SIGNING_KEY;
 use crate::store::{Delivery, Hook};
 use crate::{VERSION, text};
 
+/// Seconds after each failure, repeating the last delay until the event expires.
+pub const RETRY_SECONDS: [u64; 5] = [5, 30, 120, 600, 1800];
+/// An event older than three days must still get one try before being passed over.
+pub const KEPT: i64 = 3 * 86_400_000;
+
 /// After `store::webhook_behind` found the hook, make the call to `message.send` as its bot.
 pub fn incoming(workspace: i64, hook: Hook, body: &[u8]) -> Result<(Caller, SendMessage), ApiError> {
     let posted: Value = serde_json::from_slice(body).unwrap_or_default();

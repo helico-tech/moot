@@ -239,6 +239,15 @@ pub fn finish_purge(tx: &Transaction, key: &Key) -> Result<()> {
 
 // Workspace database only below this line.
 
+/// Alarms have no request carrying a key. Never open a closed or uninitialized workspace for one.
+pub fn active_key(tx: &Transaction) -> Result<Option<Key>> {
+    let sql = "SELECT server_id, address, incarnation, generation FROM workspace
+               WHERE server_id > 0 AND incarnation IS NOT NULL AND general_id IS NOT NULL AND NOT closed AND NOT purging";
+    Ok(tx
+        .query_row(sql, [], |r| Ok(Key { id: r.get(0)?, address: r.get(1)?, stamp: r.get(2)?, generation: r.get(3)? }))
+        .optional()?)
+}
+
 /// An empty schema is not proof of successful creation. A partially matching stamp is never empty.
 pub fn probe(tx: &Transaction, key: &Key) -> Result<bool> {
     let sql = "SELECT server_id, address, incarnation, general_id FROM workspace WHERE id = 1";

@@ -3,7 +3,7 @@
 What moot takes from [the specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md),
 version 1.0.0, read on 27 December 2026 as it was at commit
 [3d65b18](https://github.com/standard-webhooks/standard-webhooks/blob/3d65b1824b6697f05a5a4584e7062bd23512fc8e/spec/standard-webhooks.md)
-of 18 November 2026. Its licence is Apache 2.0. moot uses no library of it: signing is one HMAC, in `crates/moot-server/src/hooks.rs`. The
+of 18 November 2026. Its licence is Apache 2.0. moot uses no library of it: signing is one HMAC, in `crates/moot-server/src/webhook_protocol.rs`. The
 rules of moot are in the [contract](../design/contract.md#outgoing).
 
 ## What it asks, and what moot does

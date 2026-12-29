@@ -1,4 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -193,5 +194,6 @@ try {
     });
   }
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
+  await webhookAlarms(run);
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }

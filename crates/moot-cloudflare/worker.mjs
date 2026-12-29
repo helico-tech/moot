@@ -98,7 +98,114 @@ async function pushKey() {
   return Uint8Array.from(atob(d.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 }
 
+const hooks = 'webhooks';
+
+// One alarm per object. Keep an earlier wake and restore a later one when our work finishes.
+async function wake(storage, state, at, now) {
+  const current = await storage.getAlarm();
+  if (current !== null && current !== state.at) state.other = current;
+  if (current === null && state.other <= now) state.other = null;
+  state.at = at;
+  const next = at === null ? state.other ?? null : Math.min(at, state.other ?? Infinity);
+  storage.kv.put(hooks, state);
+  if (current !== next) {
+    if (next === null) await storage.deleteAlarm();
+    else await storage.setAlarm(next);
+  }
+}
+
+// Arm before the write. A lost reply or an interrupted alarm cannot strand a committed event.
+async function guard(workspace) {
+  const storage = workspace.ctx.storage;
+  const state = storage.kv.get(hooks) ?? {};
+  const now = workspace.webhookNow();
+  await wake(storage, state, Math.min(state.at > now ? state.at : Infinity, now + minute), now);
+}
+
+async function schedule(workspace, claim) {
+  const storage = workspace.ctx.storage;
+  const state = storage.kv.get(hooks) ?? {};
+  const now = workspace.webhookNow();
+  const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim));
+  if (plan.workspace !== null && workspace.ctx.id.toString() !==
+      workspace.env.WORKSPACES.idFromName(String(plan.workspace)).toString()) {
+    await wake(storage, state, null, now);
+    return [];
+  }
+  state.schedule = JSON.stringify(plan.schedule);
+  // Pace a backlog, but never postpone an earlier wake with each new commit.
+  const next = plan.wake === now ? Math.min(state.at ?? Infinity, now + 100) : plan.wake;
+  await wake(storage, state, next, now);
+  // No attempt leaves before the cursor, lease and recovery alarm are durable.
+  await storage.sync();
+  return plan.claims;
+}
+
+// The trusted binding receives only one post and a cancellation signal. Only the status comes back.
+async function sendPost(workspace, post) {
+  if (!post) return 'broken_key';
+  const controller = new AbortController();
+  workspace.sending.add(controller);
+  let timer;
+  try {
+    const expired = new Promise(resolve => {
+      timer = setTimeout(() => { resolve(null); controller.abort(); }, 10_000);
+    });
+    const status = await Promise.race([workspace.sendWebhook(post, controller.signal), expired]);
+    if (controller.signal.aborted) return 'timeout';
+    return Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : 'other';
+  } catch { return 'other'; } finally {
+    clearTimeout(timer);
+    workspace.sending.delete(controller);
+  }
+}
+
+async function attempt(workspace, db, claim) {
+  const storage = workspace.ctx.storage;
+  const saved = storage.kv.get(hooks)?.schedule;
+  if (!saved || db !== workspace.db) return;
+  const prepared = db.prepare_webhook(saved, JSON.stringify(claim), workspace.env.MOOT_URL, BigInt(workspace.webhookNow()));
+  if (!prepared) return; // stopped, reset or superseded
+  const [tag, post] = JSON.parse(prepared);
+  // No object input gate or transaction spans this await. A slow receiver cannot block chat.
+  const answer = await sendPost(workspace, post);
+  const now = BigInt(workspace.webhookNow());
+  await turn(workspace.ctx, async () => {
+    const state = storage.kv.get(hooks);
+    if (!state?.schedule || db !== workspace.db) return;
+    state.schedule = db.finish_webhook(state.schedule, JSON.stringify({ claim, tag, answer }), workspace.env.MOOT_URL, now);
+    storage.kv.put(hooks, state);
+  });
+}
+
 export class Workspace extends DurableObject {
+  webhookNow = () => Date.now();
+  sending = new Set();
+
+  async alarm() {
+    // No production transport until destination and redirect checks are in place.
+    if (!this.sendWebhook) {
+      const storage = this.ctx.storage;
+      const state = storage.kv.get(hooks);
+      if (state?.at != null) await wake(storage, state, null, this.webhookNow());
+      return;
+    }
+    const claims = await turn(this.ctx, async () => {
+      if (!this.db && isEmpty(this.ctx.storage)) return [];
+      this.db ??= open(this.ctx.storage, 'workspace');
+      await guard(this);
+      return schedule(this, true);
+    });
+    if (!claims.length) return;
+    const db = this.db;
+    const results = await Promise.allSettled(claims.map(claim => attempt(this, db, claim)));
+    // Leave the prearmed recovery wake intact if an outcome could not be committed.
+    if (results.some(result => result.status === 'rejected')) throw new Error('Webhook turn failed');
+    await turn(this.ctx, async () => {
+      if (db && db === this.db) await schedule(this, false);
+    });
+  }
+
   receive(message) {
     return turn(this.ctx, async () => {
       const [key, command] = JSON.parse(message);
@@ -116,8 +223,15 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
+      const watch = this.sendWebhook && key.id > 0 && ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op));
+      if (watch) await guard(this);
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
-      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
+      const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
+      if (ok && command.Advance?.closed) {
+        for (const controller of this.sending) controller.abort();
+      }
+      if (watch) await schedule(this, false);
+      if (!ok) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;

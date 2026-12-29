@@ -20,7 +20,8 @@ use crate::auth::{self, Address, Asks, Browser};
 use crate::log::{Cause, Request, event, ms, no_answer, within};
 use crate::ops::{self, Cx, invalid};
 use crate::store::{self, Delivery, Due};
-use crate::{App, Server, webhook_protocol};
+use crate::webhook_protocol::{self, KEPT};
+use crate::{App, Server};
 
 /// Says in the channel of an incoming webhook what was posted to it, as its bot.
 pub async fn take_in(
@@ -165,9 +166,6 @@ impl Senders {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
-
-/// An event that fails and is older than this is left out, in milliseconds: 3 days.
-const KEPT: i64 = 3 * 86_400_000;
 
 /// After a long outage, thousands can expire together. Report a run as one loss, at least once a minute.
 struct Losses {
