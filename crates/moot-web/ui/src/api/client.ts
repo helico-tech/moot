@@ -101,17 +101,20 @@ async function answerTo<T>(ask: () => Promise<Response>, canBeOut = true) {
   }
   if (isOut()) for (const heard of signedOut) heard();
   if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
-  return body as T;
+  return { data: body as T, headers: res.headers };
 }
 
 /** `at`: the workspace that it is asked of, when that is not the one of this page. */
-export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal, at = base()) => answerTo<Output<O>>(() => fetch(pathOf(op, at), {
+export const callWithHeaders = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal, at = base()) => answerTo<Output<O>>(() => fetch(pathOf(op, at), {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify(input),
   signal: signal ?? null,
   keepalive: op === "presence.set", // the last one goes out while the page closes
 }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); }), op !== "auth.finish" && op !== "allow.answer"); // to those it is a passkey that moot does not know
+
+export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal, at = base()) =>
+  callWithHeaders(op, input, signal, at).then(({ data }) => data);
 
 /** What a person has to know before this is done, in the words that a terminal and an agent get too. Without `sure` nothing happens. */
 export async function warnings<O extends Op>(op: O, input: Input<O>) {
@@ -145,5 +148,5 @@ export async function upload(file: File, told?: (part: number) => void, signal?:
     ask.onabort = () => fail(signal?.reason);
     signal?.addEventListener("abort", () => ask.abort());
     ask.send(file);
-  }));
+  })).then(({ data }) => data);
 }

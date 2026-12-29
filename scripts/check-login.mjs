@@ -1,6 +1,7 @@
 // Chromium supplies real WebAuthn assertions. Only local workerd sees the synthetic credentials.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
 
@@ -14,14 +15,14 @@ export async function login(config, resourcePersistencePath) {
   const page = await browser.newPage();
   const setup = { token: secret(), workspace_name: 'First', workspace_address: 'first', name: 'Owner', handle: 'owner' };
   const owner = (key, at = Date.now()) => `owner:${at}:${key}`;
-  let mf, site, server;
+  let mf, site, server, pages = false, storage = resourcePersistencePath;
   const deploy = async (rescue = '', version = 'one', address = original, key = setup.token) => {
     await mf?.dispose();
     site = address;
     const env = { ...config.env, MOOT_URL: text(site), MOOT_SETUP_KEY: text(key), MOOT_RESCUE_KEY: text(rescue),
       VERSION: { type: 'json', value: { id: version } } };
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-      resourcePersistencePath, workers: [{ config: { ...config, env } }] });
+      resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
     server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
     const receipt = await post('server.info', {}, { 'moot-deployment': 'not-the-deployment' });
     assert.equal(receipt.status, 200);
@@ -58,12 +59,22 @@ export async function login(config, resourcePersistencePath) {
     return { attempt, credential };
   };
   try {
-    await page.route('**/*', async route => {
+    const transport = async route => {
       const request = route.request();
-      if (request.method() !== 'POST') return route.fulfill({ contentType: 'text/html', body: '<title>moot</title>' });
+      if (request.method() !== 'POST') {
+        // Playwright serves only the built sign-in pages and static files. All POSTs go through workerd.
+        const path = new URL(request.url()).pathname;
+        const dist = '../../crates/moot-web/ui/dist';
+        if (pages && ['/login', '/setup', '/link'].includes(path)) return route.fulfill({ path: join(dist, 'index.html') });
+        if (pages && /^\/(?:assets\/[\w.-]+|theme\.js|favicon\.svg|manifest\.webmanifest)$/.test(path)) {
+          return route.fulfill({ path: join(dist, path) });
+        }
+        return route.fulfill({ contentType: 'text/html', body: '<title>moot</title>' });
+      }
       const response = await mf.dispatchFetch(request.url(), { method: 'POST', headers: await request.allHeaders(), body: request.postData() });
       await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
-    });
+    };
+    await page.route('**/*', transport);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('WebAuthn.enable');
     const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
@@ -215,6 +226,56 @@ export async function login(config, resourcePersistencePath) {
     }
     assert.ok(Number(limited?.headers.get('retry-after')) > 0);
     console.log('PASS: rejected link guesses charge the address bucket and return Retry-After');
+
+    pages = true;
+    for (const width of [1280, 390]) {
+      storage = join(resourcePersistencePath, `ui-${width}`);
+      await page.context().clearCookies();
+      await page.setViewportSize({ width, height: 844 });
+      await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+      const setupKey = secret(), rescueKey = secret();
+      const press = label => page.getByRole('button', { name: label, exact: true }).click();
+      const paste = (label, key) => page.getByLabel(label).evaluate((input, key) => {
+        if (input.type !== 'password') throw Error('A key needs a masked field');
+        input.value = key;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }, key);
+      const privatePage = async key => {
+        const history = await cdp.send('Page.getNavigationHistory');
+        assert.ok(!JSON.stringify(history).includes(key));
+        assert.ok(await page.evaluate(key => !JSON.stringify([window.history.state, sessionStorage, localStorage]).includes(key), key));
+      };
+      await deploy('', 'setup', original, setupKey);
+      await page.goto(site + '/login');
+      await page.getByRole('link', { name: 'Set up moot' }).click();
+      await press('Use a setup key');
+      await paste('Setup key', setupKey);
+      await press('Continue');
+      await page.getByLabel('Workspace name').fill('First');
+      await page.getByLabel('Your name').fill('Owner');
+      await privatePage(setupKey);
+      // goTo replaces history before reloading. The URL alone does not mean the new page has loaded.
+      await Promise.all([page.waitForEvent('load'), press('Make a passkey')]);
+      await page.waitForURL(site + '/first/c/general');
+      await privatePage(setupKey);
+      assert.equal((await server.access()).setup, 1);
+      await deploy(owner(rescueKey), 'rescue', moved, '');
+      await page.goto(site + '/link');
+      await page.getByText('Deployment: rescue', { exact: true }).waitFor();
+      await paste('Rescue key', rescueKey);
+      await press('Sign in on this device');
+      await page.getByRole('heading', { name: 'You’re signed in, Owner' }).waitFor();
+      await privatePage(rescueKey);
+      const added = page.waitForResponse(r => r.url().endsWith('/passkey.finish'));
+      await press('Make a passkey');
+      assert.equal((await added).status(), 200);
+      assert.equal((await server.access()).passkeys, 2);
+      // Stop background account reads and drain handlers before replacing the local runtime.
+      await page.goto('about:blank');
+      await page.unrouteAll({ behavior: 'wait' });
+      await page.route('**/*', transport);
+    }
+    console.log('PASS: desktop and phone React setup, deployment receipt, rescue and replacement passkey without keys in history or browser storage');
   } finally {
     await browser.close();
     await mf?.dispose();
