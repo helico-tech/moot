@@ -13,6 +13,8 @@ pub mod access;
 pub mod chat;
 #[path = "ops/directory.rs"]
 pub mod directory;
+#[path = "ops/history.rs"]
+pub mod history;
 pub mod identity;
 #[path = "ops/membership.rs"]
 pub mod membership;

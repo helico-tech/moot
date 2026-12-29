@@ -244,6 +244,10 @@ export class CheckWorkspace extends Workspace {
     sql.exec("INSERT INTO users (kind, handle, name, created_at) VALUES ('bot', 'helper', 'Helper', ?)", now);
     sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (3, ?, 'bot', 'read', 2, ?)`,
       await hash('moot_not-a-real-bot-token'), now);
+    sql.exec(`INSERT INTO messages (id, channel_id, user_id, text, thread_id, created_at) VALUES
+      (1, 1, 1, 'Harbour pilot', NULL, 90), (2, 2, 1, 'Harbour plans', NULL, 91),
+      (3, 1, 2, 'Harbour pilot reply', 1, 92), (4, 1, 2, 'Harbour boats', NULL, 93)`);
+    sql.exec('UPDATE messages SET reply_count = 1, last_reply_at = 92 WHERE id = 1');
     // After the five creation and three join events. An old public event between two private ones.
     sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload) VALUES
       (9,  91, 'message.created', 2, '{"message":{"text":"Private plan"}}'),

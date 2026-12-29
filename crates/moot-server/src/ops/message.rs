@@ -4,9 +4,10 @@ use moot_api::{
 };
 
 use super::channel::can_write;
-use super::{Cx, Page, invalid};
+use super::{Cx, invalid};
 use crate::auth::Caller;
-use crate::store::{self, Out, Part, Sent, Transaction};
+use crate::history::{self, gone, root};
+use crate::store::{self, Out, Sent, Transaction};
 use crate::{App, auth, mentions, push, text, time};
 
 /// How many different ones a message can have.
@@ -92,25 +93,12 @@ fn is_again(
 
 pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage, ApiError> {
     let me = cx.caller()?.id;
-    let part = match (input.before, input.after, input.around) {
-        (None, None, None) => Part::Newest,
-        (Some(id), None, None) => Part::Before(id),
-        (None, Some(id), None) => Part::After(id),
-        (None, None, Some(id)) => Part::Around(id),
-        _ => return Err(invalid("Use one of before, after and around.")),
-    };
-    let page = app.store.read(move |tx| {
-        let channel = store::readable(tx, &input.channel, me)?;
-        let thread = input.thread_id.map(|id| root(tx, channel, id)).transpose()?;
-        store::messages(tx, channel, thread, part, input.limit)
-    });
-    Ok(page.await?)
+    Ok(app.store.read(move |tx| history::list(tx, me, input)).await?)
 }
 
 pub async fn show(app: &App, cx: &Cx, input: OneMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
-    let message = app.store.read(move |tx| store::message_for(tx, input.message_id, me)).await?;
-    message.ok_or_else(gone)
+    Ok(app.store.read(move |tx| history::show(tx, me, input.message_id)).await?)
 }
 
 pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, ApiError> {
@@ -245,31 +233,7 @@ pub async fn unreact(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Messag
 
 pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Message>, ApiError> {
     let me = cx.caller()?.id;
-    let page = Page::of(input.limit, input.cursor.as_deref())?;
-    text::query(&input.query).map_err(|e| e.at("query"))?;
-    let now = app.clock.now().0;
-    let from = input.from.map(|at| time::moment(&at, now)).transpose().map_err(|e| e.at("from"))?;
-    let to = input.to.map(|at| time::moment(&at, now)).transpose().map_err(|e| e.at("to"))?;
-    let words = store::fts_query(&input.query)
-        .ok_or_else(|| invalid("Search for at least one letter or number.").at("query"))?;
-    let found = app.store.read(move |tx| {
-        let channel = input.channel.map(|channel| store::readable(tx, &channel, me)).transpose()?;
-        let author = input.author.map(|who| store::user(tx, &who)).transpose()?.map(|user| user.id);
-        // The newest comes first, so the next page is what is before the cursor.
-        let before = input.cursor.as_ref().map(|_| page.after);
-        store::search(tx, me, &store::Search { words, channel, author, from, to, before }, page.most())
-    });
-    Ok(page.list(found.await?, |message| message.id))
-}
-
-/// The same words for one that is somewhere else: nobody learns that there is one.
-fn gone() -> ApiError {
-    ApiError::new(ErrorCode::NotFound, "That message is gone.")
-}
-
-/// The message that a thread hangs on. A reply leads to it too.
-fn root(tx: &Transaction, channel: i64, id: i64) -> store::Result<i64> {
-    store::root_of(tx, channel, id)?.ok_or_else(|| gone().into())
+    Ok(app.store.read(history::search(me, input, app.clock.now())?).await?)
 }
 
 /// A message that this person can read, and that nobody has deleted. A deleted one with replies still shows, and is gone.

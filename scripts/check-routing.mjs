@@ -26,6 +26,48 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function history(call, bot) {
+  const list = (options, who, status) => call('harbour/message.list', { ...general, ...options }, who, status);
+  const search = (options, who, status) => call('harbour/message.search', { query: 'harb', ...options }, who, status);
+  const show = (message_id, who, status) => call('harbour/message.show', { message_id }, who, status);
+  const ids = page => page.items.map(m => m.id);
+  assert.deepEqual(ids(await list({})), [1, 4]);
+  const replies = await list({ thread_id: 3 }, workspaceToken);
+  assert.deepEqual(ids(replies), [3]);
+  assert.deepEqual(replies.root, await show(1));
+  assert.equal((await show(2, workspaceToken)).text, 'Harbour plans');
+  const first = await search({ limit: 2 }, workspaceToken);
+  assert.deepEqual(ids(first), [4, 3]);
+  assert.equal(first.next_cursor, '3');
+  assert.deepEqual(ids(await search({ cursor: first.next_cursor })), [2, 1]);
+  assert.deepEqual(ids(await search({ query: '"harbour pilot"', author: 2, from: 92, to: 93 })), [3]);
+  for (const who of [member, bot]) {
+    assert.deepEqual(await show(2, who, 404), await show(999, who, 404));
+    await list({ channel: 'plans' }, who, 404);
+    await list({ thread_id: 2 }, who, 404);
+    await search({ channel: 'plans' }, who, 404);
+    assert.deepEqual(ids(await search({}, who)), [4, 3, 1]);
+  }
+  await list({}, {}, 401);
+  await list({ before: 1, after: 2 }, member, 400);
+  await search({ cursor: '0' }, member, 400);
+  assert.equal((await search({ from: '4294967295-01-01' }, member, 400)).error.field, 'from');
+  const low = JSON.rawJSON('-9223372036854775808'), high = JSON.rawJSON('9223372036854775807');
+  for (const id of [low, high]) {
+    await show(id, member, 404);
+    await list({ channel: id }, member, 404);
+    await list({ channel: id.rawJSON }, member, 404);
+    await list({ thread_id: id }, member, 404);
+    await search({ author: id }, member, 404);
+  }
+  assert.deepEqual(ids(await list({ before: high })), [1, 4]);
+  assert.deepEqual(ids(await list({ after: low })), [1, 4]);
+  assert.equal((await list({ after: high })).has_older, true);
+  assert.equal((await list({ before: low })).has_newer, true);
+  assert.deepEqual(ids(await list({ around: high })), [1, 4]);
+  assert.deepEqual(ids(await search({ cursor: high.rawJSON, from: low, to: high })), [4, 3, 2, 1]);
+}
+
 async function replay(mf, call, server) {
   const list = (body, who, status) => call('harbour/event.list', body, who, status);
   const page = (seq, items = [], limit = 100, truncated = false, reset = false) =>
@@ -56,6 +98,7 @@ async function replay(mf, call, server) {
   assert.deepEqual(start, page(8));
   assert.equal(await server.lastLookup(), '1:Call');
   await server.seedReplay();
+  await history(call, bot);
   const raw = await mf.dispatchFetch(`${site}/harbour/api/v1/event.list`, {
     method: 'POST', headers: { ...member, 'content-type': 'application/json' }, body: '{"since":8}',
   });
@@ -81,6 +124,10 @@ async function replay(mf, call, server) {
 
   await server.changeReplayAccess();
   await evict();
+  await call('harbour/message.show', { message_id: 2 }, workspaceToken, 404);
+  assert.equal((await call('harbour/message.search', { query: 'plans' }, admin)).count, 0);
+  assert.equal((await call('harbour/message.search', { query: 'plans' }, member)).count, 1);
+  console.log('PASS: public message history and search, private threads, exact bounds and access changes after eviction');
   const left = { seq: 12, at: 94, type: 'member.left', data: { channel: { id: 2 }, user_id: 1, by_user_id: 1 } };
   for (const who of [admin, workspaceToken]) {
     assert.deepEqual(await list({ since: 8 }, who), page(12, [old, left]));

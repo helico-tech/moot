@@ -177,6 +177,18 @@ impl Database {
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "message.list" => {
+                        let input = input::read(fields)?;
+                        json(db.read(|tx| moot_server::history::list(tx, caller.id, input))?)
+                    }
+                    "message.show" => {
+                        let input: moot_api::OneMessage = input::read(fields)?;
+                        json(db.read(|tx| moot_server::history::show(tx, caller.id, input.message_id))?)
+                    }
+                    "message.search" => {
+                        let search = moot_server::history::search(caller.id, input::read(fields)?, now)?;
+                        json(db.read(search)?)
+                    }
                     "client.boot" => {
                         let _: moot_api::Nothing = input::read(fields)?;
                         // shortcut: the upload default, until the Worker reads max_upload in M5.9-09.

@@ -184,9 +184,12 @@ pub fn door(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Door> {
 }
 
 fn find(tx: &Transaction, id: Option<i64>, name: Option<&str>, user_id: i64) -> Result<Option<i64>> {
-    let sql = "SELECT c.id FROM channels c WHERE (c.id = ?1 OR c.name = ?2) AND (
+    let sql = "SELECT c.id FROM channels c WHERE (c.id = CAST(?1 AS BIGINT) OR c.name = ?2) AND (
                  c.kind = 'public' OR EXISTS (SELECT 1 FROM members m WHERE m.channel_id = c.id AND m.user_id = ?3))";
-    Ok(tx.prepare_cached(sql)?.query_row(params![id, name, user_id], |r| r.get(0)).optional()?)
+    Ok(tx
+        .prepare_cached(sql)?
+        .query_row(params![id.map(super::bind::comparison), name, user_id], |r| r.get(0))
+        .optional()?)
 }
 
 /// Who is in a channel and has an id above `after`, the first `most` of them. The deactivated are left out.

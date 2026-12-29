@@ -37,7 +37,8 @@ export function select(src, out) {
   save('setup', from('ops/setup')(['pub async fn start(', '    server.step().await;']),
     'Ok(SetupDone { account, uid, workspace_name, address })\n}', from('ops/setup')('check'));
   save('login', from('ops/auth')('start', 'finish', 'show_passkey', 'logout'));
-  save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show', 'gone', 'root'),
+  save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show'),
+    'mod history { use super::*;', from('ops/history')('show', 'gone', 'root'), '}', 'use history::root;',
     from('ops/chat')('can_write', 'is_in', 'open'));
   save('file', from('ops/file')('gone'));
   save('accounts', from('store/accounts')(
@@ -47,6 +48,7 @@ export function select(src, out) {
     'add_session', 'session', 'renew_session', 'end_session', 'remove_sign_in_links_of', 'end_old_sessions'),
     from('store/passkeys')('add_passkey', ['pub struct Known {', '/// The one with this id'], 'known_passkey', 'use_passkey'),
     from('store/account_tokens')('remove_account_token'));
+  save('comparison', from('store/bind')(['pub fn comparison(value: i64) -> String', '#[cfg(not(target_arch = "wasm32"))]']));
   save('channels', from('store/people')('id_in'), from('store/channels')(
     'workspace', 'set_place', 'name_workspace', 'add_channel', 'add_member', 'dm_key', 'dm', 'readable', 'can_read',
     ['pub struct Door {', '/// Without the counts'], 'door', 'find'),
