@@ -30,3 +30,19 @@ Deletion and restoration advance the generation on both sides. Closing copies th
 Install `wasm32-unknown-unknown` for the pinned Rust toolchain. Run `cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130`, then `just test-cloudflare`. The script checks the two dependency trees, runs Wasm Clippy, builds the workspace crate and checks its bindings against `docs/openapi.json` in [Miniflare](https://developers.cloudflare.com/workers/testing/miniflare/) 5.20261217.1 with workerd 1.20261217.1. No browser, account or Wrangler. With packages already cached, set `CARGO_NET_OFFLINE=true` and `npm_config_offline=true`.
 
 The [browser proof](../../proof/cloudflare/README.md) is a separate experiment. It does not establish that the full dispatcher or the WebAuthn verifier builds for production.
+
+### Hibernating WebSockets
+
+Run the [transport check](../../scripts/check-hibernation.mjs) separately with the same cached packages. It needs no Wasm build.
+
+```sh
+mkdir -p target/check-worker
+npm_config_offline=true npm install --prefix target/check-worker --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
+  miniflare@5.20261217.1 workerd@1.20261217.1
+cp scripts/check-hibernation.mjs target/check-worker/
+(cd target/check-worker && unset MINIFLARE_WORKERD_PATH && node check-hibernation.mjs)
+```
+
+`unsafeEvictDurableObject` with `webSockets: 'hibernate'` evicted a local test object with two open sockets. A call woke a new instance. It found the sockets by tag, read the saved tags and attachment and sent on the original connection. The client saw 4401 `signed out` after that frame. For an unknown attachment version the first event was 1001 `restarting`, with no frame. These are sample closes, not tests of sign-out or access checks. Allow about 30 seconds for Miniflare to report the closes.
+
+This forces eviction. It does not measure when an idle object sleeps or when an alarm will fire. The [stream](../design/contract.md#the-stream) needs a fresh cursor and access check every 15 seconds. A fixed reply cannot do that. The local socket exposed no `ping()` or `pong()` method. A JSON `ping` is not a protocol Ping. Sending a control frame and enforcing the 45-second Pong deadline remain unverified.
