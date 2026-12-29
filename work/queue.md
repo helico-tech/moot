@@ -80,6 +80,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
 | M5.9-07 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
+| M5.9-10 | [The local Worker checks sometimes warn about an RPC stub](issues/miniflare-rpc-stubs.md) |
 | M5.9-12 | [My own message took longer than 50 ms to appear](issues/own-message-speed.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
