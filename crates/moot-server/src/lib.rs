@@ -9,10 +9,13 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+pub mod addresses;
 #[path = "ops/attachments.rs"]
 pub mod attachments;
 #[path = "ops/directory.rs"]
 pub mod directory;
+#[path = "ops/download.rs"]
+pub mod download;
 pub mod identity;
 #[path = "ops/membership.rs"]
 pub mod membership;

@@ -9,7 +9,7 @@ use moot_api::{ApiError, ErrorCode, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
-pub use crate::attachments::UPLOADS;
+pub use crate::attachments::{DOWNLOADS, UPLOADS};
 use crate::auth::{self, Address, Asks, Caller, SignedIn};
 use crate::log::{Who, event};
 use crate::ops::Cx;
@@ -176,10 +176,6 @@ fn key_of(me: &SignedIn, session: fn(i64) -> Key, token: fn(i64) -> Key) -> Key 
         auth::With::Token(key) => token(key.id),
     }
 }
-
-/// How many one person downloads at once. More than a browser asks for by itself: that is 6, or as many as there are pictures on
-/// the screen when a proxy speaks HTTP/2 with it.
-pub const DOWNLOADS: usize = 20;
 
 /// Who has how many files on their way right now, by their id in the workspace.
 #[derive(Debug, Default)]

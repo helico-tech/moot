@@ -8,6 +8,10 @@ use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Role, Time};
 /// server may have open: a service of macOS has 256 of them.
 pub const UPLOADS: usize = 10;
 
+/// How many one person downloads at once. More than a browser asks for by itself: that is 6, or as many as there are pictures on
+/// the screen when a proxy speaks HTTP/2 with it.
+pub const DOWNLOADS: usize = 20;
+
 pub fn too_many_at_once(most: usize) -> ApiError {
     let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
     ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }

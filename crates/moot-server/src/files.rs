@@ -28,6 +28,7 @@ use tokio::time::timeout;
 
 use crate::addresses::{self, Addresses, Claim};
 use crate::auth::{self, Address, Browser};
+use crate::download::{self, valid_digest};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
 use crate::log::{self, Request, event, via, within};
@@ -35,7 +36,7 @@ use crate::ops::file::{find, gone};
 use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
 pub use crate::upload::said;
-use crate::upload::{Coming, HEAD, SHOWN, empty};
+use crate::upload::{Coming, HEAD, empty};
 use crate::uploads::Remote;
 use crate::{App, limits, text};
 
@@ -306,10 +307,6 @@ impl Files {
 /// in front its names would lead to any file of whoever runs moot.
 fn path(folder: &Path, sha256: &str) -> Option<PathBuf> {
     valid_digest(sha256).then(|| folder.join(&sha256[..2]).join(sha256))
-}
-
-fn valid_digest(sha256: &str) -> bool {
-    sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Moves an upload to where its bytes stay. After a power cut they are still there: the row comes next.
@@ -692,102 +689,44 @@ async fn give(
     let id = id.ok_or_else(gone)?;
     let (file, sha256) = find(&app, me, id).await?;
 
-    let tag = format!("\"{sha256}\"");
-    let has = |given: &HeaderValue| {
-        let given = given.to_str().unwrap_or_default();
-        given.trim() == "*" || given.split(',').any(|one| one.trim().trim_start_matches("W/") == tag)
-    };
-    if headers.get_all(header::IF_NONE_MATCH).iter().any(has) {
-        let mut res = StatusCode::NOT_MODIFIED.into_response();
-        describe(res.headers_mut(), &file, &tag);
-        return Ok(res);
-    }
-
-    // With `If-Range` a client goes on with what it has, when that is of this file.
-    let goes_on = headers.get(header::IF_RANGE).is_none_or(|has| has.as_bytes() == tag.as_bytes());
-    let part = match headers.get(header::RANGE).filter(|_| goes_on) {
-        Some(asked) => range(asked.to_str().unwrap_or_default(), file.size),
-        None => Range::Whole,
-    };
-    let (status, start, count) = match part {
-        Range::Whole => (StatusCode::OK, 0, file.size),
-        Range::Part { start, count } => (StatusCode::PARTIAL_CONTENT, start, count),
-        Range::Bad => {
-            let mut res = Fail::from(invalid("This file has no such part.")).into_response();
+    let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    let delivery = download::delivery(
+        &file,
+        &sha256,
+        value(header::RANGE),
+        value(header::IF_RANGE),
+        headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok()),
+    );
+    let mut res = match delivery.status {
+        304 => StatusCode::NOT_MODIFIED.into_response(),
+        416 => {
+            let mut res = Fail::from(download::no_part()).into_response();
             *res.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
-            put(res.headers_mut(), header::CONTENT_RANGE, &format!("bytes */{}", file.size));
-            return Ok(res);
+            res
+        }
+        _ => {
+            let place = match app.limits {
+                true => Some(tokio::select! {
+                    place = log::apart(app.files.going.wait(me, limits::DOWNLOADS, app.times.body)) => place?,
+                    () = app.closed() => return Err(auth::no_workspace().into()),
+                }),
+                false => None,
+            };
+            let body = app
+                .files
+                .read(id, &sha256, delivery.start, delivery.count, place)
+                .await
+                .map_err(|e| app.files.not_read(id, e))?;
+            let status = if delivery.status == 206 { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+            (status, body).into_response()
         }
     };
-    let place = match app.limits {
-        true => Some(tokio::select! {
-            place = log::apart(app.files.going.wait(me, limits::DOWNLOADS, app.times.body)) => place?,
-            () = app.closed() => return Err(auth::no_workspace().into()),
-        }),
-        false => None,
-    };
-    let body = app.files.read(id, &sha256, start, count, place).await.map_err(|e| app.files.not_read(id, e))?;
-    let mut res = (status, body).into_response();
-    describe(res.headers_mut(), &file, &tag);
-    put(res.headers_mut(), header::CONTENT_LENGTH, &count.to_string());
-    if status == StatusCode::PARTIAL_CONTENT {
-        let range = format!("bytes {start}-{}/{}", start + count - 1, file.size);
-        put(res.headers_mut(), header::CONTENT_RANGE, &range);
+    for (name, value) in delivery.headers {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            res.headers_mut().insert(HeaderName::from_static(name), value);
+        }
     }
     Ok(res)
-}
-
-fn put(headers: &mut HeaderMap, name: HeaderName, value: &str) {
-    if let Ok(value) = HeaderValue::from_str(value) {
-        headers.insert(name, value);
-    }
-}
-
-/// What a browser is told about a file. Whatever is in it, it never runs as a page of moot.
-fn describe(headers: &mut HeaderMap, file: &File, tag: &str) {
-    let shown = SHOWN.contains(&file.r#type.as_str());
-    let plain = |c: char| if c.is_ascii() && !matches!(c, '"' | '\\') { c } else { '_' };
-    let (way, name) = (if shown { "inline" } else { "attachment" }, file.name.chars().map(plain).collect::<String>());
-    let name = format!("{way}; filename=\"{name}\"; filename*=UTF-8''{}", text::percent_encoded(&file.name));
-    let policy = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
-    for (header, value) in [
-        (header::CONTENT_TYPE, if shown { &file.r#type } else { "application/octet-stream" }),
-        (header::CONTENT_DISPOSITION, &name),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::CONTENT_SECURITY_POLICY, policy),
-        (HeaderName::from_static("cross-origin-resource-policy"), "same-origin"),
-        // The browser asks each time, so whoever leaves the channel has no more access.
-        (header::CACHE_CONTROL, "private, no-cache"),
-        (header::ETAG, tag),
-        (header::ACCEPT_RANGES, "bytes"),
-    ] {
-        put(headers, header, value);
-    }
-}
-
-#[derive(Debug, PartialEq)]
-enum Range {
-    Whole,
-    Part { start: u64, count: u64 },
-    Bad,
-}
-
-/// `bytes=0-499`, `bytes=500-` or `bytes=-500`: the last 500. In another unit it asks for nothing that moot knows, so it gets all of it.
-fn range(asked: &str, size: u64) -> Range {
-    // More than one part: the whole file is a right answer too.
-    if asked.contains(',') {
-        return Range::Whole;
-    }
-    let number = |text: &str| if text.bytes().all(|b| b.is_ascii_digit()) { text.parse::<u64>().ok() } else { None };
-    let Some(part) = asked.trim().strip_prefix("bytes=") else { return Range::Whole };
-    let Some((from, to)) = part.split_once('-') else { return Range::Bad };
-    let (start, end) = match (number(from), number(to)) {
-        (Some(start), Some(last)) if start <= last => (start, size.min(last.saturating_add(1))),
-        (Some(start), None) if to.is_empty() => (start, size),
-        (None, Some(count)) if from.is_empty() => (size.saturating_sub(count), size),
-        _ => return Range::Bad,
-    };
-    if start < end { Range::Part { start, count: end - start } } else { Range::Bad }
 }
 
 #[cfg(test)]
@@ -914,33 +853,6 @@ mod tests {
         assert!(pieces.is_end_stream());
         drop(pieces);
         assert_eq!(places.available_permits(), 1);
-    }
-
-    #[test]
-    fn a_part_of_a_file() {
-        let part = |start, count| Range::Part { start, count };
-        for (asked, is) in [
-            ("bytes=0-0", part(0, 1)),
-            ("bytes=2-4", part(2, 3)),
-            ("bytes=2-", part(2, 8)),
-            ("bytes=2-99", part(2, 8)),
-            ("bytes=0-18446744073709551615", part(0, 10)),
-            ("bytes=-3", part(7, 3)),
-            ("bytes=-99", part(0, 10)),
-            ("bytes=0-1,4-5", Range::Whole),
-            ("bytes=10-", Range::Bad),
-            ("bytes=-0", Range::Bad),
-            ("bytes=4-2", Range::Bad),
-            ("bytes=-", Range::Bad),
-            ("bytes=+1-2", Range::Bad),
-            ("bytes=a-b", Range::Bad),
-            ("bytes=99999999999999999999-", Range::Bad),
-            ("bytes=2", Range::Bad),
-            ("lines=1-2", Range::Whole),
-            ("", Range::Whole),
-        ] {
-            assert_eq!(range(asked, 10), is, "{asked}");
-        }
     }
 
     #[test]

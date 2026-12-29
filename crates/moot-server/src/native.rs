@@ -1,6 +1,5 @@
 //! The long-lived server started by `moot serve`.
 
-pub(crate) mod addresses;
 pub mod auth;
 pub(crate) mod clock;
 pub(crate) mod counts;

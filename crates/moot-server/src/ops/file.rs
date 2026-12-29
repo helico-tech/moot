@@ -1,20 +1,13 @@
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use moot_api::{
     ApiError, DeleteFile, Done, DownloadFile, ErrorCode, File, FileDownload, FileUpload, Limit, OneFile, UploadFile,
     UserRef,
 };
 
-use super::{Cx, invalid};
+use super::Cx;
 pub use crate::attachments::gone;
+pub use crate::download::PICTURES;
 use crate::store::{self, Out, Transaction};
-use crate::{App, attachments, auth, files, text, upload};
-
-/// The pictures that an agent can look at, and the most bytes of one.
-pub const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const PICTURE: u64 = 1_000_000;
-/// The most characters of anything else in an answer. With the rest of it that is below the 50,000 of [`crate::mcp`].
-const TEXT: usize = 40_000;
+use crate::{App, attachments, auth, download, files, text, upload};
 
 pub async fn show(app: &App, cx: &Cx, input: OneFile) -> Result<File, ApiError> {
     Ok(find(app, cx.caller()?.id, input.file_id).await?.0)
@@ -30,7 +23,7 @@ pub async fn upload(app: &App, cx: &Cx, input: UploadFile) -> Result<FileUpload,
     let me = cx.caller()?.id;
     let (coming, content) = upload::split(input);
     let Some(content) = content else {
-        let (key, until) = app.files.addresses.for_upload(&cx.asks, coming, app.clock.now())?;
+        let (key, until) = app.files.addresses.for_upload((app.id, me), &cx.asks, coming, app.clock.now())?;
         let upload_url = format!("{}/api/v1/files?key={key}", here(app, cx));
         return Ok(FileUpload { file: None, upload_url: Some(upload_url), expires_at: Some(until) });
     };
@@ -47,33 +40,15 @@ pub async fn upload(app: &App, cx: &Cx, input: UploadFile) -> Result<FileUpload,
 pub async fn download(app: &App, cx: &Cx, input: DownloadFile) -> Result<FileDownload, ApiError> {
     let me = cx.caller()?.id;
     let (file, sha256) = find(app, me, input.file_id).await?;
-    let content = if input.inline { Some(inline(app, &file, &sha256).await?) } else { None };
-    let (key, expires_at) = app.files.addresses.for_download(&cx.asks, file.id, app.clock.now())?;
-    let name = text::percent_encoded(&file.name);
-    let download_url = format!("{}/files/{}/{name}?key={key}", here(app, cx), file.id);
-    let (content, content_is_base64) = content.map_or((None, false), |(content, is)| (Some(content), is));
-    Ok(FileDownload { file, download_url, expires_at, content, content_is_base64 })
-}
-
-/// A file as it stands in an answer, and whether that is base64.
-async fn inline(app: &App, file: &File, sha256: &str) -> Result<(String, bool), ApiError> {
-    let too_big = || invalid("This file is too big for that. Use the download_url.").at("inline");
-    let is_picture = PICTURES.contains(&file.r#type.as_str());
-    // A character has up to 4 bytes.
-    if file.size > if is_picture { PICTURE } else { 4 * TEXT as u64 } {
-        return Err(too_big());
-    }
-    let bytes = app.files.whole(sha256, file).await?;
-    if is_picture {
-        return Ok((STANDARD.encode(bytes), true));
-    }
-    let is_plain = |text: &&str| !text.contains(|c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r'));
-    let (content, is_base64) = match std::str::from_utf8(&bytes).ok().filter(is_plain) {
-        Some(text) => (text.to_string(), false),
-        None => (STANDARD.encode(bytes), true),
+    let content = if input.inline {
+        download::check_inline(&file)?;
+        let bytes = app.files.whole(&sha256, &file).await?;
+        Some(download::inline(&file, &bytes)?)
+    } else {
+        None
     };
-    // As JavaScript counts them, because that is what counts the answer: an emoji is two.
-    if content.encode_utf16().count() > TEXT { Err(too_big()) } else { Ok((content, is_base64)) }
+    let address = app.files.addresses.for_download((app.id, me), &cx.asks, file.id, app.clock.now())?;
+    Ok(download::answer(&here(app, cx), file, address, content))
 }
 
 pub mod asks {
