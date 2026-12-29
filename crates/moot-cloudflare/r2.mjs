@@ -1,0 +1,94 @@
+// Only the workspace owner supplies the identity, stored name and checked byte interval.
+function path({ id, stamp }, name) {
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof stamp !== 'string' || !/^[\w-]{43}$/.test(stamp) ||
+      typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(name)) throw new Error('unavailable');
+  return `workspaces/${id}/${stamp}/${name}`;
+}
+
+class UploadError extends Error {}
+
+async function next(reader) {
+  let timer;
+  try {
+    const idle = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    return await Promise.race([reader.read(), idle]);
+  } catch {
+    throw new UploadError('interrupted');
+  } finally { clearTimeout(timer); }
+}
+
+// R2 needs a known length even for uploadPart. Keep one part, the smallest allowed before
+// the last. Await each write before taking more input. No tee with an unbounded slow side.
+const partSize = 5 * 1024 * 1024;
+
+export async function upload(bucket, workspace, body, length = null, limit = 50_000_000) {
+  let reader, multipart;
+  try {
+    reader = body?.getReader();
+    if (!Number.isSafeInteger(limit) || limit <= 0 ||
+        (length !== null && (!Number.isSafeInteger(length) || length < 0))) throw new Error('unavailable');
+    if (length !== null && length > limit) throw new UploadError('too_large');
+    const name = crypto.getRandomValues(new Uint8Array(32)).toHex();
+    const key = path(workspace, name);
+    const digest = new crypto.DigestStream('SHA-256');
+    const hash = digest.getWriter();
+    const head = new Uint8Array(12); // files.rs: HEAD
+    const parts = [];
+    let size = 0, used = 0, part;
+    while (reader) {
+      const { value, done } = await next(reader);
+      if (done) break;
+      if (!value.byteLength) continue;
+      if (size + value.byteLength > limit) throw new UploadError('too_large');
+      if (length !== null && size + value.byteLength > length) throw new UploadError('interrupted');
+      if (size < head.length) head.set(value.subarray(0, head.length - size), size);
+      size += value.byteLength;
+      await hash.write(value);
+      part ??= new Uint8Array(Math.min(partSize, length ?? limit));
+      for (let at = 0; at < value.length;) {
+        const count = Math.min(value.length - at, part.length - used);
+        part.set(value.subarray(at, at + count), used);
+        at += count;
+        used += count;
+        if (used === partSize) {
+          multipart ??= await bucket.createMultipartUpload(key);
+          parts.push(await multipart.uploadPart(parts.length + 1, part));
+          used = 0;
+        }
+      }
+    }
+    if (length !== null && size !== length) throw new UploadError('interrupted');
+    if (!size) throw new UploadError('empty');
+    await hash.close();
+    const sha256 = await digest.digest;
+    let object;
+    if (multipart) {
+      if (used) parts.push(await multipart.uploadPart(parts.length + 1, part.subarray(0, used)));
+      object = await multipart.complete(parts);
+    } else {
+      object = await bucket.put(key, part.subarray(0, used), { sha256, onlyIf: new Headers({ 'if-none-match': '*' }) });
+    }
+    if (object?.size !== size) throw new Error('unavailable');
+    return { name, size, sha256: new Uint8Array(sha256).toHex(), head: head.subarray(0, size) };
+  } catch (error) {
+    reader?.cancel().catch(() => {});
+    // A lost completion reply is ambiguous. Abort only this upload, never delete an object.
+    try { await multipart?.abort(); } catch { /* R2 may already have completed it. */ }
+    throw error instanceof UploadError ? error : new Error('unavailable');
+  } finally { reader?.releaseLock(); }
+}
+
+export async function read(bucket, workspace, name, size, offset = 0, length = size - offset) {
+  if (![size, offset, length].every(Number.isSafeInteger) || offset < 0 || length <= 0 ||
+      length > size - offset) throw new Error('unavailable');
+  const key = path(workspace, name);
+  try {
+    const object = await bucket.get(key, { range: { offset, length } });
+    if (!object) return null;
+    if (object.size !== size || object.range?.offset !== offset || object.range.length !== length) {
+      await object.body.cancel();
+      throw new Error('unavailable');
+    }
+    return object.body;
+  } catch { throw new Error('unavailable'); }
+}

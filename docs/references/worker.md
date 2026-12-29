@@ -25,6 +25,33 @@ Serialize the handoff with [blockConcurrencyWhile](https://developers.cloudflare
 
 Deletion and restoration advance the generation on both sides. Closing copies the last active members, including joins whose replies never arrived. A stale call cannot reopen a closed workspace. Keep a reopening workspace out of routing and the switcher until it acknowledges the new generation. Before removal, mark the directory entry and seal the matching workspace against restoration. Only then remove [private R2 objects](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) under `workspaces/<id>/<stamp>/`, one page per turn. Record the confirmed removal of the last file page in the directory. Only then ask the workspace to forget its alarm and database, and free the address after confirmation. A lost reply can repeat that work safely. An empty database before file removal is not permission to remove anything. These are local checks, not measurements of hosted durability or limits.
 
+## Private R2 bytes
+
+[`r2.mjs`](../../crates/moot-cloudflare/r2.mjs) is a byte transport, not a route. Pass a private bucket and the trusted `{ id, stamp }` from the workspace key, never an address, file name or object path from a request. Rust checks access and limits, decides the media type, owns sharing and publication, and handles HTTP ranges and headers.
+
+- `upload(bucket, workspace, body, length, limit)` takes a byte stream, a parsed byte count or `null` if unknown, and the effective per-file limit (default 50 000 000 bytes). It checks the count as bytes arrive and again at the end. The 30-second timeout applies between reads, not to the whole upload. Only after R2 confirms the size does it return `{ name, size, sha256, head }`. The name is 32 fresh random bytes in lower-case hex under `workspaces/<id>/<stamp>/`, **not** the digest. `sha256` is lower-case hex. `head` is the first 12 bytes or fewer, for `files.rs`.
+- `read(bucket, workspace, name, size, offset, length)` takes the stored name and size. Omit the last two arguments for the whole file. It checks the returned size and interval and returns the R2 body stream, or `null` for a missing object. A storage error is not proof of absence.
+
+In local workerd 1.20261217.1, [R2](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) rejects a plain stream of unknown length for both `put` and `uploadPart`. Use [DigestStream](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/) for SHA-256 and one 5 MiB buffer at most per transfer, plus the current input chunk. A shorter file fits in that buffer and uses one `put`. Otherwise wait for each part before reading more. No second stream queues up behind the slower writer.
+
+Upload failures report `empty`, `too_large`, `interrupted` or `unavailable`, never a provider message. Try to abort only the pending multipart upload. An abort can fail or a completion reply can be lost. Never delete an object on that evidence. The owner must resolve uncertain outcomes and check references before cleanup ([ADR 0012](../adr/0012-remote-uploads.md)).
+
+Run the isolated [R2 check](../../scripts/check-r2.mjs) from the repository root with the packages from `scripts/check-worker.sh` already cached:
+
+```sh
+mkdir -p target/check-worker
+cp crates/moot-cloudflare/r2.mjs scripts/check-r2.mjs target/check-worker/
+(
+  set -e
+  cd target/check-worker
+  npm install --prefix . --offline --ignore-scripts --no-save --no-package-lock --no-audit --no-fund --logs-dir=. \
+    miniflare@5.20261217.1 workerd@1.20261217.1
+  env -i PATH="$PATH" HOME="$PWD" TMPDIR="$PWD" node check-r2.mjs
+)
+```
+
+This uses temporary Miniflare storage on loopback. It checks a chunked 50 MB transfer and reads across parts, not hosted R2 limits, permissions or durability. The failure cases interrupt real local part writes or drop their replies in the fixture only.
+
 ## Local check
 
 Install `wasm32-unknown-unknown` for the pinned Rust toolchain. Run `cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130`, then `just test-cloudflare`. The script checks the two dependency trees, runs Wasm Clippy, builds the workspace crate and checks its bindings against `docs/openapi.json` in [Miniflare](https://developers.cloudflare.com/workers/testing/miniflare/) 5.20261217.1 with workerd 1.20261217.1. No browser, account or Wrangler. With packages already cached, set `CARGO_NET_OFFLINE=true` and `npm_config_offline=true`.
