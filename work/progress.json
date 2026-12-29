@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T20:40:14.389Z",
+  "updated": "2026-12-29T20:40:14.818Z",
   "phase": "build",
-  "now": "Next: M5.9-04, trusted routing, workspace creation and repair.",
+  "now": "M5.9-04: trusted Server and Workspace routing, creation, repair, deletion and restore.",
   "milestones": [
     {
       "id": "M0",
@@ -936,8 +936,8 @@
         {
           "id": "M5.9-04",
           "title": "Server and workspace routing, creation and repair",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Implement trusted Server and Workspace routing, repair and lifecycle on lane/M5.9-04 from d275822fac626270ea36f2d43bfd694b5985af36. Local checks only.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T20:40:14.793Z",
+      "text": "M5.9-04 doing: Implement trusted Server and Workspace routing, repair and lifecycle on lane/M5.9-04 from d275822fac626270ea36f2d43bfd694b5985af36. Local checks only."
+    },
+    {
       "at": "2026-12-29T20:40:14.365Z",
       "text": "M5.9-03 done: Reviewed and integrated from 22068c92 at c1c20d29 on lane/M5.9-all. Native CI, eight browser proof checks and 17 focused PostgreSQL 17 tests passed. Local workerd verified migrations, rollback, typed bindings, shared search, publication order and replay across restart."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.752Z",
       "text": "M5.8 ci pass"
-    },
-    {
-      "at": "2026-12-29T11:48:35.729Z",
-      "text": "0.10.1 local verification: just gen clean, 1,021 Rust and 489 Vitest passed, Chromium 498, shots 660 with 1,024 pictures and a clear UX scan; 22 speed budgets passed. No UI changes. Design and security reviews passed."
     }
   ]
 }
