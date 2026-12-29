@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T21:20:32.462Z",
+  "updated": "2026-12-29T21:20:47.826Z",
   "phase": "build",
-  "now": "M5.9-04: trusted Server and Workspace routing, creation, repair, deletion and restore.",
+  "now": "M5.9-05: passkeys, sessions, setup and recovery on the Worker.",
   "milestones": [
     {
       "id": "M0",
@@ -943,8 +943,8 @@
         {
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Implement passkeys, setup, sessions and recovery on lane/M5.9-05 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Reserve ADR 0018 for the Worker WebAuthn clock. Local checks only.",
           "ui": true
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T21:20:47.797Z",
+      "text": "M5.9-05 doing: Implement passkeys, setup, sessions and recovery on lane/M5.9-05 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Reserve ADR 0018 for the Worker WebAuthn clock. Local checks only."
+    },
+    {
       "at": "2026-12-29T21:20:32.462Z",
       "text": "M5.9-04 done: Reviewed and integrated from d275822f at 0bda169a on lane/M5.9-all. Native CI, eight browser proof checks and 79 PostgreSQL tests passed. Integration reran 87 native cases and local workerd checks for admission, interruption, alarm repair, switching, invites, restore and fenced R2 cleanup. The local deletion fixture starts after approval; M5.9-05 covers passkeys."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.800Z",
       "text": "M5.8 security pass"
-    },
-    {
-      "at": "2026-12-29T11:48:35.777Z",
-      "text": "M5.8 e2e pass"
     }
   ]
 }
