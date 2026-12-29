@@ -1,8 +1,9 @@
-# M5.9-01: can the current passkey verifier run in a Worker?
+# M5.9-01: current Rust handlers in local workerd
 
-**Local experiment only.** Not a deployment or a go decision for [M5.9](../../work/epics/M5.9-cloudflare.md).
-The unmodified library builds but fails at registration. Changing only its source of wall time in a scratch copy
-lets Chromium register and use a discoverable credential. See [ADR 0016](../../docs/adr/0016-worker-proof.md).
+**Local checks passed with a clock change. No hosted test or go decision yet.** Chromium registered a passkey,
+signed out and signed back in. The Rust message and event handlers used a second SQLite Durable Object. Stock
+`webauthn-rs-core` still fails at registration. This is a throwaway experiment, not a deployment package.
+See [ADR 0016](../../docs/adr/0016-worker-proof.md) and the [gate](../../work/epics/M5.9-cloudflare.md#m59-01-prove-current-rust-handlers-on-cloudflare).
 
 ## Run from the repository root
 
@@ -13,7 +14,6 @@ rustup target add wasm32-unknown-unknown
 cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
 ```
 
-The runner uses the npm cache for `miniflare@5.20261217.1`, `workerd@1.20261217.1` and `playwright@1.66.1`.
 On a cold machine with package downloads allowed, prime the caches first:
 
 ```sh
@@ -26,34 +26,70 @@ node proof/cloudflare/prepare.mjs
 
 ```sh
 sh proof/cloudflare/run.sh --stock   # expected nonzero: Wasm target has no system clock
-sh proof/cloudflare/run.sh           # expected four PASS lines
+sh proof/cloudflare/run.sh           # expected eight PASS lines
+(cd target/cloudflare-proof && cargo clippy --offline --target wasm32-unknown-unknown -- -D warnings)
+rustfmt --edition 2024 --check --config skip_children=true proof/cloudflare/{lib,store}.rs
 ```
 
-Do not run the two commands concurrently. Both build in `target/cloudflare-proof/`. The browser sees empty pages at
-two localhost origins supplied by Playwright, not a local installation. Chromium's virtual authenticator starts empty.
-The test passes only public WebAuthn options and answers between Chromium and a local SQLite Durable Object over test RPC.
-The Worker answers every HTTP request with 404. The test removes its temporary object storage when it finishes.
+Run these in order, not concurrently. Both builds use `target/cloudflare-proof/`. Playwright intercepts all requests
+to `https://moot.test` and a second port. It passes JSON and cookie headers to local test RPCs. No external traffic,
+real TLS endpoint or Cloudflare credentials. The Worker returns 404 over HTTP. The test removes its temporary object
+storage after three workerd processes have used it. No hosted resources to remove.
 
 ## What ran
 
-On 29 December 2026, from `8e100779` with this proof, Rust 1.100.1, Node 26.15.1 and workerd 2026-12-17:
+On 29 December 2026 at `1baf0719`, Rust 1.100.1, Node 26.15.1, wasm-bindgen 0.2.130 and the pinned tools above:
 
-- `cargo check --locked --target wasm32-unknown-unknown -p moot-api` passed. The same check for `moot-server`
-  failed in native dependencies including `mio`, `errno`, `rustls-native-certs` and `aws-lc-sys`. The complete server
-  also needs target-specific randomness features. This experiment does not link the native server.
-- `prepare.mjs` takes the address, options, registration, claim and verification functions directly from
-  `crates/moot-server/src/passkeys.rs` at build time. The harness supplies error reporting and one pending challenge
-  per kind. This temporary source selection is not a production interface.
-- The stock run reached `finishRegistration`. `webauthn-rs-core` 0.6.3 calls `SystemTime::now()` in `register_credential`
-  even without attestation CAs. Rust panicked because the target has no system clock. The second build replaces this
-  call with epoch milliseconds from the Worker in a private copy under `target/`. No change to Cargo's registry, the
-  native build or the verification rules. The adapted Wasm alone measured 1,181,332 bytes (348,839 gzip), not the full app.
-- A fresh workerd process could use the stored passkey but not the interrupted challenge. Reuse, a superseded challenge
-  and an assertion from the wrong port failed. A fresh sign-in at the configured origin worked afterwards.
+- `prepare.mjs` and `sources.mjs` build a slice of today's server. They select functions at build time, not a fork of
+  the handlers. The whole `moot-server` crate still pulls in native drivers. This is not a permanent source boundary.
+- Stock `webauthn-rs-core` 0.6.3 calls `SystemTime::now()` during registration even without attestation CAs.
+  The Wasm target has no system clock. In a private copy under `target/`, the second build replaces that call with
+  Worker epoch milliseconds. No changes to the verifier, Cargo cache, workspace dependencies or native builds.
+- Both objects used all numbered SQLite migrations. Setup checked a one-use link. Chromium's virtual authenticator
+  created a discoverable credential. The Rust setup path ran through account creation and the first session. Instead
+  of opening native storage it handed the new owner's UID to a separate object to seed one workspace and three channels.
+  This does not test the server directory, cross-object repair or the deployment setup key.
+- The browser used moot's own secure, HTTP-only session cookie. A saved copy worked before logout and failed after it,
+  also after restart. A pending challenge did not survive restart. Mismatched and consumed challenges failed. The
+  request guard and the verifier independently rejected a wrong port. Fresh sign-in worked with the stored passkey.
+- For each workspace call, Server checked the cookie against its session table. Workspace looked up the active user
+  by UID. No session secret crossed that boundary. Leaving a private channel hid both its message and the stored
+  event. Deactivation denied reads even with a valid server session.
+- `store.rs` passes numbered SQL and bound values to workerd, drains positional rows and uses SQLite `changes()`.
+  It supports only the types used here and rejects integers outside JavaScript's safe range. A local call must
+  finish synchronously. An error throws inside `transactionSync`. No cross-object call runs in that transaction.
+- A missing attachment failed after inserting a message. A separate fault checked the message and its event were
+  both present, then threw. Neither left a row or advanced the cursor. A successful `message.send` and a nonce
+  retry produced one message and event. After another restart `message.show` returned the same message and
+  `event.list` returned its event once from the preceding nonzero cursor. The next page was empty without a reset.
 
-## Still to prove
+This does not exercise the native HTTP router, full operation dispatch, live delivery, push, logs, DMs or cancellation.
+The [storage fixture](../storage/worker/README.md) separately covers repair and R2, not those application paths.
 
-This does **not** run the setup or session handlers, prove cookie revocation, use a physical authenticator, or run
-`message.send` and `message.show` against a second object. The [storage fixture](../storage/worker/README.md) cannot
-substitute for those handlers. Test the combined path locally, including rollback and replay. Resolve the clock dependency
-before distribution. Hosted checks, cost measurements and a go decision still require explicit owner approval.
+## Measurements and remaining decision
+
+The adapted Wasm was 1,482,727 bytes (447,386 gzip). With the two JavaScript modules, 1,499,694 bytes uncompressed.
+This excludes the migration text bindings, UI and the rest of the app. A successful workspace call used one Server
+and one Workspace invocation. Local RPC counts are not billed usage or a measure of hosted startup or CPU time.
+
+For comparison, two `just speed` runs on the unchanged native implementation measured 5.1 and 5.3 ms p95 for
+`message.send` (300 sends), 30.3 and 30.5 ms to `/healthz` on the large fixture (slowest of five), and a 13 MB
+release binary. All server budgets passed. Both runs failed the separate sender browser budget: 77.7 and 100 ms
+p95 against 50 ms. These are native numbers, not a comparison of equivalent hosted workloads.
+
+Public limits checked on 29 December 2026, not account entitlements:
+
+- [Workers](https://developers.cloudflare.com/workers/platform/limits/): 64 MiB uncompressed, 1 second startup,
+  128 MB per isolate. HTTP CPU per request: 10 ms Free, 30 seconds by default on Paid. Free has 100,000 requests/day.
+- [SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/): 1 GB per object on Free,
+  10 GB on Paid. SQL statements up to 100 KB with 100 bound parameters. Check object CPU separately from HTTP CPU.
+  [Free daily allowances](https://developers.cloudflare.com/durable-objects/platform/pricing/) include 100,000 object
+  requests, 13,000 GB-s, 5 million rows read and 100,000 rows written.
+
+Before distribution, get a supported clock source or review a maintained adaptation. The existing
+[passkey libraries](../../docs/references/passkeys.md#the-library) use MPL-2.0. If shipping a changed library, check
+how to supply its modified source and notices, not just a link to the unchanged release.
+
+Do not deploy this test Worker. After explicit owner authorization, use a disposable HTTPS host and synthetic data,
+with no public fault controls. Record the actual plan, bundle, startup, CPU, requests and cleanup per the
+[hosted checks](../../docs/design/testing.md#cloudflare-checks). Only then decide with the owner whether to proceed.
