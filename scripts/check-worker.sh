@@ -1,0 +1,32 @@
+#!/bin/sh
+# Build the real workspace crate. No Wrangler, account or deployment.
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$PWD/target/tools/bin:$PATH"
+export CARGO_TARGET_DIR="$PWD/target"
+target=wasm32-unknown-unknown
+out=target/check-worker
+mkdir -p "$out"
+
+cargo tree --locked -p moot -e normal --prefix none > "$out/native.txt"
+cargo tree --locked -p moot-cloudflare --target "$target" -e normal --prefix none > "$out/worker.txt"
+if grep -E '^(moot-cloudflare|worker|worker-sys|wasm-bindgen|js-sys|web-sys) ' "$out/native.txt" ||
+   grep -E '^(axum|tokio|reqwest|rusqlite|object_store|moot-web|tokio-postgres) ' "$out/worker.txt"; then
+  echo 'A host dependency crossed the runtime boundary.' >&2
+  exit 1
+fi
+version=$(awk '$1 == "wasm-bindgen" {print substr($2, 2); exit}' "$out/worker.txt")
+if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $version" ]; then
+  echo "Run: cargo install --locked --root target/tools wasm-bindgen-cli --version $version" >&2
+  exit 1
+fi
+cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
+# Keep the target_features section for wasm-bindgen; native releases still strip symbols.
+CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target "$target" -p moot-cloudflare
+wasm-bindgen --target web --no-typescript --out-dir "$out" "target/$target/release/moot_cloudflare.wasm"
+cp scripts/check-worker.mjs "$out/"
+cd "$out"
+unset MINIFLARE_WORKERD_PATH
+npm install --prefix . --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
+  miniflare@5.20261217.1 workerd@1.20261217.1
+node check-worker.mjs

@@ -2120,6 +2120,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "moot-cloudflare"
+version = "0.10.1"
+dependencies = [
+ "moot-api",
+ "moot-server",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "moot-server"
 version = "0.10.1"
 dependencies = [
@@ -2131,6 +2140,7 @@ dependencies = [
  "http",
  "hyper",
  "hyper-util",
+ "js-sys",
  "moot-api",
  "moot-web",
  "object_store",
@@ -2151,6 +2161,7 @@ dependencies = [
  "toml",
  "tower",
  "tracing",
+ "url",
  "web-push-native",
  "webauthn-rs",
  "webauthn-rs-proto",

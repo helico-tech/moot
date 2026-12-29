@@ -10,7 +10,6 @@ pub(crate) mod diagnostics;
 mod dm;
 mod event;
 pub(crate) mod file;
-mod input;
 mod invite;
 mod message;
 mod passkey;
@@ -33,23 +32,27 @@ use moot_api::{
     AskProvider, Boot, Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
     CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook,
     DeleteWorkspace, Done, DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish,
-    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, Limit, List, ListAccounts,
+    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts,
     ListActions, ListChannels, ListEvents, ListMembers, ListMessages, ListProblems, ListTokens, ListUsers, LogLevels,
     MakeSignInLink, MarkRead, May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewAccountToken,
-    NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser,
+    NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser,
     OnlyQuestion, OpenDm, Passkey, PickDemoPerson, Problem, PushKey, ReactToMessage, ReportFailure, RestoreWorkspace,
-    RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages,
-    SendMessage, ServerAccount, ServerCheck, ServerInfo, ServerWorkspace, Session, SetLog, SetNotify, SetPresence,
-    SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
+    RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Right, Role, Scope, SearchMessages, SendMessage,
+    ServerAccount, ServerCheck, ServerInfo, ServerWorkspace, Session, SetLog, SetNotify, SetPresence, SetRole,
+    SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
     UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider,
     UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
 use crate::auth::{Address, Asks, Browser, Caller, SignedIn, browsers_only, sign_in_first, touch, wrong_key};
+pub use crate::input::invalid;
+use crate::input::{self, read};
 use crate::log::{self, Request, via};
 use crate::passkeys::{self, Site};
-use crate::{App, Server, Shared, VERSION, store};
+use crate::row::Slot;
+pub use crate::row::{Row, elsewhere, find, no_operation, not_with_post};
+use crate::{App, Server, Shared, store};
 pub(crate) use allow::did;
 pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
@@ -121,11 +124,6 @@ impl Place {
 pub enum Handler {
     Server(for<'a> fn(&'a Server, &'a Cx, Value) -> Answer<'a>),
     Workspace(for<'a> fn(&'a App, &'a Cx, Value) -> Answer<'a>),
-}
-
-/// The fields of an input, as the type of its row.
-fn read<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ApiError> {
-    serde_json::from_value(input).map_err(|_| invalid("moot cannot read this input."))
 }
 
 /// A row with `browser` has none: the page of Allow does it, with the steps of that row.
@@ -205,49 +203,20 @@ macro_rules! step_handlers {
 }
 moot_api::steps!(step_handlers);
 
-/// An operation or a step, as far as running it goes.
-#[derive(Clone, Copy)]
-pub struct Row {
-    pub id: &'static str,
-    pub scope: Scope,
-    pub who: Who,
-    /// `None`: a step, whose handler says what it takes.
-    right: Option<Right>,
-    limit: Limit,
-    /// The bucket for the calls that destroy or make something: `Op::limit_on_top`.
-    on_top: Option<Limit>,
-    /// The line that says what it does.
-    action: &'static str,
-    /// `None`: only a browser can do it.
-    run: &'static Option<Handler>,
-    second: Option<Second>,
-}
-
 impl Row {
-    /// Whether a person has to say yes to it.
-    fn needs_a_person(&self) -> bool {
-        matches!(self.right, Some(Right::Passkey | Right::Browser))
+    fn handler(&self) -> Option<&'static Handler> {
+        match self.slot {
+            Slot::Operation(i) => HANDLERS.get(i)?.0.as_ref(),
+            Slot::Step(i) => STEP_HANDLERS.get(i)?.as_ref(),
+        }
     }
-}
 
-pub fn find(id: &str) -> Option<Row> {
-    let op = OPS.iter().zip(HANDLERS).find(|(op, _)| op.id == id);
-    let op = op.map(|(op, (run, second))| Row {
-        id: op.id,
-        scope: op.scope,
-        who: op.who,
-        right: Some(op.right),
-        limit: op.limit(),
-        on_top: op.limit_on_top(),
-        action: op.summary(),
-        run,
-        second: *second,
-    });
-    op.or_else(|| {
-        let (step, run) = STEPS.iter().zip(STEP_HANDLERS).find(|(step, _)| step.id == id)?;
-        let (id, scope, who, action) = (step.id, step.scope, step.who, step.summary());
-        Some(Row { id, scope, who, right: None, limit: step.limit(), on_top: None, action, run, second: None })
-    })
+    fn second(&self) -> Option<Second> {
+        match self.slot {
+            Slot::Operation(i) => HANDLERS.get(i)?.1,
+            Slot::Step(_) => None,
+        }
+    }
 }
 
 /// What the lines of the log say of it.
@@ -304,11 +273,7 @@ async fn checked(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError>
     }
     admit(cx, op.who)?;
     key_opens(cx, &op, input.as_ref().ok())?;
-    // Only an object: serde would also fill the fields of a type from a list.
-    let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
-    // `null` and a field left out are the same, also for a field with a default.
-    fields.retain(|_, value| !value.is_null());
-    input::check(op.id, &mut fields)?;
+    let fields = input::fields(&op, input?)?;
     let output = async {
         if op.needs_a_person() {
             return allow::meant(place, cx, &op, fields).await;
@@ -343,34 +308,11 @@ fn link_of(op: &str) -> Option<&'static str> {
 
 /// The handler itself. Everything has been checked.
 async fn run(place: &Place, cx: &Cx, op: &Row, input: Value) -> Result<Value, ApiError> {
-    match (op.run, place) {
+    match (op.handler(), place) {
         (Some(Handler::Server(run)), Place::Server(server)) => run(server, cx, input).await,
         (Some(Handler::Workspace(run)), Place::Workspace(app)) => run(app, cx, input).await,
         _ => Err(elsewhere(op)),
     }
-}
-
-/// For one that this server does not have. The same in every workspace, also in one that is not there.
-pub fn no_operation(id: &str) -> ApiError {
-    let text = format!("This moot ({VERSION}) has no {id}. It may be older than your program.");
-    ApiError::new(ErrorCode::NoOperation, text)
-}
-
-/// It is there, but not for another method than POST.
-pub fn not_with_post(op: &Row) -> ApiError {
-    ApiError::new(ErrorCode::NoOperation, format!("Call {} with POST. This is moot {VERSION}.", op.id))
-}
-
-/// It is there, but not where it was asked for.
-pub fn elsewhere(op: &Row) -> ApiError {
-    let id = op.id;
-    let text = match op.scope {
-        Scope::Server => format!("{id} belongs to the server: POST /api/v1/{id}. This is moot {VERSION}."),
-        Scope::Workspace => {
-            format!("{id} belongs to a workspace: POST /<workspace>/api/v1/{id}. This is moot {VERSION}.")
-        }
-    };
-    ApiError::new(ErrorCode::NoOperation, text)
 }
 
 const ADMINS: &str = "Only an admin can do this.";
@@ -427,10 +369,6 @@ fn key_opens(cx: &Cx, op: &Row, input: Option<&Value>) -> Result<(), ApiError> {
         (None, Some((caller, _))) => Err(caller.token_may_not()),
         (None, None) => Ok(()),
     }
-}
-
-pub fn invalid(message: impl Into<String>) -> ApiError {
-    ApiError::new(ErrorCode::Invalid, message)
 }
 
 /// Which page of a list is asked for: contract.md, section 1, "Lists". A list is in the order of its ids, so its cursor is the

@@ -3,13 +3,12 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
-use base64::Engine;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+pub use crate::secrets::{SIGNING_KEY, hash, is_secret, secret, signing_key, uid};
+pub use crate::to_the_end;
+use http::{HeaderMap, HeaderName, HeaderValue, header};
 use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Role, Time};
-use sha2::{Digest, Sha256};
 
-use crate::log::{self, Host, event};
+use crate::log::{Host, event};
 use crate::ops::Cx;
 use crate::passkeys::{self, New, Site};
 use crate::provider::Identity;
@@ -289,40 +288,6 @@ impl Browser {
 fn set_cookie(name: &str, value: &str, seconds: u32) -> Option<HeaderValue> {
     let secure = if name.starts_with("__Host-") { "; Secure" } else { "" };
     HeaderValue::from_str(&format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}")).ok()
-}
-
-/// 32 random bytes from the OS, in 43 characters: what a cookie, a token or a link holds.
-pub fn secret() -> Result<String, ApiError> {
-    Ok(URL_SAFE_NO_PAD.encode(random::<32>()?))
-}
-
-/// The key of an outgoing webhook, in the form that the libraries of Standard Webhooks take.
-pub fn signing_key() -> Result<String, ApiError> {
-    Ok(format!("{SIGNING_KEY}{}", STANDARD.encode(random::<32>()?)))
-}
-
-/// What stands before the base64 of a [`signing_key`].
-pub const SIGNING_KEY: &str = "whsec_";
-
-fn random<const N: usize>() -> Result<[u8; N], ApiError> {
-    let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|_| store::Error::Other("no random bytes".into()))?;
-    Ok(bytes)
-}
-
-/// Whether a text looks like one of [`secret`].
-pub fn is_secret(text: &str) -> bool {
-    text.len() == 43 && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-/// What the workspaces are to know a new account by.
-pub fn uid() -> Result<Uid, ApiError> {
-    random()
-}
-
-/// All that the database keeps of a secret.
-pub fn hash(secret: &str) -> [u8; 32] {
-    Sha256::digest(secret).into()
 }
 
 /// Who is behind a request to the server or to a workspace. One that comes with a cookie must come from moot's own pages, else
@@ -634,13 +599,6 @@ pub fn still_there(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<
         }
     };
     if is_there { Ok(()) } else { Err(sign_in_first().into()) }
-}
-
-/// Runs something that has more than one step. A client that goes away does not stop it between two of them.
-pub async fn to_the_end<T: Send + 'static>(
-    work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
-) -> Result<T, ApiError> {
-    log::spawn(work).await.map_err(store::Error::from)?
 }
 
 /// Where a request comes from.

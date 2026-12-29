@@ -9,7 +9,7 @@ const out = `${root}/target/cloudflare-proof`;
 const stock = process.argv.includes('--stock');
 const read = file => readFileSync(file, 'utf8');
 const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked',
-  '--filter-platform', 'wasm32-unknown-unknown'], { cwd: root, maxBuffer: 8 << 20 }));
+  '--filter-platform', 'wasm32-unknown-unknown', '--filter-platform', 'host-tuple'], { cwd: root, maxBuffer: 8 << 20 }));
 function dependency(name) {
   const found = metadata.packages.filter(p => p.name === name);
   if (found.length !== 1) throw Error(`Check the locked version of ${name}`);
@@ -19,10 +19,9 @@ const version = name => JSON.stringify(`=${dependency(name).version}`);
 mkdirSync(out, { recursive: true });
 cpSync(`${root}/Cargo.lock`, `${out}/Cargo.lock`);
 const server = dependency('moot-server');
-const shared = ['serde', 'serde_json', 'webauthn-rs', 'webauthn-rs-proto', 'getrandom', 'base64', 'sha2', 'http'].map(name => {
+const shared = ['serde', 'serde_json', 'webauthn-rs', 'webauthn-rs-proto', 'http'].map(name => {
   const dep = server.dependencies.find(d => d.name === name && !d.kind);
   const features = [...dep.features];
-  if (name === 'getrandom') features.push('wasm_js');
   return `${name} = { version = ${JSON.stringify(dep.req)}, default-features = ${dep.uses_default_features}, features = ${JSON.stringify(features)} }`;
 });
 writeFileSync(`${out}/Cargo.toml`, `[workspace]
@@ -42,6 +41,7 @@ lto = true
 codegen-units = 1
 [dependencies]
 moot-api = { path = ${JSON.stringify(dirname(dependency('moot-api').manifest_path))} }
+moot-server = { path = ${JSON.stringify(dirname(server.manifest_path))} }
 ${shared.join('\n')}
 uuid = { version = ${version('uuid')}, features = ["js"] }
 wasm-bindgen = ${version('wasm-bindgen')}

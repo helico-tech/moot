@@ -3,7 +3,7 @@
 
 use moot_api::{ApiError, Time, When};
 
-use crate::ops::invalid;
+use crate::input::invalid;
 
 /// In milliseconds.
 pub(crate) const DAY: i64 = 86_400_000;

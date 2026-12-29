@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 use store::{Out, Transaction};
 use wasm_bindgen::prelude::*;
 
-mod mentions;
 mod store;
-mod text;
+use moot_server::{Clock, input, mentions, text};
 
 #[wasm_bindgen(start)]
 pub fn diagnostics() {
@@ -51,9 +50,8 @@ mod passkeys {
 
 mod auth {
     use super::*;
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    pub use moot_server::secrets::{hash, secret, uid};
     use passkeys::New;
-    use sha2::{Digest, Sha256};
     use std::convert::Infallible as Identity;
     use store::NewAccount;
     include!("identity.rs");
@@ -82,7 +80,6 @@ mod login {
 mod message {
     use super::*;
     use moot_api::{EventBody, Message, OneMessage, SendMessage};
-    use ops::invalid;
     use store::{Door, Sent};
     include!("message.rs");
 }
@@ -125,13 +122,6 @@ mod push {
     pub fn tell(_: &super::App, _: i64) {}
 }
 
-#[derive(Clone, Copy)]
-struct Clock;
-impl Clock {
-    fn now(self) -> Time {
-        Time(js_sys::Date::now() as i64)
-    }
-}
 #[derive(Clone)]
 struct App {
     store: Transaction,
@@ -304,10 +294,13 @@ impl Proof {
             let (id, role) = store::user_of_account(tx, &uid)?.ok_or_else(auth::no_workspace)?;
             let mut cx = self.context();
             cx.asks.caller = Some(Caller::new(id, 1, role, auth::Key::Session(session), May::Manage, used_at));
+            let row = moot_server::row::find(op).ok_or_else(|| moot_server::row::no_operation(op))?;
+            let body = input::json(Some("application/json"), input.as_bytes())?;
+            let fields = Value::Object(input::fields(&row, body)?);
             match op {
-                "message.send" => Ok(json!(message::send(app, &cx, decode(input)?).await?)),
-                "message.show" => Ok(json!(message::show(app, &cx, decode(input)?).await?)),
-                "event.list" => Ok(json!(replay::list(app, &cx, decode(input)?).await?)),
+                "message.send" => Ok(json!(message::send(app, &cx, input::read(fields)?).await?)),
+                "message.show" => Ok(json!(message::show(app, &cx, input::read(fields)?).await?)),
+                "event.list" => Ok(json!(replay::list(app, &cx, input::read(fields)?).await?)),
                 _ => Err(ops::invalid("Not in Workspace")),
             }
         })

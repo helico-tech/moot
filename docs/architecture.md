@@ -21,7 +21,7 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
   A local copy does not include remote objects or records held in Postgres.
 - No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) separates the database from
   the upload store. The storage layout below describes the local default.
-- [M5.9](../work/epics/M5.9-cloudflare.md) plans a second host for 0.11.0, subject to a proof on Cloudflare. It is not available in 0.10.1.
+- [M5.9](../work/epics/M5.9-cloudflare.md) adds a second host for 0.11.0. The [proof](../proof/cloudflare/README.md) passed. This host is not available in 0.10.1.
 
 ## Picture
 
@@ -44,7 +44,10 @@ The Worker resolves identity and workspace through `Server`; the workspace check
 It owns the message, its event and the live sockets. R2 holds only private bytes. Object calls and bucket writes happen
 outside the local transaction. After a lost reply, check what committed before retrying or repairing it.
 
-`crates/moot-cloudflare` will host the same Rust operations and web app, not run the binary in a container.
+`crates/moot-cloudflare` builds the [Worker bindings](adr/0017-worker-bindings.md), not a copy of the binary in a container.
+`moot-server` builds operation lookup, input checks, time and text rules and secret handling on both targets.
+`native.rs` owns the process and the handlers still tied to native storage. `wasm.rs` supplies isolate time.
+The Worker does not yet serve the application.
 Keep SQL and transaction adapters in `moot-server::store`. The Worker supplies bindings, hibernating WebSockets,
 alarms and outbound Fetch. The native process keeps its own runtime. See [ADR 0015](adr/0015-native-cloudflare.md)
 and [hosting](design/hosting.md#5-cloudflare).
@@ -85,13 +88,15 @@ fails when another appears.
 |---|---|---|
 | `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
 | `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them), `log` (the table of its events). | moot-api, axum, rusqlite, object_store, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml, tracing |
+| `moot-cloudflare` | The Worker’s Wasm bindings. No native dependencies. | moot-server, moot-api, wasm-bindgen |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
-| `moot` | The binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`, `logout`, `whoami`. | all of the above, clap, reqwest, tokio-tungstenite |
+| `moot` | The binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`, `logout`, `whoami`. | moot-api, moot-server, moot-web, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 the proposed Worker dependency for Cloudflare only.
+ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later. [ADR 0017](adr/0017-worker-bindings.md)
+selects the [Worker bindings](references/worker.md). `moot` does not depend on them.
 
 ## Stack
 

@@ -6,7 +6,6 @@ use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
-use std::sync::LazyLock;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -25,7 +24,7 @@ use hyper::service::{Service, service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use moot_api::{ApiError, ErrorBody, ErrorCode, Scope, Who};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
@@ -271,21 +270,11 @@ async fn read(mut body: Body) -> Result<Vec<u8>, ApiError> {
 
 fn input(headers: &HeaderMap, body: Result<Vec<u8>, ApiError>) -> Result<Value, ApiError> {
     let body = body?;
-    // No form can send this type, so a form on another site cannot get past here.
-    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).and_then(|v| v.split(';').next());
-    if !kind.is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json")) {
-        return Err(invalid("Send JSON, with Content-Type: application/json."));
-    }
-    if body.is_empty() {
-        return Ok(json!({}));
-    }
-    serde_json::from_slice(&body)
-        .map_err(|e| invalid(format!("That is not JSON. It goes wrong at line {}, column {}.", e.line(), e.column())))
+    crate::input::json(headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()), &body)
 }
 
 async fn openapi() -> impl IntoResponse {
-    static DOCUMENT: LazyLock<String> = LazyLock::new(moot_api::openapi);
-    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], DOCUMENT.as_str())
+    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], crate::openapi())
 }
 
 /// Every route of the server, and those of a workspace under its address. The names in [`crate::OURS`] keep the two apart.

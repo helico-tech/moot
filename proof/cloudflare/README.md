@@ -41,8 +41,9 @@ its temporary object storage after three workerd processes have used it. No host
 
 On 29 December 2026 at `1baf0719`, Rust 1.100.1, Node 26.15.1, wasm-bindgen 0.2.130 and the pinned tools above:
 
-- `prepare.mjs` and `sources.mjs` build a slice of today's server. They select functions at build time, not a fork of
-  the handlers. The whole `moot-server` crate still pulls in native drivers. This is not a permanent source boundary.
+- `prepare.mjs` and `sources.mjs` build a slice of the server. Since M5.9-02 the proof links `moot-server` directly for
+  the clock, secrets, operation lookup, input checks, text and mentions. It still selects functions for the rest of
+  the experiment. The [workspace build](../../docs/references/worker.md) never reads these proof files.
 - Stock `webauthn-rs-core` 0.6.3 calls `SystemTime::now()` during registration even without attestation CAs.
   The Wasm target has no system clock. In a private copy under `target/`, the second build replaces that call with
   Worker epoch milliseconds. No changes to the verifier, Cargo cache, workspace dependencies or native builds.

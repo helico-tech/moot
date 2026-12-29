@@ -12,8 +12,18 @@ workspace = true
 
 [dependencies]
 moot-api.workspace = true
-axum.workspace = true
 base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+url.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+js-sys.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+axum.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
@@ -26,9 +36,6 @@ reqwest.workspace = true
 rmcp.workspace = true
 rusqlite.workspace = true
 rustix.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
 strsim.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true
@@ -39,7 +46,7 @@ web-push-native.workspace = true
 webauthn-rs.workspace = true
 webauthn-rs-proto.workspace = true
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 moot-web.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 tempfile.workspace = true

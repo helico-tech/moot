@@ -131,7 +131,8 @@ fn failed(cause: &'static str) -> event::http::failed {
 /// Runs one of the tests here that are ignored, in a process of its own: what it wrote to stderr.
 fn alone(name: &str) -> String {
     let mut test = Command::new(std::env::current_exe().unwrap());
-    test.args(["--exact", &format!("log::tests::{name}"), "--ignored", "--nocapture"]);
+    let (_, module) = module_path!().split_once("::").unwrap();
+    test.args(["--exact", &format!("{module}::{name}"), "--ignored", "--nocapture"]);
     let done = test.env_remove("JOURNAL_STREAM").output().unwrap();
     let said = String::from_utf8(done.stderr).unwrap();
     assert!(done.status.success(), "{said}{}", String::from_utf8_lossy(&done.stdout));
@@ -532,7 +533,7 @@ fn a_panic_and_a_library() {
     let put_together = lines.iter().find(|line| line.contains(" server.panic ") && !line.contains(" said="));
     let put_together = put_together.unwrap_or_else(|| panic!("{said}"));
     assert!(put_together.contains(" at=") && put_together.contains("src/log/tests.rs:"), "{said}");
-    assert!(line(" server.library ", " library=").contains(" library=moot_server::log::tests line="));
+    assert!(line(" server.library ", " library=").contains(&format!(" library={} line=", module_path!())));
     let builder = Path::new(env!("CARGO_MANIFEST_DIR")).to_str().unwrap();
     assert!(!said.contains("private words") && !said.contains(builder), "{said}");
 }

@@ -11,19 +11,11 @@ use crate::{App, auth, mentions, push, text, time};
 
 /// How many different ones a message can have.
 const MOST_EMOJI: usize = 20;
-const MOST_FILES: usize = 10;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let caller = cx.caller()?.clone();
     let me = caller.id;
-    let text = text::message(&input.text).map_err(|e| e.at("text"))?;
-    if text.is_empty() && input.file_ids.is_empty() {
-        return Err(invalid("Write something first.").at("text"));
-    }
-    if input.file_ids.len() > MOST_FILES {
-        return Err(invalid(format!("You can add {MOST_FILES} files at a time.")).at("file_ids"));
-    }
-    input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
+    let text = crate::input::message_text(&input)?;
     let (room, now) = (app.clone(), app.clock.now());
     let send = move |tx: &Transaction, out: &mut Out| {
         let channel = match input.channel.person() {

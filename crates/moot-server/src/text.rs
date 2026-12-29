@@ -3,7 +3,7 @@
 
 use moot_api::ApiError;
 
-use crate::ops::invalid;
+use crate::input::invalid;
 
 const MAX_NAME: usize = 80;
 const MAX_QUOTED: usize = 80;

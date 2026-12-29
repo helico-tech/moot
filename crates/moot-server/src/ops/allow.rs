@@ -52,7 +52,7 @@ pub fn answered(
 ) -> Option<Result<Value, ApiError>> {
     let question = question_in(input).filter(|_| op.needs_a_person())?;
     let found = asked(shared, app, cx, op, question).filter(|one| one.state.is_answered())?;
-    let given = (op.second?.in_full)(input?.clone()).ok()?;
+    let given = (op.second()?.in_full)(input?.clone()).ok()?;
     // With another name for the same thing it is looked up later, for who may still ask.
     found.is_about(&given).then(|| found.answer(question))
 }
@@ -61,7 +61,7 @@ pub fn answered(
 /// asked.
 pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<Value, ApiError> {
     let ((shared, app), fields) = (place.parts(), Value::Object(fields));
-    let second = op.second.ok_or_else(no_second)?;
+    let second = op.second().ok_or_else(no_second)?;
     let typed = (second.in_full)(fields.clone())?;
     if let Some(question) = question_in(Some(&fields)) {
         let found = asked(shared, app, cx, op, question).ok_or_else(questions::over)?;
@@ -191,7 +191,7 @@ async fn at_the_page(server: &Server, cx: &Cx, me: &SignedIn, question: &Questio
 /// What the row would do by now, with the ids that the question has.
 async fn look(place: &Place, cx: &Cx, question: &Question) -> Result<Asked, ApiError> {
     admit(cx, question.op.who)?;
-    let second = question.op.second.ok_or_else(no_second)?;
+    let second = question.op.second().ok_or_else(no_second)?;
     second.look(place, cx, &question.op, question.input.clone()).await
 }
 

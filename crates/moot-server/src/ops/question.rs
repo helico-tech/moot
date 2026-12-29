@@ -76,7 +76,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     let mut input = Value::Object(fields);
     let mut asked = false;
     let (shared, app) = place.parts();
-    if let Some(second) = op.second {
+    if let Some(second) = op.second() {
         let found = second.look(place, cx, op, input).await?;
         input = found.input;
         if let Some(lines) = found.lines {
@@ -88,7 +88,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     }
     // An edit asks nobody and keeps nothing of the old text. And whoever lets a team into a channel destroys nothing; a program that does it can be a thief's.
     let is_kind = |cx: &Cx| Ok::<_, ApiError>(op.id == "channel.add_member" && cx.caller()?.token().is_none());
-    let destroys = op.on_top == Some(Limit::Destroys) && (asked || op.second.is_none());
+    let destroys = op.on_top == Some(Limit::Destroys) && (asked || op.second().is_none());
     if shared.limits && destroys && !is_kind(cx)? {
         shared.buckets.check_destroys(cx)?;
     }

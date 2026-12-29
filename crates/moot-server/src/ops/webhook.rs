@@ -2,7 +2,7 @@ use moot_api::{
     ApiError, ChannelRef, CreateWebhook, DeleteWebhook, Done, ErrorCode, EventBody, List, NewWebhook, Nothing, Role,
     Time, UserRef, Webhook, WebhookKind,
 };
-use reqwest::Url;
+use url::Url;
 
 use super::{ADMINS, Cx, channel, invalid};
 use crate::auth::Caller;

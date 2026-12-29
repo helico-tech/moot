@@ -44,8 +44,8 @@ pub use request::{
 };
 pub use table::{PARTS, event};
 use temporary::Control;
-pub(crate) use temporary::change;
 pub use temporary::effective;
+pub(crate) use temporary::{change, change_turn};
 pub use values::{Cause, Host, Own, Value, Who, no_answer};
 
 /// How much it matters: docs/design/log.md, section 1.

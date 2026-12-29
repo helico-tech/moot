@@ -1,7 +1,6 @@
 //! Problems are read from memory. Logging more must work even when no more rows fit on disk.
 
 use moot_api::{ApiError, List, ListProblems, LogLevels, Problem, SetLog};
-use tokio::sync::Mutex;
 
 use super::{Cx, Page, account::still_admin, invalid};
 use crate::log::{self, Levels, event};
@@ -63,8 +62,7 @@ pub async fn set_log(server: &Server, cx: &Cx, input: SetLog, actor: store::Acto
     let (accounts, me, clock) = (server.accounts.clone(), cx.account()?.clone(), server.clock.clone());
     auth::to_the_end(async move {
         // Two changes must reach memory in the same order as the actions, even if a caller goes away.
-        static TURN: Mutex<()> = Mutex::const_new(());
-        let _turn = TURN.lock().await;
+        let _turn = log::change_turn().await;
         let (by, when) = (me.clone(), clock.clone());
         let written = accounts
             .write(move |tx, out| {

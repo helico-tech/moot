@@ -18,7 +18,7 @@ export function select(src, out) {
     }).join('\n');
   }
   const save = (file, ...parts) => writeFileSync(`${out}/${file}.rs`, parts.join('\n') + '\n');
-  for (const file of ['text', 'mentions', 'ops/event']) copyFileSync(`${src}/${file}.rs`, `${out}/${file.split('/').pop()}.rs`);
+  copyFileSync(`${src}/ops/event.rs`, `${out}/event.rs`);
   save('passkeys', from('passkeys')(
     ['use serde::de::DeserializeOwned;', 'use crate::log::'],
     ['const ATTEMPT:', 'pub(crate) fn needs_https'],
@@ -27,7 +27,7 @@ export function select(src, out) {
     ['fn against(', '/// For one that is not known'], 'unknown'));
   save('identity', from('auth')(
     ['/// Somebody with an account,', '/// What signing in and links need'],
-    'secret', 'random', 'uid', 'hash', 'sign_in_first', 'no_workspace',
+    'sign_in_first', 'no_workspace',
     ['pub struct Opening {', '    /// The same for who comes from the login provider']), '}',
     from('auth')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person'));
   save('cookies', 'impl Browser {', from('auth')(
@@ -39,7 +39,7 @@ export function select(src, out) {
   save('setup', from('ops/setup')(['pub async fn start(', '    server.step().await;']),
     'Ok(SetupDone { account, uid, workspace_name, address })\n}', from('ops/setup')('check'));
   save('login', from('ops/auth')('start', 'finish', 'show_passkey', 'logout'));
-  save('message', from('ops/message')(['const MOST_FILES:', 'pub async fn list('], 'show', 'gone', 'root'),
+  save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show', 'gone', 'root'),
     from('ops/channel')('can_write', 'is_in', 'open'));
   save('file', from('ops/file')('gone'));
   save('accounts', from('store/accounts')(

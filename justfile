@@ -19,6 +19,10 @@ rust:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
 
+# Build the Worker bindings and check them in local workerd. No Cloudflare account.
+test-cloudflare:
+    sh scripts/check-worker.sh
+
 # Disposable Postgres 17 clusters. Put its bin directory on PATH first. No network listener.
 postgres:
     scripts/test-postgres.sh cargo test --locked -p moot-server --lib -- --ignored store::schema:: store::instance:: store::backend:: store::postgres:: store::uploads::tests::postgres_

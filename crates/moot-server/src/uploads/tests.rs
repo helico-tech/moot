@@ -82,7 +82,7 @@ async fn a_crash_after_claiming_the_prefix_needs_no_second_claim() {
 
 #[tokio::test]
 async fn a_restart_collects_an_upload_interrupted_before_its_transaction() {
-    use crate::{Files, store};
+    use crate::{files::Files, store};
     use moot_api::Time;
 
     let data = tempfile::tempdir().unwrap();

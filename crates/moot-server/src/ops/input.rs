@@ -1,29 +1,77 @@
 //! Compares an input with the schema of its operation or step, before the handler reads it, and says in our words what is wrong:
 //! contract.md, section 1, "Errors".
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use moot_api::{ApiError, OPS, STEPS};
+use moot_api::{ApiError, ErrorCode, OPS, STEPS, SendMessage};
 use serde_json::{Map, Value};
 
-use super::invalid;
-use crate::VERSION;
+use crate::row::{Row, Slot};
+use crate::{VERSION, text};
 
-static SCHEMAS: LazyLock<HashMap<&str, Map<String, Value>>> = LazyLock::new(|| {
-    let steps = STEPS.iter().map(|step| (step.id, step.input_schema()));
-    OPS.iter().map(|op| (op.id, op.input_schema())).chain(steps).collect()
+pub fn invalid(message: impl Into<String>) -> ApiError {
+    ApiError::new(ErrorCode::Invalid, message)
+}
+
+/// Decode a bounded request body. No form on another site can send this content type.
+pub fn json(content_type: Option<&str>, body: &[u8]) -> Result<Value, ApiError> {
+    let kind = content_type.and_then(|v| v.split(';').next());
+    if !kind.is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json")) {
+        return Err(invalid("Send JSON, with Content-Type: application/json."));
+    }
+    if body.is_empty() {
+        return Ok(Value::Object(Map::new()));
+    }
+    serde_json::from_slice(body)
+        .map_err(|e| invalid(format!("That is not JSON. It goes wrong at line {}, column {}.", e.line(), e.column())))
+}
+
+/// After admission, before confirmation or the typed handler. Never accept a list as a struct.
+pub fn fields(row: &Row, input: Value) -> Result<Map<String, Value>, ApiError> {
+    let Value::Object(mut fields) = input else { return Err(invalid("Send a JSON object.")) };
+    // `null` and a field left out are the same, also for a field with a default.
+    fields.retain(|_, value| !value.is_null());
+    check(row, &mut fields)?;
+    Ok(fields)
+}
+
+pub fn read<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ApiError> {
+    serde_json::from_value(input).map_err(|_| invalid("moot cannot read this input."))
+}
+
+/// The exact text for the nonce comparison, storage and mentions in `message.send`.
+pub fn message_text(input: &SendMessage) -> Result<String, ApiError> {
+    const MOST_FILES: usize = 10;
+    let text = text::message(&input.text).map_err(|e| e.at("text"))?;
+    if text.is_empty() && input.file_ids.is_empty() {
+        return Err(invalid("Write something first.").at("text"));
+    }
+    if input.file_ids.len() > MOST_FILES {
+        return Err(invalid(format!("You can add {MOST_FILES} files at a time.")).at("file_ids"));
+    }
+    input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
+    Ok(text)
+}
+
+static SCHEMAS: LazyLock<Vec<Map<String, Value>>> = LazyLock::new(|| {
+    let steps = STEPS.iter().map(|step| step.input_schema());
+    OPS.iter().map(|op| op.input_schema()).chain(steps).collect()
 });
 
 /// The name of a field, when some operation has one that is called so. Else it is what somebody typed, and that is not for the log.
 pub fn known(field: &str) -> Option<&'static str> {
-    let fields = SCHEMAS.values().filter_map(|schema| schema.get("properties")?.as_object());
+    let fields = SCHEMAS.iter().filter_map(|schema| schema.get("properties")?.as_object());
     fields.into_iter().find_map(|fields| fields.get_key_value(field)).map(|(name, _)| name.as_str())
 }
 
 /// The first field that is wrong. `limit` is the one number that is lowered to the most there can be, and not refused.
-pub fn check(id: &str, input: &mut Map<String, Value>) -> Result<(), ApiError> {
-    let Some(schema) = SCHEMAS.get(id) else { return Ok(()) };
+fn check(row: &Row, input: &mut Map<String, Value>) -> Result<(), ApiError> {
+    let id = row.id;
+    let index = match row.slot {
+        Slot::Operation(i) => i,
+        Slot::Step(i) => OPS.len() + i,
+    };
+    let schema = SCHEMAS.get(index).ok_or_else(|| crate::row::no_operation(id))?;
     let none = Map::new();
     let fields = schema.get("properties").and_then(Value::as_object).unwrap_or(&none);
     // First: a name with a mistake in it is also one that is missing.

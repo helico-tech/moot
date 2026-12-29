@@ -3,8 +3,8 @@ use moot_api::{
     MyWorkspace, NewInvite, Nothing, RevokeInvite, Role, Standing, Start, StartInvite, Time, ToProvider, UserRef,
 };
 
-use reqwest::Url;
 use serde_json::Value;
+use url::Url;
 
 use super::{Cx, account, channel, invalid};
 use crate::auth::{Opening, Way, add_person};

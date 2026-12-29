@@ -23,6 +23,7 @@ hmac = "0.13.0"                        # signs outgoing webhooks
 http = "1.6.0"                         # names the type rmcp puts the request in
 hyper = { version = "1.13.1", features = ["http1", "server"] }   # what axum::serve uses, with a time limit
 hyper-util = { version = "0.1.22", features = ["service", "tokio"] }
+js-sys = "=0.3.107"                    # Worker clock (ADR 0017)
 openidconnect = { version = "4.1.0", default-features = false }   # a login provider beside passkeys
 object_store = { version = "0.14.3", default-features = false, features = ["aws", "azure"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
@@ -43,6 +44,8 @@ tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"]
 toml = { version = "1.2.3", default-features = false, features = ["parse", "std"] }   # config.toml (ADR 0010)
 tracing = { version = "0.1.45", default-features = false, features = ["release_max_level_warn", "std"] }   # what libraries warn of (ADR 0009)
 tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
+url = "2.5.9"                          # parsing addresses without an HTTP client
+wasm-bindgen = "=0.2.130"             # keep the build tool and generated bindings together
 web-push-native = "0.6.0"
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys
 webauthn-rs-proto = "0.6.3"            # for ResidentKeyRequirement, which webauthn-rs does not pass on

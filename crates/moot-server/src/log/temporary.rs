@@ -74,6 +74,11 @@ fn control() -> &'static Control {
     LOG.get().map_or_else(|| &*WITHOUT_WRITER, |log| &log.control)
 }
 
+pub(crate) async fn change_turn() -> tokio::sync::MutexGuard<'static, ()> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    TURN.lock().await
+}
+
 pub(crate) fn change(
     clock: &Clock,
     by: i64,
