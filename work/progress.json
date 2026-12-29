@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T15:31:04.021Z",
+  "updated": "2026-12-29T16:11:55.235Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -903,7 +903,7 @@
       "id": "M5.9",
       "title": "Cloudflare hosting",
       "version": "0.11.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -915,8 +915,8 @@
         {
           "id": "M5.9-01",
           "title": "Prove current Rust handlers on Cloudflare",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Start the local Rust/Wasm proof on lane/M5.9-01. Hosted checks require separate owner approval.",
           "ui": false
         },
         {
@@ -1081,6 +1081,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T16:11:55.235Z",
+      "text": "M5.9-01 doing: Start the local Rust/Wasm proof on lane/M5.9-01. Hosted checks require separate owner approval."
+    },
+    {
+      "at": "2026-12-29T16:11:55.206Z",
+      "text": "M5.9 doing"
+    },
+    {
       "at": "2026-12-29T15:31:04.021Z",
       "text": "M5.9-14 planned: Release 0.11.0"
     },
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.606Z",
       "text": "M5.8 planned for 0.10.1: Azure SAS"
-    },
-    {
-      "at": "2026-12-29T11:48:20.562Z",
-      "text": "M5.7 released as v0.10.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-29T11:48:20.538Z",
-      "text": "0.10.0: CI 52504845101 all nine jobs passed, including 617 browser tests and the storage matrix. Release 52507359717 passed after retrying Mac runner allocation. Verified checksums, images, chart, Homebrew, isolated upgrade and rollback."
     }
   ]
 }
