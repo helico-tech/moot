@@ -1,5 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
-import { Server, Workspace } from './worker.mjs';
+import { Server, Workspace, providerHttp } from './worker.mjs';
+import { TestProvider } from './check-provider.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -7,6 +8,10 @@ const day = 86_400_000;
 export class CheckServer extends Server {
   constructor(ctx, env) {
     super(ctx, env);
+    if (env.TEST_PROVIDER) {
+      this.provider = new TestProvider(env.TEST_PROVIDER);
+      this.db.configure_provider('https://id.example', 'moot', 'not-a-real-secret', 'Harbour ID', providerHttp(this.provider.fetch));
+    }
     const send = this.send;
     this.send = async (id, message) => {
       const [, command] = JSON.parse(message);
@@ -33,6 +38,35 @@ export class CheckServer extends Server {
         id, await hash(`moot_server_not-a-real-token${suffix}`), may, until ?? null, now);
     }
   }
+  connectProvider() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("UPDATE accounts SET issuer = 'https://id.example', subject = '7' WHERE id = 11");
+    sql.exec("UPDATE accounts SET issuer = 'https://id.example/', subject = '8' WHERE id = 12");
+  }
+  async providerSession(cookie, age = false) {
+    const sql = this.ctx.storage.sql;
+    const digest = await hash(cookie.split('=')[1]);
+    if (age) sql.exec('UPDATE sessions SET last_used_at = ? WHERE hash = ?', Date.now() - day, digest);
+    return JSON.stringify(sql.exec('SELECT id, account_id, verified_at FROM sessions WHERE hash = ?', digest).one());
+  }
+  providerPasskey() {
+    this.ctx.storage.sql.exec(`INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
+      VALUES (11, X'01', '{}', 'moot.example', 'Test', 1, 1)`);
+  }
+  authorize(url, test) { return this.provider.authorize(url, test); }
+  providerState() {
+    return JSON.stringify({ calls: this.provider.calls, paused: !!this.provider.resume, aborted: this.provider.aborted });
+  }
+  async expiredProvider(path, cookie) {
+    const url = new URL(path, this.env.MOOT_URL);
+    const message = { site: this.env.MOOT_URL, op: url.pathname, cookie, body: JSON.stringify(Object.fromEntries(url.searchParams)) };
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 300_000;
+      return JSON.parse(await this.redirect(JSON.stringify(message)))[0];
+    } finally { Date.now = now; }
+  }
+  resumeProvider() { this.provider.resume(); }
   access() {
     const sql = this.ctx.storage.sql;
     return sql.exec(`SELECT (SELECT count(*) FROM accounts) AS accounts,

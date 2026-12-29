@@ -2,12 +2,12 @@
 use super::{Command, Request, Result, Server, json, unavailable};
 use moot_api::{
     DeletePasskey, Done, Finish, FinishPasskey, KeepPasskey, MakeSignInLink, MyWorkspace, Nothing, RevokeSession,
-    ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseSignInLink,
+    ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseProvider, UseSignInLink,
 };
 use moot_server::{
     Clock, VERSION, credentials,
     identity::{Asks, FRESH, SignedIn},
-    input,
+    input, oidc,
     passkeys::{self, Person, Site, What, Whose},
     row::{self, Row},
     secrets,
@@ -21,12 +21,15 @@ use moot_server::{
 use serde_json::Value;
 
 impl Request {
-    pub(super) fn opening(&self, asks: &Asks) -> Result<(String, Opening)> {
-        let agent = self.user_agent.as_deref().unwrap_or_default().chars().take(300).collect();
-        Opening::prepare(asks, agent, Clock.now())
+    pub(super) fn agent(&self) -> String {
+        self.user_agent.as_deref().unwrap_or_default().chars().take(300).collect()
     }
 
-    fn whose(&self, asks: &Asks) -> Whose {
+    pub(super) fn opening(&self, asks: &Asks) -> Result<(String, Opening)> {
+        Opening::prepare(asks, self.agent(), Clock.now())
+    }
+
+    pub(super) fn whose(&self, asks: &Asks) -> Whose {
         asks.account.as_ref().map_or_else(|| Whose::Address(self.address()), |me| Whose::Account(me.id))
     }
 }
@@ -37,8 +40,10 @@ impl Server {
         if session.verified_at.0 >= now.0 - FRESH {
             return Ok(());
         }
-        let shows = self.db.read(|tx| credentials::shows(tx, me.id, sites, None))?;
-        credentials::prove(session, shows, None)
+        let provider = self.access.provider.as_ref();
+        let issuer = provider.map(|p| p.protocol.issuer());
+        let shows = self.db.read(|tx| credentials::shows(tx, me.id, sites, issuer.as_deref()))?;
+        credentials::prove(session, shows, provider.map(|p| p.name.as_str()))
     }
 
     pub(super) async fn login(
@@ -58,7 +63,7 @@ impl Server {
                     version: VERSION.into(),
                     needs_setup: !self.db.read(store::has_accounts)?,
                     open_url: None,
-                    provider: None,
+                    provider: self.access.provider.as_ref().map(|p| p.name.clone()),
                     demo: None,
                 })
             }
@@ -99,6 +104,15 @@ impl Server {
                 )?;
                 let _ = self.cookie.set(secret);
                 json(account)
+            }
+            "auth.use_provider" => {
+                let UseProvider { to } = input::read(input)?;
+                self.access.provider.as_ref().ok_or_else(credentials::no_provider)?;
+                let aim = oidc::Aim::SignIn { to: oidc::path(to)? };
+                let (start, tie) =
+                    oidc::begin(&self.access.attempts, request.whose(asks), &site, aim, asks.account.as_ref(), now)?;
+                let _ = self.tie.set(tie);
+                json(start)
             }
             "auth.use_link" => {
                 let UseSignInLink { token } = input::read(input)?;

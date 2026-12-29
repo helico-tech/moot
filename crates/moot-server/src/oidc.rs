@@ -6,29 +6,50 @@ use std::io::{self, ErrorKind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
-use moot_api::{ApiError, Time};
+use moot_api::{ApiError, Time, ToProvider};
 use openidconnect::core::{
     CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreProviderMetadata,
 };
+pub use openidconnect::{AsyncHttpClient, HttpRequest, HttpResponse};
 use openidconnect::{
-    AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken,
-    DiscoveryError, EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, RequestTokenError,
+    AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken, DiscoveryError,
+    EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl,
+    RequestTokenError,
 };
-pub use openidconnect::{HttpRequest, HttpResponse};
 
-use crate::identity::ProviderIdentity;
+use crate::identity::{ProviderIdentity, SignedIn};
+use crate::input::invalid;
 use crate::passkeys::{Attempts, Site, What, Whose};
 use crate::questions::Question;
 use crate::{Clock, secrets};
 
 /// How long its addresses and keys are kept.
 const KEEP: i64 = 5 * 60_000;
+/// The longest path to come back to.
+const MAX_PATH: usize = 1000;
 /// The longest that the standard allows.
 const MAX_SUBJECT: usize = 255;
 
 type Client =
     CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
+
+/// What stands on the button, without the space around it.
+pub fn name(text: &str) -> Result<String, String> {
+    let name = text.trim();
+    match name.is_empty() || name.chars().count() > 40 || name.contains(char::is_control) {
+        true => Err("use 1 to 40 characters".into()),
+        false => Ok(name.into()),
+    }
+}
+
+/// A path of this server, to come back to. It goes behind the address of the site, so it leads nowhere else.
+pub fn path(to: String) -> Result<String, ApiError> {
+    let fine = |b: u8| b.is_ascii_graphic() && !b"\\#".contains(&b);
+    if to.len() > MAX_PATH || !to.starts_with('/') || to.starts_with("//") || !to.bytes().all(fine) {
+        return Err(invalid("Write a path of this server, such as /.").at("to"));
+    }
+    Ok(to)
+}
 
 /// The address of a provider, as somebody wrote it: `https://`, or `http://localhost` for a try.
 pub fn issuer(text: &str) -> Result<IssuerUrl, String> {
@@ -67,6 +88,83 @@ pub enum Aim {
         /// The hash of the link, when it is the proof for one question.
         question: Option<[u8; 32]>,
     },
+}
+
+/// Why it did not work, in a word that the page knows: contract.md has the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    Cancelled,
+    Late,
+    Failed,
+    Unreachable,
+    Unknown,
+    Taken,
+    Other,
+    Stale,
+}
+
+impl Why {
+    pub fn back(self, page: &str) -> String {
+        format!("{page}{}provider={}", if page.contains('?') { '&' } else { '?' }, self.word())
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Cancelled => "cancelled",
+            Self::Late => "late",
+            Self::Failed => "failed",
+            Self::Unreachable => "unreachable",
+            Self::Unknown => "unknown",
+            Self::Taken => "taken",
+            Self::Other => "other",
+            Self::Stale => "stale",
+        }
+    }
+}
+
+/// The host can bind the tie cookie to the current account and session as well.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Browser {
+    tie: [u8; 32],
+    session: Option<(i64, [u8; 32])>,
+}
+
+impl Browser {
+    pub fn new(secret: &str, me: Option<&SignedIn>) -> Self {
+        Self { tie: secrets::hash(secret), session: me.map(|me| (me.id, me.hash)) }
+    }
+}
+
+/// The first step. Only the cookie carries the secret; the URL names a one-use attempt.
+pub fn begin(
+    attempts: &Attempts,
+    whose: Whose,
+    site: &Site,
+    aim: Aim,
+    me: Option<&SignedIn>,
+    now: Time,
+) -> Result<(ToProvider, String), ApiError> {
+    let secret = secrets::secret()?;
+    let what = What::ToProvider { aim, browser: Browser::new(&secret, me) };
+    let key = attempts.add(whose, site, what, now)?;
+    Ok((ToProvider { url: format!("/oidc/start?attempt={key}") }, secret))
+}
+
+/// Take before checking the cookie. A failed presentation consumes the attempt too.
+pub fn take(
+    attempts: &Attempts,
+    key: Option<&String>,
+    site: &Site,
+    browser: Option<Browser>,
+    now: Time,
+) -> Option<What> {
+    let what = attempts.take(key?, site, now).ok()?;
+    match &what {
+        What::ToProvider { browser: tied, .. } | What::AtProvider { browser: tied, .. } if Some(*tied) == browser => {
+            Some(what)
+        }
+        _ => None,
+    }
 }
 
 /// Never forward the library's errors. They can contain the provider's answer.
@@ -146,7 +244,7 @@ impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
         &self,
         site: &Site,
         aim: Aim,
-        browser: [u8; 32],
+        browser: Browser,
         attempts: &Attempts,
         whose: Whose,
         clock: &Clock,
@@ -180,7 +278,7 @@ impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
         said: &mut HashMap<String, String>,
         nonce: &Nonce,
         verifier: PkceCodeVerifier,
-        now: Time,
+        now: impl Fn() -> Time,
     ) -> Result<(ProviderIdentity, Option<Time>), Error> {
         if let Some(error) = said.get("error") {
             return Err(match error.as_str() {
@@ -193,7 +291,7 @@ impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
             return Err(Error::Failed("answer", "wrong_issuer"));
         }
         let given = said.remove("code").ok_or(Error::Failed("answer", "no_code"))?;
-        let client = self.client(self.known(now).await?, site)?;
+        let client = self.client(self.known(now()).await?, site)?;
         let answer = client
             .exchange_code(AuthorizationCode::new(given))
             .map_err(|_| Error::Failed("discovery", "no_token_endpoint"))?
@@ -209,7 +307,7 @@ impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
                 }
             })?;
         let token = answer.extra_fields().id_token().ok_or(Error::Failed("id_token", "missing"))?;
-        let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
+        let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now().0).unwrap_or_default());
         let checks = client.id_token_verifier().set_time_fn(move || at.into());
         let claims = token.claims(&checks, nonce).map_err(|e| {
             // It may have new keys since: the next one who tries asks for them.

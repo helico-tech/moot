@@ -9,7 +9,7 @@ use js_sys::{
 use moot_api::Time;
 use moot_server::{
     Clock,
-    oidc::{self, Aim, Error, HttpRequest, HttpResponse, Protocol},
+    oidc::{self, Aim, Browser, Error, HttpRequest, HttpResponse, Protocol},
     passkeys::{self, Attempts, What, Whose},
 };
 use wasm_bindgen::prelude::*;
@@ -53,7 +53,8 @@ async fn run(browser: Function, provider: Function, advance: bool) -> Result<(),
     let site = passkeys::sites(Some("https://moot.example"), None).pop().ok_or_else(invalid)?;
     let attempts = Attempts::default();
     let aim = Aim::Again { session: 1, to: "/".into(), question: None };
-    let url = protocol.authorize(&site, aim, [1; 32], &attempts, Whose::Account(1), &Clock).await?;
+    let tied = Browser::new("not-a-real-cookie", None);
+    let url = protocol.authorize(&site, aim, tied, &attempts, Whose::Account(1), &Clock).await?;
     let callback =
         browser.call1(&JsValue::UNDEFINED, &url.into()).map_err(|_| invalid())?.as_string().ok_or_else(invalid)?;
     let mut said: HashMap<String, String> = serde_json::from_str(&callback).map_err(|_| invalid())?;
@@ -64,12 +65,12 @@ async fn run(browser: Function, provider: Function, advance: bool) -> Result<(),
     else {
         return Err(invalid());
     };
-    if browser != [1; 32] || attempts.take(&state, &site, now).is_ok() {
+    if browser != tied || attempts.take(&state, &site, now).is_ok() {
         return Err(invalid());
     }
     // The test token expires in one minute of real time. Only the injected verifier clock advances.
     let at = if advance { Time(now.0 + 120_000) } else { now };
-    let (who, asked) = protocol.check(&site, &mut said, &nonce, verifier, at).await?;
+    let (who, asked) = protocol.check(&site, &mut said, &nonce, verifier, || at).await?;
     if who.issuer != "https://id.example" || who.subject != "7" || asked != Some(Time(123_000)) {
         return Err(invalid());
     }

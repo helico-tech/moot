@@ -9,6 +9,13 @@ const encoded = value => base64(text(JSON.stringify(value)));
 const reply = (body, status = 200) => JSON.stringify([status, JSON.stringify(body)]);
 const valid = s => /^[A-Za-z0-9_-]{43}$/.test(s);
 
+async function sign(pair, claims, corrupt = false) {
+  const jwt = `${encoded({ alg: 'ES256', kid: '1' })}.${encoded(claims)}`;
+  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, text(jwt)));
+  if (corrupt) signature[0] ^= 1;
+  return `${jwt}.${base64(signature)}`;
+}
+
 export async function provider() {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   const jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), alg: 'ES256', kid: '1', use: 'sig' };
@@ -60,13 +67,78 @@ export async function provider() {
       if (test === 'no nonce') delete claims.nonce;
       if (test === 'empty') claims.sub = '';
       if (test === 'long') claims.sub = 'x'.repeat(256);
-      const jwt = `${encoded({ alg: 'ES256', kid: '1' })}.${encoded(claims)}`;
-      const signature = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, text(jwt)));
-      if (test === 'signature') signature[0] ^= 1;
-      return reply({ access_token: 'nothing', token_type: 'Bearer', id_token: test === 'no token' ? undefined : `${jwt}.${base64(signature)}` });
+      const id_token = test === 'no token' ? undefined : await sign(pair, claims, test === 'signature');
+      return reply({ access_token: 'nothing', token_type: 'Bearer', id_token });
     }
     const result = await check_provider(browser, answer, test === 'expired');
     if (result !== expected || count !== calls) return `${test}: ${result}, ${count} calls`;
   }
   return true;
+}
+
+// A private Fetch replacement attached only to CheckServer. No URL reaches the network.
+export class TestProvider {
+  calls = [];
+  codes = new Map();
+  aborted = false;
+  constructor(fault) { this.fault = fault; }
+
+  authorize(url, test) {
+    const p = Object.fromEntries(new URL(url).searchParams);
+    if (!url.startsWith(`${issuer}/authorize?tenant=1&`) || p.client_id !== 'moot' || p.scope !== 'openid'
+      || p.response_type !== 'code' || p.redirect_uri !== back || p.code_challenge_method !== 'S256'
+      || ![p.state, p.nonce, p.code_challenge].every(valid) || p.prompt || p.max_age || p.claims) throw Error('authorization');
+    const code = crypto.randomUUID();
+    this.codes.set(code, { ...p, test });
+    return '/oidc/callback?' + new URLSearchParams({ state: p.state, code, iss: issuer });
+  }
+
+  fetch = async request => {
+    const { method, url, headers, signal } = request;
+    this.calls.push(new URL(url).pathname);
+    if (request.redirect !== 'manual' || headers.has('cookie') || headers.has('origin') || headers.has('referer')
+      || headers.has('cf-connecting-ip') || headers.has('user-agent')) throw Error('browser headers');
+    const redirect = () => Response.redirect('https://elsewhere.example/', 302);
+    if (method === 'GET' && request.body === null && !headers.has('authorization')) {
+      if (url === `${issuer}/.well-known/openid-configuration`) {
+        if (this.fault === 'redirect') return redirect();
+        if (this.fault === 'exception') throw Error('not-a-real-secret');
+        if (this.fault === 'timeout') return new Response(new ReadableStream({ start: c => {
+          c.enqueue(text('{'));
+          signal.addEventListener('abort', () => { this.aborted = true; c.error(Error('aborted')); });
+        } }));
+        const endpoint = path => `${this.fault === `http-${path}` ? 'http://id.example' : issuer}/${path}`;
+        const document = { issuer: this.fault === 'issuer' ? issuer + '/' : issuer,
+          authorization_endpoint: endpoint('authorize') + '?tenant=1', token_endpoint: endpoint('token'), jwks_uri: endpoint('keys'),
+          response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['ES256'] };
+        // Both chunks together exceed the limit by one byte. The complete document would otherwise be valid.
+        if (this.fault === 'oversized') return new Response(new ReadableStream({ start(c) {
+          c.enqueue(text(JSON.stringify(document).padEnd(1024 * 1024))); c.enqueue(text(' ')); c.close();
+        } }), { headers: { 'content-type': 'application/json' } });
+        return Response.json(document);
+      }
+      if (url === `${issuer}/keys`) {
+        if (this.fault === 'redirect-keys') return redirect();
+        this.pair ??= await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+        const publicKey = await crypto.subtle.exportKey('jwk', this.pair.publicKey);
+        return Response.json({ keys: [{ ...publicKey, alg: 'ES256', kid: '1', use: 'sig' }] });
+      }
+    }
+    if (method !== 'POST' || url !== `${issuer}/token` || headers.get('authorization') !== `Basic ${btoa('moot:not-a-real-secret')}`
+      || headers.get('content-type') !== 'application/x-www-form-urlencoded') throw Error('unexpected request');
+    const p = Object.fromEntries(new URLSearchParams(await request.text()));
+    const asked = this.codes.get(p.code);
+    this.codes.delete(p.code);
+    if (!asked || p.client_secret || p.grant_type !== 'authorization_code' || p.redirect_uri !== back || !valid(p.code_verifier)
+      || base64(await crypto.subtle.digest('SHA-256', text(p.code_verifier))) !== asked.code_challenge) {
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    if (asked.test === 'redirect') return redirect();
+    if (asked.test === 'pause') await new Promise(resolve => { this.resume = () => { this.resume = null; resolve(); }; });
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: issuer, sub: asked.test === 'unknown' ? '8' : '7', aud: 'moot', iat: now, exp: now + 60,
+      nonce: asked.nonce, auth_time: asked.test === 'missing' ? undefined : now };
+    const id_token = await sign(this.pair, claims, asked.test === 'signature');
+    return Response.json({ access_token: 'nothing', token_type: 'Bearer', id_token });
+  };
 }

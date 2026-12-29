@@ -109,7 +109,14 @@ its page is at `moot.test`, so that coming back is from another site and only `S
 
 `just test-cloudflare` runs the same Rust verifier in local workerd. `scripts/check-provider.mjs` answers discovery, key and token
 requests in memory and signs with a fresh ES256 key. The expiry check advances only the time passed to `set_time_fn`.
-This tests the protocol, not a Worker network client or browser sign-in through a provider.
+
+`scripts/check-provider-browser.mjs` also sends the sign-in step and both GETs to the local Worker. Only its test Server supplies
+settings and an in-memory replacement for Fetch. The Worker sends fresh HTTPS requests, refuses redirects and limits each answer
+to 1 MiB and 10 seconds, including the body. The browser's two attempts are bound to the site, tie cookie and any current session.
+While the provider answers, the Server can handle other calls. Before opening a session it checks the original session secret again
+and looks up the issuer and subject in the same transaction. The test signs out during an exchange to check that sign-out wins.
+
+This covers accounts already connected to the provider. There is no deployment setting or live provider in this check.
 
 ## Not checked
 
@@ -117,4 +124,4 @@ This tests the protocol, not a Worker network client or browser sign-in through 
   document and its first page were looked at, without an account.
 - Whether Google sends `auth_time` with the setting on.
 - WebKit. The tests of this run in Chromium.
-- The setting `https_only` of the client that asks the provider: that a provider at `https://` which sends moot on to `http://` is refused.
+- The setting `https_only` of the native client that asks the provider: that a provider at `https://` which sends moot on to `http://` is refused.

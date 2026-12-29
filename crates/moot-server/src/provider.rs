@@ -8,14 +8,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use moot_api::{ApiError, Done, ErrorCode, Time, ToProvider};
-use openidconnect::AsyncHttpClient;
 use reqwest::redirect::Policy;
 
 use crate::auth::{self, FRESH, Opening, Way, still_there};
 use crate::log::{self, event};
-pub use crate::oidc::{Aim, issuer};
-use crate::oidc::{Error, HttpRequest, HttpResponse, Protocol};
-use crate::ops::{Cx, did, invalid, let_in};
+use crate::oidc::{self, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why};
+pub use crate::oidc::{Aim, issuer, name, path};
+use crate::ops::{Cx, did, let_in};
 use crate::passkeys::{Site, What, Whose};
 use crate::{Server, Shared, VERSION, store};
 
@@ -23,18 +22,6 @@ use crate::{Server, Shared, VERSION, store};
 const PATIENCE: Duration = Duration::from_secs(10);
 /// The most bytes of one.
 const MOST: usize = 1024 * 1024;
-/// The longest path to come back to.
-const MAX_PATH: usize = 1000;
-
-/// What stands on the button, without the space around it.
-pub fn name(text: &str) -> Result<String, String> {
-    let name = text.trim();
-    match name.is_empty() || name.chars().count() > 40 || name.contains(char::is_control) {
-        true => Err("use 1 to 40 characters".into()),
-        false => Ok(name.into()),
-    }
-}
-
 /// The settings `oidc_…`. Not `Debug`: it has a secret.
 #[derive(Clone)]
 pub struct Provider {
@@ -190,34 +177,6 @@ impl Aim {
     }
 }
 
-/// Why it did not work, in a word that the page knows: contract.md has the list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Why {
-    Cancelled,
-    Late,
-    Failed,
-    Unreachable,
-    Unknown,
-    Taken,
-    Other,
-    Stale,
-}
-
-impl Why {
-    fn word(self) -> &'static str {
-        match self {
-            Self::Cancelled => "cancelled",
-            Self::Late => "late",
-            Self::Failed => "failed",
-            Self::Unreachable => "unreachable",
-            Self::Unknown => "unknown",
-            Self::Taken => "taken",
-            Self::Other => "other",
-            Self::Stale => "stale",
-        }
-    }
-}
-
 /// moot itself does not let them in. When it broke, that has a line already.
 impl From<ApiError> for Why {
     fn from(e: ApiError) -> Self {
@@ -239,42 +198,26 @@ fn back(page: &str, why: Why) -> String {
     if !matches!(why, Why::Failed | Why::Unreachable) {
         event::auth::not_signed_in { with: "provider", reason: why.word() }.log();
     }
-    format!("{page}{}provider={}", if page.contains('?') { '&' } else { '?' }, why.word())
-}
-
-/// A path of this server, to come back to. It goes behind the address of the site, so it leads nowhere else.
-pub fn path(to: String) -> Result<String, ApiError> {
-    let fine = |b: u8| b.is_ascii_graphic() && !b"\\#".contains(&b);
-    if to.len() > MAX_PATH || !to.starts_with('/') || to.starts_with("//") || !to.bytes().all(fine) {
-        return Err(invalid("Write a path of this server, such as /.").at("to"));
-    }
-    Ok(to)
+    why.back(page)
 }
 
 /// The first step: everything about `aim` has been checked.
 pub fn begin(server: &Shared, cx: &Cx, aim: Aim) -> Result<ToProvider, ApiError> {
-    let (site, secret) = (cx.site(server)?, auth::secret()?);
-    let what = What::ToProvider { aim, browser: auth::hash(&secret) };
-    let key = server.attempts.add(Whose::of(cx), site, what, server.clock.now())?;
+    let (to, secret) = oidc::begin(&server.attempts, Whose::of(cx), cx.site(server)?, aim, None, server.clock.now())?;
     cx.browser.tie(&secret);
-    Ok(ToProvider { url: format!("/oidc/start?attempt={key}") })
+    Ok(to)
 }
 
-/// Whether this is the browser that got the cookie with the attempt.
-fn is_ours(cx: &Cx, browser: &[u8; 32]) -> bool {
-    cx.browser.tied.as_ref().is_some_and(|secret| auth::hash(secret) == *browser)
-}
-
-/// The attempt with this key, and the address that it is for. Whatever comes of it, it is gone.
 fn take<'a>(server: &Shared, cx: &'a Cx, key: Option<&String>) -> Option<(&'a Site, What)> {
     let site = cx.browser.site.as_ref()?;
-    Some((site, server.attempts.take(key?, site, server.clock.now()).ok()?))
+    let browser = cx.browser.tied.as_deref().map(|secret| Browser::new(secret, None));
+    Some((site, oidc::take(&server.attempts, key, site, browser, server.clock.now())?))
 }
 
 /// The second step: where the browser goes, which is the provider when all is well.
 pub async fn go(server: &Server, cx: &Cx, said: &HashMap<String, String>) -> String {
     match take(server, cx, said.get("attempt")) {
-        Some((site, What::ToProvider { aim, browser })) if is_ours(cx, &browser) => {
+        Some((site, What::ToProvider { aim, browser })) => {
             let page = format!("{}{}", site.address(), aim.from());
             ask(server, cx, site, aim, browser).await.unwrap_or_else(|why| back(&page, why))
         }
@@ -282,7 +225,7 @@ pub async fn go(server: &Server, cx: &Cx, said: &HashMap<String, String>) -> Str
     }
 }
 
-async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: [u8; 32]) -> Result<String, Why> {
+async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: Browser) -> Result<String, Why> {
     let provider = of(server)?;
     let url = provider
         .protocol
@@ -296,14 +239,15 @@ async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: [u8; 32])
 /// The third step: what the provider says counts, or it does not. A page of moot in any case.
 pub async fn come_back(server: &Server, cx: &Cx, mut said: HashMap<String, String>) -> String {
     match take(server, cx, said.get("state")) {
-        Some((site, What::AtProvider { aim, browser, nonce, verifier })) if is_ours(cx, &browser) => {
+        Some((site, What::AtProvider { aim, nonce, verifier, .. })) => {
             let page = aim.from();
             let to = async {
                 let provider = of(server)?;
                 provider.counts().returned += 1;
+                let now = server.clock.now();
                 let (who, asked_at) = provider
                     .protocol
-                    .check(site, &mut said, &nonce, verifier, server.clock.now())
+                    .check(site, &mut said, &nonce, verifier, || now)
                     .await
                     .map_err(|e| provider.failure(e))?;
                 provider.success(server.clock.now());
@@ -379,11 +323,7 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
 /// Opens a session of whoever this is, or renews the one that the browser has. `false`: nobody here is.
 async fn sign_in(server: &Server, cx: &Cx, who: Identity, asked_at: Option<Time>) -> Result<bool, Why> {
     let ((session, opening), sites) = (Opening::of(server, cx)?, server.sites().to_vec());
-    let known = server.accounts.write(move |tx, out| {
-        let Some(id) = store::account_at(tx, &who)? else { return Ok(None) };
-        opening.open_from_provider(tx, out, id, &sites, asked_at)?;
-        Ok(Some(id))
-    });
+    let known = server.accounts.write(move |tx, out| opening.open_connected(tx, out, &who, &sites, asked_at));
     let known = known.await?;
     if let Some(account) = known {
         event::auth::signed_in { account, with: "provider" }.log();

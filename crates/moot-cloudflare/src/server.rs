@@ -1,6 +1,7 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
 mod allow;
 mod login;
+pub(super) mod provider;
 
 use js_sys::{
     Function, Promise,
@@ -83,13 +84,16 @@ impl Request {
         Ok(())
     }
 
-    fn session(&self) -> Result<Option<&str>> {
-        let cookie = self
-            .cookie
+    fn cookie(&self, prefix: &str) -> Option<&str> {
+        self.cookie
             .as_deref()
             .into_iter()
             .flat_map(|header| header.split(';'))
-            .find_map(|pair| pair.trim().strip_prefix("__Host-moot_session="));
+            .find_map(|pair| pair.trim().strip_prefix(prefix))
+    }
+
+    fn session(&self) -> Result<Option<&str>> {
+        let cookie = self.cookie("__Host-moot_session=");
         if cookie.is_some() {
             self.check_origin()?;
         }
@@ -103,11 +107,12 @@ struct Server {
     access: Rc<Access>,
     // Per turn, not per object. A new session or explicit sign-out wins over a refresh.
     cookie: OnceCell<String>,
+    tie: OnceCell<String>,
 }
 
 impl Server {
     fn new(db: &Database, binding: Function) -> Option<Self> {
-        Some(Self { db: db.0.clone(), binding, access: db.1.clone()?, cookie: OnceCell::new() })
+        Some(Self { db: db.0.clone(), binding, access: db.1.clone()?, cookie: OnceCell::new(), tie: OnceCell::new() })
     }
 
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
@@ -243,10 +248,11 @@ impl Server {
                     keys.push(key);
                 }
             }
+            let issuer = self.access.provider.as_ref().map(|p| p.protocol.issuer());
             Ok((
                 AccountShown {
                     account: store::account(tx, me.id)?,
-                    connected: false,
+                    connected: issuer.is_some() && store::connected_to(tx, me.id)? == issuer,
                     server_wrong: None,
                     sign_in_links: store::links_made(tx, me.id, Clock.now())?,
                     workspaces: store::deleted_workspaces_of(tx, me.id, floor)?,
@@ -597,18 +603,22 @@ impl Database {
         future_to_promise(async move {
             match (server, request) {
                 (Some(server), Ok(request)) if server.db.kind() == Kind::Server => {
-                    response(server.request(request).await, server.cookie.into_inner())
+                    response(server.request(request).await, server.cookie.into_inner(), server.tie.into_inner())
                 }
-                _ => response(Err(unavailable()), None),
+                _ => response(Err(unavailable()), None, None),
             }
         })
     }
 }
 
-fn response(result: Result<Value>, cookie: Option<String>) -> std::result::Result<JsValue, JsValue> {
+fn response(
+    result: Result<Value>,
+    cookie: Option<String>,
+    tie: Option<String>,
+) -> std::result::Result<JsValue, JsValue> {
     let encoded = match result {
-        Ok(value) => serde_json::to_string(&(200, value, cookie)),
-        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error }, cookie)),
+        Ok(value) => serde_json::to_string(&(200, value, cookie, tie)),
+        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error }, cookie, None::<String>)),
     };
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }

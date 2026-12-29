@@ -8,13 +8,16 @@ initSync({ module: wasm });
 const minute = 60_000;
 const limit = 256 * 1024;
 const [address, setup, rescue] = access_settings();
-function answer(status, body, session, deployment) {
+function sessionCookie(headers, session) {
+  if (session == null) return;
+  headers.append('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
+  if (!session) headers.set('clear-site-data', '"cache"');
+}
+function answer(status, body, session, tie, deployment) {
   const headers = new Headers({ 'cache-control': 'no-store' });
   if (deployment) headers.set('moot-deployment', deployment);
-  if (session != null) {
-    headers.set('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
-    if (!session) headers.set('clear-site-data', '"cache"');
-  }
+  sessionCookie(headers, session);
+  if (tie) headers.append('set-cookie', `__Host-moot_oidc=${tie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300; Secure`);
   if (status === 429 && body.error?.retry_after) headers.set('retry-after', String(body.error.retry_after));
   return Response.json(body, { status, headers });
 }
@@ -38,19 +41,82 @@ async function text(request) {
   }
 }
 
+// Only the protocol builds these requests. Neither browser headers nor a public RPC can supply a destination.
+function https(url) {
+  const parsed = new URL(url);
+  return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.hash;
+}
+
+// A private Fetch adapter for the Server constructor. No binding is installed by default.
+export function providerHttp(send) {
+  return async (method, url, headers, body) => {
+    if (!https(url) || !(method === 'POST' || (method === 'GET' && !body.length))) throw Error('Invalid destination');
+    const controller = new AbortController();
+    const read = async () => {
+      const request = new Request(url, { method, headers, body: method === 'POST' ? body : undefined,
+        redirect: 'manual', signal: controller.signal });
+      const response = await send(request);
+      if (response.redirected || (response.status >= 300 && response.status < 400)) throw Error('Redirect');
+      const max = 1024 * 1024;
+      if (Number(response.headers.get('content-length')) > max) throw Error('Too large');
+      let size = 0;
+      // Bound the buffer even if the answer arrives one byte at a time.
+      let bytes = new Uint8Array(4096);
+      if (response.body) {
+        for await (const chunk of response.body) {
+          const end = size + chunk.byteLength;
+          if (end > max) throw Error('Too large');
+          if (end > bytes.length) {
+            const grown = new Uint8Array(Math.min(max, Math.max(end, bytes.length * 2)));
+            grown.set(bytes);
+            bytes = grown;
+          }
+          bytes.set(chunk, size);
+          size = end;
+        }
+      }
+      return [response.status, response.headers.get('content-type'), bytes.subarray(0, size)];
+    };
+    let timer;
+    try {
+      const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Timeout')), 10_000); });
+      return await Promise.race([read(), deadline]);
+    } catch {
+      controller.abort();
+      throw Error('Provider unavailable');
+    } finally { clearTimeout(timer); }
+  };
+}
+
+async function providerRedirect(env, url, browser) {
+  const fields = url.pathname === '/oidc/start' ? ['attempt'] : ['state', 'code', 'error', 'iss'];
+  const said = Object.fromEntries(fields.filter(key => url.searchParams.has(key)).map(key => [key, url.searchParams.get(key)]));
+  const message = JSON.stringify({ ...browser, op: url.pathname, body: JSON.stringify(said) });
+  const result = await env.SERVER.getByName('server').redirect(message);
+  if (result === null) return new Response(null, { status: 404 });
+  const [to, session] = JSON.parse(result);
+  const headers = new Headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', location: to });
+  sessionCookie(headers, session);
+  return new Response(null, { status: 303, headers });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.protocol !== 'https:' || url.origin !== env[address]) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-    if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
     try {
+      const get = name => request.headers.get(name);
+      const browser = { site: env[address], cookie: get('cookie'), address: get('cf-connecting-ip'),
+        user_agent: get('user-agent')?.slice(0, 600) };
+      if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
+        return await providerRedirect(env, url, browser);
+      }
+      if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
       const body = await text(request);
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
-      const get = name => request.headers.get(name);
-      const message = JSON.stringify({ site: env[address], workspace: match[1], op: match[2], body,
-        address: get('cf-connecting-ip'), user_agent: get('user-agent')?.slice(0, 600),
-        authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
+      const message = JSON.stringify({ ...browser, workspace: match[1], op: match[2], body,
+        authorization: get('authorization'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const result = await env.SERVER.getByName('server').request(message);
       return answer(...JSON.parse(result));
@@ -86,10 +152,33 @@ export class Server extends DurableObject {
     if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
   }
 
+  #check(message) {
+    const request = JSON.parse(message);
+    if (request.site !== this.env[address] || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
+      throw Error('Wrong server');
+    }
+    return request;
+  }
+
+  async redirect(message) {
+    const { op } = this.#check(message);
+    if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
+    // Take the state once, then let other calls run during discovery and code exchange.
+    const redirect = await this.db.provider_redirect(message);
+    if (redirect === null) return null;
+    return turn(this.ctx, () => {
+      const reply = redirect.finish();
+      const [to] = JSON.parse(reply);
+      if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
+        return JSON.stringify([`${this.env[address]}/login?provider=unreachable`, null]);
+      }
+      return reply;
+    });
+  }
+
   request(message) {
     return turn(this.ctx, async () => {
-      const request = JSON.parse(message);
-      if (request.site !== this.env[address]) throw new Error('Wrong server');
+      const request = this.#check(message);
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
       const reply = await this.db.request(message, this.send);

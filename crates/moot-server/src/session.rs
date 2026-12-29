@@ -43,6 +43,20 @@ impl Opening {
         Ok(())
     }
 
+    /// A sign-in never makes a new account. Resolve the connection in the session transaction.
+    pub fn open_connected(
+        &self,
+        tx: &Transaction,
+        out: &mut Out,
+        who: &Identity,
+        sites: &[Site],
+        asked_at: Option<Time>,
+    ) -> store::Result<Option<i64>> {
+        let Some(id) = store::account_at(tx, who)? else { return Ok(None) };
+        self.open_from_provider(tx, out, id, sites, asked_at)?;
+        Ok(Some(id))
+    }
+
     /// The same for who comes from the login provider, which says when it last asked who they are. For somebody who has a
     /// passkey that counts it does not matter when: that is what they have to show.
     pub fn open_from_provider(

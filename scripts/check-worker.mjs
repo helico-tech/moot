@@ -1,6 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { routing } from './check-routing.mjs';
 import { login } from './check-login.mjs';
+import { providerBrowser } from './check-provider-browser.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -155,6 +156,7 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await providerBrowser(config, join(dir, 'provider'));
   await routing(run);
   await login(config, join(dir, 'login'));
 } finally { rmSync(dir, { recursive: true, force: true }); }

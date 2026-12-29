@@ -27,7 +27,7 @@ use crate::{
 };
 use crate::{
     input::invalid,
-    oidc::Aim,
+    oidc::{Aim, Browser},
     questions::Seen,
     secrets as auth,
     store::{self, Uid},
@@ -147,15 +147,14 @@ pub enum What {
         person: Person,
     },
     /// The way to the login provider can begin.
-    #[cfg(not(target_arch = "wasm32"))]
     ToProvider {
         aim: Aim,
-        browser: [u8; 32],
+        browser: Browser,
     },
     /// The browser is there.
     AtProvider {
         aim: Aim,
-        browser: [u8; 32],
+        browser: Browser,
         nonce: Nonce,
         verifier: PkceCodeVerifier,
     },

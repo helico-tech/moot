@@ -27,6 +27,7 @@ struct Access {
     attempts: Attempts,
     questions: Questions,
     keys: Keys,
+    provider: Option<server::provider::Provider>,
 }
 
 /// Only binding names cross this boundary, never their values.
@@ -48,7 +49,12 @@ impl Database {
             .0
             .write(|tx, _| Keys::configure(tx, setup, rescue, version, site, Clock.now()), |_| {})
             .map_err(|_| JsError::new("Could not check access settings."))?;
-        self.1 = Some(Rc::new(Access { attempts: Attempts::default(), questions: Questions::default(), keys }));
+        self.1 = Some(Rc::new(Access {
+            attempts: Attempts::default(),
+            questions: Questions::default(),
+            keys,
+            provider: None,
+        }));
         Ok(())
     }
 
