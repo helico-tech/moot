@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T09:02:57.807Z",
+  "updated": "2026-12-29T09:09:36.302Z",
   "phase": "build",
-  "now": "",
+  "now": "0.10.0: agree on configuration names, precedence, secret sources and initialization",
   "milestones": [
     {
       "id": "M0",
@@ -809,7 +809,7 @@
       "id": "M5.7",
       "title": "Configuration consistency",
       "version": "0.10.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -821,8 +821,8 @@
         {
           "id": "M5.7-01",
           "title": "Agree on the configuration contract",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Inventory 0.9.0 settings and specify the compatibility contract in ADR 0014.",
           "ui": false
         },
         {
@@ -930,6 +930,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T09:09:36.278Z",
+      "text": "M5.7-01 doing: Inventory 0.9.0 settings and specify the compatibility contract in ADR 0014."
+    },
+    {
+      "at": "2026-12-29T09:09:36.255Z",
+      "text": "M5.7 doing"
+    },
     {
       "at": "2026-12-29T09:02:57.807Z",
       "text": "M6-08 planned: The docs and the API on the site"
@@ -1041,14 +1049,6 @@
     {
       "at": "2026-12-28T15:38:53.145Z",
       "text": "M5.5 doing"
-    },
-    {
-      "at": "2026-12-28T15:38:53.117Z",
-      "text": "M5.5-09 planned: Docker Compose with Caddy"
-    },
-    {
-      "at": "2026-12-28T15:38:43.875Z",
-      "text": "M5.3 released as v0.8.0, in Homebrew"
     }
   ]
 }
