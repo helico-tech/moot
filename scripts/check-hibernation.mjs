@@ -27,8 +27,12 @@ export async function openSocket(mf, url, headers = {}) {
       socket.accept();
     },
   }).getReader();
+  // A silence check must not consume the next frame after the timeout.
+  let pending;
   async function next(ms = 5000) {
-    const { done, value } = await within(reader.read(), ms);
+    pending ??= reader.read();
+    const { done, value } = await within(pending, ms);
+    pending = undefined;
     assert.ok(!done, 'WebSocket already closed');
     if ('error' in value) throw value.error ?? new Error('WebSocket error');
     return value;
@@ -76,6 +80,7 @@ async function checkHibernation(mf) {
   const old = await openSocket(mf, 'https://moot.example/old');
   const before = await valid.next();
   assert.ok(before.data);
+  await assert.rejects(valid.next(20), /WebSocket check timed out/);
   await hibernateServer(mf, 'Probe');
   const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
   await server.wake();
