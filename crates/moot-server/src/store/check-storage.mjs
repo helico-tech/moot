@@ -23,7 +23,7 @@ export class Fixture extends DurableObject {
   }
 
   values() { return this.workspace().values(); }
-  limits() { return this.workspace().limits(); }
+  limits(resumed) { return this.workspace().limits(resumed); }
   ordered() { return this.workspace().ordered(); }
   searchPages() { return this.workspace().search_pages(); }
 

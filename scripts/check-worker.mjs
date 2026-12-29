@@ -108,7 +108,7 @@ try {
     assert.ok(!(await state(team)).tables.includes('never_committed'));
     published = await writers(team, 0);
     assert.equal(await object('reentrant').ordered(), true);
-    assert.equal(await object('limits').limits(), true);
+    assert.equal(await object('limits').limits(false), true);
     assert.equal(await object('server').migrate('workspace'), 'This is not the expected moot database.');
     for (const fault of ['sql', 'commit']) {
       const db = object(fault);
@@ -127,6 +127,8 @@ try {
     }
   });
   await run(async object => {
+    assert.equal(await object('limits').limits(true), true);
+    console.log('PASS: bucket debt and exact refill across a backwards clock jump, eviction and legacy rows');
     const team = object('writers');
     published.push(...await writers(team, published.length));
     let cursor = 0;

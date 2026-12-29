@@ -22,7 +22,8 @@ async function fixture(mf) {
     assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
     if (expected === 429) {
       assert.equal(value.error.code, 'rate_limited');
-      assert.ok(value.error.retry_after > 0);
+      if (path === 'workspace.create') assert.ok(value.error.retry_after > 0 && value.error.retry_after <= 60);
+      else assert.equal(value.error.retry_after, 1);
       assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
     } else assert.equal(response.headers.get('retry-after'), null);
     return value;
@@ -123,14 +124,13 @@ export async function routing(run) {
     await call('workspace.create', {}, session('cal'), 400);
     assert.equal(await server.info('limited'), undefined);
 
-    // Put the ordinary deadlines well ahead of the clock to exercise eviction even on a slow host.
+    // A real empty ordinary bucket has 15 seconds of debt. Simulate a clock jump across eviction.
     await call('harbour/channel.show', general);
-    assert.ok(await server.bucket('session', 1, 120_000));
-    await call('bikes/channel.show', general, admin, 429);
+    assert.ok(await server.bucket('session', 1, 15_000));
     await call('account.show', {}, serverToken);
-    assert.ok(await server.bucket('token', 1, 120_000));
+    assert.ok(await server.bucket('token', 1, 15_000));
     await call('harbour/channel.show', general, workspaceToken);
-    assert.ok(await team(1).bucket(1, 120_000));
+    assert.ok(await team(1).bucket(1, 15_000));
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -139,10 +139,13 @@ export async function routing(run) {
     for (const address of ['harbour', 'bikes', 'missing']) {
       await call(`${address}/channel.show`, {}, admin, 429);
       await call(`${address}/channel.show`, {}, { ...admin, ...serverToken }, 401);
+      // A refused call rebases the clock. Start the next case empty without racing a 50 ms refill.
+      await server.bucket('session', 1, 15_000);
     }
     await call('bikes/channel.show', general, member, 404);
-    assert.ok(await server.bucket('session', 2, 120_000));
+    assert.ok(await server.bucket('session', 2, 15_000));
     await call('bikes/channel.show', general, member, 429);
+    await server.bucket('session', 2, 15_000);
     await call('missing/channel.show', general, member, 429);
     await server.bucket('session', 2, 0);
     await call('account.show', {}, admin, 429);
@@ -150,6 +153,10 @@ export async function routing(run) {
     await call('harbour/channel.show', {}, workspaceToken, 429);
     await call('bikes/channel.show', general, workspaceToken);
     await call('bikes/channel.show', general, session('cal'));
+    await call('workspace.create', {}, admin, 429);
+    // Nine prior creations still leave one place after the server clock moves backwards.
+    assert.ok(await server.bucket('creator', 11, 540_000));
+    await call('workspace.create', {}, admin, 400);
     await call('workspace.create', {}, admin, 429);
     await server.bucket('creator', 11, 0);
     await server.bucket('session', 1, 0);

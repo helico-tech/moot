@@ -107,33 +107,64 @@ pub fn search_pages(store: &super::Store) -> Result<bool> {
 
 /// Exercise the real SQL transaction at exact millisecond boundaries, without a timer.
 #[cfg(target_arch = "wasm32")]
-pub fn limits(store: &super::Store) -> Result<bool> {
+pub fn limits(store: &super::Store, resumed: bool) -> Result<bool> {
     use crate::identity::{Asks, Caller, Key};
     use moot_api::{ErrorCode, Limit, May, Role};
     let take = |token, at| {
         let caller = Caller::new(1, 1, Role::Member, Key::Token(token), May::Read, None);
         store.charge(&Asks { account: None, caller: Some(caller) }, Limit::Others, Time(at))
     };
-    let refused =
-        |at| matches!(take(1, at), Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(1));
-    for _ in 0..300 {
-        take(1, 0)?;
+    let refused = |token, at| matches!(take(token, at), Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(1));
+    if !resumed {
+        take(2, 120_000)?;
+        for _ in 0..300 {
+            take(1, 120_000)?;
+        }
+        // The first refusal after a clock jump must commit its correction before eviction.
+        return Ok(refused(1, 120_000) && refused(1, 0));
     }
-    if !refused(0) || !refused(49) {
+    let saved = |owner: i64| {
+        store.read(|tx| {
+            Ok(tx.query_row("SELECT charged_at, full_at FROM rate_buckets WHERE owner = ?1", [owner], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?)
+        })
+    };
+    // Two charges with a backwards clock in between cost exactly two tokens, not the whole bucket.
+    take(2, 0)?;
+    if saved(2)? != (0, 100) || saved(1)? != (0, 15_000) || !refused(1, 49) {
         return Ok(false);
     }
     take(1, 50)?;
-    take(2, 50)?;
-    if !refused(50) {
+    if !refused(1, 50) {
         return Ok(false);
     }
     // The second token is full. Reclaim it, but never evict a live bucket.
     take(3, 100)?;
-    store.read(|tx| {
-        Ok(tx.query_row("SELECT count(*) = 2 AND min(owner) = 1 AND max(owner) = 3 FROM rate_buckets", [], |r| {
-            r.get(0)
-        })?)
-    })
+    store.write(
+        |tx, _| {
+            let kept: bool =
+                tx.query_row("SELECT count(*) = 2 AND min(owner) = 1 AND max(owner) = 3 FROM rate_buckets", [], |r| {
+                    r.get(0)
+                })?;
+            if !kept {
+                return Err(Error::Value);
+            }
+            // Old rows have no charge time. Preserve ordinary debt, but cap a far future deadline.
+            tx.execute(
+                "INSERT INTO rate_buckets (kind, owner, full_at) VALUES ('token', 4, 120050), ('token', 5, 150)",
+                [],
+            )?;
+            Ok(())
+        },
+        |_| {},
+    )?;
+    take(5, 100)?;
+    if saved(5)? != (100, 200) || !refused(4, 100) || saved(4)? != (100, 15_100) || !refused(4, 149) {
+        return Ok(false);
+    }
+    take(4, 150)?;
+    Ok(true)
 }
 
 #[cfg(test)]

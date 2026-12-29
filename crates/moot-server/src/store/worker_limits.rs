@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use moot_api::{Limit, Time};
 
-use super::{Error, Kind, OptionalExtension, Result, Store, Transaction};
+use super::{Error, Kind, OptionalExtension, Result, Store, Transaction, params};
 use crate::bucket::{self, Key};
 use crate::identity::Asks;
 
@@ -21,23 +21,41 @@ impl Store {
             (Kind::Server, Key::WorkspaceMaker(id)) => ("creator", id),
             _ => return Err(Error::WrongSchema),
         };
-        self.write(|tx, _| charge(tx, kind, owner, key.limit(), now), |_| {})
+        // A refusal can still correct a clock jump. Return the error only after that commits.
+        let wait = self.write(|tx, _| charge(tx, kind, owner, key.limit(), now), |_| {})?;
+        match wait {
+            Some(wait) => Err(bucket::too_many(wait).into()),
+            None => Ok(()),
+        }
     }
 }
 
-fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> Result<()> {
-    let full_at: Option<i64> = tx
-        .query_row("SELECT full_at FROM rate_buckets WHERE kind = ?1 AND owner = ?2", (kind, owner), |r| r.get(0))
+fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> Result<Option<Duration>> {
+    let saved: Option<(i64, Option<i64>)> = tx
+        .query_row("SELECT full_at, charged_at FROM rate_buckets WHERE kind = ?1 AND owner = ?2", (kind, owner), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .optional()?;
-    let remaining = full_at.unwrap_or(now.0).saturating_sub(now.0).max(0);
-    let full = bucket::take(limit, Duration::from_millis(remaining as u64)).map_err(bucket::too_many)?;
-    let next = now.0.checked_add(full.as_millis() as i64).ok_or(Error::Value)?;
+    let (full_at, charged_at) = saved.unwrap_or((now.0, None));
+    // Going back cannot add debt. For older rows without a timestamp keep the outstanding
+    // deadline, but at worst start with an empty bucket, never a wait longer than one refill.
+    let since = now.0.max(charged_at.unwrap_or(now.0));
+    let remaining =
+        Duration::from_millis(full_at.saturating_sub(since).max(0) as u64).min(limit.every() * limit.size());
+    let (debt, wait) = match bucket::take(limit, remaining) {
+        Ok(full) => (full, None),
+        Err(wait) => (remaining, Some(wait)),
+    };
+    let next = now.0.checked_add(debt.as_millis() as i64).ok_or(Error::Value)?;
+    if wait.is_some() && next == full_at && charged_at.is_some() {
+        return Ok(wait);
+    }
     tx.execute(
-        "INSERT INTO rate_buckets (kind, owner, full_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT(kind, owner) DO UPDATE SET full_at = excluded.full_at",
-        (kind, owner, next),
+        "INSERT INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(kind, owner) DO UPDATE SET full_at = excluded.full_at, charged_at = excluded.charged_at",
+        params![kind, owner, next, now.0],
     )?;
-    if full_at.is_none() {
+    if saved.is_none() {
         // Reclaim expired keys faster than new ones arrive, with bounded work per insertion.
         tx.execute(
             "DELETE FROM rate_buckets WHERE rowid IN
@@ -45,5 +63,5 @@ fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> 
             [now.0],
         )?;
     }
-    Ok(())
+    Ok(wait)
 }

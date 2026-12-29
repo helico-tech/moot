@@ -4,10 +4,11 @@ import { Server, Workspace } from './worker.mjs';
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
 
-// Move only the stored refill deadline. No sleeps, request overrides or production clock switches.
-function bucket(sql, kind, owner, after) {
-  if (after != null) sql.exec('UPDATE rate_buckets SET full_at = ? WHERE kind = ? AND owner = ?',
-    Date.now() + after, kind, owner);
+// A bucket charged before a backwards clock jump, or one that is full again.
+function bucket(sql, kind, owner, debt) {
+  const charged = Date.now() + (debt ? 120_000 : 0);
+  sql.exec('UPDATE rate_buckets SET charged_at = ?, full_at = ? WHERE kind = ? AND owner = ?',
+    charged, charged + debt, kind, owner);
   return sql.exec('SELECT full_at FROM rate_buckets WHERE kind = ? AND owner = ?', kind, owner).toArray()[0]?.full_at;
 }
 
@@ -37,7 +38,7 @@ export class CheckServer extends Server {
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
       await hash('moot_server_not-a-real-token'), now);
   }
-  bucket(kind, owner, after) { return bucket(this.ctx.storage.sql, kind, owner, after); }
+  bucket(kind, owner, debt) { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
   info(address) {
@@ -73,7 +74,7 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
-  bucket(owner, after) { return bucket(this.ctx.storage.sql, 'token', owner, after); }
+  bucket(owner, debt) { return bucket(this.ctx.storage.sql, 'token', owner, debt); }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
