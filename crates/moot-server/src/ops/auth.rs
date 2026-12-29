@@ -1,5 +1,5 @@
 use moot_api::{
-    Account, ApiError, Done, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start, Time,
+    Account, ApiError, Done, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start,
     ToProvider, UseProvider, UseSignInLink,
 };
 
@@ -12,7 +12,7 @@ use crate::log::event;
 use crate::passkeys::{self, Site, What, Whose};
 use crate::provider::{self, Aim};
 use crate::store::Uid;
-use crate::{Server, auth, push, store, text};
+use crate::{Server, auth, push, session, store, text};
 
 pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiError> {
     let site = cx.site(server)?;
@@ -45,27 +45,11 @@ pub async fn show_passkey(
     credential: Map<String, Value>,
     only: Option<Uid>,
 ) -> Result<(String, SignedIn), ApiError> {
-    let (claim, now) = (passkeys::claim(site, credential)?, server.clock.now());
-    // Only one of the account that the answer names.
-    let (uid, id, host) = (claim.uid, claim.credential_id.clone(), site.host().to_string());
-    if only.is_some_and(|only| only != uid) {
-        return Err(passkeys::unknown());
-    }
-    let look =
-        move |tx: &store::Transaction| Ok(store::known_passkey(tx, &id, &host)?.filter(|known| known.uid == uid));
-    let known = server.accounts.read(look.clone()).await?.ok_or_else(passkeys::unknown)?;
-    let shown = passkeys::prove(site, &claim, state, &known.passkey)?.ok_or_else(passkeys::unknown)?;
-
+    let look = session::lookup_passkey(site.clone(), credential, only)?;
+    let now = server.clock.now();
+    let shown = server.accounts.read(look).await?.verify(state)?;
     let (session, opening) = Opening::of(server, cx)?;
-    let hash = auth::hash(&session);
-    let signed_in = server.accounts.write(move |tx, out| {
-        // Checking it took a while: it may have been removed.
-        let Some(mut known) = look(tx)? else { return Ok(None) };
-        known.passkey.update_credential(&shown);
-        store::use_passkey(tx, &known, now)?;
-        opening.open(tx, out, known.account_id, Some(known.id))?;
-        store::session(tx, &hash, now)
-    });
+    let signed_in = server.accounts.write(move |tx, out| shown.open(tx, out, &opening, now));
     Ok((session, signed_in.await?.ok_or_else(passkeys::unknown)?))
 }
 
@@ -111,14 +95,7 @@ async fn enter(
 
 pub async fn list_sessions(server: &Server, cx: &Cx, _: Nothing) -> Result<List<Session>, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
-    let items = server.accounts.read(move |tx| store::sessions(tx, &me, now)).await?;
-    Ok(List { count: items.len() as u32, limit: store::SESSIONS, truncated: false, next_cursor: None, items })
-}
-
-/// The session with this id, if it is theirs.
-fn own(tx: &store::Transaction, me: &SignedIn, id: i64, now: Time) -> store::Result<Session> {
-    let none = || ApiError::new(ErrorCode::NotFound, "You are not signed in there.");
-    Ok(store::sessions(tx, me, now)?.into_iter().find(|one| one.id == id).ok_or_else(none)?)
+    Ok(server.accounts.read(move |tx| session::list(tx, &me, now)).await?)
 }
 
 pub mod asks {
@@ -129,7 +106,7 @@ pub mod asks {
     pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
         let asked = server.accounts.read(move |tx| {
-            let session = own(tx, &me, input.session_id, now)?;
+            let session = session::own(tx, &me, input.session_id, now)?;
             let device = text::device(&session.user_agent);
             let line = format!("{device}, last used {}", time::ago(session.last_used_at, now));
             let own = session.current.then(|| "This is the one that you are using.".to_string());
@@ -143,17 +120,7 @@ pub mod asks {
 
 pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Done, ApiError> {
     let (me, now, id) = (cx.account()?.clone(), server.clock.now(), input.session_id);
-    let current = me.session_id() == Some(id);
-    let end = server.accounts.write(move |tx, out| {
-        auth::still_there(tx, &me, now)?;
-        own(tx, &me, id, now)?;
-        store::end_session(tx, id)?;
-        // Whoever was in it may have made some, for others too when this is a server admin.
-        store::remove_sign_in_links_of(tx, me.id)?;
-        out.check.push(me.id);
-        Ok(())
-    });
-    end.await?;
+    let current = server.accounts.write(move |tx, out| session::revoke(tx, out, &me, id, now)).await?;
     push::end_old(server).await;
     if current {
         cx.browser.forget();
@@ -162,23 +129,11 @@ pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> R
 }
 
 pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Done, ApiError> {
-    let me = cx.account()?;
-    // A program ends its own key and nothing else: the links are of the browsers.
-    if let Some(key) = me.token() {
-        let id = key.id;
-        server.accounts.write(move |tx, _| store::remove_account_token(tx, id)).await?;
-        return Ok(Done {});
+    let me = cx.account()?.clone();
+    let browser = server.accounts.write(move |tx, out| session::logout(tx, out, &me)).await?;
+    if browser {
+        push::end_old(server).await;
+        cx.browser.forget();
     }
-    let (session, id) = (me.session()?.id, me.id);
-    let end = server.accounts.write(move |tx, out| {
-        store::end_session(tx, session)?;
-        // They may have been made in it, on a computer that others use too.
-        store::remove_sign_in_links_of(tx, id)?;
-        out.check.push(id);
-        Ok(())
-    });
-    end.await?;
-    push::end_old(server).await;
-    cx.browser.forget();
     Ok(Done {})
 }

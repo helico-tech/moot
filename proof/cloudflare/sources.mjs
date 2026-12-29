@@ -29,7 +29,8 @@ export function select(src, out) {
   save('identity', 'pub use moot_server::identity::{Asks, Caller, SignedIn, With, OpenSession, Key, no_workspace};', from('session')(
     ['pub struct Opening {', '    /// The same for who comes from the login provider']), '}',
     from('auth')(['impl Opening {', '/// What somebody can show again']),
-    from('session')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person'));
+    from('session')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person',
+      ['pub struct Assertion {', 'pub fn list('], 'logout', 'end'));
   save('cookies', 'impl Browser {', from('auth')(
     ['    pub fn keep(&self, session:', '    /// What another call for the same browser']), '}',
     from('auth')('set_cookie', 'text', 'signed_in', ["fn cookie<'a>", '/// Whether it says that it comes from here']));

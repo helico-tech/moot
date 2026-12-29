@@ -59,9 +59,11 @@ mod passkeys {
 mod auth {
     use super::*;
     pub use moot_server::secrets::{hash, secret, uid};
-    use passkeys::New;
+    use passkeys::{New, Site};
+    use serde_json::Map;
     use std::convert::Infallible as Identity;
     use store::NewAccount;
+    use webauthn_rs::prelude::{AuthenticationResult, DiscoverableAuthentication, Passkey};
     include!("identity.rs");
 
     pub async fn to_the_end<T>(work: impl Future<Output = Result<T, ApiError>>) -> Result<T, ApiError> {
@@ -78,7 +80,7 @@ mod setup {
 }
 mod login {
     use super::*;
-    use auth::Opening;
+    use auth::{self as session, Opening};
     use moot_api::{Done, Finish, Start};
     use passkeys::{Site, What, Whose};
     use serde_json::Map;

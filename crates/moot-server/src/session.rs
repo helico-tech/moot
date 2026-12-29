@@ -1,8 +1,10 @@
 //! A session starts in the same transaction that checks the credential or consumes the link.
-use moot_api::{Account, ApiError, Time};
+use moot_api::{Account, ApiError, ErrorCode, List, Session, Time};
+use serde_json::{Map, Value};
+use webauthn_rs::prelude::{AuthenticationResult, DiscoverableAuthentication, Passkey};
 
-use crate::identity::{Asks, ProviderIdentity as Identity};
-use crate::passkeys::{New, Site};
+use crate::identity::{self, Asks, ProviderIdentity as Identity, SignedIn};
+use crate::passkeys::{self, New, Site};
 use crate::secrets::{hash, secret};
 use crate::store::{self, NewAccount, Out, Transaction, Uid};
 
@@ -92,4 +94,101 @@ pub fn add_person(
     };
     session.open(tx, out, id, passkey)?;
     store::account(tx, id)
+}
+
+/// An answer from a browser and the passkey it names, if we know it.
+pub struct Assertion {
+    site: Site,
+    claim: passkeys::Claim,
+    passkey: Option<Passkey>,
+}
+
+fn known(tx: &Transaction, site: &Site, claim: &passkeys::Claim) -> store::Result<Option<store::Known>> {
+    Ok(store::known_passkey(tx, &claim.credential_id, site.host())?.filter(|known| known.uid == claim.uid))
+}
+
+/// Prepare the read. When confirming an action, only the account that was asked can answer.
+pub fn lookup_passkey(
+    site: Site,
+    credential: Map<String, Value>,
+    only: Option<Uid>,
+) -> Result<impl FnOnce(&Transaction) -> store::Result<Assertion>, ApiError> {
+    let claim = passkeys::claim(&site, credential)?;
+    if only.is_some_and(|only| only != claim.uid) {
+        return Err(passkeys::unknown());
+    }
+    Ok(move |tx: &Transaction| {
+        let passkey = known(tx, &site, &claim)?.map(|known| known.passkey);
+        Ok(Assertion { site, claim, passkey })
+    })
+}
+
+pub struct VerifiedPasskey {
+    site: Site,
+    claim: passkeys::Claim,
+    shown: AuthenticationResult,
+}
+
+impl Assertion {
+    /// Check the signature outside either transaction.
+    pub fn verify(self, state: DiscoverableAuthentication) -> Result<VerifiedPasskey, ApiError> {
+        let Self { site, claim, passkey } = self;
+        let passkey = passkey.ok_or_else(passkeys::unknown)?;
+        let shown = passkeys::prove(&site, &claim, state, &passkey)?.ok_or_else(passkeys::unknown)?;
+        Ok(VerifiedPasskey { site, claim, shown })
+    }
+}
+
+impl VerifiedPasskey {
+    pub fn open(
+        self,
+        tx: &Transaction,
+        out: &mut Out,
+        opening: &Opening,
+        now: Time,
+    ) -> store::Result<Option<SignedIn>> {
+        // Checking it took a while: it may have been removed.
+        let Some(mut known) = known(tx, &self.site, &self.claim)? else { return Ok(None) };
+        known.passkey.update_credential(&self.shown);
+        store::use_passkey(tx, &known, now)?;
+        opening.open(tx, out, known.account_id, Some(known.id))?;
+        store::session(tx, &opening.hash, now)
+    }
+}
+
+pub fn list(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<List<Session>> {
+    let items = store::sessions(tx, me, now)?;
+    Ok(List { count: items.len() as u32, limit: store::SESSIONS, truncated: false, next_cursor: None, items })
+}
+
+/// The session with this id, if it is theirs.
+pub fn own(tx: &Transaction, me: &SignedIn, id: i64, now: Time) -> store::Result<Session> {
+    let none = || ApiError::new(ErrorCode::NotFound, "You are not signed in there.");
+    Ok(store::sessions(tx, me, now)?.into_iter().find(|one| one.id == id).ok_or_else(none)?)
+}
+
+/// Returns whether the browser should forget its cookie.
+pub fn revoke(tx: &Transaction, out: &mut Out, me: &SignedIn, id: i64, now: Time) -> store::Result<bool> {
+    identity::still_there(tx, me, now)?;
+    let session = own(tx, me, id, now)?;
+    end(tx, out, me.id, id)?;
+    Ok(session.current)
+}
+
+/// A program ends its own key and nothing else: the links are of the browsers.
+pub fn logout(tx: &Transaction, out: &mut Out, me: &SignedIn) -> store::Result<bool> {
+    if let Some(key) = me.token() {
+        store::remove_account_token(tx, key.id)?;
+        return Ok(false);
+    }
+    end(tx, out, me.id, me.session()?.id)?;
+    Ok(true)
+}
+
+fn end(tx: &Transaction, out: &mut Out, account: i64, session: i64) -> store::Result<()> {
+    store::end_session(tx, session)?;
+    // Whoever was in it may have made some, for others too when this is a server admin.
+    store::remove_sign_in_links_of(tx, account)?;
+    out.check.push(account);
+    Ok(())
 }
