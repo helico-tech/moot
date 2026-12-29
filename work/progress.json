@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T08:57:59.251Z",
+  "updated": "2026-12-29T09:02:57.807Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -806,6 +806,64 @@
       }
     },
     {
+      "id": "M5.7",
+      "title": "Configuration consistency",
+      "version": "0.10.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M5.7-01",
+          "title": "Agree on the configuration contract",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.7-02",
+          "title": "Resolve every startup setting through one model",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.7-03",
+          "title": "Inspect configuration and separate first-start actions",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.7-04",
+          "title": "Make deployments use the same configuration",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.7-05",
+          "title": "Publish and verify the concise configuration guide",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.7-06",
+          "title": "Release 0.10.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
       "id": "M6",
       "title": "Release",
       "version": "1.0.0",
@@ -854,6 +912,13 @@
           "ui": true
         },
         {
+          "id": "M6-08",
+          "title": "The docs and the API on the site",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
           "id": "M6-06",
           "title": "Release 1.0.0",
           "status": "todo",
@@ -865,6 +930,38 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T09:02:57.807Z",
+      "text": "M6-08 planned: The docs and the API on the site"
+    },
+    {
+      "at": "2026-12-29T09:02:57.783Z",
+      "text": "M5.7-06 planned: Release 0.10.0"
+    },
+    {
+      "at": "2026-12-29T09:02:57.758Z",
+      "text": "M5.7-05 planned: Publish and verify the concise configuration guide"
+    },
+    {
+      "at": "2026-12-29T09:02:57.730Z",
+      "text": "M5.7-04 planned: Make deployments use the same configuration"
+    },
+    {
+      "at": "2026-12-29T09:02:57.706Z",
+      "text": "M5.7-03 planned: Inspect configuration and separate first-start actions"
+    },
+    {
+      "at": "2026-12-29T09:02:57.682Z",
+      "text": "M5.7-02 planned: Resolve every startup setting through one model"
+    },
+    {
+      "at": "2026-12-29T09:02:57.657Z",
+      "text": "M5.7-01 planned: Agree on the configuration contract"
+    },
+    {
+      "at": "2026-12-29T09:02:57.632Z",
+      "text": "M5.7 planned for 0.10.0: Configuration consistency"
+    },
     {
       "at": "2026-12-29T08:57:59.226Z",
       "text": "M5.5 released as v0.9.0, in Homebrew"
@@ -952,38 +1049,6 @@
     {
       "at": "2026-12-28T15:38:43.875Z",
       "text": "M5.3 released as v0.8.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-28T15:38:43.843Z",
-      "text": "M5.3-09 done: Published v0.8.0 at bf0546c6. Verified downloads, both image architectures, Homebrew upgrade and isolated tests."
-    },
-    {
-      "at": "2026-12-28T14:20:30.345Z",
-      "text": "M5.3 e2e pass"
-    },
-    {
-      "at": "2026-12-28T14:04:59.635Z",
-      "text": "M5.3 ci pass"
-    },
-    {
-      "at": "2026-12-28T14:00:52.978Z",
-      "text": "M5.3-09 doing: Verified f0aaf4cd: local CI, 496 Chromium tests, and all nine GitHub jobs (run 52305441234). Integrated in main."
-    },
-    {
-      "at": "2026-12-28T14:00:52.955Z",
-      "text": "M5.3 security pass"
-    },
-    {
-      "at": "2026-12-28T14:00:52.931Z",
-      "text": "M5.3 design pass"
-    },
-    {
-      "at": "2026-12-28T14:00:52.908Z",
-      "text": "M5.3 e2e pass"
-    },
-    {
-      "at": "2026-12-28T14:00:52.877Z",
-      "text": "M5.3 ci pass"
     }
   ]
 }

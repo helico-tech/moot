@@ -5,7 +5,8 @@
 //   node scripts/progress.mjs milestone M1 todo|doing|review|released
 //   node scripts/progress.mjs story M1-03 todo|doing|review|done|blocked ["note"]
 //   node scripts/progress.mjs title M1|M1-03 "new title"
-//   node scripts/progress.mjs add-story M1-12 "new story title"
+//   node scripts/progress.mjs add-milestone M5.7 "Configuration consistency" 0.10.0 M6
+//   node scripts/progress.mjs add-story M1-12 "new story title" [--release|--ui]
 //   node scripts/progress.mjs drop-story M1-12 "reason"  (unstarted stories only)
 //   node scripts/progress.mjs gate M1 ci|e2e|design|security pending|pass|fail
 //   node scripts/progress.mjs release M1 v0.2.0 [brew]
@@ -53,13 +54,30 @@ if (cmd === "now") {
   s.status = oneOf("story", a[1]);
   if (a[2] !== undefined) s.note = a[2];
   log(`${a[0]} ${a[1]}${a[2] ? `: ${a[2]}` : ""}`);
+} else if (cmd === "add-milestone") {
+  const [id, title, version, before] = a;
+  if (!/^M\d+(?:\.\d+)?$/.test(id ?? "") || !title?.trim() || !/^\d+\.\d+\.\d+$/.test(version ?? "")) {
+    fail("add-milestone needs a milestone id, title, version and the milestone to insert before");
+  }
+  if (p.milestones.some((m) => m.id === id || m.version === version)) fail("milestone id or version already exists");
+  const index = p.milestones.indexOf(milestone(before));
+  p.milestones.splice(index, 0, {
+    id, title, version, status: "todo", release: null,
+    gates: Object.fromEntries(GATES.map((gate) => [gate, "pending"])), stories: [],
+  });
+  log(`${id} planned for ${version}: ${title}`);
 } else if (cmd === "add-story") {
-  const [id, title] = a;
+  const [id, title, flag] = a;
+  if (a.length > 3 || ![undefined, "--release", "--ui"].includes(flag)) fail("add-story accepts --release or --ui");
+  const release = flag === "--release";
   if (!/^M\d+(?:\.\d+)?-\d+$/.test(id ?? "") || !title?.trim()) fail("add-story needs a story id and a title");
   const m = milestone(id.split("-")[0]);
   if (m.stories.some((s) => s.id === id)) fail(`story ${id} already exists`);
   const index = m.stories.findIndex((s) => s.release);
-  m.stories.splice(index < 0 ? m.stories.length : index, 0, { id, title, status: "todo", note: "", ui: false });
+  if (release && index >= 0) fail(`milestone ${m.id} already has a release story`);
+  m.stories.splice(index < 0 ? m.stories.length : index, 0, {
+    id, title, status: "todo", note: "", ui: flag === "--ui", ...(release ? { release: true } : {}),
+  });
   log(`${id} planned: ${title}`);
 } else if (cmd === "drop-story") {
   const [id, reason] = a;
