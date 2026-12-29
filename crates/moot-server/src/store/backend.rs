@@ -119,11 +119,10 @@ fn database_error(error: tokio_postgres::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use moot_api::{EventBody, Time, Workspace};
     use tokio::task::JoinSet;
 
     use super::*;
-    use crate::store::{Clock, Sent, Store, events_after, postgres::test_database};
+    use crate::store::{Clock, Store, checks, events_after, postgres::test_database};
 
     #[tokio::test]
     #[ignore = "scripts/test-postgres.sh cargo test -p moot-server --lib -- --ignored store::backend"]
@@ -140,24 +139,7 @@ mod tests {
         for i in 0..32 {
             let store = stores[i % 2].clone();
             writers.spawn(async move {
-                let result = store
-                    .write(move |tx, out| {
-                        let name = format!("Team {i}");
-                        tx.execute("UPDATE workspace SET name = ?1", [&name])?;
-                        let workspace = Workspace {
-                            id: 42,
-                            address: "team".into(),
-                            name,
-                            general_channel_id: 1,
-                            created_at: Time(0),
-                        };
-                        out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace }));
-                        if i == 7 {
-                            return Err(Error::Older);
-                        }
-                        Ok(())
-                    })
-                    .await;
+                let result = store.write(move |tx, out| checks::rename(tx, out, i, Error::Older)).await;
                 if i == 7 {
                     assert!(matches!(result, Err(Error::Older)));
                 } else {

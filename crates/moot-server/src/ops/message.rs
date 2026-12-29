@@ -256,7 +256,7 @@ pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Me
         let channel = input.channel.map(|channel| store::readable(tx, &channel, me)).transpose()?;
         let author = input.author.map(|who| store::user(tx, &who)).transpose()?.map(|user| user.id);
         // The newest comes first, so the next page is what is before the cursor.
-        let before = if input.cursor.is_some() { page.after } else { i64::MAX };
+        let before = input.cursor.as_ref().map(|_| page.after);
         store::search(tx, me, &store::Search { words, channel, author, from, to, before }, page.most())
     });
     Ok(page.list(found.await?, |message| message.id))

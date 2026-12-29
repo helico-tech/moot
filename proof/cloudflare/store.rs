@@ -88,6 +88,10 @@ impl Text<'_> {
     }
 }
 impl Row {
+    fn json<T: serde::de::DeserializeOwned>(&self, i: usize) -> Result<T> {
+        Ok(serde_json::from_str(self.get_ref(i)?.as_str()?)?)
+    }
+
     fn get<I: TryInto<usize>, T: Column>(&self, i: I) -> Result<T> {
         let index = i.try_into().map_err(|_| Error::Sql)?;
         T::read(self.0.get(index).ok_or(Error::Sql)?)
@@ -198,11 +202,12 @@ mod messages {
     use super::*;
     use crate::mentions::Named;
     use moot_api::{Message, ThreadState};
-    use serde::de::DeserializeOwned;
+    use super::Result as QueryResult;
     include!("messages.rs");
 }
 mod events {
     use super::*;
+    use super::Result as QueryResult;
     use moot_api::{Event, EventBody};
     include!("events.rs");
 }

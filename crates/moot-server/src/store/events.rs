@@ -1,6 +1,6 @@
 use moot_api::{Event, EventBody, Time};
 
-use super::{Result, Transaction, bind::params};
+use super::{QueryResult, Result, Transaction, bind::params};
 
 /// An event to store, and who gets it: nobody named is everyone, a channel is its members, a user is that user too.
 #[derive(Debug)]
@@ -19,13 +19,21 @@ impl Sent {
 /// What a write leaves behind.
 #[derive(Debug, Default)]
 pub struct Out {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) action: Option<super::actions::Change>,
     pub events: Vec<Sent>,
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
     /// a workspace.
     pub check: Vec<i64>,
     /// Events lost in the clean-up, to report after commit: workspace, webhook, count.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) lost: Vec<(i64, i64, Option<i64>)>,
+}
+
+impl Out {
+    pub(super) fn save_events(&self, tx: &Transaction, at: Time) -> Result<Vec<Frame>> {
+        self.events.iter().map(|sent| add_event(tx, sent, at)).collect()
+    }
 }
 
 /// What an open stream hears.
@@ -47,7 +55,7 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub(super) fn passing(at: Time, body: EventBody, to: Option<Vec<i64>>) -> Result<Self> {
+    pub fn passing(at: Time, body: EventBody, to: Option<Vec<i64>>) -> Result<Self> {
         Ok(Self { seq: None, text: serde_json::to_string(&Event { seq: None, at, body })?, to })
     }
 
@@ -95,7 +103,7 @@ pub(super) fn add_event(tx: &Transaction, sent: &Sent, at: Time) -> Result<Frame
                  UNION SELECT CAST(?2 AS BIGINT) WHERE ?2 IS NOT NULL",
             )?
             .query_map(params![channel_id, user_id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?,
+            .collect::<QueryResult<_>>()?,
         ),
     };
     Ok(Frame { seq: Some(seq), text: frame_text(seq, kind, at.0, &payload), to })
@@ -113,10 +121,12 @@ pub struct Page {
 }
 
 /// How long an event stays: 30 days.
+#[cfg(not(target_arch = "wasm32"))]
 const KEPT: i64 = 30 * 86_400_000;
 
 /// Up to the first one that is young enough, so that no event is missing between two others. The newest one always stays: its
 /// `seq` is where the next one goes on.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> Result<i64> {
     let sql = "SELECT coalesce((SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1),
                                (SELECT max(seq) FROM events), 0)";
@@ -126,6 +136,7 @@ pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> R
 }
 
 /// One event far above the newest, and no other: whoever comes with a place from before gets a `reset`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn start_over(tx: &Transaction) -> Result<()> {
     // The copy that an upgrade makes is of an older version, and is for a moot of that one.
     let workspace = if matches!(tx, Transaction::Sqlite(conn) if super::version(conn)? < 5) {
@@ -153,7 +164,8 @@ pub fn start_over(tx: &Transaction) -> Result<()> {
 
 /// The place of the newest event; 0 when there is none.
 pub fn newest_seq(tx: &Transaction) -> Result<i64> {
-    Ok(tx.query_row("SELECT coalesce(max(seq), 0) FROM events", [], |r| r.get(0))?)
+    let seq = tx.query_row("SELECT coalesce(max(seq), 0) FROM events", [], |r| r.get(0))?;
+    Ok(seq)
 }
 
 /// `None` when `since` is out of range: some events after it are gone, or it is from a later copy of the database.
@@ -172,10 +184,10 @@ pub fn events_after(tx: &Transaction, user_id: i64, since: i64, limit: u32) -> R
              ORDER BY e.seq LIMIT ?3",
         )?
         .query_map(params![since, user_id, limit + 1], |r| {
-            let (seq, at, kind, payload): (i64, i64, String, String) = r.try_into()?;
+            let (seq, at, kind, payload): (i64, i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
             Ok((seq, frame_text(seq, &kind, at, &payload)))
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<QueryResult<_>>()?;
     // One more than the page has.
     let more = frames.len() > limit as usize;
     frames.truncate(limit as usize);

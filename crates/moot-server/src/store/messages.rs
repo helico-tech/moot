@@ -1,15 +1,12 @@
-use moot_api::{Message, MessagePage, ThreadState, Time};
-use rusqlite::{OptionalExtension, types::Type};
-use serde::de::DeserializeOwned;
-
+#[cfg(not(target_arch = "wasm32"))]
+use super::channels::can_read;
 use super::{
-    Result, Transaction,
+    OptionalExtension, QueryResult, Result, Row, Transaction,
     bind::params,
-    channels::can_read,
     files::{self, file_json},
-    row::Row,
 };
 use crate::mentions::Named;
+use moot_api::{Message, MessagePage, ThreadState, Time};
 
 /// What a `Message` is made from, in the order `message_of` reads it.
 const MESSAGE: &str =
@@ -53,8 +50,8 @@ fn message_lists(tx: &Transaction) -> &'static str {
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
-fn message_of(r: &Row) -> rusqlite::Result<Message> {
-    let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
+fn message_of(r: &Row) -> QueryResult<Message> {
+    let time = |column| r.get::<_, Option<i64>>(column).map(|value| value.map(Time));
     Ok(Message {
         id: r.get(0)?,
         channel_id: r.get(1)?,
@@ -67,18 +64,12 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
         deleted_at: time(8)?,
         reply_count: r.get(9)?,
         last_reply_at: time(10)?,
-        reply_user_ids: list(r, 11)?,
-        files: list(r, 15)?.into_iter().map(files::with_url).collect(),
-        reactions: list(r, 14)?,
-        named_user_ids: list(r, 12)?,
-        for_user_ids: list(r, 13)?,
+        reply_user_ids: r.json(11)?,
+        files: r.json::<Vec<_>>(15)?.into_iter().map(files::with_url).collect(),
+        reactions: r.json(14)?,
+        named_user_ids: r.json(12)?,
+        for_user_ids: r.json(13)?,
     })
-}
-
-/// A column that is a list in JSON.
-fn list<T: DeserializeOwned>(r: &Row, column: usize) -> rusqlite::Result<Vec<T>> {
-    let wrong = |e| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(e));
-    serde_json::from_str(r.get_ref(column)?.as_str()?).map_err(wrong)
 }
 
 /// Its id. `thread` is the root that it answers.
@@ -212,6 +203,7 @@ pub fn message(tx: &Transaction, id: i64) -> Result<Message> {
 }
 
 /// The same, when it still shows and this person can read its channel.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn message_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<Message>> {
     let sql = format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.id = ?1 AND {SHOWN}", message_lists(tx));
     let found = tx.prepare_cached(&sql)?.query_row([id], message_of).optional()?;
@@ -232,10 +224,10 @@ pub enum Part {
 pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Part, limit: u32) -> Result<MessagePage> {
     // So many up to a place, and so many after it.
     let (place, older, newer) = match part {
-        Part::Newest => (i64::MAX, limit, 0),
-        Part::Before(id) => (id.saturating_sub(1), limit, 0),
-        Part::After(id) => (id, 0, limit),
-        Part::Around(id) => (id, limit.div_ceil(2), limit / 2),
+        Part::Newest => (None, limit, 0),
+        Part::Before(id) => (Some(id.saturating_sub(1)), limit, 0),
+        Part::After(id) => (Some(id), 0, limit),
+        Part::Around(id) => (Some(id), limit.div_ceil(2), limit / 2),
     };
     let (list, of) = match thread {
         Some(root) => (root, "m.thread_id = ?1"),
@@ -243,10 +235,11 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
     };
     let from = format!("FROM messages m WHERE {of} AND {SHOWN}");
     let read = |sql: &str, count: u32| -> Result<Vec<Message>> {
-        let mut found = tx.prepare_cached(&format!("SELECT {MESSAGE}, {} {from} {sql} LIMIT ?3", message_lists(tx)))?;
-        Ok(found.query_map(params![list, place, count], message_of)?.collect::<rusqlite::Result<_>>()?)
+        let sql = format!("SELECT {MESSAGE}, {} {from} {sql} LIMIT ?3", message_lists(tx));
+        let mut found = tx.prepare_cached(&sql)?;
+        Ok(found.query_map(params![list, place, count], message_of)?.collect::<QueryResult<_>>()?)
     };
-    let mut items = read("AND m.id <= ?2 ORDER BY m.id DESC", older)?;
+    let mut items = read("AND m.id <= coalesce(?2, 9223372036854775807) ORDER BY m.id DESC", older)?;
     items.reverse();
     items.extend(read("AND m.id > ?2 ORDER BY m.id", newer)?);
 
@@ -255,9 +248,15 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
     };
     let has_older = match items.first() {
         Some(first) => there_is("AND m.id < ?2", first.id)?,
-        None => there_is("AND m.id <= ?2", place)?,
+        None => match place {
+            Some(id) => there_is("AND m.id <= ?2", id)?,
+            None => false,
+        },
     };
-    let has_newer = there_is("AND m.id > ?2", items.last().map_or(place, |last| last.id))?;
+    let has_newer = match items.last().map(|last| last.id).or(place) {
+        Some(id) => there_is("AND m.id > ?2", id)?,
+        None => false,
+    };
     let count = items.len() as u32;
     let root = thread.map(|id| message(tx, id)).transpose()?;
     Ok(MessagePage { items, count, limit, has_older, has_newer, root })
@@ -274,7 +273,7 @@ pub struct Search {
     pub from: Option<Time>,
     pub to: Option<Time>,
     /// Only messages with a lower id.
-    pub before: i64,
+    pub before: Option<i64>,
 }
 
 /// Each part and whether its last word is a prefix. Quotes never reach a part.
@@ -316,7 +315,7 @@ pub fn search(tx: &Transaction, user_id: i64, search: &Search, most: u32) -> Res
                SELECT ' ' || moot_words(part->>0) || CASE WHEN (part->>1)::boolean THEN '' ELSE ' ' END AS needle
                FROM json_array_elements(?1::text::json) part)
              SELECT {MESSAGE}, {POSTGRES_LISTS} FROM messages m JOIN channels c ON c.id = m.channel_id
-             WHERE m.id < ?2 AND m.deleted_at IS NULL
+             WHERE m.id < coalesce(?2, 9223372036854775807) AND m.deleted_at IS NULL
                AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM members p WHERE p.channel_id = c.id AND p.user_id = ?3))
                AND (?4::bigint IS NULL OR c.id = ?4) AND (?5::bigint IS NULL OR m.user_id = ?5)
                AND (?6::bigint IS NULL OR m.created_at >= ?6) AND (?7::bigint IS NULL OR m.created_at < ?7)
@@ -325,13 +324,13 @@ pub fn search(tx: &Transaction, user_id: i64, search: &Search, most: u32) -> Res
         );
         let parts = serde_json::to_string(words)?;
         let values = params![parts, before, user_id, channel, author, from.map(|at| at.0), to.map(|at| at.0), most];
-        return Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<rusqlite::Result<_>>()?);
+        return Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<QueryResult<_>>()?);
     }
     // The index gives the messages in this order, so that only one page of them is read. In the order of `m.id` SQLite would read
     // and sort all; and with a plain JOIN it may begin at the channel, and look up each of its messages in the index.
     let sql = format!(
         "SELECT {MESSAGE}, {SQLITE_LISTS} FROM messages_fts CROSS JOIN messages m ON m.id = messages_fts.rowid CROSS JOIN channels c ON c.id = m.channel_id
-         WHERE messages_fts MATCH ?1 AND messages_fts.rowid < ?2 AND m.deleted_at IS NULL
+         WHERE messages_fts MATCH ?1 AND messages_fts.rowid < coalesce(?2, 9223372036854775807) AND m.deleted_at IS NULL
            AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM members p WHERE p.channel_id = c.id AND p.user_id = ?3))
            AND (?4 IS NULL OR c.id = ?4) AND (?5 IS NULL OR m.user_id = ?5)
            AND (?6 IS NULL OR m.created_at >= ?6) AND (?7 IS NULL OR m.created_at < ?7)
@@ -339,7 +338,7 @@ pub fn search(tx: &Transaction, user_id: i64, search: &Search, most: u32) -> Res
     );
     let words = sqlite_query(words);
     let values = params![words, before, user_id, channel, author, from.map(|at| at.0), to.map(|at| at.0), most];
-    Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<QueryResult<_>>()?)
 }
 
 #[cfg(test)]

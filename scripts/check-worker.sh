@@ -21,10 +21,12 @@ if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wa
   exit 1
 fi
 cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
-# Keep the target_features section for wasm-bindgen; native releases still strip symbols.
-CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target "$target" -p moot-cloudflare
-wasm-bindgen --target web --no-typescript --out-dir "$out" "target/$target/release/moot_cloudflare.wasm"
-cp scripts/check-worker.mjs "$out/"
+cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
+# Keep test-only exports away from distribution builds, and target_features for wasm-bindgen.
+CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
+  --target "$target" -p moot-cloudflare --features worker-checks
+wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
+cp scripts/check-worker.mjs crates/moot-cloudflare/storage.mjs crates/moot-server/src/store/check-storage.mjs "$out/"
 cd "$out"
 unset MINIFLARE_WORKERD_PATH
 npm install --prefix . --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \

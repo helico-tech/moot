@@ -11,10 +11,14 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+worker-checks = ["moot-server/worker-checks"]
+
 [lib]
 crate-type = ["cdylib"]
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+js-sys.workspace = true
 moot-api.workspace = true
 moot-server.workspace = true
 wasm-bindgen.workspace = true

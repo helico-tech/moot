@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
 use moot_api::{File, Time};
-use rusqlite::{OptionalExtension, types::Type};
 
-use super::{Result, Transaction, bind::params, channels::can_read, row::Row};
+#[cfg(not(target_arch = "wasm32"))]
+use super::channels::can_read;
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 use crate::text;
 
 /// What was uploaded: the server has looked at all of it.
@@ -50,9 +51,8 @@ pub(super) fn file_url(address: &str, id: i64, name: &str) -> String {
     format!("/{address}/files/{id}/{}", text::percent_encoded(name))
 }
 
-fn file_of(r: &Row) -> rusqlite::Result<File> {
-    let wrong = |e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e));
-    serde_json::from_str(r.get_ref(0)?.as_str()?).map(with_url).map_err(wrong)
+fn file_of(r: &Row) -> QueryResult<File> {
+    r.json(0).map(with_url)
 }
 
 /// Its bytes are in their place already.
@@ -70,6 +70,7 @@ pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Re
 
 /// A file and the sha256 of its bytes, when this person may read it: whoever can read the channel of its message, before it is
 /// sent whoever uploaded it, and everybody when it is somebody's picture.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn file_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<(File, String)>> {
     let sql = format!(
         "SELECT {}, f.sha256, {AVATAR}, m.channel_id FROM files f LEFT JOIN messages m ON m.id = f.message_id
@@ -136,25 +137,27 @@ pub fn set_avatar(tx: &Transaction, user_id: i64, file: Option<i64>) -> Result<V
     let old = avatar_of(tx, user_id)?.filter(|old| Some(*old) != file);
     tx.execute("UPDATE users SET avatar_file_id = ?2 WHERE id = ?1", params![user_id, file])?;
     let mut remove = tx.prepare_cached("DELETE FROM files WHERE id = ?1 RETURNING sha256")?;
-    Ok(remove.query_map([old], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(remove.query_map([old], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// Gives the sha256 of each: their bytes go when no other row names them.
 pub(super) fn remove_files_of(tx: &Transaction, message_id: i64) -> Result<Vec<String>> {
     let mut remove = tx.prepare_cached("DELETE FROM files WHERE message_id = ?1 RETURNING sha256")?;
-    Ok(remove.query_map([message_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(remove.query_map([message_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// How long an upload waits for its message: a day.
+#[cfg(not(target_arch = "wasm32"))]
 const LOOSE: i64 = 86_400_000;
 
 /// What nobody sent. The same as above for their bytes.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_loose_files(tx: &Transaction, now: Time) -> Result<Vec<String>> {
     let sql = format!(
         "DELETE FROM files AS f WHERE message_id IS NULL AND created_at <= ?1 AND NOT {AVATAR} RETURNING sha256"
     );
     let mut remove = tx.prepare(&sql)?;
-    Ok(remove.query_map([now.0 - LOOSE], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(remove.query_map([now.0 - LOOSE], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// Whether a row still needs these bytes.
@@ -165,5 +168,5 @@ pub fn is_named(tx: &Transaction, sha256: &str) -> Result<bool> {
 /// The sha256 of all bytes that a row needs.
 pub fn all_named(tx: &Transaction) -> Result<HashSet<String>> {
     let mut all = tx.prepare("SELECT DISTINCT sha256 FROM files")?;
-    Ok(all.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }

@@ -8,11 +8,14 @@ mod backend;
 mod bind;
 mod cause;
 mod channels;
+#[cfg(test)]
+mod checks;
 mod events;
 mod files;
 mod instance;
 mod invites;
 mod messages;
+mod migrations;
 mod passkeys;
 mod people;
 mod postgres;
@@ -42,7 +45,8 @@ use std::time::{Duration, Instant};
 
 use backend::Backend;
 use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use row::Row;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Result as QueryResult, TransactionBehavior};
 use tokio::sync::broadcast;
 use tokio::task::JoinError;
 pub use transaction::Transaction;
@@ -110,43 +114,7 @@ pub use workspaces::{
     set_membership, set_memberships, workspace_at, workspaces, workspaces_in, workspaces_of, workspaces_of_session,
 };
 
-/// Which of the two kinds of database: contract.md, section 2.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// `server.db`: accounts, sessions, links, and which workspaces there are.
-    Server,
-    /// `moot.db`: everything of one workspace.
-    Workspace,
-}
-
-impl Kind {
-    /// File number N brings `PRAGMA user_version` to N.
-    fn migrations(self) -> &'static [&'static str] {
-        match self {
-            Self::Server => &[
-                include_str!("../../migrations/server/0001_start.sql"),
-                include_str!("../../migrations/server/0002_tokens.sql"),
-                include_str!("../../migrations/server/0003_deleted.sql"),
-                include_str!("../../migrations/server/0004_actions.sql"),
-                include_str!("../../migrations/server/0005_uploads.sql"),
-            ],
-            Self::Workspace => &[
-                include_str!("../../migrations/workspace/0001_start.sql"),
-                include_str!("../../migrations/workspace/0002_files.sql"),
-                include_str!("../../migrations/workspace/0003_push.sql"),
-                include_str!("../../migrations/workspace/0004_webhooks.sql"),
-                include_str!("../../migrations/workspace/0005_place.sql"),
-                include_str!("../../migrations/workspace/0006_deliveries.sql"),
-                include_str!("../../migrations/workspace/0007_rights.sql"),
-                include_str!("../../migrations/workspace/0008_pushes_off.sql"),
-                include_str!("../../migrations/workspace/0009_token_ids.sql"),
-                include_str!("../../migrations/workspace/0010_webhook_delivery.sql"),
-                include_str!("../../migrations/workspace/0011_actions.sql"),
-                include_str!("../../migrations/workspace/0012_uploads.sql"),
-            ],
-        }
-    }
-}
+pub use migrations::Kind;
 
 const READERS: usize = 4;
 /// How far a stream may fall behind before it is cut off.
@@ -404,7 +372,7 @@ impl Store {
             turn.begins();
             let value = f(tx, &mut out)?;
             let at = self.clock.now();
-            let frames = out.events.iter().map(|sent| events::add_event(tx, sent, at)).collect::<Result<Vec<_>>>()?;
+            let frames = out.save_events(tx, at)?;
             if let Some(action) = &out.action {
                 action.write(tx, at)?;
             }

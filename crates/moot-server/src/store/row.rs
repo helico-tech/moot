@@ -12,6 +12,11 @@ pub enum Row<'a> {
 }
 
 impl Row<'_> {
+    pub fn json<T: serde::de::DeserializeOwned>(&self, index: usize) -> Result<T> {
+        let wrong = |e| Error::FromSqlConversionFailure(index, Type::Text, Box::new(e));
+        serde_json::from_str(self.get_ref(index)?.as_str()?).map_err(wrong)
+    }
+
     pub fn get<I: Borrow<usize>, T: FromSql>(&self, index: I) -> Result<T> {
         let index = *index.borrow();
         if let Self::Sqlite(row) = self {

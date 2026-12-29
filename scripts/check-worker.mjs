@@ -1,9 +1,14 @@
-// Local fixture only. No public router, external requests or storage bindings.
+// Local fixture only. No public router, external requests or persistent test installation.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 
+const migrations = '../../crates/moot-server/migrations';
+const version = kind => readdirSync(join(migrations, kind)).filter(name => name.endsWith('.sql')).length;
 const worker = `
+  export { Fixture } from './check-storage.mjs';
   import { initSync, openapi, scope } from './moot_cloudflare.js';
   import wasm from './moot_cloudflare_bg.wasm';
   initSync({ module: wasm });
@@ -20,9 +25,16 @@ const config = {
     mainModule: 'check.mjs',
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
+      'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
+      'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
       'moot_cloudflare.js': { type: 'esm', contents: readFileSync('moot_cloudflare.js', 'utf8') },
       'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
     },
+  },
+  exports: { Fixture: { type: 'durable-object', storage: 'sqlite' } },
+  env: {
+    OBJECTS: { type: 'durable-object', worker: 'check', exportName: 'Fixture' },
+    FIRST: { type: 'text', value: readFileSync(join(migrations, 'workspace/0001_start.sql'), 'utf8') + '\nSELECT 1;' },
   },
 };
 const expected = readFileSync('../../docs/openapi.json', 'utf8');
@@ -30,8 +42,7 @@ const rows = Object.entries(JSON.parse(expected).paths)
   .filter(([path, item]) => item.post && path.endsWith('/api/v1/' + item.post.operationId));
 const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
-const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false, workers: [{ config }] });
-try {
+async function bindings(mf) {
   const response = await mf.dispatchFetch('http://127.0.0.1/', {
     method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
   });
@@ -40,6 +51,93 @@ try {
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
-} finally {
-  await mf.dispose();
 }
+
+const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
+async function run(check) {
+  const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
+    resourcePersistencePath: dir, workers: [{ config }] });
+  try {
+    const objects = await mf.getDurableObjectNamespace('OBJECTS');
+    await check(name => objects.getByName(name), mf);
+  } finally { await mf.dispose(); }
+}
+async function writers(team, offset) {
+  const before = await team.nameOfTeam();
+  assert.equal(await team.rename(32, true), false);
+  assert.equal(await team.nameOfTeam(), before);
+  assert.deepEqual(JSON.parse(await team.history()), []);
+  const indexes = Array.from({ length: 32 }, (_, i) => i);
+  const results = await Promise.all(indexes.map(i => team.rename(i, false)));
+  assert.deepEqual(results, indexes.map(i => i !== 7));
+  const published = JSON.parse(await team.history());
+  const events = published.map(text => JSON.parse(text));
+  const names = events.map(e => e.data.workspace.name);
+  assert.deepEqual(events.map(e => e.seq), indexes.slice(1).map(i => offset + i));
+  assert.equal(await team.nameOfTeam(), names.at(-1));
+  assert.deepEqual(names.sort(), indexes.filter(i => i !== 7).map(i => `Team ${i}`).sort());
+  return published;
+}
+
+const state = async obj => JSON.parse(await obj.state());
+const failed = 'Could not open the database.';
+try {
+  const original = {};
+  let published;
+  await run(async (object, mf) => {
+    await bindings(mf);
+    for (const kind of ['server', 'workspace']) {
+      const db = object(kind);
+      assert.equal(await db.migrate(kind), version(kind));
+      assert.equal((await state(db)).version, version(kind));
+      assert.equal(await db.migrate(kind), version(kind));
+    }
+    const team = object('writers');
+    assert.equal(await team.values(), true);
+    assert.equal(await team.nameOfTeam(), '');
+    assert.ok(!(await state(team)).tables.includes('never_committed'));
+    published = await writers(team, 0);
+    assert.equal(await object('reentrant').ordered(), true);
+    assert.equal(await object('server').migrate('workspace'), 'This is not the expected moot database.');
+    for (const fault of ['sql', 'commit']) {
+      const db = object(fault);
+      await db.seed('first');
+      original[fault] = await state(db);
+      assert.equal(await db.migrate('workspace', fault), failed);
+    }
+    assert.equal(await object('fresh').migrate('workspace', 'commit'), failed);
+    for (const name of ['newer', 'missing', 'unknown']) {
+      const db = object(name);
+      await db.seed(name);
+      original[name] = await state(db);
+      const message = { newer: 'This database needs a newer moot.', missing: failed,
+        unknown: 'This is not the expected moot database.' }[name];
+      assert.equal(await db.migrate('workspace'), message);
+    }
+  });
+  await run(async object => {
+    const team = object('writers');
+    published.push(...await writers(team, published.length));
+    let cursor = 0;
+    for (let i = 0; i < published.length; i += 3) {
+      const [seq, more, frames] = JSON.parse(await team.replay(cursor));
+      assert.deepEqual(frames, published.slice(i, i + 3));
+      assert.equal(seq, cursor + frames.length);
+      assert.equal(more, seq < published.length);
+      cursor = seq;
+    }
+    assert.deepEqual(JSON.parse(await team.replay(cursor)), [62, false, []]);
+    console.log('PASS: typed bindings, read isolation, reentry refusal, 32 writers and rollback before and after restart, ordered replay');
+    assert.deepEqual((await state(object('fresh'))).tables, []);
+    for (const [name, before] of Object.entries(original)) assert.deepEqual(await state(object(name)), before);
+    for (const fault of ['sql', 'commit']) {
+      const db = object(fault);
+      assert.equal(await db.migrate('workspace'), version('workspace'));
+      assert.equal((await state(db)).version, version('workspace'));
+      assert.equal(await db.migrate('workspace'), version('workspace'));
+      assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
+      assert.equal(await db.searchPages(), true);
+    }
+  });
+  console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+} finally { rmSync(dir, { recursive: true, force: true }); }

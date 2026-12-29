@@ -2123,6 +2123,7 @@ dependencies = [
 name = "moot-cloudflare"
 version = "0.10.1"
 dependencies = [
+ "js-sys",
  "moot-api",
  "moot-server",
  "wasm-bindgen",

@@ -1188,7 +1188,7 @@ the lines of the head of `moot.service`, changes a setting, breaks one, gives a 
 ### Cloudflare checks
 
 Planned for [M5.9](../../work/epics/M5.9-cloudflare.md). The [JavaScript fixture](../../proof/storage/worker/README.md)
-is evidence about storage only. The first [local check](../references/worker.md#local-check), `just test-cloudflare`, builds the real workspace crate and checks operation lookup and the API document. The shared storage and access tests and CI below come later. Keep the existing native checks.
+is evidence about storage only. The [local check](../references/worker.md#local-check), `just test-cloudflare`, builds the real workspace crate and checks operation lookup and the API document. It also runs SQLite migrations in both kinds of object, interrupts an upgrade and retries after a restart. It checks FTS triggers, shared Rust search and message pages, typed parameters and read isolation. It runs the native store's 32-writer scenario before and after restart. A callback cannot write between two frames. Live frames must match paged replay, in order, without the refused writes. Only this local build enables `worker-checks`, in a separate target folder. Access checks and CI come later. Keep the existing native checks.
 
 | Planned recipe | Where | Checks |
 |---|---|---|
