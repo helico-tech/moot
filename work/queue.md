@@ -33,8 +33,6 @@ The epics decide what lands when. The design pages say what it is, and name the 
 
 | When | What |
 |---|---|
-| M5.5-03 | Provide AWS S3 and Azure Blob Storage test resources if CI has none |
-| M5.5-07 | Make the chart's package public at GitHub |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
 
@@ -52,7 +50,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
-| M5.5-08 | [Use `serve` as the only hosting command; remove folder-local hosting](epics/M5.5-storage.md#m55-08-use-serve-as-the-only-hosting-command) |
+| M6-02 | [Chromium once did not show just the background on Back](issues/restored-background.md) |
 | when notification delivery is revisited | [A test push](issues/test-push.md), recovered with the 0.8.0 logging plan |
 | M2 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
 | M2 | [What the design review of M1 left: minor and polish](issues/M1-design-polish.md). Each goes with the story that touches the file |
