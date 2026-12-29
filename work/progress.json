@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T10:50:49.337Z",
+  "updated": "2026-12-29T11:48:20.585Z",
   "phase": "build",
-  "now": "Releasing 0.10.0: preparing the reviewed commit for CI",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -809,8 +809,11 @@
       "id": "M5.7",
       "title": "Configuration consistency",
       "version": "0.10.0",
-      "status": "doing",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.10.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -931,6 +934,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T11:48:20.562Z",
+      "text": "M5.7 released as v0.10.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-29T11:48:20.538Z",
+      "text": "0.10.0: CI 52504845101 all nine jobs passed, including 617 browser tests and the storage matrix. Release 52507359717 passed after retrying Mac runner allocation. Verified checksums, images, chart, Homebrew, isolated upgrade and rollback."
+    },
+    {
       "at": "2026-12-29T10:45:40.515Z",
       "text": "Security review passed. Design review found rapid Back after a tap, reproduced and fixed at 1ffe3a2. All 18 repeated phone checks and final review passed. Disposable PostgreSQL parity passed; CI will repeat storage and deployment checks for the release."
     },
@@ -1041,14 +1052,6 @@
     {
       "at": "2026-12-29T08:57:59.226Z",
       "text": "M5.5 released as v0.9.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-29T08:57:59.203Z",
-      "text": "M5.5-07 done: Released v0.9.0 from ac716554. CI 52477616157 passed after one browser rerun. Release 52482527604 passed: three checksums verified, anonymous image and chart pulls, Homebrew upgrade and isolated smoke passed."
-    },
-    {
-      "at": "2026-12-29T08:06:13.981Z",
-      "text": "M6-01 dropped: Operators handle backup and recovery with their database and upload storage tools."
     }
   ]
 }
