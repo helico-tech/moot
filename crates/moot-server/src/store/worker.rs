@@ -18,7 +18,7 @@ mod tokens;
 mod worker_row;
 mod workspaces;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use crate::Clock;
 pub use account_tokens::*;
@@ -126,6 +126,7 @@ pub struct Store {
     kind: Kind,
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
+    changed: Cell<bool>,
     run: Function,
     exec: Function,
 }
@@ -133,9 +134,14 @@ pub struct Store {
 impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
-        let store = Self { kind, turn: RefCell::new(()), run, exec };
+        let store = Self { kind, turn: RefCell::new(()), changed: Cell::new(false), run, exec };
         store.transaction(false, |tx| migrate(tx, kind))?;
         Ok(store)
+    }
+
+    /// Coalesce committed events and access changes until the object hands back its turn.
+    pub fn take_changes(&self) -> bool {
+        self.changed.take()
     }
 
     pub fn kind(&self) -> Kind {
@@ -169,6 +175,7 @@ impl Store {
             Ok((value, out.save(tx, Clock.now())?))
         })?;
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
+            self.changed.set(true);
             publish(item);
         }
         Ok(value)

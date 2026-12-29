@@ -183,6 +183,20 @@ pub fn token_caller(
     Ok(tx.prepare_cached(&sql)?.query_row(values, caller).optional()?)
 }
 
+/// A hibernating socket keeps an id, not a credential. Token ids are never reused. Distinguish
+/// a token that has ended from one that has not been used before.
+#[cfg(target_arch = "wasm32")]
+pub fn listening(tx: &Transaction, id: i64, user: i64, now: Time) -> Result<Option<Option<Time>>> {
+    let sql = format!(
+        "SELECT t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
+        WHERE t.id = ?1 AND t.user_id = ?3 AND u.deactivated_at IS NULL AND {WORKS}"
+    );
+    Ok(tx
+        .prepare_cached(&sql)?
+        .query_row(params![id, now.0 - UNUSED, user], |r| Ok(r.get::<_, Option<i64>>(0)?.map(Time)))
+        .optional()?)
+}
+
 /// Whether this token is still there, and works.
 pub fn still_has_token(tx: &Transaction, id: i64, now: Time) -> Result<bool> {
     let sql = format!("SELECT 1 FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.id = ?1 AND {WORKS}");

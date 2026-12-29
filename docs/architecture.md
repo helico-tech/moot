@@ -41,8 +41,9 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 
 The picture above is the binary. In the Worker, `Server` and each `Workspace` are separate SQLite Durable Objects.
 The Worker resolves identity and workspace through `Server`; the workspace checks membership and access itself.
-It owns the message, its event and the live sockets. R2 holds only private bytes. Object calls and bucket writes happen
-outside the local transaction. After a lost reply, check what committed before retrying or repairing it.
+`Workspace` owns the message, its event and who can see it. [Server holds the sockets](adr/0019-worker-streams.md)
+so it can order delivery with sign-out. R2 holds only private bytes. Object calls and bucket writes happen outside
+the local transaction. After a lost reply, check what committed before retrying or repairing it.
 
 `crates/moot-cloudflare` builds the [Worker bindings](adr/0017-worker-bindings.md), not a copy of the binary in a container.
 `moot-server` builds operation lookup, input checks, token rights, identities and membership rules on both targets.

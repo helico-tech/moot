@@ -1,4 +1,5 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+pub(crate) mod stream;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},

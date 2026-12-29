@@ -1,5 +1,6 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { routing } from './check-routing.mjs';
+import { streams } from './check-streams.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,9 @@ const worker = `
   import { openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
+      if (new URL(request.url).pathname === '/socket-fixture') {
+        return new Response(await env.SERVER.getByName('server').socketFixture(await request.text()));
+      }
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
       const ids = await request.json();
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
@@ -29,6 +33,7 @@ const config = {
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
+      'streams.mjs': { type: 'esm', contents: readFileSync('streams.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
@@ -151,4 +156,5 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
+  await streams(config, join(dir, 'sockets'));
 } finally { rmSync(dir, { recursive: true, force: true }); }

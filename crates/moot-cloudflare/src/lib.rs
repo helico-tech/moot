@@ -21,6 +21,10 @@ impl Database {
         self.0.version()
     }
 
+    pub fn take_changes(&self) -> bool {
+        self.0.take_changes()
+    }
+
     pub fn empty(exec: Function) -> Result<bool, JsError> {
         moot_server::store::empty(&exec).map_err(|_| JsError::new("Could not inspect storage."))
     }
@@ -45,6 +49,19 @@ impl Database {
 #[cfg(feature = "worker-checks")]
 #[wasm_bindgen]
 impl Database {
+    pub fn end_test_session(&self, id: i64, account: i64) -> bool {
+        self.0
+            .write(
+                |tx, out| {
+                    moot_server::store::end_session(tx, id)?;
+                    out.check.push(account);
+                    Ok(())
+                },
+                |_| {},
+            )
+            .is_ok()
+    }
+
     pub fn values(&self) -> bool {
         moot_server::store::checks::values(&self.0).is_ok()
     }

@@ -1,6 +1,7 @@
-// Only this module receives public requests. The two object classes have no fetch method.
+// Only this module receives public requests. Server accepts WebSocket upgrades through its private binding.
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
+import { Streams } from './streams.mjs';
 import { initSync } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
@@ -35,6 +36,22 @@ export default {
     const url = new URL(request.url);
     if (url.protocol !== 'https:' || url.origin !== env.MOOT_URL) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
+    if (match?.[1] && match[2] === 'events' && request.method === 'GET') {
+      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+        return failure(400, 'invalid', 'Open this address as a WebSocket.');
+      }
+      const get = name => request.headers.get(name);
+      if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
+          (get('origin') !== env.MOOT_URL || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
+        return failure(403, 'forbidden', 'This request came from another site.');
+      }
+      // Do not forward identity, lookup or routing headers supplied by the caller.
+      const headers = new Headers({ upgrade: 'websocket' });
+      for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
+        if (get(key) !== null) headers.set(key, get(key));
+      }
+      return env.SERVER.getByName('server').fetch(url.href, { headers });
+    }
     if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
     try {
       const body = await text(request);
@@ -65,31 +82,79 @@ export class Server extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
+    this.streams = new Streams(ctx, this.db, this.send);
   }
 
-  send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+  send = async (id, message) => {
+    try {
+      const result = await this.env.WORKSPACES.getByName(id).receive(message);
+      if (result.changed) this.streams.changed.add(id);
+      return result.reply;
+    } catch (error) {
+      // A transport failure may have happened after commit.
+      this.streams.changed.add(id);
+      throw error;
+    }
+  };
+
+  fetch(request) {
+    const url = new URL(request.url);
+    const match = /^\/([^/]+)\/api\/v1\/events$/.exec(url.pathname);
+    if (!match || url.origin !== this.env.MOOT_URL || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response(null, { status: 404 });
+    }
+    return turn(this.ctx, () => this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since')));
+  }
+
+  webSocketMessage(socket, message) {
+    const bytes = typeof message === 'string' ? new TextEncoder().encode(message).byteLength : message.byteLength;
+    if (bytes > 4096) socket.close(1009, 'too large');
+  }
+
+  webSocketClose(socket, code, reason, clean) {
+    if (!clean && socket.readyState === WebSocket.OPEN) socket.close(1001, 'restarting');
+  }
+
+  webSocketError(socket) { socket.close(1001, 'restarting'); }
 
   async arm() {
     const storage = this.ctx.storage;
     const next = Date.now() + minute;
-    if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
+    if ((await storage.get('repairAt') ?? Infinity) > next) await storage.put('repairAt', next);
+    await this.streams.wakeAt(next);
   }
 
   request(message) {
     return turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
-      return this.db.request(message, this.send);
+      try { return await this.db.request(message, this.send); }
+      finally { await this.streams.flush(); }
     });
   }
 
   alarm() {
     return turn(this.ctx, async () => {
       const storage = this.ctx.storage;
-      await storage.setAlarm(Date.now() + minute);
-      const delay = await this.db.repair(this.send);
-      if (delay) await storage.setAlarm(Date.now() + delay);
-      else await storage.deleteAlarm();
+      const now = Date.now();
+      // Even if interrupted mid-batch, a hibernated reader gets another turn. Keep this
+      // fallback until *both* schedules are known. A null repair deadline means idle.
+      await storage.setAlarm(now + 5000);
+      let repair = await storage.get('repairAt');
+      // No repairAt on a pre-socket installation: preserve its scheduled repair.
+      if (repair === undefined || (repair !== null && repair <= now)) {
+        // A missing object or another page of R2 cleanup must not starve healthy sockets.
+        // Record the retry first in case this object is interrupted during the remote call.
+        repair = now + minute;
+        await storage.put('repairAt', repair);
+        const delay = await this.db.repair(this.send).catch(() => minute);
+        const next = delay ? now + delay : null;
+        if (next !== repair) await storage.put('repairAt', next);
+        repair = next;
+      }
+      const next = Math.min(repair ?? Infinity, await this.streams.flush(true));
+      if (next === Infinity) await storage.deleteAlarm();
+      else await storage.setAlarm(next);
     });
   }
 }
@@ -113,13 +178,14 @@ export class Workspace extends DurableObject {
       const empty = !this.db && isEmpty(storage);
       if (empty && !creating && key.id !== 0) {
         // Forget is issued only after the directory recorded successful removal of all files.
-        if (forgetting) return JSON.stringify({ Ok: null });
-        if (command === 'Probe') return JSON.stringify({ Ok: false });
+        if (forgetting) return { reply: JSON.stringify({ Ok: null }) };
+        if (command === 'Probe') return { reply: JSON.stringify({ Ok: false }) };
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
-      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
+      const changed = this.db.take_changes() || Object.hasOwn(command, 'Advance');
+      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return { reply, changed };
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;
@@ -133,7 +199,7 @@ export class Workspace extends DurableObject {
         this.db?.free();
         this.db = undefined;
       }
-      return reply;
+      return { reply, changed };
     });
   }
 }

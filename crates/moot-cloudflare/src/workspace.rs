@@ -12,7 +12,7 @@ use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 use crate::Database;
-use crate::server::{json, unavailable};
+use crate::server::{json, stream, unavailable};
 
 #[derive(Serialize, Deserialize)]
 pub enum Principal {
@@ -46,6 +46,7 @@ pub enum Command {
     Advance { closed: bool },
     Reconcile { closed: bool, names: Names },
     Mine(Uid),
+    Listen(Vec<(stream::Reader, Option<i64>)>),
     Invite { hash: [u8; 32], uid: Option<Uid> },
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
@@ -71,7 +72,7 @@ impl Database {
             return Err(unavailable());
         }
         let now = Clock.now();
-        if key.id == 0 {
+        if key.id == 0 && !matches!(command, Command::Listen(_)) {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
@@ -92,6 +93,7 @@ impl Database {
                 .map_err(Into::into);
         }
         match command {
+            Command::Listen(readers) => json(stream::pages(db, &key, readers)?),
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
                 let push: [u8; 32] = push.and_then(|bytes| bytes.try_into().ok()).ok_or_else(unavailable)?;

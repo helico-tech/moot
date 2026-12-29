@@ -8,6 +8,10 @@ export class CheckServer extends Server {
   constructor(ctx, env) {
     super(ctx, env);
     const send = this.send;
+    this.streams.send = (id, message) => {
+      this.readers.push(JSON.parse(message)[1].Listen.length);
+      return send(id, message);
+    };
     this.send = async (id, message) => {
       const [, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
@@ -17,6 +21,80 @@ export class CheckServer extends Server {
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
+  }
+  instance = crypto.randomUUID();
+  readers = [];
+  async socketFixture(step) {
+    const team = this.env.WORKSPACES.getByName('1');
+    if (step === 'seed') await this.seed();
+    if (step === 'team') await team.seed();
+    if (step === 'lose join') await team.loseJoin();
+    if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'history') {
+      await team.history();
+      // Hold just the immediate continuation until the test has evicted this instance.
+      const wake = this.streams.wakeAt.bind(this.streams);
+      this.streams.wakeAt = when => wake(Math.max(when, Date.now() + 15_000));
+    }
+    if (step === 'interrupt') {
+      await team.removeFromPlans();
+      await this.ctx.storage.put('repairAt', null);
+      const clock = () => this.ctx.storage.sql.exec('SELECT seen FROM cleanup_clock').toArray()[0]?.seen;
+      const before = clock();
+      const read = this.streams.read;
+      let interrupted = false;
+      this.streams.read = () => { interrupted = true; throw new Error('Interrupted flush'); };
+      try { await this.alarm(); } catch { /* the next instance must recover */ }
+      finally { this.streams.read = read; }
+      const wake = await this.ctx.storage.getAlarm();
+      if (!interrupted || !wake || wake > Date.now() + 5000 || before !== clock()) throw new Error('Lost alarm');
+    }
+    if (step === 'repair failure') {
+      const { storage } = this.ctx;
+      storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'broken'");
+      const live = () => this.ctx.getWebSockets().filter(socket => socket.readyState === WebSocket.OPEN);
+      // Make the oldest waiter a reader from before a delete and restore.
+      for (const [i, socket] of live().entries()) {
+        const state = socket.deserializeAttachment();
+        if (i === 0) state.next.key.generation--;
+        socket.serializeAttachment({ ...state, pending: i, due: 0 });
+      }
+      let failed = 0;
+      const send = this.send;
+      this.send = async (id, message) => {
+        if (id === '2') { failed++; throw new Error('Second object unavailable'); }
+        return send(id, message);
+      };
+      try {
+        for (let i = 0; i < 2; i++) {
+          await storage.put('repairAt', 0);
+          await this.alarm();
+          if (!(await storage.get('repairAt') > Date.now())) throw new Error('No retry delay');
+        }
+      } finally { this.send = send; }
+      const generation = this.info('harbour').generation;
+      const remaining = live();
+      for (const socket of remaining) {
+        const state = socket.deserializeAttachment();
+        if (state.next.key.generation !== generation || state.due <= Date.now()) throw new Error('Stale reader');
+      }
+      return `${failed}:${remaining.length}`;
+    }
+    if (step === 'rotate') {
+      this.ctx.storage.sql.exec('UPDATE sessions SET hash = ? WHERE account_id = 11', await hash('not-a-real-rotation'));
+      const { id } = this.ctx.storage.sql.exec('SELECT id FROM sessions WHERE account_id = 12').one();
+      if (!this.db.end_test_session(BigInt(id), 12n)) throw new Error('No logout');
+      await team.revokeToken();
+      await this.streams.flush();
+      return String(this.ctx.getWebSockets().filter(socket => socket.readyState === WebSocket.OPEN).length);
+    }
+    if (step === 'buffer') return typeof this.ctx.getWebSockets()[0].bufferedAmount;
+    if (step === 'inspect') {
+      const states = this.ctx.getWebSockets().map(socket => socket.deserializeAttachment());
+      if (/not-a-real|"hash"|"cookie"|"Bearer"/.test(JSON.stringify(states))) throw new Error('Stored a credential');
+      return String(states.filter(state => state?.ready).length);
+    }
+    return this.instance;
   }
   async seed() {
     const sql = this.ctx.storage.sql;
@@ -65,12 +143,30 @@ export class CheckServer extends Server {
       try { await this.db.repair(this.send); return true; } catch { return false; }
     });
   }
-  async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
+  async armNow() {
+    await this.ctx.storage.put('repairAt', 0);
+    await this.ctx.storage.setAlarm(Date.now());
+  }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }
 }
 
 export class CheckWorkspace extends Workspace {
+  loseJoin() { this.lose = true; }
+  async receive(message) {
+    const result = await super.receive(message);
+    if (this.lose && JSON.parse(message)[1].Join) {
+      this.lose = false;
+      throw new Error('Lost reply after join');
+    }
+    return result;
+  }
+  history() {
+    this.ctx.storage.sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload)
+      WITH RECURSIVE n(i) AS (SELECT 9 UNION ALL SELECT i + 1 FROM n WHERE i < 510)
+      SELECT i, i, 'old.event', CASE WHEN i = 509 THEN 2 ELSE NULL END, '{}' FROM n`);
+  }
+  removeFromPlans() { this.ctx.storage.sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2'); }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
