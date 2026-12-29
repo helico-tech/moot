@@ -41,6 +41,8 @@ Alternatively, supply the contents in the environment only: drop `_FILE`, as in 
 These values are not trimmed. When the environment wins, don't set both forms for one secret.
 A provider variable and its `MOOT_` equivalent must agree. Workload identity tokens use paths only.
 
+For Azure Blob uploads, choose an account key, [a container SAS token](design/settings.md#azure-container-sas) or workload identity. A SAS token lets you grant access to one container without sharing the account key.
+
 ## Check and restart
 
 For a manual start, run `moot config --config config.toml`. Check the file, data folder, storage choices

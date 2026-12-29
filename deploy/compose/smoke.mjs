@@ -11,14 +11,15 @@ assert.equal(process.platform, "linux");
 const source = readFileSync(new URL("docker-compose.yml", import.meta.url), "utf8");
 const guide = readFileSync(new URL("README.md", import.meta.url), "utf8");
 const examples = Array.from(guide.matchAll(/^```toml\n([^`]+)^```$/gm), match => match[1]);
-assert.equal(examples.length, 4, "Check every TOML example in the guide");
-const [local, postgres, s3, azure] = examples;
+assert.equal(examples.length, 5, "Check every TOML example in the guide");
+const [local, postgres, s3, azure, sas] = examples;
 const fixtures = {
   "oidc-secret": "not-a-real-secret",
   "postgres-url": "postgresql:///postgres?user=postgres&host=/socket&sslmode=disable",
   "aws-id": "not-a-real-id",
   "aws-key": "not-a-real-key",
   "azure-key": Buffer.from("not-a-real-key").toString("base64"),
+  "azure-sas-token": "sv=2023-11-03&sr=c&sp=rcwdl&se=2035-01-01T00%3A00%3A00Z&sig=not-a-real-signature%3D",
 };
 const project = `moot-smoke-${randomUUID()}`;
 const cwd = mkdtempSync(join(process.env.RUNNER_TEMP, "moot-compose-"));
@@ -153,6 +154,7 @@ oidc_name = "Workshop ID"
   write("ci.yml", ci + "    network_mode: none\n");
   configure(postgres + s3, ["postgres-url", "aws-id", "aws-key"], ["MOOT_POSTGRES_INIT", "MOOT_UPLOAD_INIT"]);
   configure(azure, ["azure-key"], ["MOOT_UPLOAD_INIT"]);
+  configure(sas, ["azure-sas-token"], ["MOOT_UPLOAD_INIT"]);
   compose("down", "--volumes");
 
   // A fresh database on a private 0700 socket. Only the socket is shared with moot, never the database files.

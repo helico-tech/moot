@@ -1,5 +1,6 @@
 //! Build only the selected provider's client. Never format a client or a builder: their Debug output can include keys.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,6 +63,7 @@ pub(super) fn configured(config: &Config) -> Result<Option<Target>, &'static str
         && (config.azure_container.is_some()
             || config.azure_storage_account_name.is_some()
             || config.azure_storage_account_key.is_some()
+            || config.azure_sas_token.is_some()
             || config.azure_tenant_id.is_some()
             || config.azure_client_id.is_some()
             || config.azure_federated_token_file.is_some())
@@ -136,12 +138,20 @@ fn azure(config: &Config, prefix: &str) -> Result<Target, &'static str> {
         .with_retry(retries());
     let builder = match (
         &config.azure_storage_account_key,
+        &config.azure_sas_token,
         config.azure_tenant_id.as_deref(),
         config.azure_client_id.as_deref(),
         config.azure_federated_token_file.as_deref(),
     ) {
-        (Some(key), None, None, None) => builder.with_credential_type("access_key").with_access_key(credential(key)?),
-        (None, Some(tenant), Some(id), Some(file)) => {
+        (Some(key), None, None, None, None) => {
+            builder.with_credential_type("access_key").with_access_key(credential(key)?)
+        }
+        (None, Some(token), None, None, None) => {
+            let pairs = container_sas(credential(token)?)
+                .ok_or("Set azure_sas_token_file to a file with an Azure container SAS query (sr=c), not a URL.")?;
+            builder.with_credential_type("sas_token").with_sas_authorization(pairs)
+        }
+        (None, None, Some(tenant), Some(id), Some(file)) => {
             check_setting("azure_tenant_id", tenant)?;
             check_setting("azure_client_id", id)?;
             check_setting("azure_federated_token_file", file)?;
@@ -152,12 +162,86 @@ fn azure(config: &Config, prefix: &str) -> Result<Target, &'static str> {
                 .with_federated_token_file(file)
         }
         _ => {
-            return Err("Set azure_storage_account_key_file or azure_tenant_id, azure_client_id and \
-                         azure_federated_token_file, not both.");
+            return Err("Choose one Azure credential: azure_storage_account_key_file, azure_sas_token_file, \
+                        or azure_tenant_id, azure_client_id and azure_federated_token_file together.");
         }
     };
     let client = builder.build().map_err(|_| "Could not set up Azure uploads. Check the account key if set.")?;
     Ok(Target { client: Arc::new(client), location, prefix: prefix.into() })
+}
+
+/// Only signed container fields may accompany the client's own list, block and object query parameters.
+fn container_sas(token: &str) -> Option<Vec<(String, String)>> {
+    const COMMON: &[&str] =
+        &["sv", "sr", "sig", "sp", "st", "se", "spr", "sip", "ses", "si", "rscc", "rscd", "rsce", "rscl", "rsct"];
+    const KEY: &[&str] = &["skoid", "sktid", "skt", "ske", "sks", "skv"];
+    const DELEGATION: &[&str] = &["saoid", "suoid", "scid"];
+
+    let mut fields = BTreeMap::new();
+    for field in token.strip_prefix('?').unwrap_or(token).split('&') {
+        let (name, raw) = field.split_once('=')?;
+        if !COMMON.contains(&name) && !KEY.contains(&name) && !DELEGATION.contains(&name) {
+            return None;
+        }
+        let value = sas_value(name, raw)?;
+        if fields.insert(name.to_owned(), value).is_some() {
+            return None;
+        }
+    }
+    let has = |name: &str| fields.contains_key(name);
+    if !has("sv") || !has("sig") || fields.get("sr")? != "c" {
+        return None;
+    }
+    // A stored access policy can supply permissions and expiry, but only for a service SAS.
+    if !(has("si") || has("sp") && has("se")) {
+        return None;
+    }
+    if KEY.iter().chain(DELEGATION).any(|name| has(name)) {
+        if has("si") || has("saoid") && has("suoid") {
+            return None;
+        }
+        if !KEY.iter().all(|name| has(name)) || fields.get("sks")? != "b" {
+            return None;
+        }
+    }
+    Some(fields.into_iter().collect())
+}
+
+// Split before decoding. A literal '+' is a signature byte, not a form-encoded space.
+// object_store will encode each decoded value once when it appends the credential to a request.
+fn sas_value(name: &str, raw: &str) -> Option<String> {
+    let mut bytes = raw.bytes();
+    let mut decoded = Vec::with_capacity(raw.len());
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'%' => {
+                let high = char::from(bytes.next()?).to_digit(16)?;
+                let low = char::from(bytes.next()?).to_digit(16)?;
+                decoded.push((high * 16 + low) as u8);
+            }
+            b'?' | b'#' => return None,
+            b if b.is_ascii_graphic() => decoded.push(b),
+            _ => return None,
+        }
+    }
+    let value = String::from_utf8(decoded).ok()?;
+    check_text(&value).ok()?;
+    // Policy names and signed response headers may contain escaped punctuation and spaces.
+    if name == "sig" {
+        let text = value.trim_end_matches('=');
+        if text.is_empty()
+            || value.len() - text.len() > 2
+            || !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'-' | b'_'))
+        {
+            return None;
+        }
+    } else if name != "si"
+        && !name.starts_with("rs")
+        && (value.contains(['?', '#', '&', '=', '%']) || value.contains(char::is_whitespace))
+    {
+        return None;
+    }
+    Some(value)
 }
 
 fn lower_or_digit(b: u8) -> bool {
@@ -270,6 +354,8 @@ mod tests {
         ("MOOT_AZURE_CONTAINER", "team-uploads"),
         ("AZURE_STORAGE_ACCOUNT_NAME", "team123"),
     ];
+    const SAS: &str = "sv=2023-11-03&sr=c&sp=rcwdl&se=2099-01-01T00%3A00%3A00Z&sig=not%2Ba%2freal+signature%3D";
+    const AZURE_SAS: &[(&str, &str)] = &[("AZURE_STORAGE_SAS_TOKEN", SAS)];
     const AZURE_IDENTITY: &[(&str, &str)] = &[
         ("AZURE_TENANT_ID", "not-a-real-tenant"),
         ("AZURE_CLIENT_ID", "not-a-real-client"),
@@ -354,10 +440,108 @@ mod tests {
             assert_eq!(target.prefix, "team-1");
         }
         let key = STANDARD.encode("not-a-real-key");
-        for credentials in [AZURE_IDENTITY, &[("AZURE_STORAGE_ACCOUNT_KEY", key.as_str())]] {
+        for credentials in [AZURE_IDENTITY, AZURE_SAS, &[("AZURE_STORAGE_ACCOUNT_KEY", key.as_str())]] {
             let target = select(&[AZURE, credentials].concat()).unwrap().unwrap();
             assert_eq!(target.location, "azure/team123/team-uploads/team-1");
             assert_eq!(target.prefix, "team-1");
+        }
+    }
+
+    #[test]
+    fn container_sas_reaches_the_request_encoded_once() {
+        use object_store::azure::{AzureAuthorizer, AzureCredential};
+        use object_store::client::HttpRequestBody;
+
+        let pairs = container_sas(&format!("?{SAS}")).unwrap();
+        assert_eq!(pairs, container_sas(SAS).unwrap());
+        let credential = AzureCredential::SASToken(pairs);
+        let mut request = http::Request::get("https://example.invalid/team-uploads?restype=container&comp=list")
+            .body(HttpRequestBody::empty())
+            .unwrap();
+        AzureAuthorizer::new(&credential, "team123").try_authorize(&mut request).unwrap();
+        let query = request.uri().query().unwrap();
+        assert!(query.starts_with("restype=container&comp=list&"));
+        assert!(query.contains("sig=not%2Ba%2Freal%2Bsignature%3D"));
+        assert!(query.contains("se=2099-01-01T00%3A00%3A00Z"));
+    }
+
+    #[test]
+    fn container_sas_supports_stored_policies_and_user_delegation() {
+        let policy = "?sv=2023-11-03&sr=c&si=read%26write&sig=not-a-real-signature=";
+        let delegation = format!(
+            "{SAS}&skoid=not-an-id&sktid=not-a-tenant&skt=2025-01-01T00:00:00Z\
+             &ske=2099-01-01T00:00:00Z&sks=b&skv=2023-11-03&scid=not-an-id"
+        );
+        for query in [
+            policy.to_owned(),
+            format!("{policy}&sp=rcwdl&spr=https&rsct=text%2Fplain"),
+            format!("{delegation}&saoid=not-an-id"),
+            format!("{delegation}&suoid=not-an-id"),
+        ] {
+            assert!(select(&[AZURE, &[("MOOT_AZURE_SAS_TOKEN", query.as_str())]].concat()).is_ok());
+        }
+        assert!(container_sas(&format!("{delegation}&si=policy")).is_none());
+        assert!(container_sas(&format!("{delegation}&saoid=one&suoid=two")).is_none());
+        assert!(container_sas(&delegation.replace("sks=b", "sks=f")).is_none());
+    }
+
+    #[test]
+    fn container_sas_rejects_malformed_queries_and_request_overrides_without_echoing_them() {
+        let reject = |query: &str| {
+            let error = select(&[AZURE, &[("MOOT_AZURE_SAS_TOKEN", query)]].concat()).map(|_| ()).unwrap_err();
+            assert!(error.contains("azure_sas_token_file"));
+            assert!(!error.contains("signature") && !error.contains("example.invalid") && !error.contains("sv="));
+        };
+        reject(&format!("https://example.invalid/container?{SAS}"));
+        reject(&format!("??{SAS}"));
+        reject(&SAS.replace("sr=c", "sr=b"));
+        for name in ["sv", "sr", "sig", "sp", "se"] {
+            let prefix = format!("{name}=");
+            reject(&SAS.split('&').filter(|field| !field.starts_with(&prefix)).collect::<Vec<_>>().join("&"));
+        }
+        for extra in [
+            "",
+            "st",
+            "st=",
+            "=value",
+            "st=bad value",
+            "st=%",
+            "st=%2",
+            "st=%2x",
+            "st=%ff",
+            "st=%0A",
+            "st=%00",
+            "sr=c",
+            "sig=another",
+            "SIG=another",
+            "%73ig=another",
+            "skoid=alone",
+            "saoid=alone",
+            "ss=b",
+            "srt=co",
+            "comp=list",
+            "restype=container",
+            "prefix=other",
+            "marker=other",
+            "blockid=other",
+            "snapshot=other",
+            "versionid=other",
+            "api-version=other",
+            "unknown=other",
+        ] {
+            reject(&format!("{SAS}&{extra}"));
+        }
+        for signature in [
+            "",
+            "=",
+            "not=real",
+            "not-a-real%26comp%3Dlist",
+            "not%20real",
+            "not%252Breal",
+            "bad#fragment",
+            "bad?comp=list",
+        ] {
+            reject(&SAS.replace("not%2Ba%2freal+signature%3D", signature));
         }
     }
 
@@ -370,6 +554,8 @@ mod tests {
             (S3, AWS_ROLE, AWS_KEYS),
             (AZURE, AZURE_IDENTITY, &azure_key[..]),
             (AZURE, &azure_key[..], AZURE_IDENTITY),
+            (AZURE, AZURE_SAS, AZURE_IDENTITY),
+            (AZURE, AZURE_SAS, &azure_key[..]),
         ] {
             let vars = [base, credentials].concat();
             for (name, _) in &vars {
@@ -394,13 +580,14 @@ mod tests {
         assert!(select(&[S3, &[("AWS_PROFILE", "default")]].concat()).is_err());
         assert!(select(&[AZURE, &[("AZURE_USE_AZURE_CLI", "true")]].concat()).is_err());
         // Unselected provider variables are ignored; explicit moot settings are not.
-        assert!(select(&[S3, AWS_KEYS, AZURE_IDENTITY].concat()).is_ok());
+        assert!(select(&[S3, AWS_KEYS, AZURE_IDENTITY, AZURE_SAS].concat()).is_ok());
         assert!(select(&[AZURE, AZURE_IDENTITY, AWS_KEYS].concat()).is_ok());
         let key = STANDARD.encode("not-a-real-key");
         for field in [
             ("MOOT_AZURE_CONTAINER", "another"),
             ("MOOT_AZURE_STORAGE_ACCOUNT_NAME", "another"),
             ("MOOT_AZURE_STORAGE_ACCOUNT_KEY", key.as_str()),
+            ("MOOT_AZURE_SAS_TOKEN", SAS),
             ("MOOT_AZURE_TENANT_ID", "not-a-real-tenant"),
             ("MOOT_AZURE_CLIENT_ID", "not-a-real-client"),
             ("MOOT_AZURE_FEDERATED_TOKEN_FILE", "/not-a-real-token"),

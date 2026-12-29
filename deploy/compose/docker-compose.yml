@@ -56,3 +56,4 @@ volumes:
 #   aws-id: {file: ./aws-id}
 #   aws-key: {file: ./aws-key}
 #   azure-key: {file: ./azure-key}
+#   azure-sas-token: {file: ./azure-sas-token}

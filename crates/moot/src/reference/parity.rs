@@ -36,10 +36,19 @@ fn file_settings_match_the_resolver_and_config_output() {
         env: &|_| None,
         wants: &|_| true,
         whole: &|path, _| Ok(path.into()),
-        open: &|_, _| Ok(Some("not-a-real-secret".into())),
+        open: &|path, _| {
+            let secret = if path == parsed["azure_sas_token"].0.as_str() {
+                "sv=2023-11-03&sp=rcwdl&st=2025-01-01T00%3A00%3A00Z&se=2099-01-01T00%3A00%3A00Z\
+                 &spr=https&sr=c&sig=not-a-real-signature%3D"
+            } else {
+                "not-a-real-secret"
+            };
+            Ok(Some(secret.into()))
+        },
     };
     let (_, shown) = settings::choose(&parsed, &from).unwrap();
     let page = settings::print(&shown, Path::new("/data"));
+    assert!(!page.contains("not-a-real-secret") && !page.contains("not-a-real-signature"));
     let printed = settings::parse(page.as_bytes()).unwrap();
     assert_eq!(printed.len(), ALL.len());
     let (_, defaults) = settings::choose(&Lines::new(), &from).unwrap();
@@ -72,6 +81,10 @@ fn file_settings_match_the_resolver_and_config_output() {
 #[test]
 fn every_environment_name_is_registered_and_read() {
     let rows = indexed(super::settings::records());
+    assert_eq!(
+        rows["azure_sas_token_file"]["env"],
+        "MOOT_AZURE_SAS_TOKEN_FILE, MOOT_AZURE_SAS_TOKEN, AZURE_STORAGE_SAS_TOKEN"
+    );
     let mut registered: BTreeSet<_> = settings::variables().collect();
     for setting in ALL {
         let mut names: Vec<_> = setting.variables().collect();

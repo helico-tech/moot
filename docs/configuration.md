@@ -265,6 +265,19 @@ Azure account key file.
 - **Example:** `azure_storage_account_key_file = "/run/secrets/azure-key"`
 - **Rules:** For Azure only. Use a base64-encoded key, not together with workload identity. No leading or trailing whitespace may remain after reading the credential. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_AZURE_STORAGE_ACCOUNT_KEY_FILE names the file. MOOT_AZURE_STORAGE_ACCOUNT_KEY supplies the secret itself. AZURE_STORAGE_ACCOUNT_KEY is an alias for MOOT_AZURE_STORAGE_ACCOUNT_KEY. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
 
+### `azure_sas_token_file`
+
+Azure container SAS token file.
+
+- **TOML:** azure_sas_token_file
+- **Environment:** MOOT_AZURE_SAS_TOKEN_FILE, MOOT_AZURE_SAS_TOKEN, AZURE_STORAGE_SAS_TOKEN
+- **Flag:** --azure-sas-token-file
+- **Used by:** serve (except the demo), config
+- **Accepted values:** File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only.
+- **Default:** Not set
+- **Example:** `azure_sas_token_file = "/run/secrets/azure-sas-token"`
+- **Rules:** For Azure only. Use a container SAS query, with or without the leading ?, not a URL. Do not combine with an account key or workload identity. Replace it and restart before it expires. No leading or trailing whitespace may remain after reading the credential. Keep this secret in a readable file or supply the contents in the environment. Do not combine a file variable with direct contents. A flag overrides the environment. Start TOML paths with / or ~/. Elsewhere relative paths start in the working folder. Empty values are errors, including blank variables. MOOT_AZURE_SAS_TOKEN_FILE names the file. MOOT_AZURE_SAS_TOKEN supplies the secret itself. AZURE_STORAGE_SAS_TOKEN is an alias for MOOT_AZURE_SAS_TOKEN. When the environment wins, set both only if they agree. The demo rejects this flag and ignores inherited variables. Restart serve to apply changes.
+
 ### `azure_tenant_id`
 
 The tenant for Azure workload identity.
@@ -1094,10 +1107,36 @@ Select one remote storage test.
 - **Environment:** TEST_MOOT_STORAGE_CASE
 - **Flag:** —
 - **Used by:** Tests only
-- **Accepted values:** sqlite_s3, sqlite_azure, postgres_s3, postgres_azure, attachment_s3 or attachment_azure
+- **Accepted values:** sqlite_s3, sqlite_azure, postgres_s3, postgres_azure, attachment_s3, attachment_azure or sqlite_azure_sas (Azurite only)
 - **Default:** Unset
 - **Example:** `sqlite_s3`
 - **Rules:** Required and nonempty. Match the exact test and provider. Use only with permission: the test writes real objects and leaves a marker.
+
+### `TEST_MOOT_AZURE_SAS_TOKEN`
+
+Exercise private uploads with a disposable Azure container SAS.
+
+- **TOML:** —
+- **Environment:** TEST_MOOT_AZURE_SAS_TOKEN
+- **Flag:** —
+- **Used by:** Tests only
+- **Accepted values:** Container SAS query with read, create, write, delete and list permissions
+- **Default:** Created inside scripts/storage/docker.sh
+- **Example:** `Run bash scripts/storage/docker.sh on a disposable Linux host`
+- **Rules:** Secret. Required for sqlite_azure_sas only. Use only the temporary Azurite token, never a cloud credential.
+
+### `TEST_MOOT_AZURE_READ_ONLY_SAS_TOKEN`
+
+Verify that a read-only SAS cannot claim an upload prefix.
+
+- **TOML:** —
+- **Environment:** TEST_MOOT_AZURE_READ_ONLY_SAS_TOKEN
+- **Flag:** —
+- **Used by:** Tests only
+- **Accepted values:** Container SAS query with read and list permissions
+- **Default:** Created inside scripts/storage/docker.sh
+- **Example:** `Run bash scripts/storage/docker.sh on a disposable Linux host`
+- **Rules:** Secret. Required for sqlite_azure_sas only. Use only the temporary Azurite token, never a cloud credential.
 
 ### `TEST_MOOT_UPLOADS`
 

@@ -127,6 +127,10 @@ max_upload = "100MB"
 # Instead of a file, supply the contents in MOOT_AZURE_STORAGE_ACCOUNT_KEY or AZURE_STORAGE_ACCOUNT_KEY.
 #azure_storage_account_key_file = "/run/secrets/azure-key"
 
+# Azure container SAS token file.
+# Instead of a file, supply the contents in MOOT_AZURE_SAS_TOKEN or AZURE_STORAGE_SAS_TOKEN.
+#azure_sas_token_file = "/run/secrets/azure-sas-token"
+
 # The tenant for Azure workload identity.
 # The provider's AZURE_TENANT_ID also sets this.
 #azure_tenant_id = "example.onmicrosoft.com"
@@ -259,7 +263,19 @@ Use the provider's own HTTPS endpoints. A token file must be readable by the ser
 
 The database and uploaded bytes are separate. With SQLite, keep the data volume even if the bytes are remote. Allow space for uploads in progress: moot stages each locally before sending it. The bucket is never a download URL.
 
-**Provider checks.** Only with permission, use the [test-only destination variables](testing.md#storage-through-the-binary) and a fresh private `moot-test-` prefix. For this test set `TEST_MOOT_STORAGE_CASE=attachment_s3` or `TEST_MOOT_STORAGE_CASE=attachment_azure`. For each credential mode run `cargo test -p moot-server --test it -- --ignored --exact files::private_attachment_on_a_remote_service`. This writes real objects and leaves a marker. Remove only objects confirmed to belong to that run. Never delete a prefix rejected as occupied or mismatched. Also check multipart transfers and identity renewal before shipping.
+**Provider checks.** Only with permission, use the [test-only destination variables](testing.md#storage-through-the-binary) and a fresh private `moot-test-` prefix. For this test set `TEST_MOOT_STORAGE_CASE=attachment_s3` or `TEST_MOOT_STORAGE_CASE=attachment_azure`. For static keys or workload identity run `cargo test -p moot-server --test it -- --ignored --exact files::private_attachment_on_a_remote_service`. The hosted test does not accept a SAS token. Test SAS with the disposable Azurite case in `bash scripts/storage/docker.sh` instead. This writes real objects and leaves a marker. Remove only objects confirmed to belong to that run. Never delete a prefix rejected as occupied or mismatched. Also check multipart transfers and identity renewal before shipping.
+
+### Azure container SAS
+
+From 0.10.1, a shared access signature (SAS) can replace an Azure account key. Use a dedicated private container: a container SAS grants access to the **whole container**, not just `upload_prefix`. Grant read, create, write, delete and list (`rcwdl`), require HTTPS and set an expiry. Use the same storage account and container when replacing credentials.
+
+Use a container service SAS (including a stored access policy) or a container user delegation SAS. Account SAS and single-blob SAS are not supported.
+
+Save the URL-encoded query on one line, with or without the initial `?`. Do not include the address or decode the signature. Keep it out of command lines and logs. See the [Compose examples](../../deploy/compose/README.md) for a full configuration.
+
+- Set `azure_sas_token_file`, `MOOT_AZURE_SAS_TOKEN_FILE` or `--azure-sas-token-file` to the file path.
+- Alternatively, supply the token itself through `MOOT_AZURE_SAS_TOKEN` or `AZURE_STORAGE_SAS_TOKEN`.
+- Remove any account key and workload identity settings. Replace the token and restart moot **before it expires**. There is no automatic renewal. `moot config` checks the format offline, not the signature, permissions or expiry.
 
 ## 7. File or database
 

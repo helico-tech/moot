@@ -49,3 +49,9 @@ provider_cases() (
 )
 provider_cases s3
 provider_cases azure
+
+# The helper trades the disposable account key for short-lived container credentials before exec.
+unset TEST_MOOT_S3_BUCKET TEST_MOOT_AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+export TEST_MOOT_UPLOADS=azure TEST_MOOT_STORAGE_CASE=sqlite_azure_sas TEST_MOOT_UPLOAD_PREFIX=moot-test-sas
+echo "Testing $TEST_MOOT_STORAGE_CASE"
+one python3 /azurite-sas.py /cli --ignored --exact "storage::$TEST_MOOT_STORAGE_CASE"

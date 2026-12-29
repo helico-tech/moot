@@ -4,6 +4,11 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- Azure Blob uploads can use a container SAS token instead of an account key or workload identity. Set `azure_sas_token_file` or supply the token through `MOOT_AZURE_SAS_TOKEN`. Replace it and restart moot before it expires.
+- `Commands: moot config`, `Commands: moot serve` accept `--azure-sas-token-file`. Migration: keep existing flags. Remove any unrelated `AZURE_STORAGE_SAS_TOKEN` from the service environment if you already use another Azure credential.
+
+- `Tests only: TEST_MOOT_STORAGE_CASE` also accepts `sqlite_azure_sas`. Migration: no change for existing cases. Run the new case only through `scripts/storage/docker.sh`, which supplies both temporary SAS tokens.
+
 ## 0.10.0 (2026-12-29)
 
 - Fixed a phone navigation bug where pressing Back while a conversation was sliding into view could leave moot instead of returning to the conversation list.

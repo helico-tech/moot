@@ -305,10 +305,26 @@ pub(super) fn tests_only() -> Vec<Value> {
         (
             "TEST_MOOT_STORAGE_CASE",
             "Select one remote storage test.",
-            "sqlite_s3, sqlite_azure, postgres_s3, postgres_azure, attachment_s3 or attachment_azure",
+            "sqlite_s3, sqlite_azure, postgres_s3, postgres_azure, attachment_s3, attachment_azure or sqlite_azure_sas (Azurite only)",
             "Unset",
             "sqlite_s3",
             "Required and nonempty. Match the exact test and provider. Use only with permission: the test writes real objects and leaves a marker.",
+        ),
+        (
+            "TEST_MOOT_AZURE_SAS_TOKEN",
+            "Exercise private uploads with a disposable Azure container SAS.",
+            "Container SAS query with read, create, write, delete and list permissions",
+            "Created inside scripts/storage/docker.sh",
+            "Run bash scripts/storage/docker.sh on a disposable Linux host",
+            "Secret. Required for sqlite_azure_sas only. Use only the temporary Azurite token, never a cloud credential.",
+        ),
+        (
+            "TEST_MOOT_AZURE_READ_ONLY_SAS_TOKEN",
+            "Verify that a read-only SAS cannot claim an upload prefix.",
+            "Container SAS query with read and list permissions",
+            "Created inside scripts/storage/docker.sh",
+            "Run bash scripts/storage/docker.sh on a disposable Linux host",
+            "Secret. Required for sqlite_azure_sas only. Use only the temporary Azurite token, never a cloud credential.",
         ),
         (
             "TEST_MOOT_UPLOADS",
