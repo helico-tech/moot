@@ -26,6 +26,20 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+// Fail rather than wait for a storage deadline if either object still holds its turn.
+async function held(server, fault, start, during) {
+  await server.faultAt(fault);
+  const pending = start();
+  const stop = Date.now() + 5000;
+  while (!(await server.isHeld()) && Date.now() < stop) await wait(10);
+  assert.ok(await server.isHeld(), fault);
+  try {
+    await during();
+    assert.ok(Date.now() < stop, 'storage blocked another call');
+  } finally { await server.release(); }
+  return pending;
+}
+
 async function inlineFiles(mf, server, call, team) {
   const bucket = await mf.getR2Bucket('FILES');
   const prefix = `workspaces/1/${(await server.info('harbour')).incarnation}/`;
@@ -41,6 +55,7 @@ async function inlineFiles(mf, server, call, team) {
     [{ ...admin, origin: 'https://other.example' }, 403], [{ 'x-moot-user': '1' }, 401]]) await upload(input, who, status);
   await call('bikes/file.upload', input, writer, 401);
   await upload({ ...input, object_key: 'mine' }, admin, 400);
+  await upload({ ...input, staged: { name: 'mine' } }, admin, 400);
   await upload({ ...input, user_id: 2 }, admin, 400);
   await upload({ ...input, width: 65536 }, admin, 400);
   await upload({ name: 'url' }, admin, 503);
@@ -68,6 +83,9 @@ async function inlineFiles(mf, server, call, team) {
   const denied = await show(id, member, 404);
   assert.equal(await team.inspectedBytes(), null);
   assert.deepEqual(denied, await show(999, member, 404));
+  for (const id of [Number.MAX_SAFE_INTEGER, 2 ** 53, Number.MIN_SAFE_INTEGER, -(2 ** 53)]) {
+    assert.deepEqual(await show(id, admin, 404), denied);
+  }
   await show(id, {}, 401);
   await call('bikes/file.show', { file_id: id }, admin, 404);
   for (const inline of [false, true]) await call('harbour/file.download', { file_id: id, inline }, admin, 503);
@@ -83,11 +101,11 @@ async function inlineFiles(mf, server, call, team) {
   assert.equal(await team.inspectedBytes(), png.toString('hex'));
 
   for (const fault of ['get', 'missing reply']) {
-    await team.faultAt(fault);
+    await server.faultAt(fault);
     const failed = await upload(input, admin, 503);
     assert.ok(!JSON.stringify(failed).includes('private'));
   }
-  await team.faultAt(null);
+  await server.faultAt(null);
   for (const broken of [Buffer.alloc(1), Buffer.alloc(png.length)]) {
     await bucket.put(original, broken);
     await upload(input, admin, 503);
@@ -95,10 +113,10 @@ async function inlineFiles(mf, server, call, team) {
   }
   assert.deepEqual(await counts(), { files: 3, objects: 1 });
   await bucket.delete(original);
-  await team.faultAt('put');
+  await server.faultAt('put');
   await upload(input, admin, 503);
   assert.deepEqual(await counts(), { files: 3, objects: 1 });
-  await team.faultAt(null);
+  await server.faultAt(null);
   await upload(input);
   const [replacement] = await keys();
   assert.notEqual(replacement, original);
@@ -107,25 +125,67 @@ async function inlineFiles(mf, server, call, team) {
   await team.inspectShows(false);
 
   const small = { name: '..', type: 'image/png', content: 'aGk', width: 1, height: 2 };
-  await team.faultAt('lost put');
+  await server.faultAt('lost put');
   await upload(small, admin, 503);
-  await team.faultAt(null);
+  await server.faultAt(null);
   assert.deepEqual(await counts(), { files: 4, objects: 1 });
   assert.equal((await keys()).length, 2); // ambiguous writes are left for a sweep
-  await server.faultAt('after Call');
+  await server.faultAt('after publication');
   await upload(small, admin, 503);
   await server.faultAt(null);
   assert.deepEqual(await counts(), { files: 5, objects: 2 });
+  const uncertain = await keys();
+  assert.equal(uncertain.length, 3); // the committed object survived its lost reply
+  await server.faultAt('get');
+  await upload(small, admin, 503);
+  await server.faultAt(null);
+  assert.deepEqual(await keys(), uncertain);
   const retry = (await upload(small)).file;
   assert.deepEqual([retry.name, retry.type, retry.width, retry.height], ['file', 'application/octet-stream', null, null]);
-  assert.equal((await keys()).length, 3);
+  assert.deepEqual(await keys(), uncertain);
   const lines = Buffer.alloc(180000, 97).toString('base64').match(/.{1,76}/g).join('\r\n');
   assert.equal((await upload({ name: 'large', content: lines })).file.size, 180000);
-  await team.fillAllowance();
-  const before = await keys(), rows = await counts();
+  const fresh = { name: 'new', content: 'bmV3' };
+  const initial = await keys(), start = await counts();
+  await held(server, 'hold put', () => upload(fresh, writer, 401), async () => {
+    await call('bikes/channel.show', general);
+    await call('harbour/channel.show', general);
+    assert.deepEqual(await counts(), start);
+    await team.revokeWriter();
+  });
+  await team.seedWriter();
+  await held(server, 'hold get', () => upload(input, writer, 403), async () => {
+    await call('bikes/channel.show', general);
+    await team.restrictWriter();
+  });
+  await held(server, 'hold put', () => upload(fresh, member, 404), () => team.deactivate());
+  await team.reactivate();
+  await held(server, 'hold put', () => upload(fresh, admin, 404), async () => {
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await call('workspace.restore', { address: 'harbour' }); // same user and stamp, newer generation
+  });
+  assert.deepEqual(await counts(), start);
+  assert.deepEqual(await keys(), initial); // remove only the refused fresh names, never the shared one
+
+  await held(server, 'hold put', () => upload(fresh, admin, 503), async () => {
+    await upload(fresh); // another first publication wins while the first put is waiting
+    assert.equal((await keys()).length, initial.length + 2);
+  });
+  const winner = await keys();
+  assert.equal(winner.length, initial.length + 1);
+  await upload(fresh); // a clean retry verifies and shares the winner
+  assert.deepEqual(await keys(), winner);
+  assert.deepEqual(await counts(), { files: start.files + 2, objects: start.objects + 1 });
+  await held(server, 'hold put', () => upload({ name: 'one', content: 'eA==' }, member, 413), () => team.fillAllowance());
+  assert.deepEqual(await keys(), winner);
+  const rows = await counts();
+  assert.deepEqual(rows, { files: start.files + 3, objects: start.objects + 1 }); // just the synthetic quota row
   for (const content of ['aGk=', 'eA==']) assert.match((await upload({ name: 'a', content }, member, 413)).error.message, /1 GB/);
-  assert.deepEqual(await keys(), before);
+  assert.deepEqual(await keys(), winner);
   assert.deepEqual(await counts(), rows);
+  await held(server, 'hold put', () => call('bikes/file.upload', fresh, session('cal'), 401), () => server.forget(13));
+  assert.equal((await bucket.list({ prefix: 'workspaces/2/' })).objects.length, 0);
+  console.log('PASS: held R2 allows other calls, rechecks revoked sessions, token rights, generation, quota and concurrent publication');
   console.log('PASS: HTTP inline uploads, authorized R2 read-back, private files and avatars, limits, verified sharing, repair and lost replies');
   return retry;
 }

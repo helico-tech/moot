@@ -7,7 +7,25 @@ const day = 86_400_000;
 
 export class CheckServer extends Server {
   constructor(ctx, env) {
-    super(ctx, env);
+    const bucket = env.FILES;
+    const files = {
+      list: (...args) => bucket.list(...args),
+      delete: (...args) => bucket.delete(...args),
+      get: async (...args) => {
+        if (this.fault === 'hold get') await this.hold();
+        if (this.fault === 'get') throw new Error('private storage failure');
+        if (this.fault === 'missing reply') return undefined;
+        return bucket.get(...args);
+      },
+      put: async (...args) => {
+        if (this.fault === 'put') throw new Error('private storage failure');
+        const object = await bucket.put(...args);
+        if (this.fault === 'hold put') await this.hold();
+        if (this.fault === 'lost put') throw new Error('private lost reply');
+        return object;
+      },
+    };
+    super(ctx, { ...env, FILES: files });
     const send = this.send;
     this.send = async (id, message) => {
       const [, command] = JSON.parse(message);
@@ -15,7 +33,9 @@ export class CheckServer extends Server {
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
-      if (this.fault === `after ${op}`) throw new Error('Lost reply');
+      if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
+        throw new Error('Lost reply');
+      }
       return reply;
     };
   }
@@ -32,6 +52,13 @@ export class CheckServer extends Server {
       await hash('moot_server_not-a-real-token'), now);
   }
   faultAt(fault) { this.fault = fault; }
+  hold() {
+    this.fault = null;
+    this.held = Promise.withResolvers();
+    return this.held.promise;
+  }
+  isHeld() { return !!this.held; }
+  release() { this.held.resolve(); this.held = null; }
   lastLookup() { return this.lookup; }
   info(address) {
     const sql = this.ctx.storage.sql;
@@ -66,26 +93,6 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
-  constructor(ctx, env) {
-    const bucket = env.FILES;
-    const files = {
-      list: (...args) => bucket.list(...args),
-      delete: (...args) => bucket.delete(...args),
-      get: (...args) => {
-        if (this.fault === 'get') throw new Error('private storage failure');
-        if (this.fault === 'missing reply') return undefined;
-        return bucket.get(...args);
-      },
-      put: async (...args) => {
-        if (this.fault === 'put') throw new Error('private storage failure');
-        const object = await bucket.put(...args);
-        if (this.fault === 'lost put') throw new Error('private lost reply');
-        return object;
-      },
-    };
-    super(ctx, { ...env, FILES: files });
-  }
-  faultAt(fault) { this.fault = fault; }
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message) {
     const reply = await super.receive(message);
@@ -109,6 +116,8 @@ export class CheckWorkspace extends Workspace {
     return JSON.stringify(this.ctx.storage.sql.exec(`SELECT count(*) AS files, (SELECT count(*) FROM upload_objects) AS objects
       FROM files`).one());
   }
+  restrictWriter() { this.ctx.storage.sql.exec("UPDATE tokens SET may = 'read' WHERE name = 'writer'"); }
+  revokeWriter() { this.ctx.storage.sql.exec("DELETE FROM tokens WHERE name = 'writer'"); }
   async seedWriter() {
     const sql = this.ctx.storage.sql;
     sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'writer', 'write', 1, ?)`,
@@ -148,5 +157,6 @@ export class CheckWorkspace extends Workspace {
     this.db = undefined;
   }
   deactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = ? WHERE id = 2', Date.now()); }
+  reactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = NULL WHERE id = 2'); }
   replaceStamp(stamp) { this.ctx.storage.sql.exec('UPDATE workspace SET incarnation = ?', stamp); }
 }

@@ -1,6 +1,6 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
-import { stageInline } from './r2.mjs';
+import { discardInline, stageInline } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { initSync } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
@@ -74,12 +74,26 @@ export class Server extends DurableObject {
     if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
   }
 
-  request(message) {
-    return turn(this.ctx, async () => {
+  async request(message) {
+    const first = await turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
       return this.db.request(message, this.send);
     });
+    if (typeof first === 'string') return first;
+    if (first[0] !== 'stage') throw new Error('Invalid upload plan');
+
+    // Only the first admission can supply this plan. No R2 wait inside either object's turn.
+    const [plan, content] = JSON.parse(first[1]);
+    const bytes = Uint8Array.fromBase64(content);
+    const name = await stageInline(this.env.FILES, plan.key, plan.checked, bytes, plan.digest);
+    const staged = JSON.stringify({ plan, name });
+    // Re-run the unchanged request, including auth, routing, membership and token rights.
+    const result = await turn(this.ctx, () => this.db.request(message, this.send, staged));
+    if (typeof result === 'string') return result;
+    if (result[0] !== 'discard') throw new Error('Invalid publication reply');
+    if (name !== plan.checked) await discardInline(this.env.FILES, plan.key, name);
+    return result[1];
   }
 
   alarm() {
@@ -117,8 +131,7 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const stage = (checked, bytes, digest) => stageInline(this.env.FILES, key, checked, bytes, digest);
-      const reply = await this.db.receive(message, creating ? await pushKey() : undefined, stage);
+      const reply = this.db.receive(message, creating ? await pushKey() : undefined);
       if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.

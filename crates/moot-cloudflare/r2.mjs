@@ -118,21 +118,47 @@ export async function read(bucket, workspace, name, size, offset = 0, length = s
   } catch { throw new Error('unavailable'); }
 }
 
+// A timed-out put can still complete. Never retry or delete on a timeout.
+async function bounded(operation) {
+  let timer;
+  try {
+    const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    return await Promise.race([operation, deadline]);
+  } catch { throw new Error('unavailable'); }
+  finally { clearTimeout(timer); }
+}
+
 // Only for decoded, bounded file.upload content. Return the checked generation if every byte
 // matches. Only an absent object (not a failed or short read) permits a new generation.
 export async function stageInline(bucket, workspace, checked, bytes, digest) {
-  if (checked !== undefined) {
-    const body = await read(bucket, workspace, checked, bytes.length);
+  if (checked !== null) {
+    const body = await bounded(read(bucket, workspace, checked, bytes.length));
     if (body !== null) {
-      let at = 0;
-      for await (const chunk of body) {
-        for (const byte of chunk) if (byte !== bytes[at++]) throw new Error('unavailable');
-      }
-      if (at !== bytes.length) throw new Error('unavailable');
-      return checked;
+      const reader = body.getReader();
+      try {
+        await bounded(compare(reader, bytes));
+        return checked;
+      } finally { reader.cancel().catch(() => {}); }
     }
   }
-  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length);
+  const target = { put: (...args) => bounded(bucket.put(...args)) };
+  const staged = await upload(target, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length);
   if (staged.sha256 !== digest) throw new Error('unavailable');
   return staged.name;
+}
+
+async function compare(reader, bytes) {
+  let at = 0;
+  for (;;) {
+    const { value, done } = await piece(reader);
+    if (done) break;
+    for (const byte of value) if (byte !== bytes[at++]) throw new Error('unavailable');
+  }
+  if (at !== bytes.length) throw new Error('unavailable');
+}
+
+// A confirmed refusal never published this fresh, non-reused name.
+export async function discardInline(bucket, workspace, name) {
+  try { await bounded(bucket.delete(path(workspace, name))); }
+  catch { /* Leave uncertain removal to the orphan sweep. */ }
 }

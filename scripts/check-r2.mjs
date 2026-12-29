@@ -8,7 +8,7 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { read, upload } from './r2.mjs';
+  import { discardInline, read, stageInline, upload } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
 
   // Stall nine unknown lengths and two half parts in one isolate. Bound bytes, not people or requests.
@@ -38,6 +38,17 @@ const worker = `
   export default {
     async fetch(request, { FILES }) {
       if (request.headers.has('pressure')) return pressure(FILES);
+      if (request.headers.has('inline-stall')) {
+        const name = 'a'.repeat(64), stall = () => new Promise(() => {});
+        let cancelled = false;
+        const body = new ReadableStream({ pull: stall, cancel() { cancelled = true; } });
+        const get = () => ({ size: 1, range: { offset: 0, length: 1 }, body });
+        const stage = (bucket, key) => stageInline(bucket, workspace, key, Uint8Array.of(1), 'unused')
+          .then(() => 'unexpected success', error => error.message);
+        const results = await Promise.all([stage({ get: stall }, name), stage({ get }, name), stage({ put: stall }, null),
+          discardInline({ delete: stall }, workspace, name)]);
+        return Response.json({ results, cancelled });
+      }
       if (request.headers.has('read')) {
         try {
           const bytes = await read(FILES, ...await request.json());
@@ -201,7 +212,14 @@ try {
   // Both sources stop delivering bytes after a real part. Empty chunks at 8s and 16s
   // must not move the 30s deadline. A reset would outlast the 40s client deadline.
   const start = performance.now();
-  await Promise.all(['stall', 'empty-chunks'].map(async fault => {
+  await Promise.all(['stall', 'empty-chunks', 'inline'].map(async fault => {
+    if (fault === 'inline') {
+      const reply = await send(null, { 'inline-stall': 'yes' }, 40_000);
+      assert.deepEqual(await reply.json(), { results: ['unavailable', 'unavailable', 'unavailable', null], cancelled: true });
+      assert.ok(performance.now() - start >= 29_000);
+      console.log('PASS: bounded inline get, body comparison, put and refused-object removal');
+      return;
+    }
     const reply = await send(null, { fault, declared: part + 1 }, 40_000);
     const pulls = fault === 'stall' ? ['pull'] : ['pull', 'pull', 'pull'];
     assert.deepEqual(await reply.json(), { error: 'interrupted', trace: ['part', ...pulls, 'cancel', 'abort'] });

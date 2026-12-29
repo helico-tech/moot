@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{Command, Names, Principal},
+    workspace::{Command, Names, Principal, Staged},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -278,12 +278,12 @@ impl Server {
         json(one)
     }
 
-    async fn request(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn request(&self, request: Request, approved: bool, staged: Option<Box<Staged>>) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, approved).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+        self.admit(request, approved, staged).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
 
-    async fn admit(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn admit(&self, request: Request, approved: bool, staged: Option<Box<Staged>>) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
@@ -298,12 +298,20 @@ impl Server {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            // Never forward the original credentials or body to a replacement workspace.
+            if staged.as_ref().is_some_and(|file| !file.belongs_to(&key)) {
+                return Err(match principal {
+                    Principal::Session { .. } => identity::no_workspace(),
+                    Principal::Bearer(_) => identity::sign_in_first(),
+                });
+            }
             let command = Command::Call {
                 principal,
                 site: request.site,
                 op: request.op,
                 content_type: request.content_type,
                 body: request.body,
+                staged,
             };
             let answer = self.call::<Result<Value>>(&key, command).await?;
             self.touch(&asks);
@@ -404,18 +412,46 @@ impl Server {
 }
 
 impl Database {
-    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool) -> Promise {
+    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool, staged: Option<String>) -> Promise {
         let server = Server { db: self.0.clone(), binding };
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
                 Ok(request) if server.db.kind() == Kind::Server => {
                     let approved = approved_delete && request.op == "workspace.delete";
-                    response(server.request(request, approved).await)
+                    let upload = request.op == "file.upload";
+                    let staged = match staged {
+                        Some(value) if upload => Some(serde_json::from_str(&value).map_err(|_| JsValue::UNDEFINED)?),
+                        Some(_) => return response(Err(unavailable())),
+                        None => None,
+                    };
+                    let publishing = staged.is_some();
+                    let answer = server.request(request, approved, staged).await;
+                    if upload { upload_result(answer, publishing) } else { response(answer) }
                 }
                 _ => response(Err(unavailable())),
             }
         })
+    }
+}
+
+/// Only the private Server binding sees these instructions. Ordinary replies are always strings.
+fn upload_result(answer: Result<Value>, publishing: bool) -> std::result::Result<JsValue, JsValue> {
+    let instruction = |op: &str, value: JsValue| Ok(js_sys::Array::of2(&op.into(), &value).into());
+    match answer {
+        Ok(plan) if !publishing => instruction("stage", plan.to_string().into()),
+        Ok(Value::Null) => instruction("discard", response(Err(unavailable()))?),
+        Err(e)
+            if publishing
+                && matches!(
+                    e.code,
+                    ErrorCode::Unauthorized | ErrorCode::Forbidden | ErrorCode::NotFound | ErrorCode::TooLarge
+                ) =>
+        {
+            instruction("discard", response(Err(e))?)
+        }
+        // Storage errors and rejected RPCs can hide successful commits. Never discard on those.
+        other => response(other),
     }
 }
 
@@ -435,14 +471,14 @@ impl Database {
         })
     }
 
-    pub fn request(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, false)
+    pub fn request(&self, message: &str, binding: Function, staged: Option<String>) -> Promise {
+        self.dispatch(message, binding, false, staged)
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, true)
+        self.dispatch(message, binding, true, None)
     }
 
     pub fn repair(&self, binding: Function) -> Promise {
