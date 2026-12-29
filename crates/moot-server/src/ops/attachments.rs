@@ -1,8 +1,17 @@
-//! File visibility and removal inside the workspace transaction. Bytes are retired only after commit.
+//! File transfer limits, visibility and removal. Bytes are retired only after commit.
 use crate::identity::Caller;
 use crate::input::invalid;
 use crate::store::{self, Actor, Out, Sent, Transaction};
 use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Role, Time};
+
+/// How many files one person uploads at once. An upload takes as long as its sender likes, and holds two of the files that the
+/// server may have open: a service of macOS has 256 of them.
+pub const UPLOADS: usize = 10;
+
+pub fn too_many_at_once(most: usize) -> ApiError {
+    let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
+    ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }
+}
 
 /// The same words for one that somebody else has: nobody learns that there is one.
 pub fn gone() -> ApiError {

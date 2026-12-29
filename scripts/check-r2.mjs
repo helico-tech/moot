@@ -8,7 +8,7 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { discardInline, read, stageInline, upload } from './r2.mjs';
+  import { discardInline, read, stageInline, upload, withUploadBuffers } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
 
   // Stall nine unknown lengths and two half parts in one isolate. Bound bytes, not people or requests.
@@ -35,15 +35,46 @@ const worker = `
     return Response.json({ extra, results: await Promise.all(pending) });
   }
 
+  // Leave room for one decoded comparison and its incoming chunk. Neither another
+  // comparison nor a streamed part fits until a stalled read finishes or fails.
+  async function inlinePressure() {
+    const budget = 50 * 1024 * 1024, size = 180000, name = 'a'.repeat(64);
+    const content = new Uint8Array(size).toBase64();
+    const outcome = promise => promise.then(() => 'ok', error => error.message);
+    const results = [];
+    await withUploadBuffers(budget - 2 * size, async () => {
+      for (const fail of [true, false]) {
+        const ready = Promise.withResolvers();
+        const body = new ReadableStream({ pull: controller => ready.resolve(controller) }, { highWaterMark: 0 });
+        const get = () => ({ size, range: { offset: 0, length: size }, body });
+        const waiting = outcome(stageInline({ get }, workspace, name, content, 'unused'));
+        const reader = await Promise.race([ready.promise, waiting]);
+        if (typeof reader === 'string') throw new Error('one comparison should fit');
+        const unexpected = () => { throw new Error('should not reach R2'); };
+        results.push(await outcome(stageInline({ get: unexpected }, workspace, name, '!', 'unused')));
+        results.push(await outcome(withUploadBuffers(1, () => true)));
+        if (fail) reader.error(new Error('interrupted'));
+        else { reader.enqueue(new Uint8Array(size)); reader.close(); }
+        results.push(await waiting);
+      }
+      let puts = 0;
+      const put = () => { puts++; };
+      results.push(await outcome(stageInline({ put }, workspace, null, content, 'unused')), puts);
+    });
+    results.push(await outcome(withUploadBuffers(budget, () => true)));
+    return Response.json(results);
+  }
+
   export default {
     async fetch(request, { FILES }) {
+      if (request.headers.has('inline-pressure')) return inlinePressure();
       if (request.headers.has('pressure')) return pressure(FILES);
       if (request.headers.has('inline-stall')) {
         const name = 'a'.repeat(64), stall = () => new Promise(() => {});
         let cancelled = false;
         const body = new ReadableStream({ pull: stall, cancel() { cancelled = true; } });
         const get = () => ({ size: 1, range: { offset: 0, length: 1 }, body });
-        const stage = (bucket, key) => stageInline(bucket, workspace, key, Uint8Array.of(1), 'unused')
+        const stage = (bucket, key) => stageInline(bucket, workspace, key, 'AQ==', 'unused')
           .then(() => 'unexpected success', error => error.message);
         const results = await Promise.all([stage({ get: stall }, name), stage({ get }, name), stage({ put: stall }, null),
           discardInline({ delete: stall }, workspace, name)]);
@@ -234,6 +265,11 @@ try {
   assert.equal(after.length, before.length + 1);
   assert.ok(before.every(name => after.includes(name)));
   console.log('PASS: refusals, empty chunks, idle timeouts and write failures abort; a lost completion never deletes bytes');
+
+  const inline = await send(null, { 'inline-pressure': 'yes' }, 5_000);
+  assert.deepEqual(await inline.json(), ['unavailable', 'unavailable', 'unavailable',
+    'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'ok']);
+  console.log('PASS: stalled inline comparisons reserve before decoding, fresh writes charge a separate part, every exit releases');
 
   // A queued request would wait for the stalls to time out. Repeat to catch leaked reservations.
   for (let round = 0; round < 2; round++) {

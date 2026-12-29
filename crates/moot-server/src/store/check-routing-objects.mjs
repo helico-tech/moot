@@ -1,6 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace } from './worker.mjs';
-import { read } from './r2.mjs';
+import { read, withUploadBuffers } from './r2.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -12,7 +12,10 @@ export class CheckServer extends Server {
       list: (...args) => bucket.list(...args),
       delete: (...args) => bucket.delete(...args),
       get: async (...args) => {
-        if (this.fault === 'hold get') await this.hold();
+        if (this.holdGets > 0) {
+          this.holdGets--;
+          await this.hold();
+        } else if (this.fault === 'hold get') await this.hold();
         if (this.fault === 'get') throw new Error('private storage failure');
         if (this.fault === 'missing reply') return undefined;
         return bucket.get(...args);
@@ -52,13 +55,25 @@ export class CheckServer extends Server {
       await hash('moot_server_not-a-real-token'), now);
   }
   faultAt(fault) { this.fault = fault; }
+  held = [];
+  stallGets(count) { this.holdGets = count; }
   hold() {
     this.fault = null;
-    this.held = Promise.withResolvers();
-    return this.held.promise;
+    const gate = Promise.withResolvers();
+    this.held.push(gate);
+    return gate.promise;
   }
-  isHeld() { return !!this.held; }
-  release() { this.held.resolve(); this.held = null; }
+  isHeld() { return this.held.length; }
+  release(fail = false) {
+    for (const gate of this.held.splice(0)) {
+      if (fail) gate.reject(new Error('interrupted'));
+      else gate.resolve();
+    }
+  }
+  holdBuffers(size) { return withUploadBuffers(size, () => this.hold()); }
+  async fits(size) {
+    try { return await withUploadBuffers(size, () => true); } catch { return false; }
+  }
   lastLookup() { return this.lookup; }
   info(address) {
     const sql = this.ctx.storage.sql;

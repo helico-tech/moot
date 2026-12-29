@@ -1,14 +1,18 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
-import { discardInline, stageInline } from './r2.mjs';
+import { discardInline, stageInline, withUploadBuffers } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync } from './moot_cloudflare.js';
+import { initSync, interrupted_request, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
-const answer = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+function answer(status, body) {
+  const headers = { 'cache-control': 'no-store' };
+  if (status >= 400 && body?.error?.retry_after != null) headers['retry-after'] = String(body.error.retry_after);
+  return Response.json(body, { status, headers });
+}
 const failure = (status, code, message) => answer(status, { error: { code, message } });
 
 async function text(request) {
@@ -21,7 +25,10 @@ async function text(request) {
       bytes.push(chunk);
     }
   }
-  const buffer = await new Blob(bytes).arrayBuffer();
+  return decode(await new Blob(bytes).arrayBuffer());
+}
+
+function decode(buffer) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
   catch {
     // A lone NUL is never valid JSON. Report the input error only after checking admission.
@@ -29,21 +36,62 @@ async function text(request) {
   }
 }
 
+// One deadline for the entire JSON body, not the idle interval for streamed files.
+// A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
+async function timedText(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  let timer;
+  const read = async () => {
+    const bytes = new Uint8Array(limit);
+    let used = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return decode(bytes.subarray(0, used));
+      if (value.byteLength > limit - used) return null;
+      bytes.set(value, used);
+      used += value.byteLength;
+      if (!value.byteLength) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  };
+  try {
+    const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    return await Promise.race([read(), deadline]);
+  } catch { return undefined; }
+  finally {
+    clearTimeout(timer);
+    reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+// A client disconnect must not strand reservations or end an admitted transfer early.
+function finish(ctx, pending) {
+  ctx.waitUntil(pending.catch(() => {}));
+  return pending;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.protocol !== 'https:' || url.origin !== env.MOOT_URL) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
     if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
     try {
-      const body = await text(request);
+      const uploading = match[2] === 'file.upload';
+      const body = uploading ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
+      if (body === undefined) return answer(...JSON.parse(interrupted_request()));
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
       const get = name => request.headers.get(name);
       const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
         authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
-      const result = await env.SERVER.getByName('server').request(message);
-      return answer(...JSON.parse(result));
+      const send = () => env.SERVER.getByName('server').request(message);
+      if (!uploading) return answer(...JSON.parse(await send()));
+      // The public isolate can differ from Server's. Charge both strings as UTF-16 while
+      // awaiting RPC.
+      const pending = withUploadBuffers(2 * (body.length + message.length), send);
+      return answer(...JSON.parse(await finish(ctx, pending)));
     } catch {
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
     }
@@ -60,7 +108,25 @@ async function turn(ctx, work) {
   return result.value;
 }
 
+// Only Server's verified workspace and user select a slot. Keep it through publication
+// and cleanup, including when a cancelled transfer or a failed binding rejects.
+async function withUploadSlot(active, { key, user }, work) {
+  const owner = `${key.id}/${key.stamp}/${user}`;
+  const count = active.get(owner) ?? 0;
+  const refused = upload_refusal(count);
+  if (refused !== undefined) return refused;
+  active.set(owner, count + 1);
+  try { return await work(); }
+  finally {
+    const left = active.get(owner) - 1;
+    if (left) active.set(owner, left);
+    else active.delete(owner);
+  }
+}
+
 export class Server extends DurableObject {
+  #uploads = new Map();
+
   constructor(ctx, env) {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
@@ -83,17 +149,22 @@ export class Server extends DurableObject {
     if (typeof first === 'string') return first;
     if (first[0] !== 'stage') throw new Error('Invalid upload plan');
 
-    // Only the first admission can supply this plan. No R2 wait inside either object's turn.
-    const [plan, content] = JSON.parse(first[1]);
-    const bytes = Uint8Array.fromBase64(content);
-    const name = await stageInline(this.env.FILES, plan.key, plan.checked, bytes, plan.digest);
-    const staged = JSON.stringify({ plan, name });
-    // Re-run the unchanged request, including auth, routing, membership and token rights.
-    const result = await turn(this.ctx, () => this.db.request(message, this.send, staged));
-    if (typeof result === 'string') return result;
-    if (result[0] !== 'discard') throw new Error('Invalid publication reply');
-    if (name !== plan.checked) await discardInline(this.env.FILES, plan.key, name);
-    return result[1];
+    // Hold the original request, serialized plan and parsed strings as UTF-16. Only
+    // admission supplies the plan. No storage wait inside either object's turn.
+    const transfer = withUploadBuffers(2 * (message.length + 2 * first[1].length), async () => {
+      const [plan, content] = JSON.parse(first[1]);
+      return withUploadSlot(this.#uploads, plan, async () => {
+        const name = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest);
+        const staged = JSON.stringify({ plan, name });
+        // Re-run the unchanged request, including auth, routing, membership and token rights.
+        const result = await turn(this.ctx, () => this.db.request(message, this.send, staged));
+        if (typeof result === 'string') return result;
+        if (result[0] !== 'discard') throw new Error('Invalid publication reply');
+        if (name !== plan.checked) await discardInline(this.env.FILES, plan.key, name);
+        return result[1];
+      });
+    });
+    return finish(this.ctx, transfer);
   }
 
   alarm() {

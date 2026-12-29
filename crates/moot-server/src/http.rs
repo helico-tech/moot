@@ -30,8 +30,9 @@ use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
 
 use crate::auth::{Asks, Browser};
+pub use crate::input::broke_off;
 use crate::log::{self, event, via, within};
-use crate::ops::{self, Cx, Place, invalid};
+use crate::ops::{self, Cx, Place};
 use crate::{App, Server, auth, events, files, hooks, mcp, passkeys, provider, push, store};
 
 /// The most bytes of JSON in one request.
@@ -229,10 +230,6 @@ async fn hook(
     within(request, hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip()))).await?;
     // What Slack says.
     Ok(([(header::CONTENT_TYPE, "text/plain"), (header::CACHE_CONTROL, "no-store")], "ok").into_response())
-}
-
-pub fn broke_off() -> ApiError {
-    invalid("The request broke off.")
 }
 
 /// The next bytes of a body. `None`: that was all of it.

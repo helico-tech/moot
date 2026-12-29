@@ -12,7 +12,7 @@ use moot_server::store::{
     self, Kind, Store,
     lifecycle::{self, Entry, Key, Projection},
 };
-use moot_server::{Clock, access, directory, input, membership::Person, row, secrets};
+use moot_server::{Clock, access, attachments, directory, input, membership::Person, row, secrets};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::rc::Rc;
@@ -461,6 +461,20 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
         Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
     };
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+}
+
+#[wasm_bindgen]
+pub fn interrupted_request() -> std::result::Result<JsValue, JsValue> {
+    response(Err(input::broke_off()))
+}
+
+/// The private Server counts active transfers, not sessions, tokens or attempts over time.
+#[wasm_bindgen]
+pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
+    if active < attachments::UPLOADS {
+        return Ok(JsValue::UNDEFINED);
+    }
+    response(Err(attachments::too_many_at_once(attachments::UPLOADS)))
 }
 
 #[wasm_bindgen]

@@ -34,11 +34,15 @@ Deletion and restoration advance the generation on both sides. Closing copies th
 
 The Worker accepts `file.show` and `file.upload` with `content`. The 256 KiB JSON limit fits the 180 KB of decoded inline bytes. `stageInline` compares an existing object byte for byte before sharing it. Only a confirmed absence allows repair. The first call checks access and the unsent allowance. It returns a private staging plan to `Server`, never to the client. Neither object holds its turn during storage I/O. The read, comparison, write and any removal each have a 30-second deadline.
 
+For `file.upload`, read the JSON into one reserved 256 KiB buffer with a 30-second deadline for the whole body. Only after admission does `Server` take a transfer slot, using the verified workspace id, stamp and user id. All sessions and tokens of that user share ten slots. Another transfer gets the native `rate_limited` response and `Retry-After`. A client disconnect does not free a slot while its storage operation is still running. Release it after publication or failure, including any removal. This is separate from the bucket for attempts over time.
+
 After staging, both objects admit the same request again. Check the original workspace incarnation and generation, the user, and the digest. The publication transaction checks the workspace, object generation and allowance. A changed mapping gives `unavailable` for a clean retry. On a confirmed refusal, remove only this attempt’s fresh object outside both turns. Never remove shared bytes or act on a lost reply. This path is for bounded JSON only. The byte routes and keyed addresses are not available yet. `file.download` needs a working address even for an inline answer.
 
 In local workerd 1.20261217.1, [R2](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) rejects a plain stream of unknown length for both `put` and `uploadPart`. Use [DigestStream](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/) for SHA-256. A file shorter than 5 MiB uses one `put`. Otherwise wait for each part before reading more. No second stream queues up behind the slower writer.
 
-Each isolate reserves at most 50 MiB in total for upload buffers, leaving room within the [128 MB limit](../../proof/cloudflare/README.md) for Wasm, input chunks and R2 calls. Before reading, reserve the smaller of one 5 MiB part and the declared length (or the file limit if unknown). For unknown lengths start with at most 64 KiB and grow only if needed. If the reservation cannot fit, return `unavailable` for retry without waiting. Release the reservation on every exit. This is not a change to the per-person limits.
+Each isolate reserves at most 50 MiB in total for upload buffers, leaving room within the [128 MB limit](../../proof/cloudflare/README.md) for Wasm, input chunks and R2 calls. For inline transfers, the entry point counts the body and RPC message while waiting. `Server` counts its request, serialized plan and parsed strings. Allow two bytes per character. Before decoding the staging array, reserve room for it and a comparison chunk or a copy for the write. A fresh write also reserves its upload part.
+
+Before reading a stream, reserve the smaller of one 5 MiB part and the declared length (or the file limit if unknown). For unknown lengths start with at most 64 KiB and grow only if needed. If the reservation cannot fit, return `unavailable` for retry without waiting. Release the reservation on every exit. This is not a change to the per-person limits.
 
 Upload failures report `empty`, `too_large`, `interrupted` or `unavailable`, never a provider message. Try to abort only the pending multipart upload. An abort can fail or a completion reply can be lost. Never delete an object on that evidence. The owner must resolve uncertain outcomes and check references before cleanup ([ADR 0012](../adr/0012-remote-uploads.md)).
 
@@ -56,7 +60,7 @@ cp crates/moot-cloudflare/r2.mjs scripts/check-r2.mjs target/check-worker/
 )
 ```
 
-This uses temporary Miniflare storage on loopback. It checks a chunked 50 MB transfer, reads across parts, simultaneous stalled uploads and recovery of buffer space. Allow 30 seconds for the idle checks. Only the fixture interrupts local writes or drops replies. This does not check hosted R2 limits, permissions or durability.
+This uses temporary Miniflare storage on loopback. It checks a chunked 50 MB transfer, reads across parts, simultaneous stalled uploads, stalled inline comparisons and recovery of buffer space. Allow 30 seconds for the idle checks. Only the fixture interrupts local writes or drops replies. This does not check hosted R2 limits, permissions or durability.
 
 ## Local check
 

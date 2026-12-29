@@ -33,17 +33,27 @@ const partSize = 5 * 1024 * 1024;
 // without waiting or changing the uploader's allowance. Never share buffers across requests.
 let bufferBytesLeft = 50 * 1024 * 1024;
 
+function reserve(size) {
+  if (!Number.isSafeInteger(size) || size < 0 || size > bufferBytesLeft) throw new Error('unavailable');
+  bufferBytesLeft -= size;
+  return () => { bufferBytesLeft += size; };
+}
+
+export async function withUploadBuffers(size, work) {
+  const release = reserve(size);
+  try { return await work(); }
+  finally { release(); }
+}
+
 export async function upload(bucket, workspace, body, length = null, limit = 50_000_000) {
-  let reader, multipart, reserved = 0;
+  let reader, multipart, release;
   try {
     reader = body?.getReader();
     if (!Number.isSafeInteger(limit) || limit <= 0 ||
         (length !== null && (!Number.isSafeInteger(length) || length < 0))) throw new Error('unavailable');
     if (length !== null && length > limit) throw new UploadError('too_large');
-    const capacity = Math.min(partSize, length ?? limit);
-    if (capacity > bufferBytesLeft) throw new Error('unavailable');
-    reserved = capacity;
-    bufferBytesLeft -= reserved;
+    const reserved = Math.min(partSize, length ?? limit);
+    release = reserve(reserved);
     const name = crypto.getRandomValues(new Uint8Array(32)).toHex();
     const key = path(workspace, name);
     const digest = new crypto.DigestStream('SHA-256');
@@ -97,7 +107,7 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
     try { await multipart?.abort(); } catch { /* R2 may already have completed it. */ }
     throw error instanceof UploadError ? error : new Error('unavailable');
   } finally {
-    bufferBytesLeft += reserved;
+    release?.();
     reader?.releaseLock();
   }
 }
@@ -128,9 +138,15 @@ async function bounded(operation) {
   finally { clearTimeout(timer); }
 }
 
-// Only for decoded, bounded file.upload content. Return the checked generation if every byte
-// matches. Only an absent object (not a failed or short read) permits a new generation.
-export async function stageInline(bucket, workspace, checked, bytes, digest) {
+// Canonical base64 from the workspace. Count the decoded array and either a comparison
+// chunk or a Blob copy before allocating. A fresh upload reserves its own part as well.
+export function stageInline(bucket, workspace, checked, content, digest) {
+  const maximum = 3 * Math.ceil(content.length / 4);
+  return withUploadBuffers(2 * maximum, () => stageBytes(bucket, workspace, checked, Uint8Array.fromBase64(content), digest));
+}
+
+// Only an absent object (not a failed or short read) permits a new generation.
+async function stageBytes(bucket, workspace, checked, bytes, digest) {
   if (checked !== null) {
     const body = await bounded(read(bucket, workspace, checked, bytes.length));
     if (body !== null) {

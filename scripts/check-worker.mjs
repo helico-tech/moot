@@ -13,10 +13,31 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
+  import { withUploadBuffers } from './r2.mjs';
   import { openapi, scope } from './moot_cloudflare.js';
   export default {
-    async fetch(request, env) {
-      if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
+    async fetch(request, env, ctx) {
+      if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
+      if (request.headers.has('slow-json')) {
+        const budget = 50 * 1024 * 1024;
+        let cancelled = false;
+        const ready = Promise.withResolvers();
+        const body = new ReadableStream({
+          start(controller) { controller.enqueue(Uint8Array.of(123)); },
+          pull() { ready.resolve(); return new Promise(() => {}); },
+          cancel() { cancelled = true; },
+        }, { highWaterMark: 0 });
+        const call = body => worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload',
+          { method: 'POST', body }), env, ctx);
+        const results = await withUploadBuffers(budget - 256 * 1024, async () => {
+          const pending = call(body);
+          await ready.promise;
+          const extra = await call('{}');
+          const expired = await pending;
+          return [extra.status, expired.status, (await expired.json()).error.message, cancelled];
+        });
+        return withUploadBuffers(budget, () => Response.json(results));
+      }
       const ids = await request.json();
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
     }
@@ -166,4 +187,13 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
+  await run(async (_, mf) => {
+    const start = performance.now();
+    const result = await mf.dispatchFetch('http://127.0.0.1/', {
+      headers: { 'slow-json': 'yes' }, signal: AbortSignal.timeout(40_000),
+    });
+    assert.deepEqual(await result.json(), [503, 400, 'The request broke off.', true]);
+    assert.ok(performance.now() - start >= 29_000);
+    console.log('PASS: incomplete inline JSON holds a bounded reservation, times out and releases it');
+  });
 } finally { rmSync(dir, { recursive: true, force: true }); }

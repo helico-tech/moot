@@ -19,6 +19,7 @@ async function fixture(mf) {
     const response = await mf.dispatchFetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...who },
       body: JSON.stringify(body) });
     const value = await response.json();
+    if (expected === 429) assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
     assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
     return value;
   }
@@ -38,6 +39,51 @@ async function held(server, fault, start, during) {
     assert.ok(Date.now() < stop, 'storage blocked another call');
   } finally { await server.release(); }
   return pending;
+}
+
+async function uploadCapacity(mf, server, call, writer, large) {
+  const budget = 50 * 1024 * 1024;
+  const small = { name: 'small', content: 'aGk=' };
+  const send = (body, who, status) => call('harbour/file.upload', body, who, status);
+  for (const fail of [true, false]) {
+    await server.stallGets(10);
+    const pending = [];
+    const disconnected = new AbortController();
+    if (fail) {
+      // A caller can go away while storage still owns the transfer and its buffers.
+      pending.push(assert.rejects(mf.dispatchFetch(site + '/harbour/api/v1/file.upload', { method: 'POST',
+        headers: { ...admin, 'content-type': 'application/json' }, body: JSON.stringify(large), signal: disconnected.signal,
+      }), { name: 'AbortError' }));
+    }
+    while (pending.length < 10) pending.push(send(large, pending.length % 2 ? writer : admin, fail ? 503 : 200));
+    const stop = Date.now() + 5000;
+    while (await server.isHeld() !== 10 && Date.now() < stop) await wait(10);
+    assert.equal(await server.isHeld(), 10);
+    if (fail) disconnected.abort();
+    try {
+      for (const who of [admin, writer]) {
+        const { error } = await send(small, who, 429);
+        assert.deepEqual([error.code, error.retry_after, error.message], ['rate_limited', 10,
+          'You have 10 files on their way already. Wait until one is there and try again.']);
+      }
+      // The serialized and parsed plans plus Server's original messages exceed 14 MB alone.
+      assert.equal(await server.fits(budget - 14_000_000), false);
+      await send(small, member);
+      await call('bikes/file.upload', small, admin);
+    } finally { await server.release(fail); }
+    await Promise.all(pending);
+    await send(large, writer);
+    assert.equal(await server.fits(budget), true);
+  }
+  // With just 1 MiB free, the decoded file fits but not the encoded request and plan.
+  await held(server, null, () => server.holdBuffers(budget - 1024 * 1024), async () => {
+    const { error } = await send(large, writer, 503);
+    assert.equal(error.code, 'unavailable');
+    await send(small, writer);
+  });
+  await send(large, writer);
+  assert.equal(await server.fits(budget), true);
+  console.log('PASS: shared ten-upload limit, other users and workspaces, client cancellation, failure, encoded buffer pressure and retry');
 }
 
 async function inlineFiles(mf, server, call, team) {
@@ -145,6 +191,7 @@ async function inlineFiles(mf, server, call, team) {
   assert.deepEqual(await keys(), uncertain);
   const lines = Buffer.alloc(180000, 97).toString('base64').match(/.{1,76}/g).join('\r\n');
   assert.equal((await upload({ name: 'large', content: lines })).file.size, 180000);
+  await uploadCapacity(mf, server, call, writer, { name: 'large', content: lines });
   const fresh = { name: 'new', content: 'bmV3' };
   const initial = await keys(), start = await counts();
   await held(server, 'hold put', () => upload(fresh, writer, 401), async () => {
@@ -183,8 +230,10 @@ async function inlineFiles(mf, server, call, team) {
   for (const content of ['aGk=', 'eA==']) assert.match((await upload({ name: 'a', content }, member, 413)).error.message, /1 GB/);
   assert.deepEqual(await keys(), winner);
   assert.deepEqual(await counts(), rows);
+  const bikes = async () => (await bucket.list({ prefix: 'workspaces/2/' })).objects.map(o => o.key);
+  const previous = await bikes();
   await held(server, 'hold put', () => call('bikes/file.upload', fresh, session('cal'), 401), () => server.forget(13));
-  assert.equal((await bucket.list({ prefix: 'workspaces/2/' })).objects.length, 0);
+  assert.deepEqual(await bikes(), previous);
   console.log('PASS: held R2 allows other calls, rechecks revoked sessions, token rights, generation, quota and concurrent publication');
   console.log('PASS: HTTP inline uploads, authorized R2 read-back, private files and avatars, limits, verified sharing, repair and lost replies');
   return retry;
