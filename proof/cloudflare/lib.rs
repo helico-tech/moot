@@ -1,8 +1,21 @@
-//! Local test adapter. Only the server's own WebAuthn functions create and check challenges.
-use moot_api::{ApiError, ErrorCode};
+//! Local M5.9-01 adapter. The selected server code is copied into target/ by sources.mjs.
+#![allow(dead_code)] // Only a slice of the native types and helpers is exercised.
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::task::{Context, Poll, Waker};
+
+use auth::{Asks, Caller, SignedIn, browsers_only, sign_in_first};
+use http::{HeaderMap, HeaderName, HeaderValue, header};
+use moot_api::{Account, ApiError, ChannelKind, ErrorCode, May, Nothing, Role, Time};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use store::{Out, Transaction};
 use wasm_bindgen::prelude::*;
 
-// Distinguish the known stock-library trap from other failures without printing credentials.
+mod mentions;
+mod store;
+mod text;
+
 #[wasm_bindgen(start)]
 pub fn diagnostics() {
     std::panic::set_hook(Box::new(|info| {
@@ -12,99 +25,302 @@ pub fn diagnostics() {
     }));
 }
 
-// The native log and database aren't in this experiment. Keep failures opaque.
-mod store {
-    pub enum Error {
-        Other(String),
-        Json,
-    }
-
-    impl From<serde_json::Error> for Error {
-        fn from(_: serde_json::Error) -> Self {
-            Self::Json
-        }
-    }
-}
-
-impl From<store::Error> for ApiError {
-    fn from(error: store::Error) -> Self {
-        let message = match error {
-            store::Error::Other(message) => message,
-            store::Error::Json => "Cannot encode options".into(),
-        };
-        Self::new(ErrorCode::Internal, message)
-    }
-}
-
-fn invalid(message: impl Into<String>) -> ApiError {
-    ApiError::new(ErrorCode::Invalid, message)
-}
-
-fn refused(reason: &'static str) -> ApiError {
-    // Assert the exact server classification in the test, not just any failed verification.
-    match reason {
-        "another_challenge" | "another_address" => invalid(reason),
-        _ => did_not_work(),
-    }
-}
-
 type Uid = [u8; 16];
-include!("passkeys.rs");
 
-fn denied(error: ApiError) -> JsError {
-    JsError::new(&error.message)
+mod ops {
+    use super::*;
+    pub fn invalid(message: impl Into<String>) -> ApiError {
+        ApiError::new(ErrorCode::Invalid, message)
+    }
 }
 
-/// One object per local test, with a single outstanding challenge of each kind.
-#[wasm_bindgen]
-pub struct Ceremony {
-    site: Site,
-    registration: Option<(Uid, PasskeyRegistration)>,
-    authentication: Option<DiscoverableAuthentication>,
-}
+mod passkeys {
+    use super::{ApiError, Cx, ErrorCode, Time, Uid, auth, event, ops::invalid, store};
+    use std::collections::{HashMap, VecDeque};
+    use std::net::IpAddr;
+    use std::sync::{Mutex, PoisonError};
+    include!("passkeys.rs");
 
-#[wasm_bindgen]
-impl Ceremony {
-    #[wasm_bindgen(constructor)]
-    pub fn new(origin: &str) -> Result<Ceremony, JsError> {
-        let site = named(Some(origin)).ok_or_else(|| JsError::new("Invalid test origin"))?;
-        Ok(Self { site, registration: None, authentication: None })
-    }
-
-    pub fn register(&mut self) -> Result<String, JsError> {
-        let mut uid = [0; 16];
-        getrandom::fill(&mut uid).map_err(|_| JsError::new("No randomness"))?;
-        let (options, state) = ask_for_new(&self.site, &uid, "owner", "Test owner", vec![]).map_err(denied)?;
-        self.registration = Some((uid, state));
-        Ok(serde_json::to_string(&options)?)
-    }
-
-    pub fn finish_registration(&mut self, input: &str) -> Result<String, JsError> {
-        let (uid, state) = self.registration.take().ok_or_else(|| JsError::new("No registration"))?;
-        let credential = serde_json::from_str(input)?;
-        check_size(&credential).map_err(denied)?;
-        let new = new_one(&self.site, &state, credential, "Chromium".into()).map_err(denied)?;
-        Ok(serde_json::to_string(&(uid, new.passkey))?)
-    }
-
-    pub fn sign_in(&mut self) -> Result<String, JsError> {
-        let (options, state) = ask_for_one(&self.site).map_err(denied)?;
-        self.authentication = Some(state);
-        Ok(serde_json::to_string(&options)?)
-    }
-
-    pub fn finish_sign_in(&mut self, input: &str, stored: &str) -> Result<String, JsError> {
-        let state = self.authentication.take().ok_or_else(|| JsError::new("No sign-in"))?;
-        let (uid, mut key): (Uid, Passkey) = serde_json::from_str(stored)?;
-        let credential = serde_json::from_str(input)?;
-        check_size(&credential).map_err(denied)?;
-        let claim = claim(&self.site, credential).map_err(denied)?;
-        if claim.uid != uid || &claim.credential_id != key.cred_id() {
-            return Err(JsError::new("Unknown passkey"));
+    fn refused(reason: &'static str) -> ApiError {
+        match reason {
+            "another_challenge" | "another_address" => invalid(reason),
+            _ => did_not_work(),
         }
-        let result =
-            prove(&self.site, &claim, state, &key).map_err(denied)?.ok_or_else(|| JsError::new("Bad signature"))?;
-        key.update_credential(&result);
-        Ok(serde_json::to_string(&(uid, key))?)
+    }
+}
+
+mod auth {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use passkeys::New;
+    use sha2::{Digest, Sha256};
+    use std::convert::Infallible as Identity;
+    use store::NewAccount;
+    include!("identity.rs");
+
+    pub async fn to_the_end<T>(work: impl Future<Output = Result<T, ApiError>>) -> Result<T, ApiError> {
+        work.await
+    }
+}
+
+mod setup {
+    use super::*;
+    use auth::{Opening, Way, add_person};
+    use moot_api::{FinishPasskey, Start, StartSetup};
+    use passkeys::{New, Person, What, Whose};
+    include!("setup.rs");
+}
+mod login {
+    use super::*;
+    use auth::Opening;
+    use moot_api::{Done, Finish, Start};
+    use passkeys::{Site, What, Whose};
+    use serde_json::Map;
+    use webauthn_rs::prelude::DiscoverableAuthentication;
+    include!("login.rs");
+}
+mod message {
+    use super::*;
+    use moot_api::{EventBody, Message, OneMessage, SendMessage};
+    use ops::invalid;
+    use store::{Door, Sent};
+    include!("message.rs");
+}
+mod replay {
+    include!("event.rs");
+}
+mod file {
+    use super::*;
+    include!("file.rs");
+}
+mod dm {
+    use super::*;
+    pub fn with(_: &App, _: &Transaction, _: &mut Out, _: &[moot_api::UserRef], _: i64) -> store::Result<i64> {
+        Err(ops::invalid("Only existing channels in this proof").into())
+    }
+}
+
+// There is no native log, push service or presence in the proof.
+mod event {
+    #[allow(non_camel_case_types)]
+    pub mod auth {
+        pub struct signed_in {
+            pub account: i64,
+            pub with: &'static str,
+        }
+        pub struct not_signed_in {
+            pub reason: &'static str,
+            pub with: &'static str,
+        }
+        impl signed_in {
+            pub fn log(self) {}
+        }
+        impl not_signed_in {
+            pub fn log(self) {}
+        }
+    }
+}
+mod push {
+    pub async fn end_old(_: &super::Server) {}
+    pub fn tell(_: &super::App, _: i64) {}
+}
+
+#[derive(Clone, Copy)]
+struct Clock;
+impl Clock {
+    fn now(self) -> Time {
+        Time(js_sys::Date::now() as i64)
+    }
+}
+#[derive(Clone)]
+struct App {
+    store: Transaction,
+    clock: Clock,
+}
+impl App {
+    fn wrote(&self, _: &Caller) {}
+}
+struct Server {
+    url: Option<String>,
+    accounts: Transaction,
+    attempts: Rc<passkeys::Attempts>,
+    clock: Clock,
+}
+type Shared = Server;
+
+struct Browser {
+    user_agent: String,
+    name: String,
+    sent: OnceLock<HeaderMap>,
+}
+mod cookies {
+    use super::*;
+    use auth::hash;
+    include!("cookies.rs");
+
+    pub fn session_name(server: &Shared, headers: &HeaderMap) -> String {
+        cookie_name(COOKIE, is_https(server, headers), headers)
+    }
+}
+struct Address {
+    ip: std::net::IpAddr,
+}
+struct Cx {
+    asks: Asks,
+    browser: Browser,
+    address: Address,
+    site: passkeys::Site,
+}
+include!("context.rs");
+impl Cx {
+    fn site(&self, _: &Server) -> Result<&passkeys::Site, ApiError> {
+        Ok(&self.site)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct SetupDone {
+    account: Account,
+    uid: Uid,
+    workspace_name: String,
+    address: String,
+}
+
+// Only the internal Server -> Workspace RPC carries this. No session secret or hash crosses that boundary.
+#[derive(Serialize, Deserialize)]
+struct Member {
+    uid: Uid,
+    session: i64,
+    used_at: Option<Time>,
+}
+
+#[wasm_bindgen]
+pub struct Proof {
+    site: passkeys::Site,
+    attempts: Rc<passkeys::Attempts>,
+}
+
+// The chosen operations only await local reads/writes. Never suspend inside transactionSync.
+fn finish(work: impl Future<Output = Result<Value, ApiError>>) -> Result<String, JsError> {
+    match std::pin::pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(Ok(value)) => Ok(serde_json::to_string(&value)?),
+        Poll::Ready(Err(e)) => Err(JsError::new(&format!("{:?}: {}", e.code, e.message))),
+        Poll::Pending => Err(JsError::new("Transaction tried to suspend")),
+    }
+}
+
+fn decode<T: serde::de::DeserializeOwned>(input: &str) -> Result<T, ApiError> {
+    serde_json::from_str(input).map_err(|_| ops::invalid("Bad proof input"))
+}
+
+#[wasm_bindgen]
+impl Proof {
+    #[wasm_bindgen(constructor)]
+    pub fn new(origin: &str) -> Result<Proof, JsError> {
+        let site = passkeys::sites(Some(origin), None).pop().ok_or_else(|| JsError::new("Invalid test origin"))?;
+        Ok(Self { site, attempts: Rc::default() })
+    }
+
+    pub fn server(
+        &self,
+        sql: js_sys::Function,
+        op: &str,
+        input: &str,
+        cookie: Option<String>,
+    ) -> Result<String, JsError> {
+        finish(async {
+            let server = &Server {
+                url: Some(self.site.address()),
+                accounts: Transaction(sql),
+                attempts: self.attempts.clone(),
+                clock: Clock,
+            };
+            let mut headers = HeaderMap::new();
+            // The test transport only accepts the configured HTTPS origin. Forward its authority, including any port.
+            let url = self.site.address();
+            let host = url.strip_prefix("https://").ok_or_else(|| ops::invalid("HTTPS required"))?;
+            headers.insert(header::HOST, HeaderValue::from_str(host).map_err(|_| ops::invalid("Invalid host"))?);
+            if let Some(cookie) = cookie {
+                let value = HeaderValue::from_str(&cookie).map_err(|_| ops::invalid("Invalid cookie header"))?;
+                headers.insert(header::COOKIE, value);
+            }
+            let mut cx = self.context();
+            cx.browser.name = cookies::session_name(server, &headers);
+            cx.asks.account = cookies::signed_in(server, &headers).await?;
+            let data = match op {
+                "seed" => {
+                    if store::has_accounts(&server.accounts)? {
+                        return Err(ops::invalid("Already registered"));
+                    }
+                    let secret = auth::secret()?;
+                    store::add_setup_link(&server.accounts, &auth::hash(&secret), Clock.now())?;
+                    json!(secret)
+                }
+                "setup.start" => json!(setup::start(server, &cx, decode(input)?).await?),
+                "setup.finish" => json!(setup::finish(server, &cx, decode(input)?).await?),
+                "auth.start" => json!(login::start(server, &cx, Nothing {}).await?),
+                "auth.finish" => json!(login::finish(server, &cx, decode(input)?).await?),
+                "auth.logout" => json!(login::logout(server, &cx, Nothing {}).await?),
+                "member" => {
+                    let me = cx.account()?;
+                    json!(Member { uid: me.uid, session: me.session()?.id, used_at: me.used_at })
+                }
+                _ => return Err(ops::invalid("Not in Server")),
+            };
+            let sent = cx.browser.sent.into_inner().unwrap_or_default();
+            let mut headers = serde_json::Map::new();
+            for (name, value) in &sent {
+                headers.insert(name.to_string(), json!(value.to_str().map_err(|_| ops::invalid("Invalid header"))?));
+            }
+            Ok(json!({ "data": data, "headers": headers }))
+        })
+    }
+
+    pub fn workspace(&self, sql: js_sys::Function, op: &str, input: &str, member: &str) -> Result<String, JsError> {
+        finish(async {
+            let app = &App { store: Transaction(sql), clock: Clock };
+            let tx = &app.store;
+            if op == "create" {
+                // One workspace. Seed its channels only after Server has committed the real owner's account.
+                let SetupDone { account, uid, address, workspace_name } = decode(input)?;
+                let now = Clock.now();
+                store::set_place(tx, 1, &address)?;
+                let owner = store::NewUser {
+                    account: Some(uid),
+                    handle: &account.handle,
+                    name: &account.name,
+                    role: Role::Owner,
+                };
+                let id = store::add_user(tx, &owner, now)?;
+                let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
+                store::name_workspace(tx, &workspace_name, general, now)?;
+                store::add_member(tx, general, id, now)?;
+                store::add_channel(tx, ChannelKind::Public, "outside", "", id, now)?;
+                let private = store::add_channel(tx, ChannelKind::Private, "private", "", id, now)?;
+                store::add_member(tx, private, id, now)?;
+                return Ok(json!(store::workspace(tx)?));
+            }
+            let Member { uid, session, used_at } = decode(member)?;
+            let (id, role) = store::user_of_account(tx, &uid)?.ok_or_else(auth::no_workspace)?;
+            let mut cx = self.context();
+            cx.asks.caller = Some(Caller::new(id, 1, role, auth::Key::Session(session), May::Manage, used_at));
+            match op {
+                "message.send" => Ok(json!(message::send(app, &cx, decode(input)?).await?)),
+                "message.show" => Ok(json!(message::show(app, &cx, decode(input)?).await?)),
+                "event.list" => Ok(json!(replay::list(app, &cx, decode(input)?).await?)),
+                _ => Err(ops::invalid("Not in Workspace")),
+            }
+        })
+    }
+}
+
+impl Proof {
+    fn context(&self) -> Cx {
+        Cx {
+            asks: Asks::default(),
+            browser: Browser { user_agent: "Chromium proof".into(), name: String::new(), sent: OnceLock::new() },
+            site: self.site.clone(),
+            address: Address { ip: std::net::Ipv4Addr::LOCALHOST.into() },
+        }
     }
 }

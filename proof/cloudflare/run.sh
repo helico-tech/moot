@@ -16,6 +16,7 @@ npm install --prefix . --offline --ignore-scripts --no-save --no-package-lock --
 ./node_modules/.bin/workerd --version
 cargo build --offline --release --target-dir target --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir . target/wasm32-unknown-unknown/release/moot_proof.wasm
-wc -c moot_proof_bg.wasm
+wc -c worker.mjs moot_proof.js moot_proof_bg.wasm
+printf 'Wasm gzip bytes: '
 gzip -cn moot_proof_bg.wasm | wc -c
 node check.mjs

@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { select } from './sources.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const out = `${root}/target/cloudflare-proof`;
@@ -18,7 +19,7 @@ const version = name => JSON.stringify(`=${dependency(name).version}`);
 mkdirSync(out, { recursive: true });
 cpSync(`${root}/Cargo.lock`, `${out}/Cargo.lock`);
 const server = dependency('moot-server');
-const shared = ['serde', 'serde_json', 'webauthn-rs', 'webauthn-rs-proto', 'getrandom'].map(name => {
+const shared = ['serde', 'serde_json', 'webauthn-rs', 'webauthn-rs-proto', 'getrandom', 'base64', 'sha2', 'http'].map(name => {
   const dep = server.dependencies.find(d => d.name === name && !d.kind);
   const features = [...dep.features];
   if (name === 'getrandom') features.push('wasm_js');
@@ -44,6 +45,7 @@ moot-api = { path = ${JSON.stringify(dirname(dependency('moot-api').manifest_pat
 ${shared.join('\n')}
 uuid = { version = ${version('uuid')}, features = ["js"] }
 wasm-bindgen = ${version('wasm-bindgen')}
+js-sys = ${version('js-sys')}
 ${stock ? '' : '[patch.crates-io]\nwebauthn-rs-core = { path = "core" }'}
 `);
 
@@ -61,17 +63,6 @@ if (!stock) {
     'let current_time = SystemTime::UNIX_EPOCH + Duration::from_millis(js_sys::Date::now() as u64);'));
 }
 
-// Keep the exact Rust functions, not a second implementation. Fail on missing or ambiguous boundaries.
-const source = read(`${root}/crates/moot-server/src/passkeys.rs`);
-function section(start, end) {
-  const a = source.indexOf(start), b = source.indexOf(end, a + 1);
-  if (a < 0 || a !== source.lastIndexOf(start) || b <= a) throw Error(`Check passkeys.rs at ${start}`);
-  return source.slice(a, b);
-}
-writeFileSync(`${out}/passkeys.rs`, [
-  section('use serde::de::DeserializeOwned;', 'use crate::log::'),
-  section('const MAX_CREDENTIAL:', 'pub(crate) fn needs_https'),
-  section('fn against(', '/// For one that is not known'),
-].join('\n'));
-for (const file of ['lib.rs', 'check.mjs', 'worker.mjs']) cpSync(`${import.meta.dirname}/${file}`, `${out}/${file}`);
+select(`${root}/crates/moot-server/src`, out);
+for (const file of ['lib.rs', 'store.rs', 'check.mjs', 'worker.mjs']) cpSync(`${import.meta.dirname}/${file}`, `${out}/${file}`);
 console.log(dependency('wasm-bindgen').version);
