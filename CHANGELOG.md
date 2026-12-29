@@ -4,7 +4,7 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
-- Fixed a phone navigation bug where pressing Back during a Forward animation could leave moot instead of returning to the conversation list.
+- Fixed a phone navigation bug where pressing Back while a conversation was sliding into view could leave moot instead of returning to the conversation list.
 
 - `Settings: AWS_ENDPOINT`, `Settings: AWS_ENDPOINT_URL`, `Settings: AWS_ENDPOINT_URL_S3`, `Settings: AWS_ENDPOINT_URL_STS`, `Settings: AZURE_ENDPOINT`, `Settings: AZURE_STORAGE_ENDPOINT`. Migration: custom endpoints remain unsupported. Unset the selected provider’s endpoint variables, including empty ones, before checking or starting the server.
 

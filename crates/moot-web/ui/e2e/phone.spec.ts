@@ -326,14 +326,17 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
   expect(await moved()).toEqual([]);
 });
 
-test("Back before Forward has drawn the conversation stops at the list", async ({ server }) => {
+for (const open of ["Forward", "a tap"]) test(`Back before ${open} has drawn the conversation stops at the list`, async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
   const general = page.getByRole("link", { name: "general" }), html = page.locator("html");
-  await general.tap();
-  await expect(composer(page)).toBeVisible();
-  await page.goBack();
   await expect(general).toBeVisible();
-  await expect(html).not.toHaveAttribute("data-slide");
+  if (open === "Forward") {
+    await general.tap();
+    await expect(composer(page)).toBeVisible();
+    await page.goBack();
+    await expect(general).toBeVisible();
+    await expect(html).not.toHaveAttribute("data-slide");
+  }
 
   // Let both changes of address reach the router before it can draw either page.
   const draw = await page.evaluateHandle(() => {
@@ -344,7 +347,8 @@ test("Back before Forward has drawn the conversation stops at the list", async (
     };
     return slow.resolve;
   });
-  await page.goForward();
+  if (open === "Forward") await page.goForward();
+  else await general.tap();
   await expect(page).toHaveURL(server.at("/c/1"));
   await expect(html).toHaveAttribute("data-slide", "in");
   await page.goBack();

@@ -1,5 +1,4 @@
-import { useEffect } from "react";
-import { useLocation } from "react-router";
+import { useLayoutEffect } from "react";
 import { isGuarded, leaving } from "@/lib/unsaved";
 
 /** What Back closes first. Not a tooltip: nobody opened it. */
@@ -30,10 +29,7 @@ function onBack(event: PopStateEvent) {
     const by = to - at;
     returning = () => leaving(() => history.go(by));
     history.go(-by);
-  } else {
-    at = to; // Another Back can come before the router draws this page and the effect runs.
-    return;
-  }
+  } else return;
   event.stopImmediatePropagation();
 }
 // Before the router has its own, which it gets when it is drawn: Chrome asks those of the window in the order in which they came.
@@ -48,7 +44,13 @@ window.addEventListener("keydown", (event) => { if (event.isTrusted) pressed = "
  * that is not saved it is sent forward the same way, and asks.
  */
 export function useBackCloses() {
-  const location = useLocation();
-  useEffect(() => { at = history.state?.idx; }, [location]);
-  useEffect(() => () => { at = undefined; }, []);
+  useLayoutEffect(() => {
+    at = history.state?.idx;
+    return () => { at = undefined; };
+  }, []);
+}
+
+/** Another Back can arrive before the router draws the page that a tap or Forward just opened. */
+export function acceptedPosition(index: number) {
+  if (at !== undefined) at = index;
 }
