@@ -1,22 +1,18 @@
 use std::sync::Arc;
 
 use moot_api::{
-    Account, AccountShown, AccountToken, ApiError, CreateAccountToken, Done, ErrorCode, List, ListAccounts,
-    MakeSignInLink, MyWorkspace, NewAccountToken, Nothing, RevokeAccountToken, ServerAccount, SetServerAdmin,
-    SignInLink, Time, UpdateAccount,
+    Account, AccountShown, AccountToken, ApiError, CreateAccountToken, Done, List, ListAccounts, MakeSignInLink,
+    MyWorkspace, NewAccountToken, Nothing, RevokeAccountToken, ServerAccount, SetServerAdmin, SignInLink,
+    UpdateAccount,
 };
 
-use super::{Cx, token};
-use crate::auth::SignedIn;
+use super::Cx;
 use crate::folder::settle;
 use crate::log::event;
-use crate::store::View;
-use crate::{App, Server, auth, directory, membership, store, text};
+use crate::{App, Server, auth, directory, membership, store, tokens};
 
-use crate::credentials::{make_link, whose_link, with_handle};
+use crate::credentials::{make_link, whose_link};
 pub use crate::directory::{by_name, still_admin};
-/// How many access tokens of the server one account can have.
-const MOST_TOKENS: u32 = 10;
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
     let me = cx.account()?;
@@ -105,106 +101,22 @@ pub async fn set_admin(
     actor: store::Actor,
 ) -> Result<Account, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
-    let server_admin = input.server_admin;
-    let written = server.accounts.write(move |tx, out| {
-        let (_, before) = who_becomes_admin(tx, &me, &input, now)?;
-        if before.server_admin == server_admin {
-            return Ok(before);
-        }
-        if !server_admin {
-            // They may have made one for anybody, and could come back with it.
-            store::remove_sign_in_links(tx)?;
-        }
-        store::set_server_admin(tx, before.id, server_admin)?;
-        // What may manage does another thing from now on than what its person said yes to.
-        store::forget_account_manage(tx, before.id)?;
-        let role = if server_admin { "server_admin" } else { "account" };
-        out.note(actor.on("account", before.id).of(before.id).role(role));
-        store::account(tx, before.id)
-    });
-    Ok(written.await?)
-}
-
-/// Who asks for it, and whom it is about as they are now.
-fn who_becomes_admin(
-    tx: &store::Transaction,
-    me: &SignedIn,
-    input: &SetServerAdmin,
-    now: Time,
-) -> store::Result<(Account, Account)> {
-    let by = still_admin(tx, me, now)?;
-    let account = store::account(tx, with_handle(tx, &input.account)?)?;
-    if account.server_admin && !input.server_admin && store::is_last_server_admin(tx, account.id)? {
-        return Err(ApiError::new(ErrorCode::Conflict, "Make someone else a server admin first.").into());
-    }
-    Ok((by, account))
-}
-
-/// With a name as it is kept, and with the days that one who may manage has.
-fn cleaned(input: CreateAccountToken) -> Result<CreateAccountToken, ApiError> {
-    let manage_days = token::days(input.may, input.manage_days)?;
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    Ok(CreateAccountToken { name, manage_days, ..input })
-}
-
-/// Whose it is, when they can have one more.
-fn has_room(tx: &store::Transaction, me: &SignedIn, now: Time) -> store::Result<Account> {
-    auth::still_there(tx, me, now)?;
-    if store::account_tokens(tx, me.id, View { now, mine: None })?.len() >= MOST_TOKENS as usize {
-        let text = format!("There are already {MOST_TOKENS} tokens. Revoke one first.");
-        return Err(ApiError::new(ErrorCode::Conflict, text).into());
-    }
-    store::account(tx, me.id)
+    Ok(server.accounts.write(move |tx, out| directory::set_admin(tx, out, &me, input, actor, now)).await?)
 }
 
 pub async fn create_token(server: &Server, cx: &Cx, input: CreateAccountToken) -> Result<NewAccountToken, ApiError> {
-    let (me, now, input) = (cx.account()?.clone(), server.clock.now(), cleaned(input)?);
-    let secret = format!("{}{}", auth::SERVER_TOKEN, auth::secret()?);
-    let hash = auth::hash(&secret);
-    let made = server.accounts.write(move |tx, _| {
-        has_room(tx, &me, now)?;
-        let manage_until = token::until(input.manage_days, now);
-        let new =
-            store::NewAccountToken { account_id: me.id, name: &input.name, hash: &hash, may: input.may, manage_until };
-        let id = store::add_account_token(tx, &new, now)?;
-        store::account_token(tx, me.id, id, View { now, mine: None })
-    });
-    Ok(NewAccountToken { token: made.await?, secret })
+    let make = tokens::create_account_token(cx.account()?.clone(), input, server.clock.now())?;
+    Ok(server.accounts.write(make).await?)
 }
 
 pub async fn list_tokens(server: &Server, cx: &Cx, _: Nothing) -> Result<List<AccountToken>, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
-    let items = server.accounts.read(move |tx| store::account_tokens(tx, me.id, View { now, mine: id_of(&me) }));
-    let items = items.await?;
-    // There are never more than fit on one page.
-    Ok(List { count: items.len() as u32, limit: MOST_TOKENS, truncated: false, next_cursor: None, items })
+    Ok(server.accounts.read(move |tx| tokens::list_account_tokens(tx, &me, now)).await?)
 }
 
 pub async fn revoke_token(server: &Server, cx: &Cx, input: RevokeAccountToken) -> Result<Done, ApiError> {
     let (me, now) = (cx.account()?.clone(), server.clock.now());
-    let revoked = server.accounts.write(move |tx, _| {
-        auth::still_there(tx, &me, now)?;
-        store::remove_account_token(tx, own_token(tx, &me, &input, now)?.id)
-    });
-    revoked.await?;
-    Ok(Done {})
-}
-
-/// Of the token that somebody came with.
-fn id_of(me: &SignedIn) -> Option<i64> {
-    me.token().map(|key| key.id)
-}
-
-/// The token that somebody means: without an id the one that they ask with.
-fn own_token(
-    tx: &store::Transaction,
-    me: &SignedIn,
-    input: &RevokeAccountToken,
-    now: Time,
-) -> store::Result<AccountToken> {
-    let mine = id_of(me);
-    let id = input.token_id.or(mine).ok_or_else(token::which_one)?;
-    store::account_token(tx, me.id, id, View { now, mine })
+    Ok(server.accounts.write(move |tx, _| tokens::revoke_account_token(tx, &me, input, now)).await?)
 }
 
 pub mod asks {
@@ -212,48 +124,18 @@ pub mod asks {
     use crate::ops::question::Asked;
 
     pub async fn create_token(server: &Server, cx: &Cx, input: CreateAccountToken) -> Result<Asked, ApiError> {
-        let (me, now, input) = (cx.account()?.clone(), server.clock.now(), cleaned(input)?);
-        let asked = server.accounts.read(move |tx| {
-            let of = has_room(tx, &me, now)?.handle;
-            let may = token::what_it_may(input.may, input.manage_days, now);
-            let line = format!("{}, for @{of}, {may}", text::quoted(&input.name));
-            Asked::new(input, Some(vec![line]))
-        });
-        Ok(asked.await?)
+        let (me, now) = (cx.account()?.clone(), server.clock.now());
+        Ok(server.accounts.read(move |tx| tokens::ask_create(tx, &me, input, now)).await?)
     }
 
     pub async fn revoke_token(server: &Server, cx: &Cx, input: RevokeAccountToken) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
-        let asked = server.accounts.read(move |tx| {
-            let found = own_token(tx, &me, &input, now)?;
-            let of = store::account(tx, me.id)?.handle;
-            let lines = token::lines(&found.name, &of, found.last_used_at, found.current, now);
-            Asked::new(RevokeAccountToken { token_id: Some(found.id), ..input }, Some(lines))
-        });
-        Ok(asked.await?)
+        Ok(server.accounts.read(move |tx| tokens::ask_revoke(tx, &me, input, now)).await?)
     }
 
     pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
-        let asked = server.accounts.read(move |tx| {
-            let (_, of) = who_becomes_admin(tx, &me, &input, now)?;
-            let input = SetServerAdmin { account: of.handle.clone(), ..input };
-            if of.server_admin == input.server_admin {
-                return Asked::already(input, of);
-            }
-            let what = if input.server_admin { "a server admin from now on" } else { "no server admin any more" };
-            let line = format!("@{}, {}: {what}", of.handle, text::quoted(&of.name));
-            // The web app says the same in its dialogs: `the_web_app_says_the_same`.
-            let means = if input.server_admin {
-                "Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as \
-                 anybody here."
-            } else {
-                "Every sign-in link that nobody has used yet stops working. Make new ones."
-            };
-            // The account too: a handle can be somebody else's tomorrow, who is called the same.
-            Ok(Asked::new(input, Some(vec![line.clone(), means.into()]))?.fixed(vec![line, of.id.to_string()]))
-        });
-        Ok(asked.await?)
+        Ok(server.accounts.read(move |tx| directory::ask_set_admin(tx, &me, input, now)).await?)
     }
 
     pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<Asked, ApiError> {

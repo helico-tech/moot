@@ -56,7 +56,15 @@ export class CheckServer extends Server {
   rescueActive() {
     return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM access_keys WHERE purpose = 'rescue' AND active").one().n;
   }
-  admin(value) { this.ctx.storage.sql.exec('UPDATE accounts SET server_admin = ? WHERE id = 1', Number(value)); }
+  staleOwner() { this.ctx.storage.sql.exec('UPDATE sessions SET verified_at = ? WHERE account_id = 1', Date.now() - day); }
+  ageUnusedToken(id) { this.ctx.storage.sql.exec('UPDATE tokens SET created_at = ? WHERE id = ?', Date.now() - 90 * day, id); }
+  async matchesToken(id, secret) {
+    return this.ctx.storage.sql.exec('SELECT hash = ? AS matches FROM tokens WHERE id = ?', await hash(secret), id).one().matches;
+  }
+  accountActions() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT op, by_id, key, token_id, asked_by, "on", target_id, owner_id, role
+      FROM actions WHERE op IN ('account.set_admin', 'account.create_token', 'account.revoke_token') ORDER BY seq`).raw().toArray());
+  }
   async link(token, expires) {
     this.ctx.storage.sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, 1, ?, ?)`,
       await hash(token), Date.now(), expires);

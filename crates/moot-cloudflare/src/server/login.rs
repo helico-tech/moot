@@ -32,16 +32,12 @@ impl Request {
 }
 
 impl Server {
-    pub(super) fn fresh(&self, me: &SignedIn, site: &str, now: Time) -> Result<()> {
+    pub(super) fn fresh(&self, me: &SignedIn, sites: &[Site], now: Time) -> Result<()> {
         let session = me.session()?;
-        let sites = passkeys::sites(Some(site), None);
-        if sites.is_empty() {
-            return Err(unavailable());
-        }
         if session.verified_at.0 >= now.0 - FRESH {
             return Ok(());
         }
-        let shows = self.db.read(|tx| credentials::shows(tx, me.id, &sites, None))?;
+        let shows = self.db.read(|tx| credentials::shows(tx, me.id, sites, None))?;
         credentials::prove(session, shows, None)
     }
 

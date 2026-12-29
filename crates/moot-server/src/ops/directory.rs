@@ -1,11 +1,13 @@
 //! Server transactions behind account and workspace operations. No workspace database is open here.
+use crate::credentials::with_handle;
 use crate::identity::{self, SignedIn};
 use crate::input::{Page, invalid};
+use crate::preview::Asked;
 use crate::store::{self, Actor, Out, Transaction};
 use crate::{text, time};
 use moot_api::{
-    Account, ApiError, CreateWorkspace, ErrorCode, List, ListAccounts, ServerAccount, ServerWorkspace, Time,
-    UpdateAccount,
+    Account, ApiError, CreateWorkspace, ErrorCode, List, ListAccounts, ServerAccount, ServerWorkspace, SetServerAdmin,
+    Time, UpdateAccount,
 };
 use url::Url;
 
@@ -73,6 +75,60 @@ pub fn update_account(
     }
     store::change_handle(tx, me.id, handle, now)?;
     store::account(tx, me.id)
+}
+
+/// Check the current administrator and the account that would change.
+fn who_becomes_admin(tx: &Transaction, me: &SignedIn, input: &SetServerAdmin, now: Time) -> store::Result<Account> {
+    still_admin(tx, me, now)?;
+    let account = store::account(tx, with_handle(tx, &input.account)?)?;
+    if account.server_admin && !input.server_admin && store::is_last_server_admin(tx, account.id)? {
+        return Err(ApiError::new(ErrorCode::Conflict, "Make someone else a server admin first.").into());
+    }
+    Ok(account)
+}
+
+pub fn set_admin(
+    tx: &Transaction,
+    out: &mut Out,
+    me: &SignedIn,
+    input: SetServerAdmin,
+    actor: Actor,
+    now: Time,
+) -> store::Result<Account> {
+    let server_admin = input.server_admin;
+    let before = who_becomes_admin(tx, me, &input, now)?;
+    if before.server_admin == server_admin {
+        return Ok(before);
+    }
+    if !server_admin {
+        // They may have made one for anybody, and could come back with it.
+        store::remove_sign_in_links(tx)?;
+    }
+    store::set_server_admin(tx, before.id, server_admin)?;
+    // What may manage does another thing from now on than what its person said yes to.
+    store::forget_account_manage(tx, before.id)?;
+    let role = if server_admin { "server_admin" } else { "account" };
+    out.note(actor.on("account", before.id).of(before.id).role(role));
+    store::account(tx, before.id)
+}
+
+pub fn ask_set_admin(tx: &Transaction, me: &SignedIn, input: SetServerAdmin, now: Time) -> store::Result<Asked> {
+    let of = who_becomes_admin(tx, me, &input, now)?;
+    let input = SetServerAdmin { account: of.handle.clone(), ..input };
+    if of.server_admin == input.server_admin {
+        return Asked::already(input, of);
+    }
+    let what = if input.server_admin { "a server admin from now on" } else { "no server admin any more" };
+    let line = format!("@{}, {}: {what}", of.handle, text::quoted(&of.name));
+    // The web app says the same in its dialogs: `the_web_app_says_the_same`.
+    let means = if input.server_admin {
+        "Server admins make and delete workspaces, and make sign-in links. With such a link one can sign in as \
+         anybody here."
+    } else {
+        "Every sign-in link that nobody has used yet stops working. Make new ones."
+    };
+    // The account too: a handle can be somebody else's tomorrow, who is called the same.
+    Ok(Asked::new(input, Some(vec![line.clone(), means.into()]))?.fixed(vec![line, of.id.to_string()]))
 }
 
 /// Whether there can be one more.

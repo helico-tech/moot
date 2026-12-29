@@ -10,6 +10,78 @@ const original = 'https://moot.example', moved = 'https://chat.example';
 const name = '__Host-moot_session';
 const text = value => ({ type: 'text', value });
 
+async function accountTokens(server, call, check, browser) {
+  const create = 'account.create_token', list = 'account.list_tokens', revoke = 'account.revoke_token';
+  const bearer = made => ({ authorization: `Bearer ${made.secret}` });
+  const workspaceToken = { authorization: 'Bearer moot_not-a-real-token' };
+  await check(200, 'channel.show', { channel: 'general' }, workspaceToken, '/first');
+  for (const op of [create, list, revoke, 'account.set_admin']) {
+    await check(401, op, {}, {});
+    await check(401, op, {}, { ...browser, ...workspaceToken });
+  }
+  for (const [input, field] of [[{ name: ' ' }, 'name'], [{ name: 'a', may: 'admin' }, 'may'],
+    [{ name: 'a', manage_days: 1 }, 'manage_days'], [{ name: 'a', may: 'manage', manage_days: 91 }, 'manage_days']]) {
+    assert.equal((await call(create, input, 400)).error.field, field);
+  }
+  assert.deepEqual(await call(list), { items: [], count: 0, limit: 10, truncated: false, next_cursor: null });
+  const laptop = await call(create, { name: '  My   laptop ' });
+  const read = await call(create, { name: 'Reader', may: 'read' });
+  const manage = await call(create, { name: 'Agent', may: 'manage' });
+  assert.ok(/^moot_server_[A-Za-z0-9_-]{43}$/.test(laptop.secret));
+  assert.equal(await server.matchesToken(laptop.token.id, laptop.secret), 1);
+  assert.deepEqual([laptop.token.name, laptop.token.may, laptop.token.manage_until], ['My laptop', 'write', null]);
+  assert.equal(manage.token.manage_until - manage.token.created_at, 7 * 86_400_000);
+  const page = await check(200, list, {}, bearer(read));
+  assert.ok(!JSON.stringify(page).includes('moot_server_'));
+  assert.deepEqual(page.items, [laptop.token, { ...read.token, current: true }, manage.token]);
+  assert.ok((await call(list)).items[1].last_used_at);
+  await check(401, 'channel.show', { channel: 'general' }, bearer(read), '/first');
+  await check(403, create, { name: 'forbidden' }, bearer(laptop));
+  for (const [op, input] of [[create, { name: 'another' }], ['account.set_admin', { account: 'owner', server_admin: false }]]) {
+    for (const who of [bearer(manage), { ...browser, ...bearer(manage) }]) {
+      assert.equal((await check(403, op, input, who)).error.code, 'needs_person');
+    }
+    assert.equal((await call(op, { ...input, question: 'not-a-real-question' }, 403)).error.code, 'needs_person');
+  }
+  assert.equal((await call(list)).count, 3);
+  assert.equal((await call(revoke, {}, 400)).error.field, 'token_id');
+  const target = { token_id: laptop.token.id };
+  await check(403, revoke, { ...target, sure: true }, bearer(read));
+  const other = { ...browser, cookie: `${name}=not-a-real-session-ana` };
+  await check(404, revoke, target, other);
+  await check(404, revoke, { ...target, sure: true }, other);
+  const { error } = await check(400, revoke, { ...target, sure: false }, bearer(manage));
+  assert.equal(error.field, 'sure');
+  assert.deepEqual(error.about, { action: 'Revoke an access token of the server', workspace: null,
+    lines: ['“My laptop”, of @owner, never used'], input: target });
+  assert.ok(!error.message.includes('laptop'));
+  await check(200, list, {}, bearer(laptop));
+  await check(200, revoke, { ...error.about.input, sure: true }, bearer(manage));
+  await check(401, list, {}, bearer(laptop));
+  const own = (await check(400, revoke, {}, bearer(read))).error.about;
+  assert.deepEqual(own.input, { token_id: read.token.id });
+  assert.equal(own.lines[1], 'This is the one that you are using.');
+  await check(200, revoke, { sure: true }, bearer(read));
+  await check(401, list, {}, { ...browser, ...bearer(read) });
+  await call(revoke, { token_id: read.token.id, sure: true }, 404);
+  const unused = await call(create, { name: 'Unused', may: 'manage', manage_days: 90 });
+  assert.equal(unused.token.manage_until - unused.token.created_at, 90 * 86_400_000);
+  for (let i = 0; i < 8; ++i) await call(create, { name: `Laptop ${i}` });
+  await call(create, { name: 'Eleventh' }, 409);
+  await server.ageUnusedToken(unused.token.id);
+  await check(401, list, {}, bearer(unused));
+  assert.equal((await call(list)).count, 9);
+  const replacement = await call(create, { name: 'Replacement' });
+  await check(200, revoke, { token_id: replacement.token.id, sure: true }, bearer(replacement));
+  await check(401, list, {}, bearer(replacement));
+  const last = (await call(list)).items.at(-1);
+  const preview = (await call(revoke, { token_id: last.id }, 400)).error.about;
+  assert.deepEqual(await call(revoke, { ...preview.input, sure: true }), {});
+  await call(revoke, { ...preview.input, sure: true }, 404);
+  console.log('PASS: server token grants, one-time secrets, scope, safe previews, revocation, capacity, expiry and blocked approval bypasses');
+  return bearer(manage);
+}
+
 export async function login(config, resourcePersistencePath) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -33,8 +105,8 @@ export async function login(config, resourcePersistencePath) {
   const post = (op, input = {}, headers = { origin: site }, workspace = '') => mf.dispatchFetch(`${site}${workspace}/api/v1/${op}`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(input),
   });
-  const check = async (status, op, input, headers) => {
-    const response = await post(op, input, headers);
+  const check = async (status, op, input, headers, workspace) => {
+    const response = await post(op, input, headers, workspace);
     assert.equal(response.status, status, `${op}: HTTP ${response.status}`);
     return response.json();
   };
@@ -191,10 +263,42 @@ export async function login(config, resourcePersistencePath) {
     await call('auth.use_link', renamed, 404);
     const demoted = { token: secret() };
     await deploy(owner(demoted.token));
-    await server.admin(false);
+    await call('auth.finish', await sign());
+    const role = server_admin => ({ account: '@Owner', server_admin });
+    const setAdmin = 'account.set_admin';
+    await call(setAdmin, role(false), 409); // The only administrator stays one.
+    await server.seed();
+    await server.staleOwner();
+    assert.equal((await call(setAdmin, role(true))).id, 1);
+    await call(setAdmin, { account: 'absent', server_admin: true }, 404);
+    assert.equal((await call(setAdmin, role(false), 403)).error.prove, 'passkey');
+    assert.equal((await call('account.create_token', { name: 'stale' }, 403)).error.prove, 'passkey');
+    await call('auth.finish', await sign());
+    const browserHeaders = { origin: site, cookie: `${name}=${(await session()).value}` };
+    const firstTeam = (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
+    await firstTeam.token('moot_not-a-real-token', 'read');
+    const manages = await accountTokens(server, call, check, browserHeaders);
+    const ownLink = await call('account.sign_in_link');
+    await check(200, 'account.list', {}, manages);
+    assert.equal(await server.rescueActive(), 1);
+    assert.equal((await call(setAdmin, role(false))).server_admin, false);
+    assert.equal(await server.rescueActive(), 0);
+    await call(setAdmin, role(true), 403);
+    const downgraded = (await check(200, 'account.list_tokens', {}, manages)).items.find(item => item.current);
+    assert.deepEqual([downgraded.may, downgraded.manage_until], ['write', null]);
+    await call('auth.use_link', { token: new URL(ownLink.url).hash.slice(1) }, 404);
+    await call('auth.logout');
     await call('auth.use_link', demoted, 404);
-    await server.admin(true);
+    const promote = { origin: site, cookie: `${name}=not-a-real-session-ana` };
+    await check(200, setAdmin, role(true), promote);
+    await check(200, setAdmin, role(true), promote);
+    await check(403, 'account.list', {}, manages);
+    assert.deepEqual(JSON.parse(await server.accountActions()), [
+      [setAdmin, 1, 'session', null, null, 'account', 1, 1, 'account'],
+      [setAdmin, 11, 'session', null, null, 'account', 1, 1, 'server_admin'],
+    ]);
     await call('auth.use_link', demoted, 404);
+    console.log('PASS: stale sessions, no-op and last administrator, real demotion, retired rescue and links, downgraded grants and role audit');
     const fresh = { token: secret() };
     await deploy('', 'three', moved, '');
     await page.goto(site);
@@ -219,6 +323,8 @@ export async function login(config, resourcePersistencePath) {
     assert.equal(renamedKey.name, 'New address');
     await call('passkey.delete', { passkey_id: added.id }, 409);
     await call('passkey.delete', { passkey_id: oldKeys[0].id });
+    await check(401, 'account.list_tokens', {}, manages);
+    assert.equal((await call('account.list_tokens')).count, 0);
     await call('auth.logout');
     await call('auth.finish', await sign());
     assert.equal((await call('account.show')).sign_in_links.length, 1);

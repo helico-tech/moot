@@ -7,7 +7,7 @@ use js_sys::{
 };
 use moot_api::{
     Account, AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
-    RestoreWorkspace, Scope, Time, UpdateAccount,
+    Nothing, RestoreWorkspace, RevokeAccountToken, Scope, Time, UpdateAccount,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
@@ -17,9 +17,10 @@ use moot_server::store::{
 use moot_server::{
     Clock, access, directory, input,
     membership::Person,
-    passkeys::Attempts,
-    row, secrets,
+    passkeys::{self, Attempts},
+    preview, row, secrets,
     store::access_keys::{self, Keys},
+    tokens,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -460,7 +461,7 @@ impl Server {
         answer
     }
 
-    async fn handle(&self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
+    async fn handle(&self, asks: &Asks, op: row::Row, mut input: Value, request: &Request) -> Result<Value> {
         let site = &request.site;
         let now = Clock.now();
         if op.needs_a_person()
@@ -471,7 +472,28 @@ impl Server {
             return Err(ApiError::new(ErrorCode::NeedsPerson, "A person must approve this in the browser."));
         }
         if op.needs_a_person() || matches!(op.id, "passkey.start" | "provider.start") {
-            self.fresh(asks.account()?, site, now)?;
+            let me = asks.account()?;
+            let sites = passkeys::sites(Some(site), None);
+            if sites.is_empty() {
+                return Err(unavailable());
+            }
+            // As on native, check the target first. A no-op needs no new proof and records no action.
+            let found = match op.id {
+                "account.set_admin" => {
+                    Some(self.db.read(|tx| directory::ask_set_admin(tx, me, input::read(input.take())?, now))?)
+                }
+                "account.create_token" => {
+                    Some(self.db.read(|tx| tokens::ask_create(tx, me, input::read(input.take())?, now))?)
+                }
+                _ => None,
+            };
+            if let Some(found) = found {
+                if let Some(already) = found.already {
+                    return Ok(already);
+                }
+                input = found.input;
+            }
+            self.fresh(me, &sites, now)?;
         }
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
@@ -534,6 +556,30 @@ impl Server {
                 json(self.db.read(|tx| directory::list_accounts(tx, me, input, now))?)
             }
             "account.update" => json(self.update_account(asks.account()?, input::read(input)?).await?),
+            "account.set_admin" => {
+                let (me, input, actor) = (asks.account()?, input::read(input)?, actor()?);
+                json(self.db.write(|tx, out| directory::set_admin(tx, out, me, input, actor, now), |_| {})?)
+            }
+            "account.create_token" => {
+                let make = tokens::create_account_token(asks.account()?.clone(), input::read(input)?, now)?;
+                json(self.db.write(make, |_| {})?)
+            }
+            "account.list_tokens" => {
+                input::read::<Nothing>(input)?;
+                let me = asks.account()?;
+                json(self.db.read(|tx| tokens::list_account_tokens(tx, me, now))?)
+            }
+            "account.revoke_token" => {
+                let me = asks.account()?;
+                let which: RevokeAccountToken = input::read(input)?;
+                let sure = which.sure;
+                let found = self.db.read(|tx| tokens::ask_revoke(tx, me, which, now))?;
+                if !sure && let Some(lines) = found.lines {
+                    return Err(preview::sure_first(preview::about(None, &op, lines, &found.input)));
+                }
+                let input = input::read(found.input)?;
+                json(self.db.write(|tx, _| tokens::revoke_account_token(tx, me, input, now), |_| {})?)
+            }
             "account.show" => {
                 let floor = self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {})?;
                 json(self.mine(asks.account()?, floor).await?)

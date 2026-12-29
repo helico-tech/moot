@@ -4,43 +4,12 @@
 use std::pin::Pin;
 
 use moot_api::{About, ApiError, Limit};
-use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::{Cx, Place, Row, elsewhere, invalid};
+use super::{Cx, Place, Row, elsewhere};
 use crate::{App, Server, store};
 
-/// What a call would do, looked up before it does it.
-pub struct Asked {
-    /// With ids in the place of handles and names: what runs is what a person was told of.
-    pub input: Value,
-    /// What a person has to know, in names. `None`: this one needs no question, because nothing would change or nobody is hurt.
-    pub lines: Option<Vec<String>>,
-    /// What has to be the same still when a person says yes, where that is not the lines: a time in them moves by itself, and a handle can
-    /// be somebody else's by then.
-    fixed: Option<Vec<String>>,
-    /// The answer, where nothing would change: then nobody has to say yes to it.
-    pub already: Option<Value>,
-}
-
-impl Asked {
-    pub fn new(input: impl Serialize, lines: Option<Vec<String>>) -> store::Result<Self> {
-        Ok(Self { input: serde_json::to_value(input)?, lines, fixed: None, already: None })
-    }
-
-    pub fn already(input: impl Serialize, answer: impl Serialize) -> store::Result<Self> {
-        Ok(Self { already: Some(serde_json::to_value(answer)?), ..Self::new(input, None)? })
-    }
-
-    pub fn fixed(self, what: Vec<String>) -> Self {
-        Self { fixed: Some(what), ..self }
-    }
-
-    /// What a person said yes to.
-    pub fn seen(&self) -> Vec<String> {
-        self.fixed.clone().or(self.lines.clone()).unwrap_or_default()
-    }
-}
+pub use crate::preview::{Asked, sure_first};
 
 type Look<'a> = Pin<Box<dyn Future<Output = Result<Asked, ApiError>> + Send + 'a>>;
 
@@ -101,15 +70,7 @@ pub async fn about(app: Option<&App>, op: &Row, lines: Vec<String>, input: &Valu
         Some(app) => Some(app.store.read(store::workspace).await?.name),
         None => None,
     };
-    let mut input = input.as_object().cloned().unwrap_or_default();
-    input.retain(|name, value| !["sure", "question"].contains(&name.as_str()) && !value.is_null());
-    Ok(About { action: op.action.into(), workspace, lines, input })
-}
-
-/// The sentence has the server's own words only. What others wrote is in the lines.
-fn sure_first(about: About) -> ApiError {
-    let text = format!("{} Nothing happened yet. Send sure when you mean it.", about.question());
-    ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") }
+    Ok(crate::preview::about(workspace, op, lines, input))
 }
 
 /// `1,240`

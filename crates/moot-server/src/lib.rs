@@ -21,12 +21,16 @@ pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
 pub mod mentions;
+#[path = "ops/preview.rs"]
+pub mod preview;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;
 pub mod session;
 pub mod text;
 pub mod time;
+#[path = "ops/tokens.rs"]
+pub mod tokens;
 pub use text::{OURS, unseen};
 
 #[cfg(target_arch = "wasm32")]
