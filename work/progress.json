@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T10:20:00.786Z",
+  "updated": "2026-12-29T10:45:40.539Z",
   "phase": "build",
-  "now": "0.10.0: release gates on the integrated configuration and navigation changes",
+  "now": "Preparing 0.10.0 for final GitHub CI",
   "milestones": [
     {
       "id": "M0",
@@ -812,10 +812,10 @@
       "status": "doing",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -931,6 +931,30 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T10:45:40.515Z",
+      "text": "Security review passed. Design review found rapid Back after a tap, reproduced and fixed at 1ffe3a2. All 18 repeated phone checks and final review passed. Disposable PostgreSQL parity passed; CI will repeat storage and deployment checks for the release."
+    },
+    {
+      "at": "2026-12-29T10:45:40.492Z",
+      "text": "lane/M5.7-all a05f9e74: just ci 1,016 Rust and 489 Vitest passed. Chromium 498, shots 660 and 1,024 pictures, UX scan clear; phone pictures inspected. All 22 speed checks within budget (339 KB first screen, 13 MB binary)."
+    },
+    {
+      "at": "2026-12-29T10:45:40.468Z",
+      "text": "M5.7 design pass"
+    },
+    {
+      "at": "2026-12-29T10:45:40.444Z",
+      "text": "M5.7 security pass"
+    },
+    {
+      "at": "2026-12-29T10:45:40.419Z",
+      "text": "M5.7 e2e pass"
+    },
+    {
+      "at": "2026-12-29T10:45:40.390Z",
+      "text": "M5.7 ci pass"
+    },
+    {
       "at": "2026-12-29T10:20:00.763Z",
       "text": "M5.7-06 doing: Verify the merged milestone and release 0.10.0 only after all gates pass."
     },
@@ -1025,30 +1049,6 @@
     {
       "at": "2026-12-29T08:06:13.981Z",
       "text": "M6-01 dropped: Operators handle backup and recovery with their database and upload storage tools."
-    },
-    {
-      "at": "2026-12-29T07:55:29.362Z",
-      "text": "M5.5 security pass"
-    },
-    {
-      "at": "2026-12-29T07:55:29.339Z",
-      "text": "M5.5 design pass"
-    },
-    {
-      "at": "2026-12-29T07:55:29.314Z",
-      "text": "M5.5 e2e pass"
-    },
-    {
-      "at": "2026-12-29T07:55:29.282Z",
-      "text": "M5.5 ci pass"
-    },
-    {
-      "at": "2026-12-29T07:24:06.138Z",
-      "text": "M5.5-07 doing: Release 0.9.0 from lane/M5.5-all. Integrated Docker storage and deployment checks passed."
-    },
-    {
-      "at": "2026-12-28T18:17:22.523Z",
-      "text": "M5.5-05 done: Integrated on lane/M5.5-all at bdfcaf05. All six binary cases passed in Docker on GitHub 52353963129, including multipart uploads and Postgres restart without the local folder. Standard Linux and Apple Silicon packages built."
     }
   ]
 }
