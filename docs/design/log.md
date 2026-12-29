@@ -245,7 +245,7 @@ workspace.list_actions(): Query, Admin, manage, same, ListActions => Page<Action
 
 | | |
 |---|---|
-| Disk | free, and **what takes the room**: for each workspace its database, its `-wal` and its files; `server.db`; the log; copies from upgrades (`.v<n>`), `before-0.4.0` and backups in the folder, with "can be removed" where that is so |
+| Disk | free, and **what takes the room**: for each workspace its database, its `-wal` and its files; `server.db`; the log; copies from upgrades (`.v<n>`), `before-0.4.0` and backups the host kept in the folder, with "can be removed" where that is so |
 | Workspaces | by id: the slowest operation of the last hour with its time, and the longest wait for the database |
 | Pushes, for each service | sent, failed, and not sent with the reason; the last that went well; how many browsers have them on |
 | Webhooks | by id: sent, failed, waiting |
@@ -511,7 +511,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 
 | Event | Level | Says | Fields | What to do | |
 |---|---|---|---|---|---|
-| `files.not_read` | error | A file could not be read. | **`workspace`**, `file`, **`cause`** | `No such file or directory`: put the file back from a backup, into `files/` of that workspace. Else look at the disk |  |
+| `files.not_read` | error | A file could not be read. | **`workspace`**, `file`, **`cause`** | For local uploads, check the disk and recover missing files from the host's backup of that workspace's `files/` folder. For remote uploads, check access to the private prefix and the provider's recovery options |  |
 | `files.strange_name` | error | A file has a name that moot never gives, so it stays where it is. | **`workspace`** | The database did not come from moot alone. Look where it is from |  |
 
 ### `stream`

@@ -23,4 +23,4 @@ Status: accepted. Revises the storage and Cloudflare release decisions in [ADR 0
 
 Ship remote attachments with SQLite first, then add Postgres and verify all six binary combinations. Use the same behavior tests across the adapters; validate AWS S3 and Azure Blob Storage with the real services before calling them supported. No new dependency is accepted by this decision alone.
 
-The full native Cloudflare deployment remains a [follow-up](../../work/epics/M5.5-hosting.md), not a gate for the binary. Backup and recovery are [separate work](../../work/queue.md#follow-ups); do not promise a restore procedure for remote storage yet. There are no live installs to move, so changing a selector does not migrate data and there is no cross-backend migration tool in this milestone.
+The full native Cloudflare deployment remains a [follow-up](../../work/epics/M5.5-hosting.md), not a gate for the binary. Update for 1.0: backup and recovery belong to the operator and the storage tools, not to moot. There are no live installs to move, so changing a selector does not migrate data and there is no cross-backend migration tool in this milestone.

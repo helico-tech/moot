@@ -25,7 +25,7 @@ nobody can look up for a host like these.
 | The setup link | in the log of the deployment | in the log |
 | Asks for a card | no: a trial, then a free plan with 0.5 GB, which sleeps when nobody is there | yes: a disk needs a paid service |
 | Upgrade | redeploy: the image is `latest` | redeploy |
-| Backup | its own volume backups | its own daily snapshots, kept for 7 days; plus `moot backup` in its shell, if that works |
+| Backup | its own volume backups | its own daily snapshots, kept for 7 days |
 
 - Both stop the old copy before they start the new one, because there is a disk. moot is away for some seconds.
 - **If a disk belongs to root and the host has no setting for it**, the image starts as root, gives `/data` to user 10001 and goes on as

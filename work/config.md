@@ -68,7 +68,7 @@ settings! {
 These are all 14. The last six come with the log.
 
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
-- `serve` has every option. `config`, `setup-link`, `sign-in-link`, and later `status` (M5.3-06) and `backup` (M6), have `--config` and `--data`; the two links also `--addr` and `--url`.
+- `serve` has every option. `config`, `setup-link`, `sign-in-link`, and later `status` (M5.3-06), have `--config` and `--data`; the two links also `--addr` and `--url`.
 - **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA` and `MOOT_CONFIG`: those stop moot** [tried]. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB` [tried].
 - **No setting is ever called `port`, `host` or `version`, or ends in `_port`.** Kubernetes puts `MOOT_PORT=tcp://10.0.0.11:8484` into each pod beside a Service called `moot` ([manual](https://kubernetes.io/docs/concepts/services-networking/service/#environment-variables)). A test holds the names against that list.
@@ -91,7 +91,7 @@ These are all 14. The last six come with the log.
 - **`--config` says which file, and no more.** The image sets `MOOT_DATA=/data`; `serve --config /config/moot.toml` with only `url` in it stays on `/data` [tried]. Without `data` anywhere it is the usual folder: another file is no other moot. The first line of the log and `moot config` name the folder.
 - `--config` with the file of a `.moot` is an error: "Go to that folder, and leave --config out." It would take the port of the project and the data of the machine.
 
-**`MOOT_DATA` in a project.** In 0.5.0 it comes before `.moot`, but only for `serve`, `setup-link` and `sign-in-link`. So in one shell `moot status` said "Nobody has set it up yet. moot setup-link makes the link", and `moot setup-link` then made one for **the other server** [tried with the code of 0.7.0]. If `.moot` came first, a script with `MOOT_DATA=/srv/team moot serve` would start the wrong server, and `moot backup` would copy it and say that all is well. **So moot does not guess.** `serve`, `setup-link`, `sign-in-link`, `backup` and `config` stop with exit 2 when `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project [tried]:
+**`MOOT_DATA` in a project.** In 0.5.0 it comes before `.moot`, but only for `serve`, `setup-link` and `sign-in-link`. So in one shell `moot status` said "Nobody has set it up yet. moot setup-link makes the link", and `moot setup-link` then made one for **the other server** [tried with the code of 0.7.0]. If `.moot` came first, a script with `MOOT_DATA=/srv/team moot serve` would start the wrong server. **So moot does not guess.** `serve`, `setup-link`, `sign-in-link` and `config` stop with exit 2 when `MOOT_CONFIG` is set, or `MOOT_DATA` names another folder than that of the project [tried]:
 
 ```
 This folder has a moot of its own, and MOOT_DATA names "/srv/team". Say which one you mean:

@@ -43,6 +43,7 @@ Each of these is a decision. Adding one needs an ADR that says what changed.
 | Per-thread read state, a Threads inbox | a thread's replies notify the people in it |
 | Thumbnails made by the server | the browser scales the image |
 | Guests, and roles beyond owner, admin, member | |
-| Message retention rules, exports for compliance | `moot backup` |
+| Message retention rules, exports for compliance | |
+| Backup and restore commands | the host backs up and restores records and uploads together with the tools for SQLite or Postgres and the upload store |
 | Translations of the app | English |
 | Pixel-diff screenshot baselines | the designer review of every screen at every milestone |

@@ -236,7 +236,6 @@ event, which shows that no lock or writer died.
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
 | `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
 | `says_who_cannot_sign_in` (M2.5) | on `0.0.0.0` without an https `MOOT_URL`, and with a `MOOT_URL` where no passkey can work, it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on; at no other time it says either |
-| `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message of both workspaces sent before the call, and its files; a `since` from before gets a `reset` |
 | Hosting (M5.5) | `init`, `start`, `stop`, `status` and `logs` are rejected. A `.moot` here or above changes neither hosting settings nor the target of an explicit or saved login. `login` requires an address. |
 | `which_file` (M5.3) | the five rows of settings.md, section 3, with a server of its own behind each: the setup link is of that one. A file that is named and not there, a folder in its place, one that cannot be read; an empty `MOOT_DATA` and `MOOT_CONFIG` |
 | `the_two_places` (M5.3) | the file in the home folder, that of the machine, and both; a folder in the place of each, and one that cannot be read, which says how to try moot all the same; one below another `XDG_CONFIG_HOME` is named and not read. A debug build takes the file of the machine from `MOOT_TEST_ETC` |
@@ -249,7 +248,7 @@ event, which shows that no lock or writer died.
 | `how_slow_is_slow` (M5.3) | `MOOT_LOG_SLOW` of 1 ms, off and an hour: whether there is an `http.slow` |
 | `the_secret_of_the_login_provider` (M5.3) | from a file with a line end, an empty one, one with two lines, one that is not there, that moot cannot read, that everybody can read; both variables; as an option and as a line. It is in no output |
 | Local administration | A link command must not upgrade a database beside a running server. |
-| `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
+| `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) still works |
 
 ### 2.8 MCP test
 
@@ -402,7 +401,7 @@ work is in [the queue](../../work/queue.md).
 | M5 Agents and admin | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
 | M5.3 One configuration, logging and observability | 0.8.0 | put the settings of moot in one file, see how the server is and what is wrong, find an error by its number, and see who did what |
 | M5.5 Hosting | 0.9.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
-| M6 Release | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
+| M6 Release | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
 
 A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each
 release.
@@ -515,7 +514,6 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | Id | Steps | Asserts |
 |---|---|---|
 | E6-01 W a day | Mia on a desktop, Ben on a phone, Cara with keys only: 40 steps across every feature | all three end with the same messages, counts and unread marks as a fresh `client.boot` |
-| E6-02 backup | 200 messages; `moot backup` while people chat; stop; start a server on the copy, at the same address, with a tab that was open all along | still signed in, for it is the same address; both workspaces with the same channels; an image loads; the old tab ends equal to a fresh `client.boot` |
 | E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
 | E6-04 twenty people | 20 contexts in one channel, each sends 5 | all 100 on every page, once each |
 

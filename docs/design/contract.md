@@ -649,7 +649,7 @@ An answer without fields prints "Done." on stderr, and with `--json` `{}` on std
 "moot send --help shows how." with the command that was meant.
 
 **Made by hand** are only the commands about running moot, a login on this computer and the event stream. A test holds the list:
-`serve`, `config`, `setup-link`, `sign-in-link`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
+`serve`, `config`, `setup-link`, `sign-in-link`, `login`, `logout`, `whoami` and `watch`.
 None of them has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on the whole tree.
 
 `moot serve` runs the server in the foreground. Use a process manager such as systemd or Docker to keep it running and restart it.
@@ -781,7 +781,7 @@ The use of a session or token and the result of an incoming webhook are noted wi
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. If another process holds it,
 `serve` tries for a second, then prints `Another moot is already using <folder>.` and exits 1. The system releases the lock
 when the process ends. A start time left in the file from the previous run means `server.unclean_stop`.
-`backup`, `setup-link` and `sign-in-link` run beside the server and do not take the lock.
+`setup-link` and `sign-in-link` run beside the server and do not take the lock.
 `serve` makes the folder with mode 0700. A folder that is already there keeps
 its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes the file of a new database before
 SQLite opens it; SQLite gives `-wal` and `-shm` the mode of the main file.
@@ -1230,7 +1230,7 @@ A `moot.db` directly in the data folder is from an older moot. `serve`, with the
 Nothing in it is opened, changed or removed. A process that dies halfway left `moot.db` where it was, so the next start goes on
 with the same folder. A start after that finds no `moot.db` there and does nothing. When somebody ran an old moot on the new
 folder by mistake, its `moot.db` is put aside in the same way, and the workspaces stay as they are. A rename that fails stops the
-start with the reason. `setup-link`, `sign-in-link` and `backup` move nothing: "This folder is from before 0.4.0. Run moot serve
+start with the reason. `setup-link` and `sign-in-link` move nothing: "This folder is from before 0.4.0. Run moot serve
 on it once."
 
 ### What is removed
@@ -2231,7 +2231,8 @@ ORDER BY e.seq LIMIT 500;
   DELETE FROM events WHERE seq < (SELECT max(seq) FROM events);
   ```
 
-  Every client then gets a `reset` and boots again. `moot backup` does the same in its copy.
+  Every client then gets a `reset` and boots again. Before upgrading a SQLite workspace database, `serve` also starts the events
+  over in the copy it makes for rollback.
 - These operations change data and have no event, because no other client shows it: every one of the server,
   `invite.create`, `invite.revoke`, `token.*`, `push.*`, and outgoing webhooks. A list
   of them on screen is asked for again when it is opened.

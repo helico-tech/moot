@@ -16,7 +16,8 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 - One binary, `moot`. `moot serve` runs the server with the web app inside it. Every other
   subcommand is the CLI.
 - By default one data folder: `server.db` (SQLite: accounts, sign-ins, the list of workspaces), and per workspace a folder with
-  `moot.db` and `files/` (uploads). With local files a copy of the folder while the server is stopped contains everything.
+  `moot.db` and `files/` (uploads). With these defaults a copy of the folder while the server is stopped contains all records and uploads.
+- The host backs up and restores [records and uploads](design/settings.md#choosing-storage-for-a-new-server) together.
   A local copy does not include remote objects or records held in Postgres.
 - No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) separates the database from
   the upload store. The storage layout below describes the local default.
@@ -74,7 +75,7 @@ fails when another appears.
 | `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
 | `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them), `log` (the table of its events). | moot-api, axum, rusqlite, object_store, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml, tracing |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
-| `moot` | The binary: `serve`, `config`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`, `logout`, `whoami`. | all of the above, clap, reqwest, tokio-tungstenite |
+| `moot` | The binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`, `logout`, `whoami`. | all of the above, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
@@ -88,7 +89,7 @@ ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 wha
 | Server | Rust (edition 2024), tokio, axum 0.8 |
 | Database | SQLite through rusqlite (bundled), WAL, STRICT tables, FTS5; one for the server and one per workspace. Or Postgres 17 through tokio-postgres, one schema per store and a shared pool of up to 16 sessions. |
 | Sign-in | passkeys, through webauthn-rs 0.6 ([ADR 0004](adr/0004-passkeys.md)); beside them one login provider, if the host wants it, through openidconnect 4.1 ([ADR 0006](adr/0006-login-provider.md)) |
-| Migrations | two sets of numbered SQL files, for the server's database and for a workspace's, applied at start, all new ones in one transaction, after a copy of the database is made; the version is `PRAGMA user_version`; a database from a newer moot is refused |
+| SQLite migrations | two sets of numbered SQL files, for the server's database and for a workspace's, applied at start, all new ones in one transaction, after a copy of the database is made; the version is `PRAGMA user_version`; a database from a newer moot is refused |
 | Schemas | `schemars` 1.x derive on every input, output and event type; nothing else describes a type |
 | MCP | `rmcp` 3.x, Streamable HTTP at `/mcp` |
 | CLI | clap, built at run time from the table |
@@ -385,7 +386,7 @@ orders found in it. A picture that is asked for with `file.download` comes as a 
 address and a token, made in the browser, in the user's config folder. `moot logout` ends it, and `moot whoami` shows them all. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own
-machine: `serve`, `config`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`.
+machine: `serve`, `config`, `setup-link`, `sign-in-link <handle>`.
 
 `moot login` always needs an address. `--server` selects the workspace or server for one command. Otherwise the last login
 counts, never the folder you are in. With no `--server` and no saved logins, only `moot server info` asks `http://localhost:8484`

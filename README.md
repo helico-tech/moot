@@ -89,9 +89,11 @@ There is [such a line for each way](docs/design/release.md#the-settings) to inst
 one into the file and start moot again. Make yourself a link with `docker exec moot moot sign-in-link <your handle>`, open it, and make a
 new passkey. Then make a link for each of the others, in the server settings.
 
-**Back up before upgrading.** With SQLite and local uploads, keep the data on a local disk, not a network share or a synced folder.
-Stop moot, copy the whole data folder or volume, then restart it. That copy does not include Postgres records or remote uploads.
-See [backup in 0.9](docs/design/release.md#backup) and the [host checklist](docs/design/release.md#checklist-for-a-host).
+**Back up before upgrading.** moot has no backup or restore command. Use your database and storage tools to keep records and
+uploads from the same point in time. With SQLite and local uploads, keep the data on a local disk, not a network share or a synced
+folder. Stop moot, copy the whole data folder or volume, then restart it. That copy does not include Postgres records or remote uploads.
+See [what to back up](docs/design/release.md#backup), [how to test recovery](docs/design/release.md#restore) and the
+[host checklist](docs/design/release.md#checklist-for-a-host).
 
 ## Kubernetes
 
@@ -286,9 +288,9 @@ docker pull ghcr.io/helico-tech/moot
 docker rm --force moot     # then the same docker run as before
 ```
 
-Without Docker, put the new program in the place of the old one and start it again. moot first makes a copy of each database that it
-changes, beside it. From 0.5.0 and later everybody stays signed in. From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in
-once more with the passkey they have.
+Without Docker, put the new program in the place of the old one and start it again. moot first makes a copy of each SQLite database that it
+changes, beside it. These copies are for rollback and do not include uploads. From 0.5.0 and later everybody stays signed in.
+From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in once more with the passkey they have.
 
 **A tab that is open during the upgrade** still has the old page, and says that something broke: press Reload there.
 

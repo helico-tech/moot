@@ -67,7 +67,7 @@ they are: E1-05 keeps its name, though it now lands in M2.
 |---|---|
 | contract 2, the table of migrations | Milestones as in [the queue](../queue.md). `0001_start.sql` (M0) also gets the table `tokens`, because `/mcp` takes a bearer token from its first day. `0005_push.sql` is M4. `0006_webhooks.sql` (M5) has `webhooks` only. Move the SQL blocks the same way |
 | testing 2.2 | `ada.with_token()` works from M0: the test writes the token into the store |
-| testing 2.7 | `setup_link` from M1. `one_server_per_folder` from M0, its `setup-link` part from M1, its `backup` part from M6. `backup` from M6 |
+| testing 2.7 | `setup_link` from M1. `one_server_per_folder` from M0, its `setup-link` part from M1 |
 | testing 3, "the catalogue" | While a milestone is being built its rows are not all there, so: every id in `screens.ts` is in ui.md, and every row up to `MILESTONE` is in `screens.ts`. The last story that builds screens raises `MILESTONE`, not the first |
 | testing 4.3 | The table of milestones, from the queue. The number in a scenario's id no longer names its milestone; the epics say which story has it |
 | testing 4.4, E6-03, and release 7, the last line | Where the last released binary comes from on macOS, on Linux and in CI, as [M6-02](M6-release.md#m6-02-upgrade-a-whole-day-and-speed) says |

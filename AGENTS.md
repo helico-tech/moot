@@ -31,7 +31,7 @@ no service to start.
 | `crates/moot-api` | the operation table, its types, event types, the OpenAPI document; no I/O |
 | `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp`, `settings` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
-| `crates/moot` | the binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `login`, `logout`, `whoami`, `watch`, `backup` (from M6) |
+| `crates/moot` | the binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `login`, `logout`, `whoami`, `watch` |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
 | `deploy/` | Dockerfile; `moot.service` for systemd, Docker Compose with Caddy and the Kubernetes chart (from M5.5) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
@@ -57,7 +57,8 @@ no service to start.
 - **Events out.** An operation that changes data other people see writes its events in the same transaction.
   Nothing learns about a change any other way.
 - **Only `moot serve` hosts moot.** Leave background runs, restarts and process status to the process manager. Changing folders
-  must never select a server or login. For operations, `--server` wins over the saved login. `moot login` needs an address.
+  must never select a server or login. Leave backup and restore to the host's database and upload storage tools.
+  For operations, `--server` wins over the saved login. `moot login` needs an address.
 - **A setting is a row** in `moot-server/src/settings.rs`: the option, the variable, the line in `config.toml`, the help and the page come from it
   ([ADR 0010](docs/adr/0010-settings.md)). No other code reads a `MOOT_` variable. What somebody with the stolen session of an admin must not
   change is a setting; everything else is an operation.

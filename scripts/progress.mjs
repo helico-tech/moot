@@ -6,6 +6,7 @@
 //   node scripts/progress.mjs story M1-03 todo|doing|review|done|blocked ["note"]
 //   node scripts/progress.mjs title M1|M1-03 "new title"
 //   node scripts/progress.mjs add-story M1-12 "new story title"
+//   node scripts/progress.mjs drop-story M1-12 "reason"  (unstarted stories only)
 //   node scripts/progress.mjs gate M1 ci|e2e|design|security pending|pass|fail
 //   node scripts/progress.mjs release M1 v0.2.0 [brew]
 //   node scripts/progress.mjs log "one line"
@@ -60,6 +61,14 @@ if (cmd === "now") {
   const index = m.stories.findIndex((s) => s.release);
   m.stories.splice(index < 0 ? m.stories.length : index, 0, { id, title, status: "todo", note: "", ui: false });
   log(`${id} planned: ${title}`);
+} else if (cmd === "drop-story") {
+  const [id, reason] = a;
+  if (!id || !reason?.trim()) fail("drop-story needs a story id and a reason");
+  const s = story(id);
+  const m = milestone(id.split("-")[0]);
+  if (s.release || s.status !== "todo" || m.status === "released") fail("only unstarted, non-release stories can be dropped");
+  m.stories.splice(m.stories.indexOf(s), 1);
+  log(`${id} dropped: ${reason}`);
 } else if (cmd === "title") {
   const [id, title] = a;
   if (!id || !title?.trim()) fail("title needs an id and a title");

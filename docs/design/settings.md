@@ -110,7 +110,7 @@ The login provider needs all four or none. With some of them moot stops and name
 `metrics` opens a separate port for [Prometheus](release.md#prometheus). It is off by default.
 
 - **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` has no variable and no key, reads no file, and takes options and variables as today; with `--config` it is a usage error. `MOOT_TEST_*` stay in debug builds only.
-- `serve` has every option. `config`, `setup-link`, `sign-in-link` and later `backup` (M6) have `--config` and `--data`; the two links also `--addr` and `--url`.
+- `serve` has every option. `config`, `setup-link` and `sign-in-link` have `--config` and `--data`; the two links also `--addr` and `--url`.
 - **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA`, `MOOT_CONFIG` or the environment-only storage settings: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
 - **`addr`** may have an IPv6 address without brackets, as in 0.7.0: `:::8484` is `[::]:8484`. `fe80::1%en0:8484` works too. With `127.0.0.1:0` the system picks a free port. For a link, pass `--addr` with the actual port or set `url`.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB`.
@@ -228,7 +228,9 @@ The same binary includes both databases and all three upload stores. Run one `mo
 | `postgres` | `local` | The Postgres database and the original data folder |
 | `postgres` | `s3` or `azure` | The Postgres database and the private upload prefix |
 
-A temporary data folder still needs space for uploads in progress. Keep configuration, credentials and any logs you need separately. A database dump alone is not a backup of uploaded files. Moot does not move data between stores or provide a restore command for these combinations.
+A temporary data folder still needs space for uploads in progress. Keep configuration, credentials and any logs you need separately. Changing the settings does not move data between stores.
+
+**Backup and restore are up to you.** Use the tools for SQLite or Postgres and for local files, S3 or Azure Blob Storage. Keep records and uploads from the same point in time, including the whole private prefix for remote uploads. A database dump alone does not include the files. Test that you can recover both.
 
 If startup fails, check the selected database, the data folder and the upload destination before making changes. For an existing installation, restore the original settings and access to those resources. Do not set an initialization flag to get past a missing database or an ownership error. If another server holds the lock, stop it before starting a replacement.
 

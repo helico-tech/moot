@@ -403,7 +403,7 @@ These are commands and nothing else, because they are about a process, a folder 
 
 | Commands | About |
 |---|---|
-| `serve`, `setup-link`, `sign-in-link`, `backup` (1.0.0) | the server on this machine |
+| `serve`, `setup-link`, `sign-in-link` | the server on this machine |
 | `init`, `start`, `stop`, `status`, `logs` | the moot of a project folder |
 | `login`, `logout`, `whoami` | the tokens that this computer keeps |
 | `watch` | the stream, as lines, without typing and presence. An agent has `event_list` |
@@ -445,7 +445,7 @@ The address itself goes on answering as one that nobody has.
 | Outgoing webhooks | stop, also in the middle of a try | go on where they stopped: the events are still there | gone |
 | Pushes | none | go on, but for browsers that signed out meanwhile | gone |
 | In the lists | in `account.show` of its people and in `workspace.list`, with `deleted_at`, `gone_at` and `deleted_by_handle`. Not in `account.list` | as before | nowhere |
-| Copies | those of `moot backup`, and `moot.db.v<n>` of an upgrade in its folder | | the folder's go; a backup keeps what it has |
+| Copies | the operator's backups, and `moot.db.v<n>` of an upgrade in its folder | | the folder's go; a backup keeps what it has |
 
 **The end.** The hourly clean-up takes each one whose `gone_at` is over, in turn: first the folder, then its `memberships` and its row. When it stops halfway the next one goes on. The number of the workspace is never used again. Whoever needs the disk today removes
 `workspaces/<id>/` by hand after deleting: the server has nothing open in it, a missing folder of a deleted workspace is no error at the start, and a clean-up drops the row once `gone_at` is over.
@@ -1414,7 +1414,7 @@ What it does not prove: that a page can send every value of a field. The invite 
 | Delete now, without the 14 days, over the network | The wait is the guard. At the machine one removes the folder |
 | Delete a channel | `channel.archive`. What must not be there, one deletes as a message or a file |
 | Give a private channel back that nobody is in | All three ask before the last one leaves, and say it. Contract 4 decided it |
-| Copy or export one workspace | `moot backup` in 1.0.0 takes the server. vision.md has no exports |
+| Copy or export one workspace | Operators manage their own backups. vision.md has no exports |
 | List files, find one by its name | ui.md 13. Useful together with a limit on uploads (`work/issues/upload-quota.md`) |
 | Change, pause or test a webhook | Delete it and make another. That one fails, since when and why, stands in `webhook.list` from 0.8.0 on (M5.3-04) |
 | An admin sees the tokens of a person | Deactivating ends them all. A person's tokens are their own |
@@ -1587,7 +1587,6 @@ Until 1.0.0 what it finds has to stand in CHANGELOG under "Changed for programs"
 - **AGENTS.md and ADR 0003 say something untrue:** "A server admin has no rights inside a workspace", and that a sign-in link "gives no way into a workspace". With a link for somebody else they are that person. Contract 4 says it right. Both sentences follow it: "… but can sign in as anybody with a link, and the log says so."
 - **0.8.0:** in "Who did what" (M5.3-08) one more line: whoever has a sign-in link made for them by somebody else sees that in their own account, by whom and when. The designs of 0.8.0 use the old names of some rows (`passkey.remove`): their first story follows this page.
 - **M5.5, Cloudflare:** the questions are in the memory of the server's object, as the attempts are. At Allow it calls the object of the workspace, which does the work. Deleting the storage of a workspace is `deleteAll()` of its Durable Object and its part of the bucket. The limit of 10 is not needed there. A line for that epic.
-- **M6-01, backup:** it takes deleted workspaces along until they are gone. So a server that is put back after a broken disk can still restore them, as it promised.
 
 ## 17. Stories
 

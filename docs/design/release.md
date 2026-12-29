@@ -1259,92 +1259,44 @@ percentile, for reads or writes. For the last, look for a program with an old ke
 
 ### Backup
 
-**In 0.9, with SQLite and local uploads only:** stop moot and wait for it to exit. Copy the entire [data folder](#the-data-folder)
-or snapshot the whole data volume, then restart moot. Keep the copy private and off the server. Save settings and secrets separately.
-Never copy just the `.db` files. Test the copy on an isolated machine, not over the original.
+**Whoever runs the storage is responsible for backups and restores.** moot has no command for either. Use your storage
+tools to schedule backups and decide how long to keep them. Stop moot, wait for it to exit and keep other writers out
+until you have captured the records and uploads at the same point in time. Include both parts of
+[your storage setup](settings.md#choosing-storage-for-a-new-server):
 
-A local copy misses Postgres records and objects in S3 or Azure. For those setups, plan and test recovery of the database and
-uploads together. moot has no [remote recovery procedure](../../work/queue.md#follow-ups).
+- **SQLite:** copy the whole [data folder](#the-data-folder), not just the `.db` files. This includes local uploads.
+- **Postgres:** back up the database with the server and all workspace schemas. For local uploads, also copy the original
+  data folder, including `postgres.instance`.
+- **S3 or Azure Blob Storage with either database:** also capture the entire private upload prefix, including the `owner`
+  marker. Neither a database dump nor a local copy includes those objects.
 
-#### Planned for M6: online backup
-
-`moot backup` is **not in 0.9**. The following [design](../../work/epics/M6-release.md#m6-01-backup-and-restore) and restore examples
-are for SQLite and local uploads only.
-
-`moot backup <folder>` will run beside the server, any time. It:
-
-1. refuses when `<folder>` exists, and writes into `<folder>.part` with mode 0700;
-2. for each workspace runs `VACUUM INTO` for its `moot.db`: one consistent moment, no `-wal` file, `user_version` kept. Then the
-   same for `server.db`. When that copy names a workspace that is ready and not copied yet, because it was made meanwhile, it copies
-   that one and then `server.db` again, until none is missing. So `server.db` is always the **last** copy, and every account that a
-   workspace names is in it. Two databases of slightly different moments are no trouble: the next start puts right what differs
-   ([contract.md](contract.md#when-a-write-needs-both-databases));
-3. starts the events of each copied workspace over, in one transaction (the SQL is in
-   [contract.md, section 5](contract.md#stored-events)): one
-   event with a `seq` far above the newest, all others gone. So a tab that was open during a restore can never take an old
-   place for a new one: it gets a `reset`;
-4. copies every upload that these copies name. One that was deleted meanwhile is skipped and counted on stderr;
-5. renames `<folder>.part` to `<folder>` and prints the folder, a line for each workspace with the number of messages and files,
-   and the size.
-
-So a folder without `.part` is a whole backup. It has the same shape as a data folder. moot deletes no old
-backups and has no schedule of its own. Every night at three, with cron:
-
-```
-0 3 * * * /opt/homebrew/bin/moot backup --data "$HOME/Library/Application Support/moot" "$HOME/backups/moot-$(date +\%F)"
-```
-
-With Docker, in the folder of the compose file:
-
-```sh
-docker compose exec moot moot backup /data/backup-2026-12-30
-docker compose cp moot:/data/backup-2026-12-30 . && docker compose exec moot rm -r /data/backup-2026-12-30
-```
-
-The same every night. It needs free room for one more copy of your data:
-
-```
-0 3 * * * cd /srv/moot && d=backup-$(date +\%F) && docker compose exec -T moot moot backup /data/$d && docker compose cp moot:/data/$d . && docker compose exec -T moot rm -r "/data/${d:?}"
-```
-
-A backup has everyone's private messages, of every workspace, and the webhook signing keys. There is nothing in it to sign in
-with. Keep it as safe as the
-server, on another machine.
+Backups contain private messages, files and webhook signing keys. Encrypt them, restrict access and keep a copy off the
+server. Save settings and secrets separately.
 
 ### Restore
 
-**Planned for M6, not 0.9:** these examples use the output of `moot backup`. Stop the server, put the backup in the place of the data folder, start it.
+Test recovery in isolation. Keep the test server away from live storage and block outgoing webhooks and push notifications.
+Restore the whole set, not one workspace: accounts are shared. Check accounts, messages and downloads across workspaces.
 
-```sh
-brew services stop moot
-cd ~/Library/"Application Support"
-mv moot moot-old
-cp -R ~/backups/moot-2026-12-30 moot
-brew services run moot
-```
+With [remote uploads](settings.md#6-remote-uploads), the database is bound to the upload destination. Pointing a copy
+at a new bucket or container is not a restore procedure. Never use initialization flags to bypass a missing database or
+an ownership error.
 
-```sh
-docker compose stop moot
-docker compose run --rm --no-deps -v "$PWD/backup-2026-12-30:/backup:ro" --user 0 --entrypoint sh moot \
-  -c 'mkdir /data/old && mv /data/server.db* /data/workspaces /data/old/ && cp -R /backup/. /data/ && chown -R 10001:10001 /data'
-docker compose start moot
-```
-
-People sign in as before, at the same address; at another one everybody needs a sign-in link ([below](#when-the-address-changes)).
-What came after the backup is gone. **So is what you took away since then:** removed passkeys, ended sessions and revoked tokens
-work again, and people you deactivated are back in. Do that again first, before you tell the others. Not one workspace alone: its
-people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#the-stream)) and load everything again.
+**Changes after the recovery point are lost.** Removed passkeys, ended sessions and revoked tokens may work again,
+and deactivated users may regain access. Reapply those restrictions before reopening the server. If the host name
+changes, see [When the address changes](#when-the-address-changes).
 
 ### Upgrades
 
-The database copies and rollback steps below are for SQLite and local uploads only. [Back up](#backup) before upgrading.
+[Back up](#backup) before upgrading. The database copies and rollback steps below are for SQLite and local uploads only.
+Those copies do not include uploads and are no substitute for a backup.
 
 - `moot serve` applies all new migrations at start, before it listens, in one transaction for each database. If one fails, that
   database is as it was and the server stops with the error; the next start goes on with the ones that are left.
 - Before that it copies each database that already has tables and needs a change: `VACUUM INTO 'moot.db.v<old number>'` beside it
   (`server.db.v<old number>` for the server's), in
-  place of an earlier copy of that number, with its events started over as in a backup. If the copy fails, the server
-  stops and changes nothing. The number is the database's version (`PRAGMA user_version`), not moot's.
+  place of an earlier copy of that number. Each workspace copy starts its event stream over. If the copy fails, the
+  server stops and changes nothing. The number is the database's version (`PRAGMA user_version`), not moot's.
 - **Going back:** stop the server; for each database that has such a copy move the copy to its place and remove its `-wal` and
   `-shm`; start the old
   version. What was written after the upgrade is gone. Uploads stay. What you took away after it is back, as after a restore: do
@@ -1535,7 +1487,7 @@ look. This page adds one section to the front page: what moot doesn't do. First 
 | Top | wordmark; link to GitHub | |
 | Headline | h1, one sentence, the command in a copy field, one line below it | "Team chat you run yourself." · "moot is one program and one folder of data, on a machine you pick. People use it in the browser." · `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` · "Open http://localhost:8484 and pick who you want to be." |
 | Picture | `conversation--thread-open--desktop`, light or dark to match the visitor | alt text says what is in it |
-| Seven facts | seven short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "All your teams." a workspace for each on one server, and one sign-in for all · "What you expect." channels, threads, direct messages, reactions, files, search · "One folder to back up." SQLite and your files; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
+| Seven facts | seven short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "All your teams." a workspace for each on one server, and one sign-in for all · "What you expect." channels, threads, direct messages, reactions, files, search · "Local by default." SQLite and your files in one folder; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
 | What it doesn't do | five lines from vision.md | "No calls. No passwords: you sign in with a passkey. No end-to-end encryption: the server can read what is on it. No phone app from a store. No channels shared between teams." |
 | How to run it | one command to look at the demo, and a link to `/deploy` | "Put it on Cloudflare, your own server or in Kubernetes." with only the places that are on that page |
 | Footer | licence, GitHub, "Made by Helico" with a link | |
@@ -1596,6 +1548,6 @@ At most two screens. It says only what works in the newest release.
   [ADR 0005](../adr/0005-hosts.md).
 - A signed or notarized Mac binary: Homebrew builds it on the Mac itself.
 - Signed images, provenance files, pre-releases, nightly builds, release branches.
-- A schedule, rotation or upload target inside `moot backup`: cron and the host's own tools do that.
+- Built-in backup and restore. The [storage operator](#backup) handles both.
 - An "update available" notice in the app: moot calls no one.
 - A docs site: the README, the deploy page and `docs/` are the documentation.

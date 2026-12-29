@@ -3,8 +3,7 @@
 **Goal.** Someone who has never spoken to us finds moot, runs it for their team, and trusts it with their messages. No new operation, and no new
 screen in moot itself.
 
-**At the end a person can** read what moot is at moot.helico.app, find there how to run it with what they have, start it behind HTTPS with one compose file, back it up while it runs, put a
-backup back, and upgrade without losing a message.
+**At the end a person can** read what moot is at moot.helico.app, find there how to run it with what they have, start it behind HTTPS with one compose file, and upgrade without losing a message.
 
 "release 8" means section 8 of [release.md](../../docs/design/release.md); the same for
 [contract](../../docs/design/contract.md), [testing](../../docs/design/testing.md) and [ui](../../docs/design/ui.md).
@@ -12,7 +11,6 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 | Story | | Screens change |
 |---|---|---|
-| M6-01 | Backup and restore | |
 | M6-02 | Upgrade, a whole day, and speed | |
 | M6-03 | Compose with Caddy, and the pages for a host | |
 | M6-04 | The full design pass | yes |
@@ -24,38 +22,17 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 M6-07 and M6-08 came later and are built before M6-06, which keeps its number. How the pages of M6-08 are made is in
 [the API docs](../api-docs.md).
 
-## M6-01 Backup and restore
-
-**Goal.** For SQLite and local files, one command makes a whole copy of every workspace while people chat. Put back, it is the same server. Remote backup and recovery stay a separate [follow-up](../queue.md#follow-ups).
-
-**Depends on:** M5.5-07
-
-**Done when**
-
-- [ ] The story starts with `node scripts/progress.mjs milestone M6 doing`.
-- [ ] `moot backup <folder>` does the five steps of release 8 ("Backup"), beside a running server: each workspace, then
-      `server.db`, which is always the last copy. It prints the folder, a line per workspace with the number of messages and
-      files, and the size.
-- [ ] It refuses a folder that exists. A folder without `.part` is always a whole backup.
-- [ ] A [deleted workspace](../../docs/design/contract.md#a-deleted-workspace) is in the copy too, as a deleted one, and can be restored there. One whose folder is
-      gone already stops nothing.
-- [ ] The events of the copy are started over, as in contract 5. The code is that of the copy before a migration (M1-09).
-- [ ] A workspace that is made, and a person who joins, while it runs are whole in the copy or not in it.
-- [ ] Without a `server.db` it does what release 5 says.
-- [ ] Restoring by the commands of release 8 works. Open tabs load everything again by themselves.
-
-**Test**
-
-- `cli.rs`: `backup`, and the `backup` part of `one_server_per_folder`.
-- End to end: E6-02
+M6-01 was dropped. Operators handle backup and recovery with their database and upload storage tools. This does not change workspace undelete or upgrade checks.
 
 ## M6-02 Upgrade, a whole day, and speed
 
 **Goal.** Proof that it holds together: an old folder, a long day, a full room and a large history.
 
-**Depends on:** M6-01
+**Depends on:** M5.5-07
 
 **Done when**
+
+- [ ] Start with `node scripts/progress.mjs milestone M6 doing`.
 
 - [ ] A folder from every version since 0.4.0 opens with this one, and nothing is missing. One from before is put aside.
 - [ ] Going back as release 8 says works, also with a workspace that was made after the upgrade.
@@ -91,11 +68,8 @@ M6-07 and M6-08 came later and are built before M6-06, which keeps its number. H
 - [ ] Use the Compose file shipped in [M5.5-09](M5.5-storage.md#m55-09-docker-compose-with-caddy). Verify the instructions for mounting `config.toml` and a secret, including `chown`, and for changing settings on the public host.
 - [ ] On a machine with a public name, the comment at the top of the file is all it takes to get a certificate, the setup link and a working chat.
       The owner lends the name.
-- [ ] The image is built from `main` on that machine, because the newest released one, 0.9.0, has no `moot backup`:
-      `docker build -f deploy/docker/Dockerfile -t ghcr.io/helico-tech/moot:next .`, and `.env` has `MOOT_VERSION=next`. On a Mac, where a
-      command names the `moot` of Homebrew, `target/release/moot` from `main` takes its place.
-- [ ] Every other command of release 8 was run as written, or put right: the nightly backup with cron and with Docker, both restores, going
-      back to an older version, `tailscale serve`, the Cloudflare Tunnel. Only `docker compose pull` waits for M6-06: `next` is in no registry.
+- [ ] Pull the public image with `MOOT_VERSION=0.9.0` and `docker compose pull`.
+- [ ] Check the host instructions for going back to an older version, `tailscale serve` and the Cloudflare Tunnel.
 - [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push,
       and the rate limit per
       visitor.
@@ -149,7 +123,7 @@ Design source: variant A and its repository view in `site/prototype/README.md` a
 - [ ] README.md is that of release 10, at most two screens, with its pictures. Someone who follows it from an empty machine has a running
       moot.
 - [ ] Every sentence of both was checked against the product. No Homebrew command in either, as long as the tap is private.
-- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.9.0, and it has no `moot backup`.
+- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.9.0.
 
 **Test**
 
@@ -213,7 +187,7 @@ Design source: variant A and its repository view in `site/prototype/README.md` a
 
 **Goal.** moot 1.0.0 is out, runs on the owner's Mac, and is ready for others.
 
-**Depends on:** M6-01 to M6-05, M6-07, M6-08
+**Depends on:** M6-02 to M6-05, M6-07, M6-08
 
 **Done when**
 
@@ -221,10 +195,9 @@ Design source: variant A and its repository view in `site/prototype/README.md` a
 - [ ] CHANGELOG has the lines of 1.0.0.
 - [ ] The owner is signed in to Cloudflare (`npx wrangler@4 login`) before the script runs: its step 13 deploys the site for the first time.
 - [ ] `just release 1.0.0` ends without an error (release 6): tag, GitHub release, image, formula, site. `https://moot.helico.app/` answers 200.
-- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 1.0.0`, the service runs, `moot backup` makes a backup.
+- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 1.0.0`, and the service runs.
 - [ ] Every place on the deploy page was done once more with 1.0.0, by following the page. What failed is off the page before anybody is told.
-- [ ] The compose file with `MOOT_VERSION=1.0.0` pulls the public image on a machine that is not signed in anywhere. There the Docker backup of
-      release 8 runs once more, now with the released image.
+- [ ] The compose file with `MOOT_VERSION=1.0.0` pulls the public image on a machine that is not signed in anywhere. Verify startup with the released image.
 - [ ] `work/progress.json` has M6 as `released`, `v1.0.0`, in Homebrew, and the phase is `done`.
 
 **Test**

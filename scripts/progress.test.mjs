@@ -31,6 +31,13 @@ test("add-story keeps the release last and refuses duplicate or invalid stories"
     }
     assert.equal(run("add-story", "M6-01", "First story").status, 0);
     assert.equal(JSON.parse(readFileSync(file, "utf8")).milestones[1].stories[0].id, "M6-01");
+    assert.equal(run("drop-story", "M5.5-07", "Release").status, 2);
+    assert.equal(run("story", "M5.5-08", "doing").status, 0);
+    assert.equal(run("drop-story", "M5.5-08", "Started").status, 2);
+    assert.equal(run("drop-story", "M6-01", "Out of scope").status, 0);
+    const result = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(result.milestones[1].stories, []);
+    assert.equal(result.log[0].text, "M6-01 dropped: Out of scope");
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

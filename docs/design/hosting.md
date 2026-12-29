@@ -1,7 +1,7 @@
 # Hosting
 
 Where moot can run, what each place needs, and the page that tells people. Why it is so: [ADR 0005](../adr/0005-hosts.md), revised by [ADR 0011](../adr/0011-configurable-storage.md). The disk requirements below describe the SQLite and local-files default. Reassess hosts without persistent disks after testing the remote backends.
-How to look after a server (backup, HTTPS, upgrades) is [release.md, section 8](release.md#8-running-it-for-real).
+The host handles backup and restore with the tools for the [database and upload store](settings.md#choosing-storage-for-a-new-server). For HTTPS and upgrades see [release.md, section 8](release.md#8-running-it-for-real).
 
 The numbers and rules of hosts were read in their documentation on 26 December 2026. "Tried" below means that somebody did it. A place
 that nobody tried is not on the deploy page.
@@ -145,12 +145,10 @@ deploys. An upgrade is a new version of those files in the copy. M5.5-05 finds t
 `moot sign-in-link` has no terminal either: with a new `MOOT_RESCUE_KEY` set, `/link#<that>` signs in one server admin, once for each
 value. Both are compared in constant time, and count as tries.
 
-**Taking your data out.** One command from the package, run by the owner of the account, writes a folder of the same shape as
-`moot backup`. `moot serve --data` opens it. Cloudflare also keeps each database for 30 days and can put it back to any moment in
-them.
+**Taking your data out.** The original design proposed exporting a local data folder that `moot serve --data` could open.
+Cloudflare offered point-in-time recovery for each database for 30 days. That did not cover the R2 uploads.
 
-**What it does not do:** `MOOT_MAX_UPLOAD` above 100 MB, Cloudflare's own limit; `moot backup` and the other commands that run
-beside the server; the demo.
+**What it does not do:** `MOOT_MAX_UPLOAD` above 100 MB, Cloudflare's own limit; commands that run beside the server; the demo.
 
 **What it costs a team.** Cloudflare's free plan allows 100 000 requests and 100 000 written rows a day. A message wrote 5 rows in the
 trial. So a small team fits, and one that does not gets errors until midnight UTC, unless it pays (from $5 a month). The page says
@@ -187,7 +185,7 @@ Every place has the same parts, in this order, so that two of them can be compar
 1. **You need**: an account, a card or not, a name or not.
 2. **Do this**: numbered steps, commands in copy fields. The name of the server comes before the setup link.
 3. **Your setup link**: where it is.
-4. **Upgrade** and **Back up**: one line each.
+4. **Upgrade** and **Back up**: one line each. Say what the host must save for both records and uploads.
 5. **Good to know**: only what surprises people: it sleeps, it is away during an upgrade, what the free plan stops.
 
 Rules beside those of the site:
