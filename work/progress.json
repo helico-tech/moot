@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T09:41:54.019Z",
+  "updated": "2026-12-29T10:08:19.876Z",
   "phase": "build",
-  "now": "0.10.0: check deployments against the shared settings",
+  "now": "0.10.0: check the guide, examples, flags and versioned references",
   "milestones": [
     {
       "id": "M0",
@@ -842,15 +842,15 @@
         {
           "id": "M5.7-04",
           "title": "Make deployments use the same configuration",
-          "status": "doing",
-          "note": "Align deployment settings and administrative commands.",
+          "status": "done",
+          "note": "lane/M5.7-all f838db0c: just ci passed, 1008 Rust and 489 Vitest. CI 52495324293 passed systemd, private logs, six Docker combinations, Compose HTTPS and Postgres, K3s and program. E2E still running. Helm remains local only; hosted identity unverified.",
           "ui": false
         },
         {
           "id": "M5.7-05",
           "title": "Publish and verify the concise configuration guide",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Publish the concise guide and check generated documentation against the binary.",
           "ui": false
         },
         {
@@ -930,6 +930,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T10:08:19.852Z",
+      "text": "M5.7-05 doing: Publish the concise guide and check generated documentation against the binary."
+    },
+    {
+      "at": "2026-12-29T10:08:19.827Z",
+      "text": "M5.7-04 done: lane/M5.7-all f838db0c: just ci passed, 1008 Rust and 489 Vitest. CI 52495324293 passed systemd, private logs, six Docker combinations, Compose HTTPS and Postgres, K3s and program. E2E still running. Helm remains local only; hosted identity unverified."
+    },
     {
       "at": "2026-12-29T09:41:53.995Z",
       "text": "M5.7-04 doing: Align deployment settings and administrative commands."
@@ -1041,14 +1049,6 @@
     {
       "at": "2026-12-28T17:22:31.708Z",
       "text": "M5.5-09 done: Integrated on lane/M5.5-all at 27293a60 with database and upload examples. Compose passed config, HTTPS, persistence and optional mounts on GitHub in runs 52336251363 and 52338748878."
-    },
-    {
-      "at": "2026-12-28T17:22:31.681Z",
-      "text": "M5.5-04 done: Integrated on lane/M5.5-all at 57851ef3. PostgreSQL 17 passed 411 shared operation and access tests and nine dedicated checks. Review fixes verified. Merged CI passed 1,470 tests."
-    },
-    {
-      "at": "2026-12-28T16:42:13.941Z",
-      "text": "M5.5-04 doing: Disposable Postgres 17 database: verified server and workspace migrations, lock contention and loss. Store and startup integration in progress."
     }
   ]
 }
