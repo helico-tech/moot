@@ -53,6 +53,10 @@ impl Database {
         matches!(moot_server::store::checks::ordered(&self.0), Ok(true))
     }
 
+    pub fn limits(&self) -> bool {
+        matches!(moot_server::store::checks::limits(&self.0), Ok(true))
+    }
+
     pub fn search_pages(&self) -> bool {
         matches!(moot_server::store::checks::search_pages(&self.0), Ok(true))
     }

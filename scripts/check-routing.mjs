@@ -20,6 +20,11 @@ async function fixture(mf) {
       body: JSON.stringify(body) });
     const value = await response.json();
     assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
+    if (expected === 429) {
+      assert.equal(value.error.code, 'rate_limited');
+      assert.ok(value.error.retry_after > 0);
+      assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
+    } else assert.equal(response.headers.get('retry-after'), null);
     return value;
   }
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
@@ -108,9 +113,53 @@ export async function routing(run) {
     await create('repair', 503);
     assert.equal(await server.armed(), true);
     assert.equal((await server.info('repair')).ready, 0);
+
+    // Start with a full creator bucket. Failed rights and input checks also cost one each.
+    await server.bucket('creator', 11, 0);
+    await call('workspace.create', {}, serverToken, 403);
+    for (let i = 0; i < 9; i++) await call('workspace.create', {}, admin, 400);
+    await create('limited', 429);
+    await call('workspace.create', {}, serverToken, 429);
+    await call('workspace.create', {}, session('cal'), 400);
+    assert.equal(await server.info('limited'), undefined);
+
+    // Put the ordinary deadlines well ahead of the clock to exercise eviction even on a slow host.
+    await call('harbour/channel.show', general);
+    assert.ok(await server.bucket('session', 1, 120_000));
+    await call('bikes/channel.show', general, admin, 429);
+    await call('account.show', {}, serverToken);
+    assert.ok(await server.bucket('token', 1, 120_000));
+    await call('harbour/channel.show', general, workspaceToken);
+    assert.ok(await team(1).bucket(1, 120_000));
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    // Same installation after eviction. Neither the workspace address nor role and input errors
+    // distinguish private places when a session is exhausted. An invalid key still gets its 401.
+    for (const address of ['harbour', 'bikes', 'missing']) {
+      await call(`${address}/channel.show`, {}, admin, 429);
+      await call(`${address}/channel.show`, {}, { ...admin, ...serverToken }, 401);
+    }
+    await call('bikes/channel.show', general, member, 404);
+    assert.ok(await server.bucket('session', 2, 120_000));
+    await call('bikes/channel.show', general, member, 429);
+    await call('missing/channel.show', general, member, 429);
+    await server.bucket('session', 2, 0);
+    await call('account.show', {}, admin, 429);
+    await call('workspace.list', {}, serverToken, 429);
+    await call('harbour/channel.show', {}, workspaceToken, 429);
+    await call('bikes/channel.show', general, workspaceToken);
+    await call('bikes/channel.show', general, session('cal'));
+    await call('workspace.create', {}, admin, 429);
+    await server.bucket('creator', 11, 0);
+    await server.bucket('session', 1, 0);
+    await server.bucket('token', 1, 0);
+    await team(1).bucket(1, 0);
+    await call('harbour/channel.show', general, workspaceToken);
+    await call('account.show', {}, serverToken);
+    await call('bikes/channel.show', general);
+    console.log('PASS: durable session, token and creator limits, admission order, scope, refill and Retry-After');
+
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);
@@ -191,6 +240,7 @@ export async function routing(run) {
     assert.ok((await create('harbour')).id > 2);
     console.log('PASS: delete, restore, grace after a clock jump, stale-object refusal, retry after purge, unrelated objects and files untouched');
 
+    await server.bucket('creator', 11, 0);
     // Seven active workspaces. Free one place and fill the four slots while one probe is uncertain.
     assert.equal((await server.remove('bikes'))[0], 200);
     await server.faultAt('before Probe');

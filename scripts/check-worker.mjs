@@ -108,6 +108,7 @@ try {
     assert.ok(!(await state(team)).tables.includes('never_committed'));
     published = await writers(team, 0);
     assert.equal(await object('reentrant').ordered(), true);
+    assert.equal(await object('limits').limits(), true);
     assert.equal(await object('server').migrate('workspace'), 'This is not the expected moot database.');
     for (const fault of ['sql', 'commit']) {
       const db = object(fault);

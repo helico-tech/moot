@@ -15,6 +15,7 @@ mod migrations;
 mod people;
 mod push;
 mod tokens;
+mod worker_limits;
 mod worker_row;
 mod workspaces;
 

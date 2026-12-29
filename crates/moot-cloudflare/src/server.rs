@@ -290,6 +290,8 @@ impl Server {
         }
         let now = Clock.now();
         let asks = self.identify(&request, now)?;
+        // One session across all workspaces, including a missing address or a non-member.
+        self.db.charge(&asks, op.limit, now)?;
         if let Some(address) = &request.workspace {
             let principal = if let Some(token) = request.bearer() {
                 Principal::Bearer(secrets::hash(token))

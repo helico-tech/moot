@@ -105,6 +105,37 @@ pub fn search_pages(store: &super::Store) -> Result<bool> {
     })
 }
 
+/// Exercise the real SQL transaction at exact millisecond boundaries, without a timer.
+#[cfg(target_arch = "wasm32")]
+pub fn limits(store: &super::Store) -> Result<bool> {
+    use crate::identity::{Asks, Caller, Key};
+    use moot_api::{ErrorCode, Limit, May, Role};
+    let take = |token, at| {
+        let caller = Caller::new(1, 1, Role::Member, Key::Token(token), May::Read, None);
+        store.charge(&Asks { account: None, caller: Some(caller) }, Limit::Others, Time(at))
+    };
+    let refused =
+        |at| matches!(take(1, at), Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(1));
+    for _ in 0..300 {
+        take(1, 0)?;
+    }
+    if !refused(0) || !refused(49) {
+        return Ok(false);
+    }
+    take(1, 50)?;
+    take(2, 50)?;
+    if !refused(50) {
+        return Ok(false);
+    }
+    // The second token is full. Reclaim it, but never evict a live bucket.
+    take(3, 100)?;
+    store.read(|tx| {
+        Ok(tx.query_row("SELECT count(*) = 2 AND min(owner) = 1 AND max(owner) = 3 FROM rate_buckets", [], |r| {
+            r.get(0)
+        })?)
+    })
+}
+
 #[cfg(test)]
 #[tokio::test]
 async fn sqlite_writers_and_replay_agree_after_rollback() {

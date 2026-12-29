@@ -7,7 +7,11 @@ initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
-const answer = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+function answer(status, body) {
+  const headers = { 'cache-control': 'no-store' };
+  if (status >= 400 && body.error?.retry_after != null) headers['retry-after'] = String(body.error.retry_after);
+  return Response.json(body, { status, headers });
+}
 const failure = (status, code, message) => answer(status, { error: { code, message } });
 
 async function text(request) {

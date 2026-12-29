@@ -151,6 +151,8 @@ impl Database {
                     }
                 })?;
                 let asks = Asks { account: None, caller: Some(caller) };
+                // Only this workspace can identify its tokens. Server already counted sessions.
+                db.charge(&asks, row.limit, now)?;
                 access::admit(&asks, row.who)?;
                 let input = input::json(content_type.as_deref(), body.as_bytes());
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
