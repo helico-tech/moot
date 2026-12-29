@@ -62,6 +62,13 @@ impl Database {
         matches!(self.0.write(|tx, out| checks::webhooks::run(tx, out, step), |_| {}), Ok(true))
     }
 
+    pub fn signed_post(&self, now: i64) -> Result<String, JsError> {
+        use moot_server::store::checks;
+        self.0
+            .read(|tx| checks::webhooks::signed_post(tx, moot_api::Time(now)))
+            .map_err(|_| JsError::new("Could not prepare the test post."))
+    }
+
     pub fn rename(&self, index: usize, publish: Function) -> bool {
         use moot_server::store::{Live, checks};
         let result = self.0.write(

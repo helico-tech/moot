@@ -1,17 +1,19 @@
 //! The same transactions on native SQLite and in a local Durable Object. No HTTP sender.
-use moot_api::{ChannelKind, ErrorCode, EventBody, Role, Time, WebhookKind};
+use moot_api::{ChannelKind, ChannelRef, ErrorCode, EventBody, May, Role, Time, WebhookKind};
 
 use crate::store::{self, Due, Error, NewUser, Out, Result, Sent, Transaction, Way, events, webhooks::webhook_queues};
+use crate::webhook_protocol::{incoming, outgoing};
 
 const HASH: [u8; 32] = [7; 32];
 const URL: &str = "https://hooks.example/not-a-real-token";
-const KEY: &str = "not-a-real-key";
+const KEY: &str = "whsec_not/a/real/key/not/a/real/key/not/a/real/00=";
 const INCOMING: i64 = 1;
 const OUTGOING: i64 = 2;
 
 pub fn run(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {
     match step {
         "create" => create(tx),
+        "protocol" => protocol(tx),
         "fail" => fail(tx),
         "retry" => retry(tx),
         "cleanup" => cleanup(tx, out),
@@ -59,7 +61,7 @@ fn create(tx: &Transaction) -> Result<bool> {
 
     // Only the public message (5) and the update for everyone (6) belong to the webhook.
     read_update(tx, 2)?;
-    for (at, channel, text) in [(3, private, "Private"), (4, dm, "Direct"), (5, general, "Public")] {
+    for (at, channel, text) in [(3, private, "Private"), (4, dm, "Direct"), (5, general, "Public 🚲")] {
         let id = store::add_message(tx, channel, maker, text, None, None, Time(at))?;
         let body = EventBody::MessageCreated { message: store::message(tx, id)?, thread: None };
         events::add_event(tx, &Sent { channel_id: Some(channel), user_id: None, body }, Time(at))?;
@@ -72,6 +74,46 @@ fn create(tx: &Transaction) -> Result<bool> {
         && store::webhooks(tx)? == [incoming, outgoing]
         && store::outgoing(tx)? == [OUTGOING]
         && store::waiting_for(tx, OUTGOING)? == 2)
+}
+
+fn protocol(tx: &Transaction) -> Result<bool> {
+    let Some(hook) = store::webhook_behind(tx, &HASH)? else { return Ok(false) };
+    for wrong in [b"".as_slice(), b"\xff", b"{", b"[]", b"{}", br#"{"text":7}"#] {
+        let Err(e) = incoming(42, hook, wrong) else { return Ok(false) };
+        if e.code != ErrorCode::Invalid || e.field.as_deref() != Some("text") {
+            return Ok(false);
+        }
+    }
+    let body = br#"{"text":"<https://ci.example|Build> &amp; test", "nonce":"retry", "username":"ada",
+                   "channel":2, "thread_id":1, "file_ids":[1]}"#;
+    let (bot, input) = incoming(42, hook, body)?;
+    let long = serde_json::json!({"text": "é".repeat(8001), "nonce": 7}).to_string();
+    let (_, cut) = incoming(42, hook, long.as_bytes())?;
+    let Due::Send(mut event) = store::next_for(tx, OUTGOING, 0)? else { return Ok(false) };
+    event.secret = "whsec_no key".into();
+    Ok(bot.is_bot
+        && bot.id == hook.user_id
+        && bot.workspace == 42
+        && bot.role == Role::Member
+        && bot.person == Role::Member
+        && bot.token() == Some(0)
+        && bot.may == May::Write
+        && matches!(input.channel, ChannelRef::Id(1))
+        && input.thread_id.is_none()
+        && input.file_ids.is_empty()
+        && input.text == "[Build](https://ci.example) & test"
+        && input.nonce.as_deref() == Some("retry")
+        && cut.nonce.is_none()
+        && cut.text == "é".repeat(7999) + "…"
+        && matches!(outgoing(OUTGOING, *event, "https://moot.example", Time(10)), Err("broken_key")))
+}
+
+/// The local receiver checks the exact bytes with an independent implementation.
+#[cfg(target_arch = "wasm32")]
+pub fn signed_post(tx: &Transaction, now: Time) -> Result<String> {
+    let Due::Send(event) = store::next_for(tx, OUTGOING, 0)? else { return Err(Error::Value) };
+    let post = outgoing(OUTGOING, *event, "https://moot.example", now).map_err(|_| Error::Value)?;
+    Ok(serde_json::to_string(&(post.headers, post.body))?)
 }
 
 fn fail(tx: &Transaction) -> Result<bool> {
@@ -175,7 +217,12 @@ fn gaps(tx: &Transaction) -> Result<bool> {
 
 fn delete(tx: &Transaction) -> Result<bool> {
     store::leave_channels(tx, 2)?;
-    if store::webhook_behind(tx, &HASH)?.is_none_or(|h| h.is_in) || store::member(tx, 3, 2)?.is_none() {
+    let Some(hook) = store::webhook_behind(tx, &HASH)? else { return Ok(false) };
+    if hook.is_in
+        || store::member(tx, 3, 2)?.is_none()
+        || !matches!(incoming(42, hook, br#"{"text":"hello"}"#), Err(e) if e.code == ErrorCode::Forbidden)
+        || !matches!(incoming(42, hook, b"{}"), Err(e) if e.code == ErrorCode::Invalid)
+    {
         return Ok(false);
     }
     store::deactivate(tx, 2, Time(13))?;
@@ -199,7 +246,7 @@ fn delete(tx: &Transaction) -> Result<bool> {
 #[tokio::test]
 async fn webhook_queries_survive_reopening() {
     let dir = tempfile::tempdir().unwrap();
-    for step in ["create", "fail", "retry", "cleanup", "gaps", "delete"] {
+    for step in ["create", "protocol", "fail", "retry", "cleanup", "gaps", "delete"] {
         let db =
             store::Store::open(&dir.path().join("moot.db"), store::Kind::Workspace, crate::Clock::default()).unwrap();
         assert!(db.write(move |tx, out| run(tx, out, step)).await.unwrap(), "{step}");

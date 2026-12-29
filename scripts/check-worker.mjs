@@ -1,6 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -48,7 +49,8 @@ const config = {
   },
 };
 const expected = readFileSync('../../docs/openapi.json', 'utf8');
-const rows = Object.entries(JSON.parse(expected).paths)
+const { paths, info } = JSON.parse(expected);
+const rows = Object.entries(paths)
   .filter(([path, item]) => item.post && path.endsWith('/api/v1/' + item.post.operationId));
 const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
@@ -87,6 +89,34 @@ async function writers(team, offset) {
   assert.equal(await team.nameOfTeam(), names.at(-1));
   assert.deepEqual(names.sort(), indexes.filter(i => i !== 7).map(i => `Team ${i}`).sort());
   return published;
+}
+
+async function checkPost(team, seq, now, missed) {
+  const [headers, body] = JSON.parse(await team.signedPost(now));
+  const id = `2-${seq}`, time = String(Math.floor(now / 1000));
+  const key = Buffer.from('not/a/real/key/not/a/real/key/not/a/real/00=', 'base64');
+  const signature = createHmac('sha256', key).update(`${id}.${time}.${body}`).digest('base64');
+  assert.equal(headers.length, 5);
+  assert.deepEqual(Object.fromEntries(headers), {
+    'content-type': 'application/json', 'user-agent': `moot/${info.version}`,
+    'webhook-id': id, 'webhook-timestamp': time, 'webhook-signature': `v1,${signature}`,
+  });
+  const [, , [frame]] = JSON.parse(await team.replay(seq - 1));
+  assert.ok(body.startsWith(frame.slice(0, -1) + ','), 'the stored frame changed');
+  const { workspace, missed: gap, channel, user, ...event } = JSON.parse(body);
+  assert.deepEqual(event, JSON.parse(frame));
+  assert.equal(event.seq, seq);
+  assert.equal(gap, missed);
+  assert.deepEqual(workspace, { id: 42, address: 'team', name: 'Team', url: 'https://moot.example/team' });
+  if (event.type === 'message.created') {
+    assert.equal(event.data.message.text, 'Public 🚲');
+    assert.equal(channel.name, 'general');
+    assert.equal(user.handle, 'ada');
+  } else {
+    assert.equal(channel, null);
+    assert.equal(user, null);
+  }
+  return body;
 }
 
 const state = async obj => JSON.parse(await obj.state());
@@ -150,12 +180,18 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
-  for (const steps of [['create', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
+  let firstPost;
+  for (const steps of [['create', 'protocol', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
     await run(async object => {
       const team = object('webhooks');
-      for (const step of steps) assert.equal(await team.webhookStep(step), true, step);
+      for (const step of steps) {
+        if (step === 'fail') firstPost = await checkPost(team, 5, 1773325800123, false);
+        if (step === 'retry') assert.equal(await checkPost(team, 5, 1773325805123, false), firstPost);
+        if (step === 'gaps') await checkPost(team, 8, 1773325810999, true);
+        assert.equal(await team.webhookStep(step), true, step);
+      }
     });
   }
-  console.log('PASS: shared webhook queries, private audiences, ordered retries, cleanup gaps and deletion across restarts');
+  console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }
