@@ -51,7 +51,8 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      return JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      const [status, body] = JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      return [status, JSON.parse(body)];
     });
   }
   age(address, days, jumped) {
@@ -90,7 +91,7 @@ export class CheckWorkspace extends Workspace {
     // After the five creation and three join events. An old public event between two private ones.
     sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload) VALUES
       (9,  91, 'message.created', 2, '{"message":{"text":"Private plan"}}'),
-      (10, 92, 'huddle.started', NULL, '{"huddle":{"old":null}}'),
+      (10, 92, 'huddle.started', NULL, '{"huddle":{"old":null,"id":9007199254740993}}'),
       (11, 93, 'message.created', 2, '{"message":{"text":"Another private plan"}}')`);
   }
   changeReplayAccess() {

@@ -420,11 +420,13 @@ impl Database {
 }
 
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-    let encoded = match result {
-        Ok(value) => serde_json::to_string(&(200, value)),
-        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
+    // Keep the body opaque at the JS boundary. A stored event may contain integers that
+    // cannot make a round trip through a JavaScript Number.
+    let (status, body) = match result {
+        Ok(value) => (200, serde_json::to_string(&value)),
+        Err(error) => (error.code.status(), serde_json::to_string(&ErrorBody { error })),
     };
-    encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+    body.and_then(|body| serde_json::to_string(&(status, body))).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }
 
 #[wasm_bindgen]

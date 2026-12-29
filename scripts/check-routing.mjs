@@ -56,7 +56,13 @@ async function replay(mf, call, server) {
   assert.deepEqual(start, page(8));
   assert.equal(await server.lastLookup(), '1:Call');
   await server.seedReplay();
-  const old = { seq: 10, at: 92, type: 'huddle.started', data: { huddle: { old: null } } };
+  const raw = await mf.dispatchFetch(`${site}/harbour/api/v1/event.list`, {
+    method: 'POST', headers: { ...member, 'content-type': 'application/json' }, body: '{"since":8}',
+  });
+  assert.equal(raw.status, 200);
+  assert.match(await raw.text(), /"id":9007199254740993\b/);
+  // JSON.parse in the client cannot preserve the last bit. The check above reads the wire text.
+  const old = { seq: 10, at: 92, type: 'huddle.started', data: { huddle: { old: null, id: 2 ** 53 } } };
   const first = { seq: 9, at: 91, type: 'message.created', data: { message: { text: 'Private plan' } } };
   const last = { seq: 11, at: 93, type: 'message.created', data: { message: { text: 'Another private plan' } } };
   const input = { since: start.seq, limit: 1 };
