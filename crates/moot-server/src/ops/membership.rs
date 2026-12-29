@@ -1,0 +1,149 @@
+//! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
+use crate::store::{self, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+use moot_api::{
+    Account, ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, Invite, InviteShown, Level, Me,
+    MyWorkspace, Notify, Role, Standing, Time, UserRef,
+};
+
+/// What the workspace needs from the account of the owner or a person joining.
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+pub struct Person {
+    pub account_id: i64,
+    pub uid: Uid,
+    pub handle: String,
+    pub name: String,
+}
+
+impl Person {
+    pub fn of(account: &Account, uid: Uid) -> Self {
+        Self { account_id: account.id, uid, handle: account.handle.clone(), name: account.name.clone() }
+    }
+}
+
+/// What is in a new workspace: its name, its owner and `general`.
+pub fn first_things(
+    tx: &Transaction,
+    out: &mut Out,
+    owner: &Person,
+    name: &str,
+    now: Time,
+    make_key: impl FnOnce(&Transaction) -> Result<()>,
+) -> Result<()> {
+    let user = NewUser { account: Some(owner.uid), handle: &owner.handle, name: &owner.name, role: Role::Owner };
+    let id = store::add_user(tx, &user, now)?;
+    let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
+    store::name_workspace(tx, name, general, now)?;
+    make_key(tx)?;
+    let bodies = [
+        EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },
+        EventBody::UserCreated { user: store::me(tx, id)?.user },
+        EventBody::ChannelCreated { channel: store::channel(tx, general)? },
+    ];
+    out.events.extend(bodies.map(Sent::to_everyone));
+    enter(tx, out, general, id, id, now)
+}
+
+/// Puts somebody in a channel. The past is not unread for them.
+pub fn enter(tx: &Transaction, out: &mut Out, channel_id: i64, user_id: i64, by_user_id: i64, now: Time) -> Result<()> {
+    store::add_member(tx, channel_id, user_id, now)?;
+    let channel = store::channel(tx, channel_id)?;
+    out.events.push(Sent {
+        channel_id: Some(channel_id),
+        user_id: Some(user_id),
+        body: EventBody::MemberJoined { channel, user_id, by_user_id },
+    });
+    let membership = store::membership(tx, channel_id, user_id)?;
+    out.events.push(Sent { channel_id: None, user_id: Some(user_id), body: EventBody::ReadUpdated { membership } });
+    Ok(())
+}
+
+pub fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<Channel> {
+    store::channel_for(tx, store::readable(tx, channel, me)?, me)
+}
+
+pub fn show_channel(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<Channel> {
+    let channel = seen(tx, channel, me)?;
+    Ok(Channel { message_count: Some(store::message_count(tx, channel.id)?), ..channel })
+}
+
+/// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
+/// Gives the account of each user that changed, or `None` for a bot or a person the server does not know.
+pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<Vec<Option<i64>>> {
+    let changes = store::handle_changes(tx, accounts, coming)?;
+    store::set_handles(tx, &changes)?;
+    let mut changed = Vec::new();
+    for (id, _) in changes {
+        let user = store::user(tx, &UserRef::Id(id))?;
+        changed.push(store::uid_of(tx, id)?.and_then(|uid| accounts.ids.get(&uid).copied()));
+        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user }));
+    }
+    Ok(changed)
+}
+
+/// Somebody who already joined may use the same link again, even if the invite has ended.
+fn invite_for(
+    tx: &Transaction,
+    token: &[u8; 32],
+    now: Time,
+    uid: Option<&Uid>,
+) -> Result<(Invite, Standing, Option<i64>)> {
+    let (invite, ended) = store::find_invite(tx, token, now)?;
+    let known = uid.map(|uid| store::known_here(tx, uid)).transpose()?.flatten();
+    match (known, ended) {
+        (Some((id, true)), _) => Ok((invite, Standing::In, Some(id))),
+        (_, Some(why)) => Err(ApiError::new(ErrorCode::Gone, why).into()),
+        (Some((id, false)), None) => Ok((invite, Standing::Out, Some(id))),
+        (None, None) => Ok((invite, Standing::None, None)),
+    }
+}
+
+pub fn show_invite(tx: &Transaction, token: &[u8; 32], now: Time, uid: Option<&Uid>) -> Result<InviteShown> {
+    let (invite, me, _) = invite_for(tx, token, now, uid)?;
+    Ok(InviteShown {
+        workspace_name: store::workspace(tx)?.name,
+        invited_by_name: store::user(tx, &UserRef::Id(invite.created_by))?.name,
+        expires_at: invite.expires_at,
+        me,
+    })
+}
+
+pub fn bring_in(
+    tx: &Transaction,
+    out: &mut Out,
+    token: &[u8; 32],
+    who: &Person,
+    handles: &Handles,
+    now: Time,
+) -> Result<()> {
+    let (invite, standing, known) = invite_for(tx, token, now, Some(&who.uid))?;
+    if standing == Standing::Out {
+        let text = "You were taken out of this workspace. Ask an admin to let you back in.";
+        return Err(ApiError::new(ErrorCode::Forbidden, text).into());
+    }
+    if known.is_some() {
+        return Ok(());
+    }
+    settle(tx, out, handles, Some(&who.handle))?;
+    let user = NewUser { account: Some(who.uid), handle: &who.handle, name: &who.name, role: Role::Member };
+    let id = store::add_user(tx, &user, now)?;
+    store::count_use(tx, invite.id)?;
+    let user = store::me(tx, id)?.user;
+    out.events.push(Sent::to_everyone(EventBody::UserCreated { user }));
+    enter(tx, out, store::workspace(tx)?.general_channel_id, id, id, now)
+}
+
+pub fn mine(tx: &Transaction, uid: &Uid, id: i64, address: String) -> Result<Option<MyWorkspace>> {
+    let Some((user, role)) = store::user_of_account(tx, uid)? else { return Ok(None) };
+    let Me { notify, .. } = store::me(tx, user)?;
+    let channels = store::channels_of(tx, user)?.into_iter().filter(|channel| channel.archived_at.is_none());
+    let heard = channels.filter_map(|channel| channel.me).filter(|me| match me.notify {
+        Level::Default => notify != Notify::None,
+        level => level != Level::None,
+    });
+    let (unread, mentions) =
+        heard.fold((false, 0), |(unread, sum), me| (unread || me.unread_count > 0, sum + me.mention_count));
+    let name = store::workspace(tx)?.name;
+    let (role, mention_count) = (Some(role), mentions.min(100));
+    let (deleted_at, gone_at, deleted_by_handle) = (None, None, None);
+    Ok(Some(MyWorkspace { id, address, name, role, unread, mention_count, deleted_at, gone_at, deleted_by_handle }))
+}

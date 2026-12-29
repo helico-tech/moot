@@ -1,8 +1,7 @@
 use moot_api::{ApiError, ErrorCode, May, Role, Time, Token};
-use rusqlite::OptionalExtension;
 
 use super::people::role_of;
-use super::{Error, Result, Transaction, bind::params, is_deactivated, row::Row};
+use super::{Error, OptionalExtension, QueryResult, Result, Row, Transaction, bind::params, is_deactivated};
 use crate::auth::{self, Caller, Key};
 
 /// How long that of a person works after its last use: 90 days, as a session. That of a bot stays: a program can run once in a quarter.
@@ -20,8 +19,8 @@ pub(super) const MAY: &str = "CASE WHEN t.may = 'manage' AND t.manage_until <= ?
 const TOKEN: &str = "t.id, t.user_id, t.name, t.created_by, t.created_at, t.last_used_at, t.manage_until,
     t.id IS NOT DISTINCT FROM CAST(?3 AS BIGINT)";
 
-fn token_of(r: &Row) -> rusqlite::Result<Token> {
-    let may = may_of(r.get_ref(8)?.as_str()?);
+fn token_of(r: &Row) -> QueryResult<Token> {
+    let may = may_of(&r.text(8)?);
     Ok(Token {
         id: r.get(0)?,
         user_id: r.get(1)?,
@@ -91,7 +90,7 @@ pub fn tokens_of(tx: &Transaction, user_id: i64, at: View) -> Result<Vec<Token>>
     );
     let mut all = tx.prepare_cached(&sql)?;
     let values = params![at.now.0, at.now.0 - UNUSED, at.mine, user_id];
-    Ok(all.query_map(values, token_of)?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map(values, token_of)?.collect::<QueryResult<_>>()?)
 }
 
 pub fn token(tx: &Transaction, id: i64, at: View) -> Result<Token> {
@@ -112,6 +111,7 @@ pub fn remove_token(tx: &Transaction, id: i64) -> Result<()> {
 }
 
 /// Only when the session ended before the secret could be issued. Token ids are never used twice.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn undo_new_token(tx: &Transaction, id: i64) -> Result<()> {
     remove_token(tx, id)?;
     tx.execute("DELETE FROM actions WHERE op = 'token.create' AND target_id = ?1", [id])?;
@@ -129,8 +129,9 @@ pub fn remove_tokens_for_bots(tx: &Transaction, user_id: i64) -> Result<Vec<i64>
 }
 
 fn delete_tokens(tx: &Transaction, which: &str, user_id: i64) -> Result<Vec<i64>> {
-    let mut delete = tx.prepare(&format!("DELETE FROM tokens WHERE {which} RETURNING user_id"))?;
-    Ok(delete.query_map([user_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    let sql = format!("DELETE FROM tokens WHERE {which} RETURNING user_id");
+    let mut delete = tx.prepare(&sql)?;
+    Ok(delete.query_map([user_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// Notes that this token is used now, unless it was after `before`.
@@ -148,6 +149,7 @@ pub fn forget_manage(tx: &Transaction, user_id: i64) -> Result<()> {
 }
 
 /// Those of people that nobody used for so long that they stopped working.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_tokens(tx: &Transaction, now: Time) -> Result<()> {
     let sql = "DELETE FROM tokens WHERE coalesce(last_used_at, created_at) <= ?1
                AND user_id IN (SELECT id FROM users WHERE kind = 'human')";
@@ -170,9 +172,9 @@ pub fn token_caller(
     );
     let caller = |r: &Row| {
         let used_at = r.get::<_, Option<i64>>(4)?.map(Time);
-        let (person, may) = (role_of(r.get_ref(1)?.as_str()?), may_of(r.get_ref(5)?.as_str()?));
+        let (person, may) = (role_of(&r.text(1)?), may_of(&r.text(5)?));
         Ok(Caller {
-            is_bot: r.get_ref(2)?.as_str()? == "bot",
+            is_bot: r.text(2)? == "bot",
             page: page.map(Into::into),
             ..Caller::new(r.get(0)?, workspace, person, Key::Token(r.get(3)?), may, used_at)
         })
@@ -194,13 +196,13 @@ pub fn rights(tx: &Transaction, caller: &Caller, now: Time) -> Result<Caller> {
         return Err(auth::no_workspace().into());
     }
     let sql = "SELECT role FROM users WHERE id = ?1";
-    let person: Role = tx.prepare_cached(sql)?.query_row([caller.id], |r| Ok(role_of(r.get_ref(0)?.as_str()?)))?;
+    let person: Role = tx.prepare_cached(sql)?.query_row([caller.id], |r| Ok(role_of(&r.text(0)?)))?;
     let may = match caller.key {
         Key::Session(_) => May::Manage,
         Key::Token(id) => {
             let sql = format!("SELECT {MAY} FROM tokens t WHERE t.id = ?2");
             let values = params![now.0, id];
-            let may = tx.prepare_cached(&sql)?.query_row(values, |r| Ok(may_of(r.get_ref(0)?.as_str()?))).optional()?;
+            let may = tx.prepare_cached(&sql)?.query_row(values, |r| Ok(may_of(&r.text(0)?))).optional()?;
             may.ok_or_else(auth::sign_in_first)?
         }
     };

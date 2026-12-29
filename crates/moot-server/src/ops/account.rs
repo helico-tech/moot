@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use moot_api::{
-    Account, AccountShown, AccountToken, ApiError, CreateAccountToken, Done, ErrorCode, Level, List, ListAccounts,
-    MakeSignInLink, Me, MyWorkspace, NewAccountToken, Nothing, Notify, RevokeAccountToken, ServerAccount,
-    SetServerAdmin, SignInLink, Time, UpdateAccount,
+    Account, AccountShown, AccountToken, ApiError, CreateAccountToken, Done, ErrorCode, List, ListAccounts,
+    MakeSignInLink, MyWorkspace, NewAccountToken, Nothing, RevokeAccountToken, ServerAccount, SetServerAdmin,
+    SignInLink, Time, UpdateAccount,
 };
 
 use super::{Cx, Page, token};
@@ -13,8 +13,8 @@ use crate::log::event;
 use crate::store::View;
 use crate::{App, Server, auth, store, text, time};
 
-/// The most workspaces in one answer.
-const MOST: u32 = 1000;
+use crate::directory::admins_only;
+pub use crate::directory::{by_name, still_admin};
 /// How many access tokens of the server one account can have.
 const MOST_TOKENS: u32 = 10;
 /// How many handles are kept for one account. Else somebody takes many, and nobody else can have them.
@@ -50,17 +50,6 @@ pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, 
         sign_in_links,
         workspaces: by_name(items, |one| (&one.name, one.id)).items,
     })
-}
-
-/// Workspaces as a list, in the order of their names.
-pub fn by_name<T>(mut items: Vec<T>, name: impl Fn(&T) -> (&String, i64)) -> List<T> {
-    items.sort_by_cached_key(|one| {
-        let (name, id) = name(one);
-        (name.to_lowercase(), id)
-    });
-    let truncated = items.len() > MOST as usize;
-    items.truncate(MOST as usize);
-    List { count: items.len() as u32, limit: MOST, truncated, next_cursor: None, items }
 }
 
 /// Writes it in the server's database, and then in each workspace: contract.md, section 2, "When a write needs both databases".
@@ -321,17 +310,6 @@ fn whose_link(
     Ok((by, store::account(tx, with_handle(tx, typed)?)?))
 }
 
-/// Who asks, when they are still signed in and a server admin, in the transaction that depends on it.
-pub fn still_admin(tx: &store::Transaction, me: &SignedIn, now: Time) -> store::Result<Account> {
-    auth::still_there(tx, me, now)?;
-    let account = store::account(tx, me.id)?;
-    if account.server_admin { Ok(account) } else { Err(admins_only().into()) }
-}
-
-fn admins_only() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Only a server admin can do this.")
-}
-
 pub async fn sign_in_link(
     server: &Server,
     cx: &Cx,
@@ -367,20 +345,6 @@ fn with_handle(tx: &store::Transaction, typed: &str) -> store::Result<i64> {
 /// not any more.
 pub async fn mine(app: &App, uid: store::Uid) -> Result<Option<MyWorkspace>, ApiError> {
     let (id, address) = (app.id, app.address.to_string());
-    let mine = app.store.read(move |tx| {
-        let Some((user, role)) = store::user_of_account(tx, &uid)? else { return Ok(None) };
-        let Me { notify, .. } = store::me(tx, user)?;
-        let channels = store::channels_of(tx, user)?.into_iter().filter(|channel| channel.archived_at.is_none());
-        let heard = channels.filter_map(|channel| channel.me).filter(|me| match me.notify {
-            Level::Default => notify != Notify::None,
-            level => level != Level::None,
-        });
-        let (unread, mentions) =
-            heard.fold((false, 0), |(unread, sum), me| (unread || me.unread_count > 0, sum + me.mention_count));
-        let name = store::workspace(tx)?.name;
-        let (role, mention_count) = (Some(role), mentions.min(100));
-        let (deleted_at, gone_at, deleted_by_handle) = (None, None, None);
-        Ok(Some(MyWorkspace { id, address, name, role, unread, mention_count, deleted_at, gone_at, deleted_by_handle }))
-    });
+    let mine = app.store.read(move |tx| crate::membership::mine(tx, &uid, id, address));
     Ok(mine.await?)
 }

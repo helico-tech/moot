@@ -1,10 +1,15 @@
 use std::collections::HashSet;
 
 use moot_api::{ApiError, DemoPerson, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
-use rusqlite::OptionalExtension;
 
-use super::{Handles, Result, Transaction, Uid, bind::params, files::file_url, id_in, row::Row};
+use super::{Handles, OptionalExtension, QueryResult, Result, Row, Transaction, Uid, bind::params, files::file_url};
 use crate::text;
+
+/// The id in a typed reference. No handle and no name of a channel is digits alone.
+pub(super) fn id_in(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if text.bytes().all(|b| b.is_ascii_digit()) { text.parse().ok() } else { None }
+}
 
 pub struct NewUser<'a> {
     /// Whose user it is. A bot has none.
@@ -28,18 +33,18 @@ pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
 const USER: &str = "id, kind, handle, name, role, status, created_at, deactivated_at, avatar_file_id,
     (SELECT name FROM files WHERE id = avatar_file_id), (SELECT address FROM workspace)";
 
-fn user_of(r: &Row) -> rusqlite::Result<User> {
+fn user_of(r: &Row) -> QueryResult<User> {
     Ok(User {
         id: r.get(0)?,
-        kind: if r.get_ref(1)?.as_str()? == "bot" { UserKind::Bot } else { UserKind::Human },
+        kind: if r.text(1)? == "bot" { UserKind::Bot } else { UserKind::Human },
         handle: r.get(2)?,
         name: r.get(3)?,
-        role: role_of(r.get_ref(4)?.as_str()?),
+        role: role_of(&r.text(4)?),
         status: r.get(5)?,
         avatar_url: r
             .get::<_, Option<i64>>(8)?
             .zip(r.get::<_, Option<String>>(9)?)
-            .map(|(id, name)| Ok::<_, rusqlite::Error>(file_url(r.get_ref(10)?.as_str()?, id, &name)))
+            .map(|(id, name)| r.text(10).map(|address| file_url(&address, id, &name)))
             .transpose()?,
         created_at: Time(r.get(6)?),
         deactivated_at: r.get::<_, Option<i64>>(7)?.map(Time),
@@ -48,8 +53,9 @@ fn user_of(r: &Row) -> rusqlite::Result<User> {
 
 /// Everyone who has or had an account and whose id is above `after`, the first `most` of them.
 pub fn users(tx: &Transaction, after: i64, most: u32) -> Result<Vec<User>> {
-    let mut all = tx.prepare_cached(&format!("SELECT {USER} FROM users WHERE id > ?1 ORDER BY id LIMIT ?2"))?;
-    Ok(all.query_map(params![after, most], user_of)?.collect::<rusqlite::Result<_>>()?)
+    let sql = format!("SELECT {USER} FROM users WHERE id > ?1 ORDER BY id LIMIT ?2");
+    let mut all = tx.prepare_cached(&sql)?;
+    Ok(all.query_map(params![after, most], user_of)?.collect::<QueryResult<_>>()?)
 }
 
 /// Whom somebody means. Everyone may see everyone, the deactivated too.
@@ -68,7 +74,7 @@ pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
     let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");
     Ok(tx
         .prepare_cached(&sql)?
-        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(r.get_ref(11)?.as_str()?) }))?)
+        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(&r.text(11)?) }))?)
 }
 
 fn notify_of(text: &str) -> Notify {
@@ -91,7 +97,7 @@ fn notify_text(notify: Notify) -> &'static str {
 pub fn people(tx: &Transaction) -> Result<Vec<(Uid, i64, bool)>> {
     let sql = "SELECT account, id, deactivated_at IS NULL FROM users WHERE account IS NOT NULL ORDER BY id";
     let mut all = tx.prepare_cached(sql)?;
-    Ok(all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<QueryResult<_>>()?)
 }
 
 /// Who has to get another handle, so that each person has that of their account, and nobody has the one of somebody who is
@@ -99,7 +105,7 @@ pub fn people(tx: &Transaction) -> Result<Vec<(Uid, i64, bool)>> {
 pub fn handle_changes(tx: &Transaction, accounts: &Handles, coming: Option<&str>) -> Result<Vec<(i64, String)>> {
     let mut all = tx.prepare_cached("SELECT id, account, handle FROM users ORDER BY id")?;
     let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let all = all.collect::<rusqlite::Result<Vec<(i64, Option<Uid>, String)>>>()?;
+    let all = all.collect::<QueryResult<Vec<(i64, Option<Uid>, String)>>>()?;
     let theirs = |account: &Option<Uid>| account.and_then(|uid| accounts.of.get(&uid));
 
     let people = all.iter().filter_map(|(_, account, _)| theirs(account));
@@ -191,7 +197,7 @@ pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
 /// The id and the role that an account has here. `None`: it is not in this workspace, or not any more.
 pub fn user_of_account(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, Role)>> {
     let sql = "SELECT id, role FROM users WHERE account = ?1 AND deactivated_at IS NULL";
-    let user = |r: &Row| Ok((r.get(0)?, role_of(r.get_ref(1)?.as_str()?)));
+    let user = |r: &Row| Ok((r.get(0)?, role_of(&r.text(1)?)));
     Ok(tx.prepare_cached(sql)?.query_row([uid], user).optional()?)
 }
 
@@ -212,10 +218,10 @@ pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
                WHERE account IS NOT NULL AND deactivated_at IS NULL ORDER BY id";
     let mut all = tx.prepare_cached(sql)?;
     let person = |r: &Row| {
-        let role = role_of(r.get_ref(3)?.as_str()?);
+        let role = role_of(&r.text(3)?);
         Ok(DemoPerson { id: r.get(0)?, handle: r.get(1)?, name: r.get(2)?, role })
     };
-    Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([], person)?.collect::<QueryResult<_>>()?)
 }
 
 fn role_text(role: Role) -> &'static str {

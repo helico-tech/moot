@@ -1,30 +1,65 @@
 //! A single Durable Object, with its own local SQL and synchronous transaction runner.
+mod account_tokens;
+mod accounts;
+mod actions;
 mod bind;
+mod channels;
 #[cfg(feature = "worker-checks")]
 pub mod checks;
 mod events;
 mod files;
+mod invites;
+pub mod lifecycle;
 mod messages;
 mod migrations;
+mod people;
+mod push;
+mod tokens;
 mod worker_row;
+mod workspaces;
 
 use std::cell::RefCell;
 
 use crate::Clock;
+pub use account_tokens::*;
+pub use accounts::*;
+pub use actions::{Actor, actions, links_made};
 use bind::{Bind, params};
+pub use channels::{
+    Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
+    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
+};
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, is_avatar, is_named, is_upload_of, loose_file, remove_file,
-    set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
+    remove_file, set_avatar,
+};
+pub use invites::{
+    add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
 };
 use js_sys::wasm_bindgen::{JsCast, JsValue, closure::ScopedClosure};
 use js_sys::{Array, Function};
 pub use messages::{
     Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_count,
-    message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of, thread_with,
+    message_for, message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of, thread_with,
 };
 pub use migrations::Kind;
+use moot_api::{ApiError, DID_NOT_WORK, ErrorCode};
+use people::id_in;
+pub use people::{
+    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_of_bot, is_handle_taken,
+    is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
+    user_of_account, users,
+};
+pub use push::*;
+pub use tokens::*;
 pub use worker_row::Row;
+pub use workspaces::{
+    Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
+    deleted_workspaces_of, make_ready, open_workspaces, remove_deleted, remove_unready, restore_workspace,
+    set_membership, set_memberships, workspace_at, workspaces, workspaces_of, workspaces_of_session,
+};
 
 /// Never transport a JS exception: a driver can include the statement and bound values in it.
 #[derive(Debug)]
@@ -36,6 +71,7 @@ pub enum QueryError {
 
 #[derive(Debug)]
 pub enum Error {
+    Api(ApiError),
     Query(QueryError),
     Storage,
     Value,
@@ -45,6 +81,21 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 type QueryResult<T> = std::result::Result<T, QueryError>;
+
+impl From<ApiError> for Error {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl From<Error> for ApiError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Api(error) => error,
+            _ => Self::new(ErrorCode::Internal, DID_NOT_WORK),
+        }
+    }
+}
 
 impl From<QueryError> for Error {
     fn from(error: QueryError) -> Self {
@@ -87,6 +138,10 @@ impl Store {
         Ok(store)
     }
 
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
     /// Opening succeeds only at this exact version.
     pub fn version(&self) -> usize {
         self.kind.migrations().len()
@@ -107,10 +162,11 @@ impl Store {
         let mut out = Out::default();
         let (value, frames) = self.transaction(false, |tx| {
             let value = work(tx, &mut out)?;
-            if self.kind == Kind::Server && !out.events.is_empty() {
+            let server = self.kind == Kind::Server;
+            if (server && !out.events.is_empty()) || out.action.as_ref().is_some_and(|a| a.is_server() != server) {
                 return Err(Error::WrongSchema);
             }
-            Ok((value, out.save_events(tx, Clock.now())?))
+            Ok((value, out.save(tx, Clock.now())?))
         })?;
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
             publish(item);
@@ -181,7 +237,27 @@ pub struct Statement<'a> {
     sql: &'a str,
 }
 
+pub(super) struct Rows {
+    rows: Array,
+    next: u32,
+}
+
+impl Rows {
+    pub(super) fn next(&mut self) -> QueryResult<Option<Row>> {
+        if self.next >= self.rows.length() {
+            return Ok(None);
+        }
+        let row = Row::of(self.rows.get(self.next))?;
+        self.next += 1;
+        Ok(Some(row))
+    }
+}
+
 impl Statement<'_> {
+    pub(super) fn query(&mut self, values: impl Bind) -> QueryResult<Rows> {
+        Ok(Rows { rows: self.rows(values)?, next: 0 })
+    }
+
     pub fn execute(&mut self, values: impl Bind) -> QueryResult<usize> {
         self.rows(values)?;
         Statement { exec: self.exec, sql: "SELECT changes()" }.query_row([], |r| r.get(0))
@@ -221,6 +297,14 @@ impl Statement<'_> {
 }
 
 /// workerd refuses PRAGMA user_version. The stamp and every pending file commit together.
+/// Probe without creating tables. Workerd may keep its own tables after deleteAll.
+pub fn empty(exec: &Function) -> Result<bool> {
+    let tx = Transaction { exec };
+    let sql =
+        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*')";
+    Ok(tx.query_row(sql, [], |r| r.get(0))?)
+}
+
 fn migrate(tx: &Transaction, kind: Kind) -> Result<()> {
     let name = match kind {
         Kind::Server => "server",
@@ -239,12 +323,7 @@ fn migrate(tx: &Transaction, kind: Kind) -> Result<()> {
         }
         version
     } else {
-        let used: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*')",
-            [],
-            |r| r.get(0),
-        )?;
-        if used {
+        if !empty(tx.exec)? {
             return Err(Error::WrongSchema);
         }
         tx.execute(

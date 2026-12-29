@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const site = 'https://moot.example';
+const session = name => ({ cookie: `__Host-moot_session=not-a-real-session-${name}`, origin: site });
+const admin = session('ana');
+const member = session('ben');
+const serverToken = { authorization: 'Bearer moot_server_not-a-real-token' };
+const workspaceToken = { authorization: 'Bearer moot_not-a-real-token' };
+const general = { channel: 'general' };
+const link = { url: `${site}/harbour/invite#not-a-real-invite` };
+
+async function fixture(mf) {
+  const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
+  const teams = await mf.getDurableObjectNamespace('WORKSPACES');
+  const team = id => teams.getByName(String(id));
+  async function call(path, body, who = admin, expected = 200) {
+    const url = site + '/' + path.replace(/^(.*\/)?([^/]+)$/, (_, prefix, op) => `${prefix ?? ''}api/v1/${op}`);
+    const response = await mf.dispatchFetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...who },
+      body: JSON.stringify(body) });
+    const value = await response.json();
+    assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
+    return value;
+  }
+  const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
+  return { server, call, create, team };
+}
+
+export async function routing(run) {
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    const first = await create('harbour');
+    assert.equal(first.id, 1);
+    assert.equal((await create('bikes')).id, 2);
+    await team(1).seed();
+    assert.equal((await call('harbour/channel.show', general)).name, 'general');
+    assert.equal((await call('bikes/channel.show', general)).name, 'general');
+    await call('harbour/channel.show', general, { 'x-moot-user': '1', 'x-moot-account': '11' }, 401);
+    await call('harbour/channel.show', general, session('cal'), 404);
+    await call('harbour/channel.show', general, { ...admin, origin: 'https://elsewhere.example' }, 403);
+    await call('harbour/channel.show', general, { cookie: admin.cookie }, 403);
+    await call('harbour/channel.show', general, { ...admin, ...serverToken }, 401);
+    for (const address of ['harbour', 'missing']) {
+      for (const [headers, expected] of [[serverToken, 401], [member, 404]]) {
+        for (const type of [{}, { 'content-type': 'application/json' }]) {
+          for (const byte of [123, 255]) {
+            const response = await mf.dispatchFetch(`${site}/${address}/api/v1/channel.show`, {
+              method: 'POST', headers: { ...headers, ...type }, body: new Uint8Array([byte]),
+            });
+            assert.equal(response.status, expected);
+            assert.equal(await server.lastLookup(), address === 'harbour' ? '1:Call' : '0:Call');
+            if (expected === 401) assert.equal((await response.json()).error.open_url, `${site}/${address}/settings/tokens`);
+          }
+        }
+      }
+    }
+    const invalid = await mf.dispatchFetch(`${site}/harbour/api/v1/channel.show`, {
+      method: 'POST', headers: { ...admin, 'content-type': 'application/json' }, body: new Uint8Array([255]),
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal((await call('invite.join', link, {}, 401)).error.open_url, link.url);
+    const foreign = { url: link.url.replace('moot.', 'another.') };
+    assert.equal((await call('invite.join', foreign, {}, 401)).error.open_url, `${site}/account/tokens`);
+    await call('account.show', {}, { ...admin, ...workspaceToken }, 401);
+    await call('bikes/channel.show', general, workspaceToken, 401);
+    await call('harbour/channel.show', general, workspaceToken);
+    await call('workspace.list', {}, serverToken, 403);
+    await call('account.show', {}, serverToken);
+    await call('workspace.create', { name: 'Never', address: 'never' }, serverToken, 403);
+    await call('workspace.list', {}, member, 403);
+    await call('workspace.delete', { address: 'harbour' }, admin, 403);
+    for (const path of ['/receive', '/server', '/workspaces/1', '/api/internal/receive']) {
+      assert.equal((await mf.dispatchFetch(site + path, { method: 'POST', headers: admin })).status, 404);
+    }
+    assert.equal((await mf.dispatchFetch('https://elsewhere.example/api/v1/account.show', { method: 'POST', headers: admin })).status, 404);
+    assert.equal((await call('invite.show', link, {})).me, 'none');
+    await call('invite.join', { url: link.url.replace('moot.', 'another.') }, member, 400);
+    await server.faultAt('after Join');
+    await call('invite.join', link, member, 503);
+    await server.faultAt(null);
+    // Another account joins before alarm repair. It must not erase the first join's repair marker.
+    await call('invite.join', link, admin);
+    assert.equal((await server.info('harbour')).memberships, 2);
+    assert.equal(await server.runRepair(), true);
+    assert.equal((await call('invite.join', link, member)).address, 'harbour');
+    assert.equal((await call('invite.show', link, member)).me, 'in');
+    assert.equal(JSON.parse(await team(1).state()).used, 1);
+    assert.deepEqual((await call('account.show', {}, member)).workspaces.map(w => w.address), ['harbour']);
+    assert.deepEqual((await call('account.show', {})).workspaces.map(w => w.address), ['bikes', 'harbour']);
+    await call('harbour/channel.show', general, member);
+    await call('bikes/channel.show', general, member, 404);
+    await call('harbour/channel.show', { channel: 'plans' }, admin);
+    await call('harbour/channel.show', { channel: 'plans' }, member, 404);
+    await team(2).seed();
+    const bikes = { url: link.url.replace('/harbour/', '/bikes/') };
+    await server.faultAt('after Join');
+    await call('invite.join', bikes, session('cal'), 503);
+    await server.faultAt(null);
+    const [status, deleted] = await server.remove('bikes');
+    assert.equal(status, 200);
+    assert.equal(deleted.people_count, 2);
+    assert.equal((await server.info('bikes')).memberships, 2);
+    assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
+    await call('workspace.restore', { address: 'bikes' });
+    console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
+    await server.faultAt('after Initialize');
+    await create('repair', 503);
+    assert.equal(await server.armed(), true);
+    assert.equal((await server.info('repair')).ready, 0);
+  });
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.faultAt('before Probe');
+    assert.equal(await server.runRepair(), false);
+    await create('repair', 409);
+    await call('repair/channel.show', general, admin, 404);
+    await server.faultAt(null);
+    for (const [address, fault] of [['repair'], ['reserve', 'before Probe'], ['empty', 'before Initialize'], ['publish', 'after Reconcile']]) {
+      if (fault) {
+        await server.faultAt(fault);
+        await create(address, 503);
+        await server.faultAt(null);
+      }
+      const before = await server.info(address);
+      assert.deepEqual([before.ready, before.memberships, before.actions], [0, 0, 0]);
+      assert.deepEqual(await Promise.all([server.runRepair(), server.runRepair()]), [true, true]);
+      const after = await server.info(address);
+      assert.deepEqual([after.id, after.ready, after.memberships, after.actions], [before.id, 1, 1, 1]);
+      assert.deepEqual(JSON.parse(await team(after.id).state()), { bytes: 32, users: 1, members: 1, events: 5, used: null });
+      await create(address, 409); // also the outcome when publication succeeded but its HTTP reply was lost
+    }
+    await server.faultAt('after Initialize');
+    await create('alarm', 503);
+    await server.faultAt(null);
+    await server.armNow();
+    const stop = Date.now() + 5000;
+    while (!(await server.info('alarm')).ready && Date.now() < stop) await wait(25);
+    assert.equal((await server.info('alarm')).actions, 1);
+    console.log('PASS: persistent reservations, failed probe, lost replies, concurrent repair, exactly one membership and action, actual alarm delivery');
+
+    const bucket = await mf.getR2Bucket('FILES');
+    const before = await server.info('harbour');
+    const prefix = `workspaces/1/${before.incarnation}/`;
+    const other = [`workspaces/1/other/file`, `workspaces/11/${before.incarnation}/file`, `workspaces/2/${(await server.info('bikes')).incarnation}/file`];
+    for (const key of [prefix + 'file', ...other]) await bucket.put(key, 'private');
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await call('harbour/channel.show', general, admin, 404);
+    await call('harbour/channel.show', general, workspaceToken, 401);
+    await call('invite.show', link, member, 404);
+    assert.ok((await call('account.show', {}, member)).workspaces[0].deleted_at);
+    await server.age('harbour', 13, false);
+    assert.equal(await server.runRepair(), true);
+    await server.faultAt('before Advance');
+    await call('workspace.restore', { address: 'harbour' }, admin, 503);
+    await server.faultAt(null);
+    assert.ok((await call('account.show', {})).workspaces.some(w => w.address === 'bikes'));
+    await call('harbour/channel.show', general, serverToken, 401);
+    assert.equal(await server.lastLookup(), '0:Call');
+    const absent = await call('invite.show', { url: link.url.replace('/harbour/', '/absent/') }, {}, 404);
+    assert.equal(await server.lastLookup(), '0:Invite');
+    assert.deepEqual(await call('invite.show', link, {}, 404), absent);
+    await call('workspace.restore', { address: 'harbour' });
+    await call('harbour/channel.show', general, member);
+    await call('harbour/channel.show', general, workspaceToken);
+    assert.ok(await bucket.head(prefix + 'file'));
+    await team(1).deactivate();
+    await call('harbour/channel.show', general, member, 404);
+    await server.forget(12);
+    await call('account.show', {}, member, 401);
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await server.age('harbour', 15, true);
+    assert.equal(await server.runRepair(), true);
+    assert.equal((await server.info('harbour')).purging, 0);
+    await server.age('harbour', 15, false);
+    await team(1).replaceStamp('not-this-object');
+    assert.equal(await server.runRepair(), false);
+    assert.ok(await bucket.head(prefix + 'file'));
+    await team(1).replaceStamp(before.incarnation);
+    await server.faultAt('after Forget');
+    assert.equal(await server.runRepair(), false);
+    assert.equal((await server.info('harbour')).purging, 1);
+    await call('workspace.restore', { address: 'harbour' }, admin, 503);
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), true);
+    assert.equal(await server.info('harbour'), undefined);
+    assert.equal(await team(1).state(), null);
+    assert.equal(await bucket.head(prefix + 'file'), null);
+    for (const key of other) assert.ok(await bucket.head(key));
+    await call('bikes/channel.show', general);
+    assert.ok((await create('harbour')).id > 2);
+    console.log('PASS: delete, restore, grace after a clock jump, stale-object refusal, retry after purge, unrelated objects and files untouched');
+
+    // Seven active workspaces. Free one place and fill the four slots while one probe is uncertain.
+    assert.equal((await server.remove('bikes'))[0], 200);
+    await server.faultAt('before Probe');
+    for (const address of ['north', 'south', 'west', 'east']) await create(address, 503);
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), true);
+    await server.faultAt('before Reconcile');
+    await call('workspace.restore', { address: 'bikes' }, admin, 409);
+    await server.faultAt(null);
+    assert.equal((await call('workspace.list', {})).items.length, 11);
+    assert.equal((await server.remove('north'))[0], 200);
+    await call('workspace.restore', { address: 'bikes' });
+    await call('bikes/channel.show', general);
+    console.log('PASS: pending work counts toward capacity; a refused restore does not touch the closed workspace');
+    const missing = await server.info('north');
+    const orphan = `workspaces/${missing.id}/${missing.incarnation}/file`;
+    await bucket.put(orphan, 'private');
+    await team(missing.id).erase();
+    await server.age('north', 15, false);
+    assert.equal(await server.runRepair(), false);
+    assert.ok(await bucket.head(orphan));
+    assert.equal((await server.info('north')).id, missing.id);
+    assert.equal(await team(missing.id).state(), null);
+    console.log('PASS: an empty database is not permission to remove any files or release the address');
+  });
+}

@@ -88,6 +88,10 @@ impl Text<'_> {
     }
 }
 impl Row {
+    fn text(&self, i: usize) -> Result<std::borrow::Cow<'_, str>> {
+        self.0.get(i).and_then(Value::as_str).map(std::borrow::Cow::Borrowed).ok_or(Error::Sql)
+    }
+
     fn json<T: serde::de::DeserializeOwned>(&self, i: usize) -> Result<T> {
         Ok(serde_json::from_str(self.get_ref(i)?.as_str()?)?)
     }
@@ -166,14 +170,12 @@ impl Statement<'_> {
     }
 }
 
-// Only the selected production queries below use the native spelling of the row and conversion error types.
-use crate::store as rusqlite;
-
 pub fn connect_to_provider(_: &Transaction, _: i64, who: &std::convert::Infallible) -> Result<()> {
     match *who {}
 }
 mod accounts {
     use super::*;
+    use super::Result as QueryResult;
     use crate::{
         Uid,
         auth::{OpenSession, SignedIn, With},
@@ -190,6 +192,7 @@ mod files {
     pub(super) use file_json;
 }
 mod channels {
+    use super::Result as QueryResult;
     use super::files::file_url;
     use super::*;
     use crate::{Uid, text};

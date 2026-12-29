@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::task::{Context, Poll, Waker};
 
-use auth::{Asks, Caller, SignedIn, browsers_only, sign_in_first};
+use auth::{Asks, Caller, SignedIn};
 use http::{HeaderMap, HeaderName, HeaderValue, header};
 use moot_api::{Account, ApiError, ChannelKind, ErrorCode, May, Nothing, Role, Time};
 use serde::{Deserialize, Serialize};

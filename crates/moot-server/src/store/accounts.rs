@@ -4,11 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 pub use moot_api::Account;
 use moot_api::{ApiError, ErrorCode, ServerAccount, Session, Time};
-use rusqlite::OptionalExtension;
 
-use super::{Result, Transaction, bind::params, row::Row};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 use crate::auth::{OpenSession, SignedIn, With};
-use crate::provider::Identity;
+use crate::identity::ProviderIdentity as Identity;
 
 /// A session that is not used for this long has ended.
 pub(super) const SESSION: i64 = 90 * 86_400_000;
@@ -57,7 +56,7 @@ pub fn account(tx: &Transaction, id: i64) -> Result<Account> {
 }
 
 /// From a row that starts with the id, the handle, the name, the admin and the time.
-fn account_of(r: &Row) -> rusqlite::Result<Account> {
+fn account_of(r: &Row) -> QueryResult<Account> {
     Ok(Account {
         id: r.get(0)?,
         handle: r.get(1)?,
@@ -78,8 +77,7 @@ pub fn all_accounts(tx: &Transaction, after: i64, most: u32) -> Result<Vec<Serve
         let workspace_addresses = Vec::new();
         Ok(ServerAccount { id, handle, name, server_admin, created_at, workspace_addresses, last_used_at })
     };
-    let mut all =
-        tx.prepare_cached(sql)?.query_map(params![after, most], one)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut all = tx.prepare_cached(sql)?.query_map(params![after, most], one)?.collect::<QueryResult<Vec<_>>>()?;
     for one in &mut all {
         one.workspace_addresses = super::workspaces::addresses_of(tx, one.id)?;
     }
@@ -110,10 +108,11 @@ pub fn old_handles(tx: &Transaction, id: i64, now: Time) -> Result<Vec<(String, 
     let sql = "SELECT handle, until FROM old_handles WHERE account_id = ?1 AND until > ?2 ORDER BY until, handle";
     let mut all = tx.prepare_cached(sql)?;
     let one = |r: &Row| Ok((r.get(0)?, Time(r.get(1)?)));
-    Ok(all.query_map([id, now.0], one)?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([id, now.0], one)?.collect::<QueryResult<_>>()?)
 }
 
 /// Those that are free again.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_handles(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute("DELETE FROM old_handles WHERE until <= ?1", [now.0])?;
     Ok(())
@@ -188,11 +187,11 @@ pub fn handles(tx: &Transaction, now: Time) -> Result<Handles> {
         handles.ids.insert(uid, row.get(2)?);
     }
     let mut kept = tx.prepare_cached("SELECT handle FROM old_handles WHERE until > ?1")?;
-    handles.kept = kept.query_map([now.0], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    handles.kept = kept.query_map([now.0], |r| r.get(0))?.collect::<QueryResult<_>>()?;
     Ok(handles)
 }
 
-/// `hash` is that of the cookie's value: see [`crate::auth::hash`]. `passkey`: the one that was shown.
+/// `hash` is that of the cookie's value: see [`crate::secrets::hash`]. `passkey`: the one that was shown.
 pub fn add_session(
     tx: &Transaction,
     account_id: i64,
@@ -283,7 +282,7 @@ pub fn sessions(tx: &Transaction, me: &SignedIn, now: Time) -> Result<Vec<Sessio
             current: me.session_id() == Some(id),
         })
     };
-    Ok(tx.prepare_cached(sql)?.query_map([me.id, now.0 - SESSION], one)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(sql)?.query_map([me.id, now.0 - SESSION], one)?.collect::<QueryResult<_>>()?)
 }
 
 /// Ends the sessions that one account has too many, those that were used longest ago. Says whether there were any.
@@ -297,11 +296,12 @@ pub fn end_old_sessions(tx: &Transaction, account_id: i64) -> Result<bool> {
 }
 
 /// Those that nobody can use any more: see [`session`].
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_sessions(tx: &Transaction, now: Time) -> Result<i64> {
     Ok(tx.execute("DELETE FROM sessions WHERE last_used_at <= ?1", [now.0 - SESSION])? as i64)
 }
 
-/// Makes the setup link with this token the one that works. `hash` is that of the token: see [`crate::auth::hash`].
+/// Makes the setup link with this token the one that works. `hash` is that of the token: see [`crate::secrets::hash`].
 pub fn add_setup_link(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<()> {
     remove_setup_link(tx)?;
     tx.execute("INSERT INTO links (kind, hash, created_at) VALUES ('setup', ?1, ?2)", params![hash, now.0])?;
@@ -361,6 +361,7 @@ pub fn use_sign_in_link(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<
 }
 
 /// Those that nobody can use any more.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_links(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute("DELETE FROM links WHERE expires_at <= ?1", [now.0])?;
     Ok(())

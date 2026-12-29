@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use moot_api::{File, Time};
 
-#[cfg(not(target_arch = "wasm32"))]
 use super::channels::can_read;
 use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 use crate::text;
@@ -70,7 +69,6 @@ pub fn add_file(tx: &Transaction, user_id: i64, file: &NewFile, now: Time) -> Re
 
 /// A file and the sha256 of its bytes, when this person may read it: whoever can read the channel of its message, before it is
 /// sent whoever uploaded it, and everybody when it is somebody's picture.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn file_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<(File, String)>> {
     let sql = format!(
         "SELECT {}, f.sha256, {AVATAR}, m.channel_id FROM files f LEFT JOIN messages m ON m.id = f.message_id

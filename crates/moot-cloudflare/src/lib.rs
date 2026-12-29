@@ -1,20 +1,28 @@
 //! Private bindings called by the Worker, not HTTP routes. Native workspace builds need no JS tools.
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
+mod server;
+mod workspace;
+
 use js_sys::Function;
 use moot_api::Scope;
 use moot_server::store::{Error, Kind, Store};
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
-pub struct Database(Store);
+pub struct Database(Rc<Store>);
 
 #[wasm_bindgen]
 impl Database {
     #[wasm_bindgen(getter)]
     pub fn version(&self) -> usize {
         self.0.version()
+    }
+
+    pub fn empty(exec: Function) -> Result<bool, JsError> {
+        moot_server::store::empty(&exec).map_err(|_| JsError::new("Could not inspect storage."))
     }
 
     #[wasm_bindgen(constructor)]
@@ -24,7 +32,7 @@ impl Database {
             "workspace" => Kind::Workspace,
             _ => return Err(JsError::new("Unknown database kind")),
         };
-        Store::open(database, run, exec).map(Self).map_err(|e| {
+        Store::open(database, run, exec).map(Rc::new).map(Self).map_err(|e| {
             JsError::new(match e {
                 Error::Newer => "This database needs a newer moot.",
                 Error::WrongSchema => "This is not the expected moot database.",

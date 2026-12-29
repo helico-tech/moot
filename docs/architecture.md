@@ -45,10 +45,10 @@ It owns the message, its event and the live sockets. R2 holds only private bytes
 outside the local transaction. After a lost reply, check what committed before retrying or repairing it.
 
 `crates/moot-cloudflare` builds the [Worker bindings](adr/0017-worker-bindings.md), not a copy of the binary in a container.
-`moot-server` builds operation lookup, input checks, time and text rules and secret handling on both targets.
-The two SQLite hosts share the numbered migrations, message and search queries, event writes and replay queries. The [Worker store](references/worker.md#durable-object-sqlite) uses a version row instead of `PRAGMA user_version`.
+`moot-server` builds operation lookup, input checks, token rights, identities and membership rules on both targets.
+The two SQLite hosts share the numbered application migrations, message and search queries, action and event writes and replay queries. The [Worker store](references/worker.md#durable-object-sqlite) uses a version row instead of `PRAGMA user_version`. Only the Worker runs the extra files in `migrations/worker` for [creation and repair](references/worker.md#directory-and-workspaces).
 `native.rs` owns the process and the handlers still tied to native storage. `wasm.rs` supplies isolate time.
-The Worker does not yet serve the application.
+The local Worker now handles a first set of directory, invitation and channel operations. It does not yet serve the full application.
 Keep SQL and transaction adapters in `moot-server::store`. The Worker supplies bindings, hibernating WebSockets,
 alarms and outbound Fetch. The native process keeps its own runtime. See [ADR 0015](adr/0015-native-cloudflare.md)
 and [hosting](design/hosting.md#5-cloudflare).
@@ -89,7 +89,7 @@ fails when another appears.
 |---|---|---|
 | `moot-api` | The operation table, the steps and the routes, input and output types, event types, error codes, the limits, the OpenAPI document. No I/O. | serde, schemars |
 | `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`, `settings` (the table of them), `log` (the table of its events). | moot-api, axum, rusqlite, object_store, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider), toml, tracing |
-| `moot-cloudflare` | The Worker’s Wasm bindings. No native dependencies. | moot-server, moot-api, wasm-bindgen, js-sys |
+| `moot-cloudflare` | The Worker’s Wasm bindings. No native dependencies. | moot-server, moot-api, wasm-bindgen, js-sys, serde, serde_json |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
 | `moot` | The binary: `serve`, `config`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`, `logout`, `whoami`. | moot-api, moot-server, moot-web, clap, reqwest, tokio-tungstenite |
 

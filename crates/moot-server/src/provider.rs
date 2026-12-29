@@ -254,12 +254,7 @@ pub fn of(server: &Shared) -> Result<&Provider, ApiError> {
     server.provider.as_ref().ok_or_else(none)
 }
 
-/// Who somebody is at a provider. Nothing else that it says counts.
-#[derive(Clone)]
-pub struct Identity {
-    pub issuer: String,
-    pub subject: String,
-}
+pub use crate::identity::ProviderIdentity as Identity;
 
 /// What somebody goes to the provider for. `to`: where they were going.
 #[derive(Clone)]

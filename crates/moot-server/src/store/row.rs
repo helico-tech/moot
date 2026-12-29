@@ -1,6 +1,6 @@
 //! Store mappers read the same borrowed column values from either database.
 
-use std::borrow::Borrow;
+use std::borrow::{Borrow, Cow};
 
 use rusqlite::types::{FromSql, FromSqlError, Type, ValueRef};
 use rusqlite::{Error, Result};
@@ -12,6 +12,14 @@ pub enum Row<'a> {
 }
 
 impl Row<'_> {
+    pub(super) fn text(&self, index: usize) -> Result<Cow<'_, str>> {
+        Ok(Cow::Borrowed(self.get_ref(index)?.as_str()?))
+    }
+
+    pub(super) fn optional_text(&self, index: usize) -> Result<Option<Cow<'_, str>>> {
+        Ok(self.get_ref(index)?.as_str_or_null()?.map(Cow::Borrowed))
+    }
+
     pub fn json<T: serde::de::DeserializeOwned>(&self, index: usize) -> Result<T> {
         let wrong = |e| Error::FromSqlConversionFailure(index, Type::Text, Box::new(e));
         serde_json::from_str(self.get_ref(index)?.as_str()?).map_err(wrong)

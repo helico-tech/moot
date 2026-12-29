@@ -1,9 +1,8 @@
 //! Where the browsers of the people in a workspace get their pushes, and the key that signs those.
 
 use moot_api::{ApiError, ErrorCode, Time};
-use rusqlite::OptionalExtension;
 
-use super::{Result, Transaction, bind::params, row::Row};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 
 /// How many one person has.
 const MOST: u32 = 20;
@@ -20,6 +19,7 @@ pub struct Subscription {
     pub auth: String,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Subscription {
     /// Visit each browser with pushes on, until the caller has seen enough.
     pub(crate) fn active(tx: &Transaction, mut visit: impl FnMut(&str) -> bool) -> Result<()> {
@@ -124,13 +124,13 @@ pub fn subscriptions_of(tx: &Transaction, user_id: i64) -> Result<Vec<Subscripti
             auth: r.get(4)?,
         })
     };
-    Ok(tx.prepare_cached(sql)?.query_map([user_id], one)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(sql)?.query_map([user_id], one)?.collect::<QueryResult<_>>()?)
 }
 
 /// The sessions that have one.
 pub fn subscribed_sessions(tx: &Transaction) -> Result<Vec<i64>> {
     let mut all = tx.prepare_cached("SELECT DISTINCT session_id FROM push_subscriptions")?;
-    Ok(all.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// The user of each browser that no longer gets pushes.

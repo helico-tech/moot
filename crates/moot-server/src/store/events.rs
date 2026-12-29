@@ -19,7 +19,6 @@ impl Sent {
 /// What a write leaves behind.
 #[derive(Debug, Default)]
 pub struct Out {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) action: Option<super::actions::Change>,
     pub events: Vec<Sent>,
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
@@ -31,8 +30,12 @@ pub struct Out {
 }
 
 impl Out {
-    pub(super) fn save_events(&self, tx: &Transaction, at: Time) -> Result<Vec<Frame>> {
-        self.events.iter().map(|sent| add_event(tx, sent, at)).collect()
+    pub(super) fn save(&self, tx: &Transaction, at: Time) -> Result<Vec<Frame>> {
+        let frames = self.events.iter().map(|sent| add_event(tx, sent, at)).collect::<Result<_>>()?;
+        if let Some(action) = &self.action {
+            action.write(tx, at)?;
+        }
+        Ok(frames)
     }
 }
 

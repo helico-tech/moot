@@ -25,9 +25,7 @@ export function select(src, out) {
     ['pub enum What {', '    /// For the yes to one question']), '}', from('passkeys')(
     ['pub struct Person {', '/// For whatever needs a passkey'], 'too_late',
     ['fn against(', '/// For one that is not known'], 'unknown'));
-  save('identity', from('auth')(
-    ['/// Somebody with an account,', '/// What signing in and links need'],
-    'sign_in_first', 'no_workspace',
+  save('identity', 'pub use moot_server::identity::{Asks, Caller, SignedIn, With, OpenSession, Key, no_workspace};', from('auth')(
     ['pub struct Opening {', '    /// The same for who comes from the login provider']), '}',
     from('auth')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person'));
   save('cookies', 'impl Browser {', from('auth')(
@@ -49,7 +47,7 @@ export function select(src, out) {
     'add_session', 'session', 'renew_session', 'end_session', 'remove_sign_in_links_of', 'end_old_sessions'),
     from('store/passkeys')('add_passkey', ['pub struct Known {', '/// The one with this id'], 'known_passkey', 'use_passkey'),
     from('store/account_tokens')('remove_account_token'));
-  save('channels', from('store/mod')('id_in'), from('store/channels')(
+  save('channels', from('store/people')('id_in'), from('store/channels')(
     'workspace', 'set_place', 'name_workspace', 'add_channel', 'add_member', 'dm_key', 'dm', 'readable', 'can_read',
     ['pub struct Door {', '/// Without the counts'], 'door', 'find'),
     from('store/people')(['pub struct NewUser', '/// Everyone who has'], 'user', 'user_of_account', 'role_of', 'role_text'));

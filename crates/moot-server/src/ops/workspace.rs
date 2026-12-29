@@ -1,17 +1,14 @@
 use moot_api::{
-    Action, ApiError, ChannelKind, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, ListActions, Nothing,
+    Action, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, ListActions, Nothing,
     RestoreWorkspace, Role, ServerWorkspace, Time, UpdateWorkspace, Workspace,
 };
 
-use super::{Cx, account, channel};
+use super::{Cx, account};
+use crate::directory::{self, room, there};
 use crate::folder::Owner;
 use crate::log::{self, event};
-use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
+use crate::store::{self, Out, Sent, Transaction, Uid};
 use crate::{App, Server, auth, push, text};
-
-/// How many can be open. Each holds about 12 files open, and a service of Homebrew gets 256.
-// shortcut: 10, upgrade with M6-03, which raises the number of files
-const MOST: u32 = 10;
 
 /// From the server's own database: no workspace is opened for it.
 pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWorkspace>, ApiError> {
@@ -26,8 +23,7 @@ pub async fn create(
     input: CreateWorkspace,
     actor: store::Actor,
 ) -> Result<ServerWorkspace, ApiError> {
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    let address = text::address(&input.address).map_err(|e| e.at("address"))?;
+    let (name, address) = directory::details(&input)?;
     let (me, now, held) = (cx.account()?.clone(), server.clock.now(), address.clone());
     let whose = (me.id, me.uid);
     let may = move |tx: &Transaction| {
@@ -39,23 +35,6 @@ pub async fn create(
     make(server, whose, name, address, may).await?;
     let made = server.accounts.read(move |tx| there(tx, &held, now)).await?;
     Ok(made)
-}
-
-/// Whether there can be one more.
-fn room(tx: &Transaction) -> store::Result<()> {
-    if store::open_workspaces(tx)? >= MOST {
-        let text = format!("There are already {MOST} workspaces. Delete one first.");
-        return Err(ApiError::new(ErrorCode::Conflict, text).into());
-    }
-    Ok(())
-}
-
-/// The one at this address, deleted or not.
-fn there(tx: &Transaction, address: &str, soonest: Time) -> store::Result<ServerWorkspace> {
-    let none = || ApiError::new(ErrorCode::NotFound, "There is no workspace at this address.").at("address");
-    // As one reads it somewhere: `/canal-rowing`.
-    let address = address.trim().trim_matches('/').to_lowercase();
-    Ok(store::workspace_at(tx, &address, soonest)?.ok_or_else(none)?)
 }
 
 /// Makes a workspace, in turn with everything else that writes a handle. It goes on when whoever asked has gone. `may`: whether
@@ -89,16 +68,8 @@ pub async fn delete(
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
         let soonest = server.soonest();
-        let deleted = server.accounts.write(move |tx, out| {
-            let by = account::still_admin(tx, &me, now)?;
-            let one = there(tx, &input.address, soonest)?;
-            if one.deleted_at.is_some() {
-                return Ok((one, false));
-            }
-            store::delete_workspace(tx, one.id, by.id, now)?;
-            out.note(actor.on("workspace", one.id));
-            Ok((there(tx, &one.address, soonest)?, true))
-        });
+        let deleted =
+            server.accounts.write(move |tx, out| directory::delete(tx, out, &me, actor, &input.address, now, soonest));
         let (one, is_new) = deleted.await?;
         if !is_new {
             return Ok(one);
@@ -190,18 +161,7 @@ pub mod asks {
 
 /// What is in a new workspace: its name, its owner and `general`.
 pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, now: Time) -> store::Result<()> {
-    let user = NewUser { account: Some(owner.uid), handle: &owner.handle, name: &owner.name, role: Role::Owner };
-    let id = store::add_user(tx, &user, now)?;
-    let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
-    store::name_workspace(tx, name, general, now)?;
-    push::make_key(tx)?;
-    let bodies = [
-        EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },
-        EventBody::UserCreated { user: store::me(tx, id)?.user },
-        EventBody::ChannelCreated { channel: store::channel(tx, general)? },
-    ];
-    out.events.extend(bodies.map(Sent::to_everyone));
-    channel::enter(tx, out, general, id, id, now)
+    crate::membership::first_things(tx, out, owner, name, now, push::make_key)
 }
 
 pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace, actor: store::Actor) -> Result<Workspace, ApiError> {

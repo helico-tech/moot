@@ -3,10 +3,11 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
+pub use crate::identity::*;
 pub use crate::secrets::{SIGNING_KEY, hash, is_secret, secret, signing_key, uid};
 pub use crate::to_the_end;
 use http::{HeaderMap, HeaderName, HeaderValue, header};
-use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Role, Time};
+use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Time};
 
 use crate::log::{Host, event};
 use crate::ops::Cx;
@@ -14,170 +15,6 @@ use crate::passkeys::{self, New, Site};
 use crate::provider::Identity;
 use crate::store::{NewAccount, Out, Transaction, Uid};
 use crate::{App, Shared, store};
-
-/// How often `last_used_at` moves at most.
-const HOUR: i64 = 3_600_000;
-/// How long somebody who showed a passkey or a link can hand out their account.
-pub const FRESH: i64 = 10 * 60_000;
-/// How a token of the server begins. One of a workspace begins with `moot_`.
-pub const SERVER_TOKEN: &str = "moot_server_";
-
-/// Somebody with an account, at the server or in a workspace.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SignedIn {
-    /// Of the account.
-    pub id: i64,
-    pub uid: Uid,
-    pub server_admin: bool,
-    pub with: With,
-    /// When the key was last used, to the hour. `None`: never.
-    pub used_at: Option<Time>,
-    /// Of the secret that they came with: see [`hash`].
-    pub hash: [u8; 32],
-}
-
-/// What somebody with an account came with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum With {
-    /// A browser.
-    Session(OpenSession),
-    /// A program, with a token of the server: contract.md, section 1, "A token of the server".
-    Token(AccountKey),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OpenSession {
-    pub id: i64,
-    /// When a passkey or a link was last shown in it.
-    pub verified_at: Time,
-    /// The passkey that it was last opened with. `None`: it was a link.
-    pub passkey: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AccountKey {
-    pub id: i64,
-    pub may: May,
-    /// Where one makes another one. `None`: nobody knows at which address people open moot.
-    pub page: Option<Box<str>>,
-}
-
-impl SignedIn {
-    /// The session of their browser. A token has none, and what asks for it is nothing for a program.
-    pub fn session(&self) -> Result<&OpenSession, ApiError> {
-        match &self.with {
-            With::Session(session) => Ok(session),
-            With::Token(_) => Err(browsers_only()),
-        }
-    }
-
-    pub fn session_id(&self) -> Option<i64> {
-        self.session().ok().map(|session| session.id)
-    }
-
-    pub fn token(&self) -> Option<&AccountKey> {
-        match &self.with {
-            With::Session(_) => None,
-            With::Token(key) => Some(key),
-        }
-    }
-}
-
-impl AccountKey {
-    pub fn may_not(&self) -> ApiError {
-        token_may_not(self.page.as_deref(), "at /account/tokens")
-    }
-}
-
-fn token_may_not(page: Option<&str>, place: &str) -> ApiError {
-    let at = page.map_or_else(|| format!(" in the web app, {place}."), |page| format!(": {page}"));
-    let e = ApiError::new(ErrorCode::Forbidden, format!("This token may not do that. Make one that can{at}"));
-    ApiError { open_url: page.map(Into::into), ..e }
-}
-
-pub fn browsers_only() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Only a browser can do this.")
-}
-
-/// Somebody in a workspace: a person or a bot.
-#[derive(Debug, Clone)]
-pub struct Caller {
-    /// Of the user.
-    pub id: i64,
-    /// In which their id, and that of a token, counts.
-    pub workspace: i64,
-    /// What they can do with this key: that of the person, or of a member when the key may not manage.
-    pub role: Role,
-    /// Of the person, whatever they came with.
-    pub person: Role,
-    pub is_bot: bool,
-    pub key: Key,
-    /// What the key may do. A session may do everything that its person may.
-    pub may: May,
-    /// Where one makes a token that may do more. `None`: with a session, or when nobody knows at which address people open moot.
-    pub page: Option<Box<str>>,
-    /// When the key was last used, to the hour. `None`: never.
-    pub used_at: Option<Time>,
-}
-
-impl Caller {
-    /// A person.
-    pub fn new(id: i64, workspace: i64, person: Role, key: Key, may: May, used_at: Option<Time>) -> Self {
-        let role = if may == May::Manage { person } else { Role::Member };
-        Self { id, workspace, role, person, is_bot: false, key, may, page: None, used_at }
-    }
-
-    /// Which token they came with.
-    pub fn token(&self) -> Option<i64> {
-        match self.key {
-            Key::Token(id) => Some(id),
-            Key::Session(_) => None,
-        }
-    }
-
-    /// What only an admin can do: `text` for who is none. An admin whose token stands in the way hears that, because the text would not be
-    /// true: contract.md, section 1, "What a token may do".
-    pub fn refusal(&self, text: impl Into<String>) -> ApiError {
-        if self.person != Role::Member && self.role == Role::Member {
-            return self.token_may_not();
-        }
-        ApiError::new(ErrorCode::Forbidden, text)
-    }
-
-    pub fn token_may_not(&self) -> ApiError {
-        if self.is_bot {
-            let text = "This token may not do that. An admin makes another one under Settings, Bots.";
-            return ApiError::new(ErrorCode::Forbidden, text);
-        }
-        token_may_not(self.page.as_deref(), "under Settings, Access tokens")
-    }
-}
-
-/// What somebody is signed in with, by its id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Key {
-    /// In the server's database.
-    Session(i64),
-    /// In that of the workspace.
-    Token(i64),
-}
-
-/// Who asks.
-#[derive(Debug, Clone, Default)]
-pub struct Asks {
-    /// `None`: nobody is signed in, or they came with a token of a workspace.
-    pub account: Option<SignedIn>,
-    /// Who they are in the workspace that they ask. `None`: they are not in it, or it was the server that they asked.
-    pub caller: Option<Caller>,
-}
-
-impl Asks {
-    /// Who they are in the workspace that they ask.
-    pub fn caller(&self) -> Result<&Caller, ApiError> {
-        let Self { account, caller } = self;
-        caller.as_ref().ok_or_else(|| if account.is_some() { no_workspace() } else { sign_in_first() })
-    }
-}
 
 /// What signing in and links need to know of the browser that asks, and what it gets with the answer.
 #[derive(Debug, Clone, Default)]
@@ -329,9 +166,6 @@ pub async fn by_token(server: &Shared, app: Option<&App>, headers: &HeaderMap) -
     let account = server.accounts.read(move |tx| store::account_of_token(tx, page, &hash, now)).await?;
     Ok(Asks { account, caller: None })
 }
-
-/// The page of the access tokens of the server.
-const ACCOUNT_TOKENS: &str = "/account/tokens";
 
 /// Whose session cookie a request has, wherever it comes from. By itself only for the way back from the login provider, which is
 /// another site: there the attempt says that it is meant.
@@ -585,22 +419,6 @@ pub fn provider_first(name: &str) -> ApiError {
     ApiError { prove: Some(Prove::Provider), ..e }
 }
 
-/// Whether the key that asks is still there, in the transaction that depends on it: it may have been ended since. A token has to be one
-/// that still may as much as when it was let in.
-pub fn still_there(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<()> {
-    let is_there = match &me.with {
-        With::Session(session) => store::still_signed_in(tx, session.id, now)?,
-        // By its hash: a later one can have its id.
-        With::Token(key) => {
-            match store::account_of_token(tx, None, &me.hash, now)?.as_ref().and_then(SignedIn::token) {
-                Some(now_is) if now_is.may < key.may => return Err(key.may_not().into()),
-                now_is => now_is.is_some(),
-            }
-        }
-    };
-    if is_there { Ok(()) } else { Err(sign_in_first().into()) }
-}
-
 /// Where a request comes from.
 #[derive(Debug, Clone, Copy)]
 pub struct Address {
@@ -666,15 +484,8 @@ fn slow_down(server: &Shared, kind: &'static str, from: Address) -> Option<ApiEr
 /// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing
 /// that the server knows. `path`: what was asked, the server or a workspace. In both that is where one makes a token.
 pub fn with_way_in(e: ApiError, server: &Shared, headers: &HeaderMap, path: &str) -> ApiError {
-    // An operation can know a better one: `invite.join`.
-    if e.code != ErrorCode::Unauthorized || e.open_url.is_some() {
-        return e;
-    }
-    let page = match path.split('/').nth(1) {
-        Some("api" | "mcp") | None => ACCOUNT_TOKENS.into(),
-        Some(workspace) => format!("/{workspace}/settings/tokens"),
-    };
-    ApiError { open_url: address_of(server, headers).map(|address| (address + &page).into()), ..e }
+    let workspace = path.split('/').nth(1).filter(|name| !matches!(*name, "api" | "mcp"));
+    crate::identity::way_in(e, address_of(server, headers), workspace)
 }
 
 /// Where people open moot: `MOOT_URL`, or else where this request went.
@@ -683,18 +494,9 @@ fn address_of(server: &Shared, headers: &HeaderMap) -> Option<String> {
     server.url.clone().or(text(headers, "host").map(|host| format!("{scheme}://{host}")))
 }
 
-pub fn sign_in_first() -> ApiError {
-    ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
-}
-
 /// For a path that has nothing.
 pub fn nothing_here() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "There is nothing here.")
-}
-
-/// The same for a workspace that one is not in and for an address that nobody has, so that nobody finds out which there are.
-pub fn no_workspace() -> ApiError {
-    ApiError::new(ErrorCode::NotFound, "There is no workspace here, or you are not in it.")
 }
 
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

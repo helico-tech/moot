@@ -7,6 +7,15 @@ mod native;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::*;
 
+#[path = "ops/access.rs"]
+pub mod access;
+#[path = "ops/directory.rs"]
+pub mod directory;
+pub mod identity;
+#[path = "ops/membership.rs"]
+pub mod membership;
+#[cfg(target_arch = "wasm32")]
+pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
 pub mod mentions;

@@ -24,6 +24,13 @@ pub struct Row {
 }
 
 impl Row {
+    pub fn noting(&self) -> Option<moot_api::Noting> {
+        match self.slot {
+            Slot::Operation(i) => OPS.get(i)?.noting,
+            Slot::Step(_) => None,
+        }
+    }
+
     pub fn needs_a_person(&self) -> bool {
         matches!(self.right, Some(Right::Passkey | Right::Browser))
     }

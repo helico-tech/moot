@@ -2,8 +2,10 @@
 
 use moot_api::{Action, ApiError, ErrorCode, LinkMade, Noting, Time, UserRef};
 
-use super::{Out, Result, Transaction, bind::params, row::Row};
-use crate::{log::event, text, time};
+use super::{Out, QueryResult, Result, Row, Transaction, bind::params};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::log::event;
+use crate::{text, time};
 
 /// Supplied by the operation table and the request, also when a person presses Allow.
 #[derive(Debug, Clone, Copy)]
@@ -28,6 +30,7 @@ pub struct Change {
 }
 
 impl Actor {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn on_server(self) -> Change {
         Change { actor: Some(self), op: self.op, on: "server", id: None, owner: None, channel: None, role: None }
     }
@@ -38,16 +41,19 @@ impl Actor {
 }
 
 impl Change {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn of(mut self, owner: i64) -> Self {
         self.owner = Some(owner);
         self
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn in_channel(mut self, channel: i64) -> Self {
         self.channel = Some(channel);
         self
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn role(mut self, role: &'static str) -> Self {
         self.role = Some(role);
         self
@@ -72,8 +78,13 @@ impl Change {
         Ok(())
     }
 
+    pub(super) fn is_server(&self) -> bool {
+        self.actor.is_some_and(|a| a.server)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn committed(self) {
-        if self.actor.is_some_and(|a| a.server) {
+        if self.is_server() {
             let by = self.actor.map(|a| a.by);
             let token = self.actor.and_then(|a| a.token.or(a.asked_by));
             event::action::done { op: self.op, by, token, on: self.on, id: self.id }.log();
@@ -82,11 +93,13 @@ impl Change {
 }
 
 // Match each database's partial index on pending commands. SQLite does not match `logged = FALSE` to `logged = 0`.
+#[cfg(not(target_arch = "wasm32"))]
 fn pending_links(tx: &Transaction) -> &'static str {
     if tx.is_postgres() { "key = 'command' AND NOT logged" } else { "key = 'command' AND logged = 0" }
 }
 
 /// The command cannot share the server's rotating log. Only the server drains these committed actions.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn log_links(accounts: &std::sync::Arc<super::Store>) -> Result<()> {
     loop {
         let pending = accounts
@@ -95,7 +108,7 @@ pub(crate) async fn log_links(accounts: &std::sync::Arc<super::Store>) -> Result
                     format!("SELECT seq, target_id FROM actions WHERE {} ORDER BY seq LIMIT 100", pending_links(tx));
                 let mut query = tx.prepare_cached(&sql)?;
                 let rows = query.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)))?;
-                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                Ok(rows.collect::<QueryResult<Vec<_>>>()?)
             })
             .await?;
         let Some(&(last, _)) = pending.last() else { return Ok(()) };
@@ -116,6 +129,7 @@ pub(crate) async fn log_links(accounts: &std::sync::Arc<super::Store>) -> Result
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn link_target(account: Option<i64>) -> (&'static str, &'static str) {
     if account.is_some() { ("sign-in-link", "account") } else { ("setup-link", "server") }
 }
@@ -131,12 +145,14 @@ impl Out {
         self.action = Some(change);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn setup(&mut self, by: i64) {
         let actor = Actor { op: "setup.finish", by, noting: Noting::Always, server: true, token: None, asked_by: None };
         self.note(actor.on("account", by));
     }
 
     /// A link made on the server's own machine, without an account.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn command_link(&mut self, account: Option<i64>) {
         let (op, on) = link_target(account);
         self.note(Change { actor: None, op, on, id: account, owner: account, channel: None, role: None });
@@ -148,22 +164,23 @@ fn oldest(now: Time) -> i64 {
     now.0 - 365 * time::DAY
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_actions(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute("DELETE FROM actions WHERE time < ?1", [oldest(now)])?;
     Ok(())
 }
 
-pub(crate) fn links_made(tx: &Transaction, account: i64, now: Time) -> Result<Vec<LinkMade>> {
+pub fn links_made(tx: &Transaction, account: i64, now: Time) -> Result<Vec<LinkMade>> {
     let mut list = tx.prepare_cached(
         "SELECT a.time, a.by_id, p.name FROM actions a LEFT JOIN accounts p ON p.id = a.by_id
          WHERE a.target_id = ?1 AND a.time >= ?2 AND a.op IN ('account.sign_in_link', 'sign-in-link') ORDER BY a.seq DESC",
     )?;
     let link = |row: &Row| Ok(LinkMade { at: Time(row.get(0)?), by_id: row.get(1)?, by_name: row.get(2)? });
-    Ok(list.query_map([account, oldest(now)], link)?.collect::<rusqlite::Result<_>>()?)
+    Ok(list.query_map([account, oldest(now)], link)?.collect::<QueryResult<_>>()?)
 }
 
 /// `viewer` is a workspace user. None means the server, where there are no channels.
-pub(crate) fn actions(
+pub fn actions(
     tx: &Transaction,
     viewer: Option<i64>,
     user: Option<UserRef>,
@@ -203,19 +220,20 @@ pub(crate) fn actions(
         )
     };
     let filter = if by.is_some() { "a.by_id = ?3" } else { "CAST(?3 AS BIGINT) IS NULL" };
-    let mut list = tx.prepare_cached(&format!(
+    let sql = format!(
         "SELECT a.seq, a.time, a.op, a.by_id, a.key, a.token_id, a.asked_by, a.\"on\", a.target_id, a.channel_id, a.role,
                 p.name, target.name, t.name, {names}
          FROM actions a LEFT JOIN {people} p ON p.id = a.by_id
          LEFT JOIN {people} target ON target.id = a.owner_id
          LEFT JOIN tokens t ON t.id = coalesce(a.token_id, a.asked_by) {joins}
-         WHERE a.seq < ?1 AND a.time >= ?5 AND {filter} ORDER BY a.seq DESC LIMIT ?2"
-    ))?;
-    let before = if before == 0 { i64::MAX } else { before };
-    Ok(list.query_map(params![before, most, by, viewer, oldest(now)], read)?.collect::<rusqlite::Result<_>>()?)
+         WHERE a.seq < coalesce(?1, 9223372036854775807) AND a.time >= ?5 AND {filter} ORDER BY a.seq DESC LIMIT ?2"
+    );
+    let mut list = tx.prepare_cached(&sql)?;
+    let before = (before != 0).then_some(before);
+    Ok(list.query_map(params![before, most, by, viewer, oldest(now)], read)?.collect::<QueryResult<_>>()?)
 }
 
-fn read(row: &Row) -> rusqlite::Result<Action> {
+fn read(row: &Row) -> QueryResult<Action> {
     let mut action = Action {
         id: row.get(0)?,
         at: Time(row.get(1)?),
@@ -230,13 +248,13 @@ fn read(row: &Row) -> rusqlite::Result<Action> {
         role: row.get(10)?,
         sentence: String::new(),
     };
-    let name = |i| -> rusqlite::Result<_> { Ok(row.get_ref(i)?.as_str_or_null()?.map(text::quoted)) };
+    let name = |i| row.optional_text(i).map(|value| value.as_deref().map(text::quoted));
     let by = name(11)?.unwrap_or_else(|| "Someone on the server’s command line".into());
     let mut who = name(12)?.unwrap_or_default();
     let token = action
         .token_id
         .or(action.asked_by_token_id)
-        .map(|id| -> rusqlite::Result<_> {
+        .map(|id| -> QueryResult<_> {
             let name = name(13)?.unwrap_or_else(|| id.to_string());
             Ok(if action.token_id.is_some() {
                 format!(", with the token {name}")
@@ -248,7 +266,7 @@ fn read(row: &Row) -> rusqlite::Result<Action> {
         .unwrap_or_default();
     let id = action.target_id.unwrap_or_default();
     let workspace = name(14)?.unwrap_or_else(|| format!("workspace {id}"));
-    let channel = match (action.channel_id, row.get_ref(15)?.as_str_or_null()?) {
+    let channel = match (action.channel_id, row.optional_text(15)?.as_deref()) {
         (None, _) => String::new(),
         (Some(_), None) => {
             action.channel_id = None;
@@ -257,7 +275,7 @@ fn read(row: &Row) -> rusqlite::Result<Action> {
             "a private channel".into()
         }
         (_, Some("dm")) => "a direct message".into(),
-        _ => format!("#{}", row.get_ref(16)?.as_str()?),
+        _ => format!("#{}", row.text(16)?),
     };
     let what = match action.op.as_str() {
         "setup-link" => "made a setup link".into(),

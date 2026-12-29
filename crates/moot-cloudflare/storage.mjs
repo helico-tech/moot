@@ -1,6 +1,9 @@
 // Only the object that owns the database can supply these functions. Never pass them over RPC.
 import { Database } from './moot_cloudflare.js';
 
+const execute = storage => (statement, values) => Array.from(storage.sql.exec(statement, ...values).raw());
+export const empty = storage => Database.empty(execute(storage));
+
 export function open(storage, kind) {
   const run = (work, readOnly) => {
     // Like native SQLite, a read never commits, even if a statement changed the schema.
@@ -16,6 +19,5 @@ export function open(storage, kind) {
       throw error;
     }
   };
-  const exec = (statement, values) => Array.from(storage.sql.exec(statement, ...values).raw());
-  return new Database(kind, run, exec);
+  return new Database(kind, run, execute(storage));
 }

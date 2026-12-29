@@ -1,4 +1,5 @@
-// Local fixture only. No public router, external requests or persistent test installation.
+// Local fixtures only. No external requests or persistent test installation.
+import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,14 +7,16 @@ import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 
 const migrations = '../../crates/moot-server/migrations';
-const version = kind => readdirSync(join(migrations, kind)).filter(name => name.endsWith('.sql')).length;
+const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
+  .filter(name => name.endsWith('.sql')).length;
 const worker = `
   export { Fixture } from './check-storage.mjs';
-  import { initSync, openapi, scope } from './moot_cloudflare.js';
-  import wasm from './moot_cloudflare_bg.wasm';
-  initSync({ module: wasm });
+  export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
+  import worker from './worker.mjs';
+  import { openapi, scope } from './moot_cloudflare.js';
   export default {
-    async fetch(request) {
+    async fetch(request, env) {
+      if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
       const ids = await request.json();
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
     }
@@ -25,14 +28,21 @@ const config = {
     mainModule: 'check.mjs',
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
+      'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
+      'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
       'moot_cloudflare.js': { type: 'esm', contents: readFileSync('moot_cloudflare.js', 'utf8') },
       'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
     },
   },
-  exports: { Fixture: { type: 'durable-object', storage: 'sqlite' } },
+  exports: Object.fromEntries(['Fixture', 'CheckServer', 'CheckWorkspace'].map(name =>
+    [name, { type: 'durable-object', storage: 'sqlite' }])),
   env: {
+    MOOT_URL: { type: 'text', value: 'https://moot.example' },
+    SERVER: { type: 'durable-object', worker: 'check', exportName: 'CheckServer' },
+    WORKSPACES: { type: 'durable-object', worker: 'check', exportName: 'CheckWorkspace' },
+    FILES: { type: 'r2' },
     OBJECTS: { type: 'durable-object', worker: 'check', exportName: 'Fixture' },
     FIRST: { type: 'text', value: readFileSync(join(migrations, 'workspace/0001_start.sql'), 'utf8') + '\nSELECT 1;' },
   },
@@ -140,4 +150,5 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }

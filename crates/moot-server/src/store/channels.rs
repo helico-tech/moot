@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
 use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Level, Member, Membership, Time, Workspace};
-use rusqlite::{OptionalExtension, types::Type};
 
-use super::{Result, Transaction, bind::params, id_in, row::Row};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params, id_in};
 
 /// `None` until it is set up.
 pub fn workspace_name(tx: &Transaction) -> Result<Option<String>> {
@@ -142,7 +141,7 @@ pub fn notified(tx: &Transaction, message_id: i64) -> Result<Vec<i64>> {
                    WHEN 'all' THEN m.thread_id IS NULL OR u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id)
                    ELSE u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id) END
                ORDER BY u.id";
-    Ok(tx.prepare_cached(sql)?.query_map([message_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(sql)?.query_map([message_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
@@ -197,7 +196,7 @@ pub fn members(tx: &Transaction, channel_id: i64, after: i64, most: u32) -> Resu
                ORDER BY m.user_id LIMIT ?3";
     let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
     let mut all = tx.prepare_cached(sql)?;
-    Ok(all.query_map(params![channel_id, after, most], member)?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map(params![channel_id, after, most], member)?.collect::<QueryResult<_>>()?)
 }
 
 /// `None` when they are not in the channel.
@@ -236,8 +235,8 @@ fn place_columns(tx: &Transaction) -> String {
     )
 }
 
-fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
-    let kind = match r.get_ref(1)?.as_str()? {
+fn channel_of(r: &Row) -> QueryResult<Channel> {
+    let kind = match r.text(1)?.as_ref() {
         "public" => ChannelKind::Public,
         "dm" => ChannelKind::Dm,
         _ => ChannelKind::Private,
@@ -251,7 +250,7 @@ fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
         created_at: Time(r.get(5)?),
         archived_at: r.get::<_, Option<i64>>(6)?.map(Time),
         member_count: r.get(7)?,
-        member_ids: r.get_ref(10)?.as_str_or_null()?.map(|key| key.split('-').flat_map(str::parse).collect()),
+        member_ids: r.optional_text(10)?.map(|key| key.split('-').flat_map(str::parse).collect()),
         last_message_id: r.get(8)?,
         last_message_at: r.get::<_, Option<i64>>(9)?.map(Time),
         message_count: None,
@@ -266,6 +265,7 @@ pub fn channel(tx: &Transaction, channel_id: i64) -> Result<Channel> {
 }
 
 /// The same, when it is one that everyone in the workspace may see.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn public_channel(tx: &Transaction, channel_id: i64) -> Result<Option<Channel>> {
     let sql = format!("SELECT {CHANNEL} FROM channels c WHERE c.id = ?1 AND c.kind = 'public'");
     Ok(tx.prepare_cached(&sql)?.query_row([channel_id], channel_of).optional()?)
@@ -278,7 +278,7 @@ pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
          WHERE me.user_id = ?1 ORDER BY c.id",
         place_columns(tx)
     );
-    Ok(tx.prepare_cached(&sql)?.query_map([user_id], channel_and_place)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(&sql)?.query_map([user_id], channel_and_place)?.collect::<QueryResult<_>>()?)
 }
 
 /// The channels that somebody can read and that have an id above `after`, the first `most` of them: those of `readable`.
@@ -291,7 +291,7 @@ pub fn channels(tx: &Transaction, user_id: i64, archived: bool, after: i64, most
         place_columns(tx)
     );
     let mut all = tx.prepare_cached(&sql)?;
-    Ok(all.query_map(params![user_id, archived, after, most], channel_and_place)?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map(params![user_id, archived, after, most], channel_and_place)?.collect::<QueryResult<_>>()?)
 }
 
 /// A channel as one person sees it: with their own place, when they are in it.
@@ -305,7 +305,7 @@ pub fn channel_for(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Ch
 }
 
 /// What `CHANNEL` and `place_columns` make. Without a read mark they are not a member.
-fn channel_and_place(r: &Row) -> rusqlite::Result<Channel> {
+fn channel_and_place(r: &Row) -> QueryResult<Channel> {
     let channel = channel_of(r)?;
     let is_in = r.get::<_, Option<i64>>(11)?.is_some();
     let me = is_in.then(|| place_of(channel.id, r, 11)).transpose()?;
@@ -319,13 +319,11 @@ pub fn membership(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Mem
 }
 
 /// `place_columns`, from this column on.
-fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership> {
-    let threads = r.get_ref(at + 5)?.as_str()?;
-    let wrong = |e| rusqlite::Error::FromSqlConversionFailure(at + 5, Type::Text, Box::new(e));
+fn place_of(channel_id: i64, r: &Row, at: usize) -> QueryResult<Membership> {
     Ok(Membership {
         channel_id,
         last_read_id: r.get(at)?,
-        notify: match r.get_ref(at + 1)?.as_str_or_null()? {
+        notify: match r.optional_text(at + 1)?.as_deref() {
             None => Level::Default,
             Some("all") => Level::All,
             Some("none") => Level::None,
@@ -333,7 +331,7 @@ fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership>
         },
         unread_count: r.get(at + 2)?,
         mention_count: r.get(at + 3)?,
-        unread_thread_ids: serde_json::from_str(threads).map_err(wrong)?,
+        unread_thread_ids: r.json(at + 5)?,
         counted_to: r.get(at + 4)?,
     })
 }

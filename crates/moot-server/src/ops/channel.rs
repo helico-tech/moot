@@ -1,11 +1,13 @@
 use moot_api::{
     ApiError, ArchiveChannel, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody,
     LeaveChannel, List, ListChannels, ListMembers, MarkRead, May, Member, Membership, NewChannelKind, OneChannel,
-    OneChat, OneMember, Role, SetNotify, Time, UpdateChannel, User, UserKind, UserRef,
+    OneChat, OneMember, Role, SetNotify, UpdateChannel, User, UserKind, UserRef,
 };
 
 use super::{Cx, Page, invalid};
 use crate::auth::Caller;
+pub use crate::membership::enter;
+use crate::membership::{seen, show_channel};
 use crate::store::{self, Door, Out, Sent, Transaction};
 use crate::{App, text};
 
@@ -38,10 +40,7 @@ pub async fn list(app: &App, cx: &Cx, input: ListChannels) -> Result<List<Channe
 
 pub async fn show(app: &App, cx: &Cx, input: OneChat) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
-    let shown = app.store.read(move |tx| {
-        let channel = seen(tx, &input.channel, me)?;
-        Ok(Channel { message_count: Some(store::message_count(tx, channel.id)?), ..channel })
-    });
+    let shown = app.store.read(move |tx| show_channel(tx, &input.channel, me));
     Ok(shown.await?)
 }
 
@@ -325,27 +324,6 @@ pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membersh
     Ok(membership.await?)
 }
 
-/// Puts somebody in a channel. The past is not unread for them.
-pub fn enter(
-    tx: &Transaction,
-    out: &mut Out,
-    channel_id: i64,
-    user_id: i64,
-    by_user_id: i64,
-    now: Time,
-) -> store::Result<()> {
-    store::add_member(tx, channel_id, user_id, now)?;
-    let channel = store::channel(tx, channel_id)?;
-    out.events.push(Sent {
-        channel_id: Some(channel_id),
-        user_id: Some(user_id),
-        body: EventBody::MemberJoined { channel, user_id, by_user_id },
-    });
-    let membership = store::membership(tx, channel_id, user_id)?;
-    out.events.push(Sent { channel_id: None, user_id: Some(user_id), body: EventBody::ReadUpdated { membership } });
-    Ok(())
-}
-
 /// Takes somebody out of a channel. Who is not in it stays out of it, and nobody hears of that.
 fn exit(
     tx: &Transaction,
@@ -399,11 +377,6 @@ pub fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> Event
     let channel_id = (channel.kind != ChannelKind::Public).then_some(id);
     out.events.push(Sent { channel_id, user_id: None, body: body(channel) });
     Ok(())
-}
-
-/// The channel that the caller means, as they see it.
-fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channel> {
-    store::channel_for(tx, store::readable(tx, channel, me)?, me)
 }
 
 /// The same with its name, for what cannot be done to a direct message.

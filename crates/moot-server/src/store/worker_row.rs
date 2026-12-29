@@ -1,4 +1,6 @@
 //! Positional reads: a join may return the same column name more than once.
+use std::borrow::Cow;
+
 use js_sys::wasm_bindgen::{JsCast, JsValue};
 use js_sys::{Array, ArrayBuffer, Number, Uint8Array};
 
@@ -9,6 +11,14 @@ pub struct Row(Array);
 impl Row {
     pub(super) fn of(raw: JsValue) -> Result<Self> {
         raw.dyn_into().map(Self).map_err(|_| Error::Value)
+    }
+
+    pub(super) fn text(&self, index: usize) -> Result<Cow<'_, str>> {
+        self.get(index).map(Cow::Owned)
+    }
+
+    pub(super) fn optional_text(&self, index: usize) -> Result<Option<Cow<'_, str>>> {
+        self.get::<_, Option<String>>(index).map(|text| text.map(Cow::Owned))
     }
 
     pub fn json<T: serde::de::DeserializeOwned>(&self, index: usize) -> Result<T> {

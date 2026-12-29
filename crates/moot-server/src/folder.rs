@@ -6,12 +6,12 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use moot_api::{Account, ApiError, ErrorCode, EventBody, ServerWorkspace, UserRef};
+use moot_api::{ApiError, ErrorCode, ServerWorkspace};
 use rustix::fs::OFlags;
 
 use crate::log::{self, Own, Request, event, within};
 use crate::ops::first_things;
-use crate::store::{self, Error, Handles, Kind, Out, Result, Sent, Store, Transaction, Uid};
+use crate::store::{self, Error, Handles, Kind, Out, Result, Store, Transaction, Uid};
 use crate::{App, Server, Settings, Shared, auth, push};
 
 /// The server's database.
@@ -25,19 +25,7 @@ const POSTGRES: &str = "postgres.instance";
 const PENDING: &str = "postgres.instance.new";
 const WRONG_DATABASE: &str = "The data folder and database do not belong together. Check the storage settings.";
 
-/// Who makes a workspace: its first owner.
-pub struct Owner {
-    pub account_id: i64,
-    pub uid: Uid,
-    pub handle: String,
-    pub name: String,
-}
-
-impl Owner {
-    pub fn of(account: &Account, uid: Uid) -> Self {
-        Self { account_id: account.id, uid, handle: account.handle.clone(), name: account.name.clone() }
-    }
-}
+pub use crate::membership::{Person as Owner, settle};
 
 impl Server {
     /// Opens a data folder that this process holds, or fills a new one, and puts right what a crash or a backup left. When
@@ -547,20 +535,6 @@ impl Says {
         store::call_workspace(tx, id, &self.name)?;
         Ok(changes)
     }
-}
-
-/// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
-/// Gives the account of each user that changed, or `None` for a bot or a person the server does not know.
-pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<Vec<Option<i64>>> {
-    let changes = store::handle_changes(tx, accounts, coming)?;
-    store::set_handles(tx, &changes)?;
-    let mut changed = Vec::new();
-    for (id, _) in changes {
-        let user = store::user(tx, &UserRef::Id(id))?;
-        changed.push(store::uid_of(tx, id)?.and_then(|uid| accounts.ids.get(&uid).copied()));
-        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user }));
-    }
-    Ok(changed)
 }
 
 /// Whether a server can open this folder: every database that should be there is, and none is from a newer moot. Changes nothing.

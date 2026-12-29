@@ -1,4 +1,5 @@
-//! Both SQLite hosts run these same numbered files, in order, in one local transaction.
+//! Both SQLite hosts run the common files in one local transaction. Append new files at the end
+//! of their list, including after any host-specific entries: the stamp counts files on that host.
 
 /// Which of the two kinds of database: contract.md, section 2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,8 @@ impl Kind {
                 include_str!("../../migrations/server/0003_deleted.sql"),
                 include_str!("../../migrations/server/0004_actions.sql"),
                 include_str!("../../migrations/server/0005_uploads.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0001_directory.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -32,6 +35,8 @@ impl Kind {
                 include_str!("../../migrations/workspace/0010_webhook_delivery.sql"),
                 include_str!("../../migrations/workspace/0011_actions.sql"),
                 include_str!("../../migrations/workspace/0012_uploads.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0001_identity.sql"),
             ],
         }
     }

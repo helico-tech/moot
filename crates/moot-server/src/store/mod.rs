@@ -45,6 +45,7 @@ use std::time::{Duration, Instant};
 
 use backend::Backend;
 use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
+use people::id_in;
 use row::Row;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Result as QueryResult, TransactionBehavior};
 use tokio::sync::broadcast;
@@ -371,12 +372,7 @@ impl Store {
         let (value, frames) = conn.run(Some(synchronous), create, |tx| {
             turn.begins();
             let value = f(tx, &mut out)?;
-            let at = self.clock.now();
-            let frames = out.save_events(tx, at)?;
-            if let Some(action) = &out.action {
-                action.write(tx, at)?;
-            }
-            Ok((value, frames))
+            Ok((value, out.save(tx, self.clock.now())?))
         })?;
         if let Some(action) = out.action {
             action.committed();
@@ -463,12 +459,6 @@ pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<i64> {
     account_tokens::remove_old_account_tokens(tx, now)?;
     accounts::remove_old_links(tx, now)?;
     Ok(sessions)
-}
-
-/// The id in a typed reference. No handle and no name of a channel is digits alone.
-fn id_in(text: &str) -> Option<i64> {
-    let text = text.trim();
-    if text.bytes().all(|b| b.is_ascii_digit()) { text.parse().ok() } else { None }
 }
 
 fn version(conn: &Connection) -> Result<usize> {

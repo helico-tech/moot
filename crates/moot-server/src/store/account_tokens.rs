@@ -2,10 +2,9 @@
 //! database of that, and in `tokens.rs`.
 
 use moot_api::{AccountToken, May, Time};
-use rusqlite::OptionalExtension;
 
 use super::tokens::{MAY, UNUSED, View, may_of, may_text, no_token};
-use super::{Result, Transaction, bind::params, row::Row};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 use crate::auth::{AccountKey, SignedIn, With};
 
 /// Whether token `t` works. `?2`: 90 days ago.
@@ -15,8 +14,8 @@ const WORKS: &str = "coalesce(t.last_used_at, t.created_at) > ?2";
 const TOKEN: &str =
     "t.id, t.name, t.created_at, t.last_used_at, t.manage_until, t.id IS NOT DISTINCT FROM CAST(?3 AS BIGINT)";
 
-fn token_of(r: &Row) -> rusqlite::Result<AccountToken> {
-    let may = may_of(r.get_ref(6)?.as_str()?);
+fn token_of(r: &Row) -> QueryResult<AccountToken> {
+    let may = may_of(&r.text(6)?);
     Ok(AccountToken {
         id: r.get(0)?,
         name: r.get(1)?,
@@ -52,7 +51,7 @@ pub fn add_account_token(tx: &Transaction, new: &NewAccountToken, now: Time) -> 
 pub fn account_tokens(tx: &Transaction, account_id: i64, at: View) -> Result<Vec<AccountToken>> {
     let sql = format!("SELECT {TOKEN}, {MAY} FROM tokens t WHERE t.account_id = ?4 AND {WORKS} ORDER BY t.id");
     let values = params![at.now.0, at.now.0 - UNUSED, at.mine, account_id];
-    Ok(tx.prepare_cached(&sql)?.query_map(values, token_of)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(&sql)?.query_map(values, token_of)?.collect::<QueryResult<_>>()?)
 }
 
 /// The one with this id, if it is of this account.
@@ -87,6 +86,7 @@ pub fn forget_account_manage(tx: &Transaction, account_id: i64) -> Result<()> {
 }
 
 /// Those that nobody used for so long that they stopped working.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_account_tokens(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute("DELETE FROM tokens WHERE coalesce(last_used_at, created_at) <= ?1", [now.0 - UNUSED])?;
     Ok(())
@@ -108,7 +108,7 @@ pub fn account_of_token(
             id: r.get(0)?,
             uid: r.get(1)?,
             server_admin: r.get(2)?,
-            with: With::Token(AccountKey { id: r.get(3)?, may: may_of(r.get_ref(5)?.as_str()?), page }),
+            with: With::Token(AccountKey { id: r.get(3)?, may: may_of(&r.text(5)?), page }),
             used_at: r.get::<_, Option<i64>>(4)?.map(Time),
             hash: *hash,
         })

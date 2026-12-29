@@ -1,4 +1,3 @@
-#[cfg(not(target_arch = "wasm32"))]
 use super::channels::can_read;
 use super::{
     OptionalExtension, QueryResult, Result, Row, Transaction,
@@ -203,7 +202,6 @@ pub fn message(tx: &Transaction, id: i64) -> Result<Message> {
 }
 
 /// The same, when it still shows and this person can read its channel.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn message_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<Message>> {
     let sql = format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.id = ?1 AND {SHOWN}", message_lists(tx));
     let found = tx.prepare_cached(&sql)?.query_row([id], message_of).optional()?;

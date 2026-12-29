@@ -2126,6 +2126,8 @@ dependencies = [
  "js-sys",
  "moot-api",
  "moot-server",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 

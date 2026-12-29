@@ -1,14 +1,13 @@
 use moot_api::{ApiError, ErrorCode, Invite, Time};
-use rusqlite::OptionalExtension;
 
-use super::{Result, Transaction, bind::params, row::Row};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
 
 /// What an `Invite` is made from, in the order `invite_of` reads it.
 const INVITE: &str = "id, created_by, created_at, expires_at, max_uses, uses";
 /// Whether an invite still lets people in, when `?1` is the time.
 const OPEN: &str = "revoked_at IS NULL AND uses < max_uses AND expires_at > ?1";
 
-fn invite_of(r: &Row) -> rusqlite::Result<Invite> {
+fn invite_of(r: &Row) -> QueryResult<Invite> {
     Ok(Invite {
         id: r.get(0)?,
         created_by: r.get(1)?,
@@ -19,7 +18,7 @@ fn invite_of(r: &Row) -> rusqlite::Result<Invite> {
     })
 }
 
-/// `hash` is that of the token in the link: see [`crate::auth::hash`].
+/// `hash` is that of the token in the link: see [`crate::secrets::hash`].
 pub fn add_invite(
     tx: &Transaction,
     hash: &[u8; 32],
@@ -40,7 +39,7 @@ pub fn open_invites(tx: &Transaction, of: Option<i64>, now: Time) -> Result<Vec<
     let sql = format!(
         "SELECT {INVITE} FROM invites WHERE {OPEN} AND (CAST(?2 AS BIGINT) IS NULL OR created_by = ?2) ORDER BY id DESC"
     );
-    Ok(tx.prepare_cached(&sql)?.query_map(params![now.0, of], invite_of)?.collect::<rusqlite::Result<_>>()?)
+    Ok(tx.prepare_cached(&sql)?.query_map(params![now.0, of], invite_of)?.collect::<QueryResult<_>>()?)
 }
 
 /// One invite. `None`: it lets nobody in any more. With `of`, only one that this person made: any other does not exist for them.
@@ -101,9 +100,11 @@ pub fn count_use(tx: &Transaction, id: i64) -> Result<()> {
 }
 
 /// How long an invite is still there after its end, to say what became of it: 30 days.
+#[cfg(not(target_arch = "wasm32"))]
 const ENDED: i64 = 30 * 86_400_000;
 
 /// One that was used up counts from the day on which it would have expired: when the last one joined is not written down.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_invites(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute("DELETE FROM invites WHERE coalesce(revoked_at, expires_at) <= ?1", [now.0 - ENDED])?;
     Ok(())
