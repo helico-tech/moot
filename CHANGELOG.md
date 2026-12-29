@@ -5,8 +5,8 @@ What changed for people who use or host moot. Newest first.
 ## Unreleased
 
 - `Settings: config` rejects empty or whitespace-only files to catch truncated settings before opening storage. Migration: restore the settings or remove the empty file if you want defaults. Check file discovery before restarting.
-
-- `Commands: moot setup-link`, `Commands: moot sign-in-link`, `Settings: database`, `Settings: postgres_url`, `Settings: postgres_init`. Migration: give link commands the same database and secret as the server. They now ignore the first-start variable. Use `postgres_url_file` or keep `MOOT_POSTGRES_URL`. `--data` does not cancel Postgres.
+- `Commands: moot setup-link`, `Commands: moot sign-in-link`, `Settings: database`, `Settings: postgres_url`. Migration: give link commands the same database and secret as the server. They ignore both first-start variables. Use `postgres_url_file` or keep `MOOT_POSTGRES_URL`. `--data` does not cancel Postgres.
+- `Settings: postgres_init`, `Settings: upload_init`. Migration: for new storage only, use `moot serve` with `--postgres-init` or `--upload-init`, or keep `MOOT_POSTGRES_INIT=1` or `MOOT_UPLOAD_INIT=1`. Remove first-start flags and variables before restarting. Neither belongs in TOML.
 - `Settings: uploads`, `Settings: upload_prefix`, `Settings: s3_bucket`, `Settings: azure_container`. Migration: keep existing environment variables or set the corresponding keys in the file. Changing a setting does not move your data.
 - `Settings: AWS_REGION`, `Settings: AWS_ROLE_ARN`, `Settings: AWS_WEB_IDENTITY_TOKEN_FILE`, `Settings: AWS_ACCESS_KEY_ID`, `Settings: AWS_SECRET_ACCESS_KEY`, `Settings: AWS_SESSION_TOKEN`. Migration: these still work as aliases of the S3 settings. Do not supply conflicting values or mix direct secrets with secret-file variables.
 - `Settings: AZURE_STORAGE_ACCOUNT_NAME`, `Settings: AZURE_STORAGE_ACCOUNT_KEY`, `Settings: AZURE_CLIENT_ID`, `Settings: AZURE_TENANT_ID`, `Settings: AZURE_FEDERATED_TOKEN_FILE`. Migration: keep these aliases or use the Azure settings. Choose either a key or workload identity. Do not supply conflicting aliases.
@@ -14,7 +14,7 @@ What changed for people who use or host moot. Newest first.
 - `Settings: oidc_client_id`, `Settings: oidc_issuer`, `Settings: oidc_name`. Migration: check all four login settings together with `moot config`. The demo ignores inherited login credentials.
 - `Tests only: TEST_MOOT_AZURE_CONTAINER`, `Tests only: TEST_MOOT_AZURE_STORAGE_ACCOUNT_NAME`. Migration: no change to the test variables. Their descriptions now use the same limits as the server.
 
-- `Settings: oidc_client_secret_file` and `Commands: moot config` now treat unreadable secret files as errors rather than warnings. Migration: check settings with the service’s identity and mounted credentials, not an unrelated shell.
+- `Settings: oidc_client_secret_file` and `Commands: moot config` now treat unreadable secret files as errors rather than warnings. Migration: check settings with the service’s identity and mounted credentials, not an unrelated shell. Local output now shows storage settings and their sources. It is not a complete export: supply the secrets named under `# Required environment:` separately.
 - `Commands: moot serve` adds storage flags. Migration: keep existing storage environment variables or use [the new settings](docs/adr/0014-startup-settings.md). Use file paths for secrets. Remove explicit storage and login provider flags from `--demo`.
 
 ## 0.9.0 (2026-12-29)

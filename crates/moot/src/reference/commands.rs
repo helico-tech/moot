@@ -294,7 +294,7 @@ fn rules(command: &Command, details: &str, op: Option<&Op>) -> String {
         }
     }
     if local(command) {
-        lines.push("Options override variables, then file settings, then defaults. `--data` without `--config` skips the file.".into());
+        lines.push("For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`.".into());
     }
     let id = op.map_or(command.get_name(), |op| op.id);
     if matches!(id, "serve" | "server.set_log") {
@@ -309,8 +309,12 @@ fn rules(command: &Command, details: &str, op: Option<&Op>) -> String {
     let extra = match id {
         "help" => "Give a command path without the initial `moot`. With no path this prints the first page.",
         "serve" => {
-            "Set all four login provider settings or none. `--demo` uses no settings file, data folder or log file. It rejects storage and login provider flags and ignores their environment variables. `--log-size` applies only with a log file."
+            "Set all four login provider settings or none. `--log-size` applies only with a log file. Remove first-start flags and variables before restarting. `--demo` uses no settings file, data folder or log file. It rejects `--config`, storage, first-start and login provider flags and ignores their environment variables."
         }
+        "config" => {
+            "The output shows ordinary values and sources, including storage settings and secret-file paths. `# Required environment: NAME, NAME` lists variables still needed for secrets, never their contents."
+        }
+        "setup-link" | "sign-in-link" => "Link commands ignore first-start variables and need no upload credentials.",
         "channel.remove_member" => "When removing yourself, only a private channel asks for confirmation.",
         "token.create" => "With `--user` for a bot, `--may` must be `read` or `write`.",
         "login" | "logout" => "If you give both the address and `--server`, they must agree.",

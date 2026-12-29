@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use clap::{Arg, ArgMatches, Command};
 use moot_api::ErrorCode;
 use moot_server::log::{Own, tell};
-use moot_server::settings::{self, ALL, Config, Lines, Setting, Shown, Source, Sources, variable};
+use moot_server::settings::{self, ALL, Config, ENV_ONLY, Lines, Setting, Shown, Source, Sources, variable};
 use moot_server::{provider::Provider, store::Database, uploads::Uploads};
 
 use crate::cli::Failure;
@@ -52,7 +52,9 @@ pub(crate) const ENDPOINTS: &[(&str, &[&str])] = &[
 
 pub fn command() -> Command {
     let command = Command::new("config").about("Show the settings that count, and where each came from");
-    let details = "Check a start from this terminal, not the running service. It reads settings and secret files but does not connect to storage. For the running server: moot server check.";
+    let details = "Check a start from this terminal, not the running service. This reads settings and secret files and \
+                   checks first-start variables without connecting to or initializing storage. The output is not a \
+                   complete export. For the running server: moot server check.";
     let command = command.args(options(|_| true));
     help::page(command, details, &["moot config", "moot config --config ~/.config/moot/config.toml"], false)
 }
@@ -109,20 +111,20 @@ pub struct Found {
 
 impl Found {
     pub fn sources(&self) -> Vec<(String, String)> {
-        let source = |setting: &Setting| {
-            let from = match &self.shown.get(setting.name)?.1 {
-                Source::Default => return None,
-                Source::Option => format!("--{}", setting.option()),
-                Source::Variable(name) => name.clone(),
-                Source::Line(n) => format!("line {n}"),
-            };
-            Some((setting.key(), from))
-        };
-        let environment = settings::ENV_ONLY.iter().filter_map(|setting| {
-            let (_, Source::Variable(name)) = self.shown.get(setting.name)? else { return None };
-            Some((setting.name.into(), name.clone()))
-        });
-        ALL.iter().filter_map(source).chain(environment).collect()
+        let ordinary = ALL.iter().map(|setting| (setting.name, setting.key(), setting.option()));
+        let switches = ENV_ONLY.iter().map(|setting| (setting.name, setting.name.into(), setting.option()));
+        ordinary
+            .chain(switches)
+            .filter_map(|(name, key, option)| {
+                let from = match &self.shown.get(name)?.1 {
+                    Source::Default => return None,
+                    Source::Option => format!("--{option}"),
+                    Source::Variable(name) => name.clone(),
+                    Source::Line(n) => format!("line {n}"),
+                };
+                Some((key, from))
+            })
+            .collect()
     }
 }
 
@@ -139,14 +141,19 @@ fn env(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name)
 }
 
-fn initialize(name: &'static str, shown: &mut Shown) -> Result<bool, Failure> {
-    let variable = format!("MOOT_{}", name.to_uppercase());
-    let Some(value) = env(&variable) else { return Ok(false) };
-    if value != "1" {
-        return Err(wrong(format!("{variable} takes 1 on the first start only.")));
+/// Only explicit opt-ins get an entry. `config` checks the variables but has no switches.
+fn first_start(serve: Option<&ArgMatches>, from: &Sources<'_>, shown: &mut Shown) -> Result<(), Failure> {
+    for setting in ENV_ONLY {
+        let name = setting.variable();
+        let source = match (from.env)(&name) {
+            Some(value) if value != "1" => return Err(wrong(format!("{name} takes 1 on the first start only."))),
+            _ if serve.is_some_and(|args| args.get_flag(setting.name)) => Source::Option,
+            Some(_) => Source::Variable(name),
+            None => continue,
+        };
+        shown.insert(setting.name, (String::new(), source));
     }
-    shown.insert(name, (String::new(), Source::Variable(variable)));
-    Ok(true)
+    Ok(())
 }
 
 /// None means SQLite. The caller cannot request creation through the link commands.
@@ -209,16 +216,17 @@ pub fn find(args: &ArgMatches, what: For, notes: &mut Notes) -> Result<Found, Fa
     };
     let (config, mut shown) = settings::choose(&lines, &from).map_err(all_wrong)?;
     let full = !is_demo && what != For::Link;
-    let postgres_init = full && initialize("postgres_init", &mut shown)?;
-    let database = database(&config, postgres_init).map_err(wrong)?;
+    if full {
+        first_start((what == For::Serve).then_some(args), &from, &mut shown)?;
+    }
+    let database = database(&config, shown.contains_key("postgres_init")).map_err(wrong)?;
     let uploads = if full {
         for (backend, names) in ENDPOINTS {
             if config.uploads == *backend && names.iter().any(|name| env(name).is_some()) {
                 return Err(wrong(format!("{backend} uploads cannot use a custom endpoint.")));
             }
         }
-        let upload_init = initialize("upload_init", &mut shown)?;
-        Uploads::from_config(&config, upload_init).map_err(wrong)?
+        Uploads::from_config(&config, shown.contains_key("upload_init")).map_err(wrong)?
     } else {
         Uploads::default()
     };
@@ -437,7 +445,8 @@ pub fn run(args: &ArgMatches) -> ExitCode {
         None => "# No file\n".into(),
     };
     page.push_str(
-        "# For a moot that is started from this terminal. One that runs can have others: moot server check\n",
+        "# For a moot that is started from this terminal. One that runs can have others: moot server check\n\
+         # Offline check, not a complete export. No storage was contacted or initialized.\n",
     );
     page.push_str(&settings::print(&found.shown, &found.data));
     for name in strangers() {
@@ -457,16 +466,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn environment_only_sources_never_include_values_or_provider_credentials() {
+    fn first_start_sources_count_each_opt_in_once_and_never_as_a_file_setting() {
         let from =
             Sources { typed: &|_| None, env: &|_| None, wants: &|_| true, whole: &whole, open: &|_, _| Ok(None) };
-        let (config, mut shown) = settings::choose(&Lines::new(), &from).unwrap();
-        let private = "not-a-real-secret";
-        settings::show_environment(&mut shown, &|name| {
-            assert!(name.starts_with("MOOT_"));
-            Some(private.into())
-        });
-        let found = Found {
+        let (config, shown) = settings::choose(&Lines::new(), &from).unwrap();
+        let mut found = Found {
             config,
             database: None,
             uploads: Uploads::default(),
@@ -476,17 +480,28 @@ mod tests {
             config_file: None,
             shown,
         };
-        let sources = found.sources();
-        let page = settings::print(&found.shown, &found.data);
-        assert_eq!(sources.len(), settings::ENV_ONLY.len());
-        for setting in settings::ENV_ONLY {
+        for setting in ENV_ONLY {
             let variable = setting.variable();
-            assert!(sources.contains(&(setting.name.into(), variable.clone())));
+            let flag = format!("--{}", setting.option());
+            let args = serve::command().try_get_matches_from(["serve", &flag]).unwrap();
+            let supplied = Sources { env: &|name| (name == variable).then(|| "1".into()), ..from };
+            first_start(None, &supplied, &mut found.shown).unwrap();
+            assert_eq!(found.sources(), [(setting.name.into(), variable.clone())]);
+            let page = settings::print(&found.shown, &found.data);
             assert!(page.contains(&format!("# {variable}, not shown\n")));
-            assert!(settings::parse(format!("{} = \"value\"", setting.name).as_bytes()).is_err());
+            assert!(!page.contains("# Required environment:"));
+            assert!(settings::parse(page.as_bytes()).unwrap().is_empty());
+            assert!(settings::parse(format!("{} = 1", setting.name).as_bytes()).is_err());
+            for inputs in [&from, &supplied] {
+                found.shown.remove(setting.name);
+                first_start(Some(&args), inputs, &mut found.shown).unwrap();
+                assert_eq!(found.sources(), [(setting.name.into(), flag.clone())]);
+            }
+            found.shown.remove(setting.name);
+            let invalid = Sources { env: &|name| (name == variable).then(|| "0".into()), ..from };
+            assert!(first_start(Some(&args), &invalid, &mut found.shown).is_err());
+            assert!(found.sources().is_empty());
         }
-        assert!(!page.contains(private));
-        assert!(settings::parse(page.as_bytes()).unwrap().is_empty());
     }
 
     /// Kubernetes and Docker give it 0644 there.

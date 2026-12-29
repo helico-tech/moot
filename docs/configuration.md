@@ -38,7 +38,7 @@ Where moot listens.
 
 ### `data`
 
-The folder for local data and uploads in progress.
+Local data and uploads in progress. --data skips file discovery but does not override an inherited database.
 
 - **TOML:** data
 - **Environment:** MOOT_DATA
@@ -428,29 +428,29 @@ The renewable Azure federated token file.
 
 ### `postgres_init`
 
-Set to `1` on the first start only, to create moot's schemas in Postgres.
+Create moot's schemas in a new Postgres database on the first start only.
 
 - **TOML:** —
 - **Environment:** MOOT_POSTGRES_INIT
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** 1 or unset
-- **Default:** Unset
-- **Example:** `1`
-- **Rules:** Postgres only. Only serve initializes a new database. config validates the value but never creates schemas. Link commands ignore it. Remove before the next start. Empty values are errors. Restart serve to apply changes.
+- **Flag:** --postgres-init
+- **Used by:** serve (except the demo)
+- **Accepted values:** Flag without a value. The variable may be set to 1 with or without the flag. Any other value, including an empty one, fails even with the flag.
+- **Default:** No initialization
+- **Example:** `MOOT_POSTGRES_INIT=1`
+- **Rules:** Use a new empty Postgres database. Remove the flag and variable after the first start. Neither bypasses ownership checks. `config` checks the variable without initializing. Link commands and the demo ignore the variable. The demo rejects the flag.
 
 ### `upload_init`
 
-Set to `1` on the first start only, to claim an empty prefix for remote uploads.
+Claim an empty prefix for remote uploads on the first start only.
 
 - **TOML:** —
 - **Environment:** MOOT_UPLOAD_INIT
-- **Flag:** —
-- **Used by:** serve (except the demo), config
-- **Accepted values:** 1 or unset
-- **Default:** Unset
-- **Example:** `1`
-- **Rules:** Remote uploads only. Only serve claims a new empty prefix, before any workspaces exist. Remove before the next start. Never use to repair a missing marker. Empty values are errors. Restart serve to apply changes.
+- **Flag:** --upload-init
+- **Used by:** serve (except the demo)
+- **Accepted values:** Flag without a value. The variable may be set to 1 with or without the flag. Any other value, including an empty one, fails even with the flag.
+- **Default:** No initialization
+- **Example:** `MOOT_UPLOAD_INIT=1`
+- **Rules:** Use an empty remote upload prefix before creating any workspaces. Remove the flag and variable after the first start. Neither bypasses ownership checks. `config` checks the variable without initializing. Link commands and the demo ignore the variable. The demo rejects the flag.
 
 ### `AWS_ENDPOINT_URL`
 
@@ -2652,13 +2652,13 @@ Run the server, with the web app inside
 
 - **Usage:** `moot serve [OPTIONS]`
 - **Example:** `moot serve --demo`
-- **Rules:** It runs until you press Ctrl+C. moot config shows what counts of the options, the variables and the file. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file. Separate log levels with commas. Use `part=level` for a part: server, http, auth, db, files, stream, push, hook, app, action. Set all four login provider settings or none. `--demo` uses no settings file, data folder or log file. It rejects storage and login provider flags and ignores their environment variables. `--log-size` applies only with a log file.
+- **Rules:** It runs until you press Ctrl+C. moot config shows what counts of the options, the variables and the file. For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`. Separate log levels with commas. Use `part=level` for a part: server, http, auth, db, files, stream, push, hook, app, action. Set all four login provider settings or none. `--log-size` applies only with a log file. Remove first-start flags and variables before restarting. `--demo` uses no settings file, data folder or log file. It rejects `--config`, storage, first-start and login provider flags and ignores their environment variables.
 
 **Arguments and flags**
 
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
 - `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--data <folder>` (optional; Folder path): Local data and uploads in progress. --data skips file discovery but does not override an inherited database [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
 - `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from the request): The address that people open, when HTTPS is in front [env: MOOT_URL].
 - `--max-upload <size>` (optional; Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range): The most that one file can have [env: MOOT_MAX_UPLOAD] [default: 50MB].
 - `--oidc-issuer <url>` (optional; HTTPS issuer URL. HTTP is allowed only on localhost): The login provider, to the letter as it writes its own address [env: MOOT_OIDC_ISSUER].
@@ -2688,6 +2688,8 @@ Run the server, with the web app inside
 - `--azure-tenant-id <tenant>` (optional; Dot-separated labels of 1–63 ASCII letters or digits, with internal hyphens allowed): The tenant for Azure workload identity [env: MOOT_AZURE_TENANT_ID, AZURE_TENANT_ID].
 - `--azure-client-id <id>` (optional; Client ID): The client for Azure workload identity [env: MOOT_AZURE_CLIENT_ID, AZURE_CLIENT_ID].
 - `--azure-federated-token-file <file>` (optional; Path to a renewable token file. The provider reads it when needed): The renewable Azure federated token file [env: MOOT_AZURE_FEDERATED_TOKEN_FILE, AZURE_FEDERATED_TOKEN_FILE].
+- `--postgres-init` (optional; conflicts with `--demo`; default: `false`): Create moot's schemas in a new Postgres database on the first start only [env: MOOT_POSTGRES_INIT=1].
+- `--upload-init` (optional; conflicts with `--demo`; default: `false`): Claim an empty prefix for remote uploads on the first start only [env: MOOT_UPLOAD_INIT=1].
 - `--demo` (optional; conflicts with `--config <file>`; conflicts with `--oidc-issuer <url>`; conflicts with `--oidc-client-id <text>`; conflicts with `--oidc-client-secret-file <file>`; conflicts with `--oidc-name <text>`; conflicts with `--database <sqlite|postgres>`; conflicts with `--postgres-url-file <file>`; conflicts with `--uploads <local|s3|azure>`; conflicts with `--upload-prefix <label>`; conflicts with `--s3-bucket <bucket>`; conflicts with `--s3-region <region>`; conflicts with `--s3-access-key-id-file <file>`; conflicts with `--s3-secret-access-key-file <file>`; conflicts with `--s3-session-token-file <file>`; conflicts with `--s3-role-arn <arn>`; conflicts with `--s3-web-identity-token-file <file>`; conflicts with `--azure-container <container>`; conflicts with `--azure-storage-account-name <account>`; conflicts with `--azure-storage-account-key-file <file>`; conflicts with `--azure-tenant-id <tenant>`; conflicts with `--azure-client-id <id>`; conflicts with `--azure-federated-token-file <file>`; default: `false`): Show a made-up team. It is only in memory, and gone when it stops.
 - `--server <url>` (refused; inherited): Not accepted here. This command uses local settings and refuses --server.
 - `--help`, `-h` (optional): Print help.
@@ -2699,13 +2701,13 @@ Show the settings that count, and where each came from
 
 - **Usage:** `moot config [OPTIONS]`
 - **Example:** `moot config`
-- **Rules:** Check a start from this terminal, not the running service. It reads settings and secret files but does not connect to storage. For the running server: moot server check. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file.
+- **Rules:** Check a start from this terminal, not the running service. This reads settings and secret files and checks first-start variables without connecting to or initializing storage. The output is not a complete export. For the running server: moot server check. For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`. The output shows ordinary values and sources, including storage settings and secret-file paths. `# Required environment: NAME, NAME` lists variables still needed for secrets, never their contents.
 
 **Arguments and flags**
 
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
 - `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--data <folder>` (optional; Folder path): Local data and uploads in progress. --data skips file discovery but does not override an inherited database [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
 - `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from the request): The address that people open, when HTTPS is in front [env: MOOT_URL].
 - `--max-upload <size>` (optional; Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range): The most that one file can have [env: MOOT_MAX_UPLOAD] [default: 50MB].
 - `--oidc-issuer <url>` (optional; HTTPS issuer URL. HTTP is allowed only on localhost): The login provider, to the letter as it writes its own address [env: MOOT_OIDC_ISSUER].
@@ -2745,13 +2747,13 @@ Create the link that sets up a new server
 
 - **Usage:** `moot setup-link [OPTIONS]`
 - **Example:** `moot setup-link --url https://chat.example.com`
-- **Rules:** For whoever runs the server, on its own machine. Earlier links stop working. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file.
+- **Rules:** Run on the server's machine with the same database and URL as the service. This does not initialize storage. Earlier links stop working. For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`. Link commands ignore first-start variables and need no upload credentials.
 
 **Arguments and flags**
 
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
 - `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--data <folder>` (optional; Folder path): Local data and uploads in progress. --data skips file discovery but does not override an inherited database [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
 - `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].
 - `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].
 - `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].
@@ -2765,14 +2767,14 @@ Create a link that signs somebody in, once
 
 - **Usage:** `moot sign-in-link [OPTIONS] <handle>`
 - **Example:** `moot sign-in-link tom --url https://chat.example.com`
-- **Rules:** For whoever runs the server, on its own machine. It works for an hour, and the one before stops working. Options override variables, then file settings, then defaults. `--data` without `--config` skips the file.
+- **Rules:** Run on the server's machine with the same database and URL as the service. This does not initialize storage. The link works for an hour, and the one before stops working. For ordinary settings, options override variables, then file settings, then defaults. `--data` without `--config` skips the file, not inherited storage settings such as `MOOT_DATABASE=postgres`. Link commands ignore first-start variables and need no upload credentials.
 
 **Arguments and flags**
 
 - `<handle>` (position 1; required; 1 to 32 letters (a–z), digits, dots, dashes or underscores; start with a letter and end with a letter or digit): Whom it signs in.
 - `--config <file>` (optional; UTF-8 TOML, at most 64 KiB): The file with the settings [env: MOOT_CONFIG].
 - `--addr <host:port>` (optional; Host name, IPv4 or IPv6 address and port 0–65535. Port 0 asks the system for a free port. IPv6 brackets are optional): Where moot listens [env: MOOT_ADDR] [default: 127.0.0.1:8484].
-- `--data <folder>` (optional; Folder path): The folder for local data and uploads in progress [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
+- `--data <folder>` (optional; Folder path): Local data and uploads in progress. --data skips file discovery but does not override an inherited database [env: MOOT_DATA] [default: `~/Library/Application Support/moot` on macOS, `~/.local/share/moot` on Linux].
 - `--url <url>` (optional; HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query; default: from `--addr`): The address that people open, when HTTPS is in front [env: MOOT_URL].
 - `--database <sqlite|postgres>` (optional; sqlite or postgres): Where moot keeps records [env: MOOT_DATABASE] [default: sqlite].
 - `--postgres-url-file <file>` (optional; File path. The file holds one nonblank UTF-8 line without control characters, at most 64 KiB. Trailing whitespace is removed from files only): The file with the connection URL for Postgres [env: MOOT_POSTGRES_URL_FILE, MOOT_POSTGRES_URL].

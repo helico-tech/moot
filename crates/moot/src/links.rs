@@ -18,15 +18,16 @@ use crate::serve;
 pub fn setup_command() -> Command {
     let command =
         Command::new("setup-link").about("Create the link that sets up a new server").args(options_of_a_link());
-    let details = "For whoever runs the server, on its own machine. Earlier links stop working.";
+    let details = "Run on the server's machine with the same database and URL as the service. This does not initialize \
+                   storage. Earlier links stop working.";
     help::page(command, details, &["moot setup-link --url https://chat.example.com"], false)
 }
 
 pub fn sign_in_command() -> Command {
     let handle = Arg::new("handle").value_name("handle").required(true).help("Whom it signs in");
     let command = Command::new("sign-in-link").about("Create a link that signs somebody in, once");
-    let details =
-        "For whoever runs the server, on its own machine. It works for an hour, and the one before stops working.";
+    let details = "Run on the server's machine with the same database and URL as the service. This does not initialize \
+                   storage. The link works for an hour, and the one before stops working.";
     let command = command.arg(handle).args(options_of_a_link());
     help::page(command, details, &["moot sign-in-link tom --url https://chat.example.com"], false)
 }

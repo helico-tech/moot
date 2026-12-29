@@ -1,7 +1,7 @@
 # Settings
 
 What a host can set, where it stands, and which one counts. Why it is so: [ADR 0010](../adr/0010-settings.md), and [the plan](../../work/config.md)
-with what was tried and how others do it. The sections have the numbers that they have there, so 6, 8 and 9 are missing.
+with what was tried and how others do it. The sections keep the plan’s numbering, with section 6 now for remote uploads.
 
 [ADR 0014](../adr/0014-startup-settings.md) defines the 0.10.0 changes to storage, command scope and secret handling. For older installations use the [0.9.0 reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md).
 
@@ -18,34 +18,21 @@ oidc_client_secret_file = "~/.config/moot/oidc-secret"
 oidc_name = "Harbour ID"
 ```
 
-- **The rule for names:** the key; with `-` for `_` and `--` in front it is the option; in capitals with `MOOT_` in front it is the variable. No sections, because then a name would need a second rule, and `log` could not stand beside `[log]`.
+- **For ordinary settings**, replace `_` in the key with `-` and add `--` for the option. Use capitals and add `MOOT_` for the variable. For example: `s3_region`, `--s3-region`, `MOOT_S3_REGION`. Keep all keys at the top level.
 - **A value is text in quotes**, and goes through the same check in all three forms. A whole number may stand without quotes.
 - **A path in the file is whole**, from `/` or `~/` on. A service has another working folder than you.
 - There is nothing to put together in it: no `${NAME}`, no file that names another one.
 
 ## 2. The table
 
-In `moot-server/src/settings.rs`, in the way of `operations!`. It has the checks and no I/O, so the home on Cloudflare can use it. Which file, and reading it, are in `crates/moot/src/config.rs`.
-
-```rust
-settings! {
-    /// Where moot listens
-    addr: Addr, "host:port", "127.0.0.1:8484", "127.0.0.1:9000";
-    /// The most that one file can have
-    max_upload: Size, "size", "50MB", "100MB";
-    /// The file with the secret that the login provider gave
-    oidc_client_secret: Option<Secret>, "file", "", "~/.config/moot/oidc-secret", secret;
-}
-```
-
-A file setting has a check, what to write, a default and an example. A secret has a mark of its own. Copy the file below, take the `#` away before a line and change it. The rows under `@environment` have no file key or option. `just gen` writes both the file and the table of those variables.
+`just gen` writes the example and first-start controls below from `crates/moot-server/src/settings.rs`. `crates/moot/src/config.rs` chooses and reads the file. Copy the TOML and remove the `#` before the settings you want to change. For [secrets](#5-secrets), only file paths belong here.
 
 <!-- just gen: the settings -->
 ```toml
 # Where moot listens. Without it 127.0.0.1:8484.
 #addr = "127.0.0.1:9000"
 
-# The folder for local data and uploads in progress. Without it that of the system.
+# Local data and uploads in progress. --data skips file discovery but does not override an inherited database. Without it that of the system.
 #data = "/srv/moot"
 
 # The address that people open, when HTTPS is in front.
@@ -150,16 +137,16 @@ A file setting has a check, what to write, a default and an example. A secret ha
 #azure_federated_token_file = "/run/secrets/azure-token"
 ```
 
-| First-start variable | What to set |
-|---|---|
-| `MOOT_POSTGRES_INIT` | Set to `1` on the first start only, to create moot's schemas in Postgres. |
-| `MOOT_UPLOAD_INIT` | Set to `1` on the first start only, to claim an empty prefix for remote uploads. |
+| First-start switch on `serve` | Or set | What it does |
+|---|---|---|
+| `--postgres-init` | `MOOT_POSTGRES_INIT=1` | Create moot's schemas in a new Postgres database on the first start only. |
+| `--upload-init` | `MOOT_UPLOAD_INIT=1` | Claim an empty prefix for remote uploads on the first start only. |
 <!-- end -->
 
 Choose the database and uploads separately. Use `database` and `uploads` in `config.toml`, `MOOT_DATABASE` and `MOOT_UPLOADS` in the environment or `--database` and `--uploads` on the command line. A wrong setting stops moot. It does not fall back to local storage. Changing the settings does not move records or uploads ([ADR 0011](../adr/0011-configurable-storage.md)).
 
 - **SQLite** needs no settings. For SQLite, leave all Postgres settings unset.
-- **Postgres** needs `database = "postgres"`. Set `postgres_url_file` or supply `MOOT_POSTGRES_URL` as a secret. The URL must name one host, a database and a user. Network connections use verified TLS. For a new server, provide an empty database and set `MOOT_POSTGRES_INIT=1` for the first `moot serve` only. Remove it before restarting. Give `setup-link` and `sign-in-link` the same database choice and URL as the server.
+- **[Postgres](#using-postgres)** needs `database = "postgres"`. Set `postgres_url_file` or supply `MOOT_POSTGRES_URL` as a secret. The URL must name one host, a database and a user.
 - **Remote uploads** need the provider's credentials as secrets or its workload identity. See [Remote uploads](#6-remote-uploads).
 
 The login provider needs all four or none. With some of them moot stops and names what is missing.
@@ -168,9 +155,10 @@ The login provider needs all four or none. With some of them moot stops and name
 
 `metrics` opens a separate port for [Prometheus](release.md#prometheus). It is off by default.
 
-- **Beside the table:** `--config` and `MOOT_CONFIG` say which file. `--demo` reads no settings file. It rejects `--config`, storage and login provider flags and ignores inherited storage and login provider settings. `MOOT_TEST_*` stay in debug builds only.
-- `serve` and `config` accept all ordinary options. `setup-link` and `sign-in-link` accept `--config`, `--data`, `--addr`, `--url`, `--database` and `--postgres-url-file`. The links ignore initialization variables. `--data` does not cancel an inherited database selection.
-- **An empty variable counts as not set**, as `${NAME:-}` in a compose file gives. **But not `MOOT_DATA`, `MOOT_CONFIG` or the selected storage settings: those stop moot**. Else `MOOT_DATA="$DIR" moot serve` with a forgotten `DIR` opens the real data. An option that is typed and empty is an error too, and so is a variable that is not UTF-8.
+- `serve` and `config` accept `--config` and all ordinary options. `setup-link` and `sign-in-link` accept only `--config`, `--data`, `--addr`, `--url`, `--database` and `--postgres-url-file` for settings. Give them the same database, credentials and public URL as the server. They check the file but need no upload or login provider secrets.
+- **First start only:** `--postgres-init` and `--upload-init` are switches for `moot serve`, never TOML keys. You can also use `MOOT_POSTGRES_INIT=1` and `MOOT_UPLOAD_INIT=1`. Each flag works alongside its variable set to `1`. Any other value, including an empty one, stops startup even with the flag. `moot config` checks the variables without initializing anything. Link commands ignore them. Remove both forms before restarting.
+- **`serve --demo`** reads no settings file and keeps records and uploads in memory. It rejects `--config`, storage, first-start and login provider flags. It ignores their environment variables without reading secret files. `MOOT_TEST_*` stay in debug builds only.
+- **An empty variable counts as unset**, except for `MOOT_DATA`, `MOOT_CONFIG`, storage settings and first-start controls. Those fail when read with an empty value. An empty option or a variable that is not UTF-8 is an error too.
 - **`addr`** may have an IPv6 address without brackets, as in 0.7.0: `:::8484` is `[::]:8484`. `fe80::1%en0:8484` works too. With `127.0.0.1:0` the system picks a free port. For a link, pass `--addr` with the actual port or set `url`.
 - **Sizes** may have small letters and a space: `100mb`, `1 GB`.
 - **No setting is ever called `port`, `host` or `version`, or ends in `_port`.** Kubernetes puts `MOOT_PORT=tcp://10.0.0.11:8484` into each pod beside a Service called `moot` ([manual](https://kubernetes.io/docs/concepts/services-networking/service/#environment-variables)). A test holds the names against that list.
@@ -186,9 +174,9 @@ The login provider needs all four or none. With some of them moot stops and name
 | 3 | `MOOT_CONFIG` is set | that one |
 | 4 | else | the machine's: `~/.config/moot/config.toml`, else `/etc/moot/config.toml`, else none |
 
-**Then each file setting, `data` too:** option, variable, file, default. The environment-only settings count even when no file is read. The demo ignores the storage variables and keeps records and uploads in memory.
+**Then each file setting, `data` too:** option, variable, file, default. moot checks each line in the file even when an option or variable overrides it. It checks combinations on the values that count.
 
-- **Row 2:** `moot serve --data /tmp/try` must not take the `url`, the login provider and the log file of the real one. Only what is typed does this. `MOOT_DATA` is a variable like the others: it beats `data` in the file, and the file still counts. The unit for systemd and the image both set it, so else a new `/etc/moot/config.toml` would do nothing there, and nobody would hear why.
+- **Row 2:** `--data` without `--config` skips the file, not the environment. It does not cancel an inherited Postgres or remote upload selection. Check the environment before trying a new data folder. `MOOT_DATA` overrides `data` without skipping file discovery.
 - **`--config` says which file, and no more.** The image sets `MOOT_DATA=/data`; `serve --config /config/moot.toml` with only `url` in it stays on `/data`. Without `data` anywhere it is the usual folder: another file is no other moot. The log at the start and `moot config` name the folder.
 - In Docker, `docker exec moot moot setup-link` needs no option. Adding `--data` would skip the mounted settings file, including its `url`.
 
@@ -199,39 +187,40 @@ The login provider needs all four or none. With some of them moot stops and name
 | Homebrew; by hand on Mac and Linux | `~/.config/moot/config.toml` | the formula: `MOOT_LOG_FILE` |
 | systemd | `/etc/moot/config.toml` | the unit: `MOOT_DATA`, as today |
 | Docker | `/etc/moot/config.toml`, mounted | the image: `MOOT_ADDR` and `MOOT_DATA`, as today |
-| Kubernetes (M5.5) | the same, from a ConfigMap | the chart mounts it |
-| Cloudflare (M5.5) | none: variables and its own secrets | |
+| Kubernetes | the same, from a ConfigMap | the chart mounts it |
 
 - **The same two places on every system**, so moot does not have to know how it was installed. moot finds them by itself, so `MOOT_CONFIG` stands in no file of ours.
 - **moot does not read `XDG_CONFIG_HOME` here**, though it does for `logins.json`: one that is set in a shell does not reach the service of Homebrew, and the service and your terminal must see one file. When there is a `$XDG_CONFIG_HOME/moot/config.toml` and it is another file than the one that counts, `serve` and `config` say that it is not read, and where moot looks. Only in row 4: in the others somebody has said which file to read, or to read none.
 - **`/etc/moot/config.toml` counts for every user of the machine.** Who is not root there and wants to try moot types `moot serve --data <folder>`. The error when that file cannot be read says it, and so does the one when its data folder cannot be written, as today.
-- **The gain for Homebrew:** its service has no options, and today `MOOT_URL` stands in a file that only the service reads, so `moot setup-link` in a terminal needs `--url` or makes a link for `localhost`. With the file both know it. With systemd `moot setup-link` as root needs nothing any more, when the file has `data`.
+- **A service and your terminal can have different variables.** A link command run in a shell does not inherit the service’s environment. Put shared settings in the same file and make the database secret available to both.
 - **What our image, unit and formula set beats the file**, like any variable. Whenever a variable beats a line that says something else, the start has one line: "MOOT_LOG_FILE counts, and not log_file in line 4 of …". The same value in other words is no reason, such as `50MB` and `50000000`. What is typed beats both, and then moot says nothing.
 - `/etc/moot.env` and `~/.homebrew/services/moot.env` go on working, and the unit of 0.5.0 finds `/etc/moot/config.toml` as it is.
 - **`serve` names the file it read,** in its first line: `server.starting … place="settings in /etc/moot/config.toml, data in /var/lib/moot"`. Without a file it says only the data. After that line stands what looks wrong, one line of `server.setting` for each: [the names](#4-moot-config), what [others can read or write](#5-secrets), and what this page says above. A usual start has none.
 - **When moot may not even see the folder for it** it says so in one line and goes on: with `ProtectHome=yes` in a unit of one's own nobody can look into the home folder, and who has only variables has no file there.
-- **A file that is there and cannot be read stops moot.** So does one that `--config` or `MOOT_CONFIG` names and that is not there, a folder in its place (Docker makes one when the file is missing on the host), and one over 64 KB.
+- **An unreadable, empty or whitespace-only settings file stops moot.** So does a missing file selected by `--config` or `MOOT_CONFIG`, a folder in its place (Docker makes one when the file is missing on the host), or a file over 64 KiB.
 
 ## 4. `moot config`
 
-It has `--config` and `--data`, it starts nothing and writes nothing. What it prints is a file that says the same:
+`moot config` checks **this invocation**, not the running service. It reads the settings and selected secret files offline. It never connects to storage or initializes it. Success does not prove that storage is reachable, that the credentials work or that moot owns the destination.
+
+The output shows ordinary values and their sources, including the database, upload destination and secret-file paths. It never shows secret contents. For example (shortened):
 
 ```
-# /etc/moot/config.toml
-# For a moot that is started from this terminal. One that runs can have others.
+# Offline check, not a complete export. No storage was contacted or initialized.
 # addr = "127.0.0.1:8484"                        # default
 data = "/var/lib/moot"                           # line 2
 url = "https://chat.example.com"                 # line 3
-max_upload = "100MB"                             # MOOT_MAX_UPLOAD
-# oidc_client_secret_file                        # MOOT_OIDC_CLIENT_SECRET, not shown
-# oidc_name                                      # not set
+database = "postgres"                            # --database
+# postgres_url_file                              # MOOT_POSTGRES_URL, not shown
+uploads = "s3"                                   # MOOT_UPLOADS
+upload_prefix = "team-chat"                      # line 8
+# Required environment: MOOT_OIDC_CLIENT_SECRET, MOOT_POSTGRES_URL
 ```
 
-(Shortened.) Even with `--config`, `moot config` checks the database settings without connecting. It names the variables that are set, never their values. For uploads it shows only the choice of storage, never the prefix, bucket, container or credentials. `moot server check` shows which settings the running server uses, without their values.
+**This is not a complete export.** `# Required environment: NAME, NAME` lists variables that supplied secrets directly. You still need to supply those secrets when starting the server. Defaults are comments. Never redirect output into the file being checked: the shell empties it first.
 
-- **The second line is there because a terminal does not have the variables of a service:** not those of `moot.env`, of the unit or of the formula. When a server holds `moot.lock` in that data folder, stderr says so once more: "A moot runs there. It can have other settings."
+- When a server holds `moot.lock` in that data folder, stderr says: "A moot runs there. It can have other settings."
 - **The data folder is always shown**, also when it is the default.
-- **It is a way to begin a file:** `moot config > new.toml`, look at it, then move it to its place. Not straight into the file that moot reads: the shell empties that first. Defaults are comments, so who copies them does not freeze them.
 - Control characters, and signs that turn the direction, are written as TOML writes them, `\u001B`. So a variable cannot do anything to the terminal.
 
 **It checks a file before one uses it:** exit 0, or 2 with all that is wrong, also when one of the lines is no TOML:
@@ -243,7 +232,7 @@ new.toml, line 3: this is no TOML: invalid float, expected nothing. A line looks
 new.toml, line 4: "datta" is no setting. Did you mean data?
 ```
 
-**So the pages write every restart after a change like this.** A wrong file then never stops a server that runs:
+**Check before restarting.** These examples assume no extra service variables, flags or secret mounts:
 
 | | |
 |---|---|
@@ -252,13 +241,13 @@ new.toml, line 4: "datta" is no setting. Did you mean data?
 | Docker | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
 | Docker without compose | `docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot` |
 
-With `--config` the check fails if that file is missing. With Docker it is a container of its own: it has the same variables and sees the file as it is now. With Homebrew and systemd the check does not see a wrong value in `moot.env`: one reason more to use the file.
+With `--config` the check fails if that file is missing. If the service uses extra inputs, give the check the same ones. A separate container or a shell outside the service does not automatically have them.
 
 - **After a restart with a wrong file** `serve` prints the same lines and ends with exit 2. The unit for systemd has `RestartPreventExitStatus=2`, so it does not try for ever. With Homebrew launchd tries again every 10 seconds ([`man launchd.plist`](https://www.manpagez.com/man/5/launchd.plist/)) and there is no chat. The reason is in the file where launchd puts stderr, one more time with each try: some 8,600 lines a day for one mistake. Release 5 names that file in its row for reading the log: "When moot does not start, look here". `keep_alive successful_exit: false` does not help, because 2 is no success, and 0 for a wrong file would tell every script that all is well.
 - **The nearest name:** one typing mistake or two, then a name that is a part of the other (`log_level`, `upload`), then one that begins alike (`adress`). When none is near, it lists all. What it repeats out of a file has no control characters.
 - A `MOOT_…` variable that is no setting is listed at the end. `serve` warns when it has a typing mistake (`MOOT_ADRR`, and `MOOT_CONFG` too), and only then, because of Kubernetes: `MOOT_PORT_8484_TCP_ADDR` contains `addr`. It is never an error.
 - It is about files on this machine, before there is a server. So it is a command and no operation, one more in the closed list of contract 1.
-- **What the server that runs has:** [`server.check`](log.md#five-operations) shows `settings`: the file, and for each setting that is not the default its name and where it came from. No values: they have addresses, and people paste that text into a bug report. So the web app, the command line and MCP show it alike.
+- **For the running service**, use [`moot server check`](log.md#five-operations). It reports how the file was chosen and the names and sources of non-default settings, without host paths or setting values.
 
 **While moot runs nothing changes.** The file is read once, at the start. A new value needs a restart; the chart does it by itself. Only the log can be louder for a while, with `moot server set-log`.
 
@@ -266,12 +255,11 @@ With `--config` the check fails if that file is missing. With Docker it is a con
 
 Use a file for the login provider secret, Postgres URL or upload keys. Only the path goes in TOML or a flag. For direct environment values, drop `_FILE`. The [reference](../configuration.md) also lists provider aliases. If the environment wins, aliases must agree and a direct value conflicts with a file variable. A file flag wins over both.
 
-- **Never an option:** everybody on the machine can read those. **Never in `config.toml`:** so that file has no secret, and one can show it, paste it and put it in git. `oidc_client_secret = "…"` there is an error that says what to do.
-- `oidc_client_secret_file` names a file that has it: as key, as option, and as `MOOT_OIDC_CLIENT_SECRET_FILE`. That is how [Docker](https://docs.docker.com/compose/how-tos/use-secrets/) and Kubernetes hand them out. White space at its end does not count.
+- For example, use `oidc_client_secret_file`, `--oidc-client-secret-file` or `MOOT_OIDC_CLIENT_SECRET_FILE` for a path, or `MOOT_OIDC_CLIENT_SECRET` for the contents. A raw secret key or flag is an error.
+- A secret must be one nonblank UTF-8 line. moot reads files of up to 64 KiB and trims trailing whitespace. It does not trim direct environment values.
 - **With Docker compose the file must belong to the user 10001.** For a secret with `file:` compose mounts the file as it is, and `uid`, `gid` and `mode` are [silently ignored](https://docs.docker.com/reference/compose-file/container-spec/#secrets). So one of 0600 that is yours cannot be read in the container. The example has the line: `sudo chown 10001 oidc-secret && sudo chmod 400 oidc-secret`.
 - **When moot cannot read the file it stops** and says as which user it runs, in the words that it has for the data folder: "moot cannot read /run/secrets/oidc. It runs as the user moot (10001). Give the file to that user."
 - **When there is no such file**, moot says so and does not repeat what stands there, wherever it stands: it can be the secret itself. The names of the two variables differ only in `_FILE`, and in `config.toml` a secret can begin with `/` like a path.
-- `MOOT_OIDC_CLIENT_SECRET` of 0.7.0 stays, and Cloudflare needs it. Both variables at once are an error.
 - **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. moot also warns when everybody can write `config.toml`.
 - With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, where it stands with a `#` in front because systemd starts nothing when that file is missing, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
 - `moot config` must be able to read each selected secret file, just like `serve`. Run it with the same credentials and mounts. The service’s `/run/credentials` directory may not exist in your shell. Link commands only need the database secret.
@@ -301,8 +289,8 @@ A network URL such as `postgresql://moot@db.example.com/moot` uses TLS with a tr
 Supply the full URL as a secret. For a private local socket, use a directory only the service user can access, for
 example `postgresql:///moot?user=moot&host=/run/moot-db&sslmode=disable`.
 
-Only `serve` creates schemas. It refuses to open a missing server schema without `MOOT_POSTGRES_INIT=1`. Keep that
-setting out of normal restarts. Stop the old process before upgrading. Losing the lock or an uncertain commit means
+For a new empty database, use `moot serve --postgres-init` or set `MOOT_POSTGRES_INIT=1` for the first start only.
+Remove the flag or variable before restarting. Stop the old process before upgrading. Losing the lock or an uncertain commit means
 moot stops rather than risk showing an incomplete stream. Restart it with the same settings.
 
 With local uploads, keep the original data directory, including `postgres.instance`. With remote uploads the directory
@@ -321,9 +309,9 @@ For a **new server**, create a private bucket or container. Reserve an empty pre
 
 Use the provider's own HTTPS endpoints. A token file must be readable by the service user. Prefer an identity limited to listing, reading, writing and deleting objects under the chosen prefix. Allow multipart uploads and aborts. For S3, set a lifecycle rule to abort unfinished multipart uploads. Do not expire live objects or the `owner` marker. Provider snapshots, version history and soft deletes can keep old data after moot deletes a file.
 
-1. Run `moot config` in the same environment. It checks the settings, not the network or permissions.
-2. For the first `moot serve` only, also set `MOOT_UPLOAD_INIT=1`. Moot checks that the prefix is empty and writes an ownership marker. If interrupted, retry with the same database and destination.
-3. Remove `MOOT_UPLOAD_INIT` and restart. Keep the database: it identifies the owner. A missing or mismatched marker stops startup. Never repair that by copying another server's marker.
+1. Run `moot config` with the service’s settings, environment and secret files.
+2. Before creating any workspaces, run `moot serve --upload-init` or set `MOOT_UPLOAD_INIT=1` for the first start. For a new Postgres database, add `--postgres-init` on the same start. moot checks that the prefix is empty and writes an ownership marker. If interrupted, retry with the same database and destination.
+3. Remove all first-start flags and variables and restart. Keep the database: it identifies the owner. A missing or mismatched marker stops startup. Neither flags nor variables repair it. Never copy another server's marker.
 
 The database and uploaded bytes are separate. With SQLite, keep the data volume even if the bytes are remote. Allow space for uploads in progress: moot stages each locally before sending it. The bucket is never a download URL.
 
@@ -331,9 +319,7 @@ The database and uploaded bytes are separate. With SQLite, keep the data volume 
 
 ## 7. File or database
 
-**What somebody with the stolen session of an admin must not be able to change is in the file. Everything else is in the database and is an operation**, the same in the web app, the command line and MCP.
-
-So the file has where moot listens, writes and sends, who it lets in, and how much of the disk it takes. Names, roles, workspaces, invites and webhooks are operations. **Nothing is in both.** `server.set_log` is no exception: it can only add, and ends by itself. So no new operation comes out of this design.
+**The host controls startup settings.** Someone with a stolen admin session cannot change them. Names, roles, workspaces, invites and webhooks belong in the database and change through operations, the same in the web app, the command line and MCP. `server.set_log` can temporarily increase logging, not change the startup settings.
 
 ## 10. What moot does not build
 
@@ -343,8 +329,8 @@ So the file has where moot listens, writes and sends, who it lets in, and how mu
 | Variables inside the file | Vector switched it off. There is a variable for each setting |
 | Reading the file again while moot runs | A restart takes seconds, and the tabs come back by themselves |
 | Changing the file with moot, or in the web app | Then the file and its comments are no longer yours, and a stolen session could open the machine |
-| Sections, profiles, `--set name=value` | 14 names |
+| Sections, profiles, `--set name=value` | One top-level key per ordinary setting |
 | Settings of the command line in it, such as the usual workspace | `moot login` keeps that |
-| All options of `serve` at `moot config` | Nobody types fourteen options to see them printed |
+| `--demo` or first-start switches at `moot config` | Inspection checks ordinary startup settings without starting a server |
 | Encrypted secrets, Vault | A file is what all of them can give |
 | A password for the file in git | There is no secret in it |

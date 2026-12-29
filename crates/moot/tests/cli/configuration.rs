@@ -70,8 +70,11 @@ fn custom_endpoints_are_rejected_only_for_the_selected_provider() {
     }
 }
 
+const FIRST_START: [(&str, &str); 2] =
+    [("--postgres-init", "MOOT_POSTGRES_INIT"), ("--upload-init", "MOOT_UPLOAD_INIT")];
+
 #[test]
-fn ordinary_flags_of_each_command() {
+fn flags_of_each_command() {
     let home = tempfile::tempdir().unwrap();
     let all: Vec<_> = moot_server::settings::ALL.iter().map(|setting| format!("--{}", setting.option())).collect();
     let link = ["--addr", "--url", "--data", "--database", "--postgres-url-file"];
@@ -82,13 +85,75 @@ fn ordinary_flags_of_each_command() {
         for flag in all.iter().filter(|flag| accepts(flag)) {
             command.arg(flag).arg("value");
         }
+        if name == "serve" {
+            command.args(FIRST_START.map(|(flag, _)| flag));
+        }
         // Parse the options but stop before resolution: some of these settings are mutually exclusive.
         let (code, help, why) = run_in(command.arg("--help"), &[]);
         assert_eq!(code, Some(0), "{name}: {why}");
         for flag in &all {
             assert_eq!(help.split_whitespace().any(|word| word == flag), accepts(flag), "{name} {flag}");
         }
+        for (flag, _) in FIRST_START {
+            assert_eq!(help.split_whitespace().any(|word| word == flag), name == "serve", "{name} {flag}");
+        }
     }
+}
+
+#[test]
+fn first_start_switches_are_only_for_serve_and_never_toml() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    for (flag, _) in FIRST_START {
+        for args in
+            [&["config"][..], &["setup-link"], &["sign-in-link", "mia"], &["serve", "--demo", "--addr", "127.0.0.1:0"]]
+        {
+            let out = must_end(moot(home).args(args).arg(flag));
+            let why = text(out.stderr);
+            assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(2), ""), "{args:?}: {why}");
+            assert!(why.contains(flag), "{why}");
+            if args.contains(&"--demo") {
+                assert!(why.contains("--demo"), "{why}");
+            }
+        }
+        let key = flag.trim_start_matches("--").replace('-', "_");
+        fs::write(home.join("config.toml"), format!("{key} = 1\n")).unwrap();
+        let (code, page, why) = run(home, &["config", "--config", "config.toml"]);
+        assert_eq!((code, page.as_str()), (Some(2), ""));
+        assert!(why.contains(&key) && why.contains("no setting"), "{why}");
+    }
+}
+
+#[test]
+fn first_start_switches_refuse_local_storage_and_do_not_hide_invalid_environment_values() {
+    let home = tempfile::tempdir().unwrap();
+    for (flag, variable) in FIRST_START {
+        let mut command = moot(home.path());
+        command.args(["serve", "--addr", "127.0.0.1:0", "--data", "data", "--log-file", "server.log", flag]);
+        let out = must_end(&mut command);
+        assert_eq!(out.status.code(), Some(2), "{flag}: {}", text(out.stderr));
+        for value in ["", "0", "not-a-real-flag"] {
+            let out = must_end(command.env(variable, value));
+            let why = text(out.stderr);
+            assert_eq!((out.status.code(), text(out.stdout).as_str()), (Some(2), ""), "{flag}: {why}");
+            assert!(why.contains(&format!("{variable} takes 1")) && !why.contains("not-a-real"), "{why}");
+        }
+    }
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn demo_and_links_ignore_even_invalid_first_start_variables() {
+    let home = tempfile::tempdir().unwrap();
+    let env = [("MOOT_POSTGRES_INIT", "not-a-real-flag"), ("MOOT_UPLOAD_INIT", "0")];
+    let log = Server::start_ready(home.path(), &["--demo"], &env).stop_and_read();
+    assert!(!log.contains("not-a-real-flag"));
+    for args in [&["setup-link"][..], &["sign-in-link", "mia"]] {
+        let (code, page, why) = run_in(moot(home.path()).args(args).args(["--data", "data"]), &env);
+        assert_eq!((code, page.as_str()), (Some(4), ""), "{why}");
+        assert!(why.contains("There is no moot in") && !why.contains("not-a-real-flag"), "{why}");
+    }
+    assert!(!home.path().join("data").exists());
 }
 
 #[test]
@@ -117,25 +182,30 @@ fn config_checks_the_same_storage_example_three_ways() {
         flags.arg(format!("--{}", key.replace('_', "-"))).arg(value);
     }
     fs::write(home.join("example.toml"), &toml).unwrap();
-    let mut expected: Vec<_> = toml.lines().collect();
-    expected.sort_unstable();
-    let check = |command: &mut Command, source: &str| {
+    let check = |command: &mut Command, source: fn(usize, &str) -> String| {
         let keys = [("AWS_ACCESS_KEY_ID", "not-a-real-key"), ("AWS_SECRET_ACCESS_KEY", "not-a-real-secret")];
         let (code, page, why) = run_in(command, &keys);
         assert_eq!((code, why.as_str()), (Some(0), ""));
-        assert!(!page.contains("not-a-real"));
-        assert!(page.lines().any(|line| line.starts_with("database = ") && line.ends_with(source)), "{page}");
-        let mut lines: Vec<_> = page
+        assert!(!page.contains("not-a-real") && !page.contains("db.example.invalid"));
+        assert_eq!(required_environment(&page), Some("AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY"));
+        let lines: Vec<_> = page
             .lines()
             .filter(|line| !line.starts_with('#'))
-            .map(|line| line.rsplit_once(" # ").unwrap().0.trim_end())
+            .map(|line| {
+                let (setting, label) = line.rsplit_once(" # ").unwrap();
+                (setting.trim_end(), label)
+            })
             .collect();
-        lines.sort_unstable();
-        assert_eq!(lines, expected);
+        assert_eq!(lines.len(), example.len());
+        for (i, (key, value)) in example.iter().enumerate() {
+            let expected = format!("{key} = \"{value}\"");
+            let from = source(i + 1, key);
+            assert!(lines.contains(&(expected.as_str(), from.as_str())), "{key}: {page}");
+        }
     };
-    check(moot(home).args(["config", "--config", "example.toml"]), "# line 1");
-    check(&mut env, "# MOOT_DATABASE");
-    check(&mut flags, "# --database");
+    check(moot(home).args(["config", "--config", "example.toml"]), |i, _| format!("line {i}"));
+    check(&mut env, |_, key| format!("MOOT_{}", key.to_uppercase()));
+    check(&mut flags, |_, key| format!("--{}", key.replace('_', "-")));
     assert_eq!(fs::read_dir(home).unwrap().count(), 2, "config made something");
 }
 

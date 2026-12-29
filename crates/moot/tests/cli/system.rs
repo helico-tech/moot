@@ -245,8 +245,22 @@ async fn the_last_health_report() {
 async fn server_check_on_the_command_line() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let (server, cookie, _) = signed_in(home).await;
-    let key = server_token(&server, &cookie, "manage").await;
+    let private = home.join("private-oidc-file");
+    fs::write(&private, "not-a-real-secret").unwrap();
+    let server = Server::start(
+        home,
+        &["--data", "data", "--database", "sqlite"],
+        &[
+            ("MOOT_OIDC_CLIENT_SECRET_FILE", private.to_str().unwrap()),
+            ("MOOT_UPLOADS", "local"),
+            ("MOOT_OIDC_ISSUER", "https://id.example.invalid"),
+            ("MOOT_OIDC_NAME", "Harbour ID"),
+            ("MOOT_OIDC_CLIENT_ID", "not-a-real-client"),
+        ],
+    );
+    let res = open_setup_link(&server, server.setup_link.as_deref().unwrap()).await;
+    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap();
+    let key = server_token(&server, cookie, "manage").await;
     assert_eq!(login(home, &server.url(), &key).0, Some(0));
     let command = |args: &[&str]| {
         let (code, stdout, stderr) = run(home, &[&["server"][..], args].concat());
@@ -258,6 +272,13 @@ async fn server_check_on_the_command_line() {
     let sources = check["settings"]["settings"].as_array().unwrap();
     assert!(sources.contains(&json!({"name":"data", "source":"--data"})));
     assert!(sources.contains(&json!({"name":"addr", "source":"MOOT_ADDR"})));
+    assert!(sources.contains(&json!({"name":"database", "source":"--database"})));
+    assert!(sources.contains(&json!({"name":"uploads", "source":"MOOT_UPLOADS"})));
+    assert!(sources.contains(&json!({"name":"oidc_client_secret_file", "source":"MOOT_OIDC_CLIENT_SECRET_FILE"})));
+    let remote = check.to_string();
+    for private in [home.to_str().unwrap(), "private-oidc-file", "not-a-real-secret", "not-a-real-client"] {
+        assert!(!remote.contains(private));
+    }
     let report = command(&["check"]);
     assert_eq!(report.trim_end(), check["report"].as_str().unwrap().trim_end());
     assert!(!report.contains(home.to_str().unwrap()) && !report.contains(server.addr()));
