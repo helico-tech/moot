@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T21:20:47.826Z",
+  "updated": "2026-12-29T21:58:36.314Z",
   "phase": "build",
   "now": "M5.9-05: passkeys, sessions, setup and recovery on the Worker.",
   "milestones": [
@@ -957,8 +957,8 @@
         {
           "id": "M5.9-07",
           "title": "Private R2 uploads and shared upload protection",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Begin shared upload protection on lane/M5.9-07 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7 alongside M5.9-05. Serialize Worker interfaces and migrations. Local fixtures only.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T21:58:36.313Z",
+      "text": "M5.9-07 doing: Begin shared upload protection on lane/M5.9-07 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7 alongside M5.9-05. Serialize Worker interfaces and migrations. Local fixtures only."
+    },
+    {
       "at": "2026-12-29T21:20:47.797Z",
       "text": "M5.9-05 doing: Implement passkeys, setup, sessions and recovery on lane/M5.9-05 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Reserve ADR 0018 for the Worker WebAuthn clock. Local checks only."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.824Z",
       "text": "M5.8 design pass"
-    },
-    {
-      "at": "2026-12-29T11:48:35.800Z",
-      "text": "M5.8 security pass"
     }
   ]
 }
