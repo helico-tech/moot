@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Run one command beside the stock service. Let systemd read moot.env and mount the credentials;
+# never source files, forward the caller's settings or put secret values in process arguments.
+set -euo pipefail
+fail() { echo "moot-admin: $*" >&2; exit 1; }
+case "${1:-}:$#" in
+  config:1|setup-link:1) ;;
+  sign-in-link:2) [[ $2 =~ ^@?[a-zA-Z][a-zA-Z0-9._-]*$ ]] || fail 'give an account handle' ;;
+  *) fail 'use config, setup-link or sign-in-link <handle>' ;;
+esac
+[[ $EUID = 0 ]] || fail 'run as root'
+
+file=/etc/systemd/system/moot.service
+show() { systemctl show moot.service --value --property="$1"; }
+stock() { fail 'use the matching moot.service without overrides and run systemctl daemon-reload'; }
+dropins=$(show DropInPaths)
+[[ $(show FragmentPath) = "$file" && $(show NeedDaemonReload) = no && -z $dropins ]] || stock
+
+# Accept only the shipped service settings and simple credential pairs. systemd-run does not
+# expand %d in transient properties, so name this command's own credential directory explicitly.
+unit=moot-admin-$$.service
+credentials=/run/credentials/$unit
+shared=(
+  Environment=MOOT_CONFIG=/etc/moot/config.toml
+  Environment=MOOT_DATA=/var/lib/moot EnvironmentFile=/etc/moot.env DynamicUser=yes User=moot
+  StateDirectory=moot StateDirectoryMode=0700 UMask=0077 ProtectHome=yes LimitNOFILE=65536
+)
+expected=(
+  '[Unit]' 'Description=moot, team chat' After=network.target
+  '[Service]' 'ExecStart=/usr/local/bin/moot serve' "${shared[@]}"
+  Restart=on-failure RestartSec=5 RestartPreventExitStatus=2
+  '[Install]' WantedBy=multi-user.target
+)
+i=0
+while IFS= read -r line || [[ -n $line ]]; do
+  case "$line" in ''|'#'*) continue ;; esac
+  if [[ $line =~ ^LoadCredential=[a-z0-9_-]+:/etc/moot/[a-zA-Z0-9._-]+$ ||
+        $line =~ ^Environment=MOOT_[A-Z0-9_]+_FILE=%d/[a-z0-9_-]+$ ]]; then
+    [[ ${expected[i]:-} = Restart=on-failure ]] || stock
+    shared+=("${line/\%d/$credentials}")
+  else
+    [[ $line = "${expected[i]:-}" ]] || stock
+    ((i+=1))
+  fi
+done < "$file"
+((i == ${#expected[@]})) || stock
+
+# Only the caller gets stdout (including a link); return the program's exit status.
+exec systemd-run --unit="$unit" --quiet --pipe --wait --collect "${shared[@]/#/--property=}" \
+  /usr/local/bin/moot "$@"

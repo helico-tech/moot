@@ -2,6 +2,30 @@
 
 use super::*;
 
+/// The formula supplies only a log path. A separate shell must see the same server without it.
+#[test]
+fn homebrew_service_and_shell_share_the_settings_file() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path();
+    let file = dir.join(".config/moot/config.toml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "data = \"~/team\"\nurl = \"https://chat.example.com\"\nlog_file = \"~/other.log\"\n").unwrap();
+    let log = dir.join("var/log/moot/moot.log");
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let env = [("MOOT_LOG_FILE", log.to_str().unwrap())];
+    let (code, page, _) = run_in(moot(dir).args(["config", "--config"]).arg(&file), &env);
+    assert_eq!(code, Some(0));
+    assert!(page.contains("# MOOT_LOG_FILE") && !page.contains("other.log"));
+    for _ in 0..2 {
+        let server = Server::start_ready(dir, &[], &env);
+        let (code, link, _) = run(dir, &["setup-link"]);
+        assert_eq!(code, Some(0));
+        assert!(link.starts_with("https://chat.example.com/setup#"));
+        server.stop_and_read();
+        assert!(dir.join("team/server.db").is_file() && log.is_file() && !dir.join("other.log").exists());
+    }
+}
+
 #[test]
 fn a_truncated_file_cannot_select_local_storage() {
     let home = tempfile::tempdir().unwrap();

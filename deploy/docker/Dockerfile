@@ -33,6 +33,8 @@ RUN apt-get update \
  && useradd --system --uid 10001 --gid moot --home-dir /data --shell /usr/sbin/nologin moot \
  && install -d -o moot -g moot -m 0700 /data
 COPY --from=build /out/moot /usr/local/bin/moot
+# Keep the listener on the health check port and the data on the volume. Unlike --data,
+# MOOT_DATA leaves /etc/moot/config.toml discoverable by serve, config and the link commands.
 ENV MOOT_ADDR=0.0.0.0:8484 MOOT_DATA=/data HOME=/data
 WORKDIR /data
 VOLUME /data

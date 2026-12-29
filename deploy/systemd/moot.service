@@ -1,20 +1,27 @@
-# moot on a Linux server, with systemd. As root, in the folder that has the program and this file:
+# moot on a Linux server, with systemd. First install, as root, in the folder with the program:
 #
-#   install -m 755 moot /usr/local/bin/
+#   install -m 755 moot moot-admin /usr/local/bin/
 #   install -m 644 moot.service /etc/systemd/system/
 #   install -d /etc/moot
-#   printf '%s\n' 'data = "/var/lib/moot"' 'url = "https://chat.example.com"' > /etc/moot/config.toml
-#   systemctl enable --now moot
-#   curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --retry-max-time 30 --max-time 2 http://127.0.0.1:8484/healthz -o /dev/null && moot setup-link
+#   test -e /etc/moot/config.toml || printf '%s\n' 'url = "https://chat.example.com"' > /etc/moot/config.toml
+#   test -e /etc/moot.env || install -m 600 /dev/null /etc/moot.env
+#   systemctl daemon-reload
+#   moot-admin config > /dev/null && systemctl enable --now moot
+#   curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --retry-max-time 30 --max-time 2 http://127.0.0.1:8484/healthz -o /dev/null && moot-admin setup-link
 #
-# url is the address that people will open. The other settings go into that file too:
-#                  https://github.com/helico-tech/moot/blob/main/docs/design/settings.md
-# After a change:  moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot
+# Set url to the address people will open. Both the selected TOML file and /etc/moot.env are required.
+# MOOT_CONFIG in /etc/moot.env still selects another file for both the service and moot-admin.
+# /etc/moot.env can be empty. NAME=value there beats the file. Keep it root-only (chmod 600); never source it.
+# Settings:        https://github.com/helico-tech/moot/blob/main/docs/design/settings.md
+# After a change:  moot-admin config > /dev/null && systemctl restart moot
 # Does it start?   journalctl -u moot
-# Upgrade:         the first line again, with the new program, and systemctl restart moot
+# Sign someone in: moot-admin sign-in-link tom
 #
-# Or as variables: one NAME=value on a line of /etc/moot.env. They beat the file, and a terminal does not know them.
-# With a secret in it: chmod 600 /etc/moot.env
+# Use moot-admin as root, not moot in a shell. It runs the command as moot with this unit's inputs,
+# read afresh. Restart after changes before making links. Keep links private. No extra flags or drop-ins.
+# Upgrade: install both programs again and restart. To adopt this unit, keep both settings files (create
+# any missing one as above), move old /run/credentials/moot.service paths to pairs below, install the unit,
+# run systemctl daemon-reload, then check and restart as above. Don't replace a customized unit blindly.
 
 [Unit]
 Description=moot, team chat
@@ -22,10 +29,12 @@ After=network.target
 
 [Service]
 ExecStart=/usr/local/bin/moot serve
+Environment=MOOT_CONFIG=/etc/moot/config.toml
+# Use the persistent folder systemd makes writable for this user, not a home directory. Leave MOOT_DATA out of moot.env.
 Environment=MOOT_DATA=/var/lib/moot
-EnvironmentFile=-/etc/moot.env
+EnvironmentFile=/etc/moot.env
 
-# A user of its own, that systemd makes. It can write in /var/lib/moot and nowhere else, and only root and moot can look there.
+# A user of its own, that systemd makes. Only root and moot can look in /var/lib/moot.
 DynamicUser=yes
 User=moot
 StateDirectory=moot
@@ -33,17 +42,20 @@ StateDirectoryMode=0700
 UMask=0077
 ProtectHome=yes
 
-# The secret of a login provider. Take the # away, and only root needs to read /etc/moot/oidc-secret. In config.toml:
-# oidc_client_secret_file = "/run/credentials/moot.service/oidc"
+# Each open tab is one open file. The usual limit is 1024.
+LimitNOFILE=65536
+
+# For a root-only secret (mode 600), uncomment both lines of its pair and run systemctl daemon-reload.
+# %d names each unit's private copy. Don't put its path in config.toml or moot.env.
 #LoadCredential=oidc:/etc/moot/oidc-secret
+#Environment=MOOT_OIDC_CLIENT_SECRET_FILE=%d/oidc
+#LoadCredential=postgres:/etc/moot/postgres-url
+#Environment=MOOT_POSTGRES_URL_FILE=%d/postgres
 
 # After a crash. It never gives up: the reason may go away. But not when a setting is wrong, which is exit code 2.
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=2
-
-# Each open tab is one open file. The usual limit is 1024.
-LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target

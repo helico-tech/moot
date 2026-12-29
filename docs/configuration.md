@@ -732,6 +732,33 @@ Choose the tag of the ghcr.io/helico-tech/moot image.
 - **Example:** `MOOT_VERSION=0.9.0`
 - **Rules:** Pin a release in .env. Pull and recreate after changes. Keep credentials out of .env and the Compose file. For a login provider, enable the config.toml mount and both secrets sections. Set oidc_client_secret_file to /run/secrets/oidc-secret and make it readable by user 10001.
 
+### `Docker image`
+
+Keep the listener on the published port and data on the volume.
+
+- **Accepted values:** MOOT_ADDR and MOOT_DATA override addr and data in the mounted file.
+- **Default:** 0.0.0.0:8484 and /data
+- **Example:** `docker exec moot moot config`
+- **Rules:** Mount /etc/moot/config.toml and secret files read-only. Keep /data writable by UID 10001. Recreate the container for changed mounts or environment variables.
+
+### `Homebrew service`
+
+Write the service log under the Homebrew prefix.
+
+- **Accepted values:** MOOT_LOG_FILE overrides log_file. The service reads ~/.config/moot/config.toml.
+- **Default:** var/log/moot/moot.log under the Homebrew prefix
+- **Example:** `moot config --config ~/.config/moot/config.toml`
+- **Rules:** Include the log override when checking the service. A shell does not inherit the service’s moot.env. Use the same database, data path, credentials and URL for links.
+
+### `systemd moot-admin`
+
+Run an administrative command with the supplied unit’s settings.
+
+- **Accepted values:** config, setup-link or sign-in-link <handle>. Supply the account handle only for sign-in-link. No other arguments or flags.
+- **Default:** Command required. The unit sets MOOT_DATA=/var/lib/moot.
+- **Example:** `moot-admin config`
+- **Rules:** Run as root with the matching unit. The unit sets MOOT_CONFIG=/etc/moot/config.toml. The required /etc/moot.env can be empty or select another file. The selected file must exist. Use paired LoadCredential and Environment directives for private files. Restart after changes before making links. Keep links private.
+
 ### `Helm host`
 
 Set the HTTPS name people open and the host for the route.

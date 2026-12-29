@@ -185,9 +185,9 @@ The login provider needs all four or none. With some of them moot stops and name
 | Installed with | File | What we set |
 |---|---|---|
 | Homebrew; by hand on Mac and Linux | `~/.config/moot/config.toml` | the formula: `MOOT_LOG_FILE` |
-| systemd | `/etc/moot/config.toml` | the unit: `MOOT_DATA`, as today |
-| Docker | `/etc/moot/config.toml`, mounted | the image: `MOOT_ADDR` and `MOOT_DATA`, as today |
-| Kubernetes | the same, from a ConfigMap | the chart mounts it |
+| systemd | `/etc/moot/config.toml` | see [the unit and its admin helper](../../deploy/systemd/moot.service) |
+| Docker | `/etc/moot/config.toml`, mounted | the image pins `MOOT_ADDR` and `MOOT_DATA` for its port and volume. [Compose](../../deploy/compose/README.md) also sets `MOOT_URL` for Caddy |
+| Kubernetes | the same, from a ConfigMap | the [chart](../../deploy/helm/moot/README.md) uses the image settings and supports SQLite and local uploads only |
 
 - **The same two places on every system**, so moot does not have to know how it was installed. moot finds them by itself, so `MOOT_CONFIG` stands in no file of ours.
 - **moot does not read `XDG_CONFIG_HOME` here**, though it does for `logins.json`: one that is set in a shell does not reach the service of Homebrew, and the service and your terminal must see one file. When there is a `$XDG_CONFIG_HOME/moot/config.toml` and it is another file than the one that counts, `serve` and `config` say that it is not read, and where moot looks. Only in row 4: in the others somebody has said which file to read, or to read none.
@@ -232,14 +232,14 @@ new.toml, line 3: this is no TOML: invalid float, expected nothing. A line looks
 new.toml, line 4: "datta" is no setting. Did you mean data?
 ```
 
-**Check before restarting.** These examples assume no extra service variables, flags or secret mounts:
+**Check before restarting.** Use the same settings, credentials and mounts as the server. For Homebrew, keep settings in the file, not in service-only variables. For the shipped systemd unit run the helper as root.
 
 | | |
 |---|---|
-| Homebrew | `moot config --config ~/.config/moot/config.toml > /dev/null && brew services restart moot` |
-| systemd | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
-| Docker | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
-| Docker without compose | `docker run --rm -v "$PWD/config.toml:/etc/moot/config.toml:ro" ghcr.io/helico-tech/moot config > /dev/null && docker restart moot` |
+| Homebrew | [Check the service settings and run it again](release.md#5-homebrew) |
+| systemd | `moot-admin config > /dev/null && systemctl restart moot` |
+| Compose | `docker compose run --rm --no-deps moot config > /dev/null && docker compose up --detach --wait --force-recreate moot` |
+| Docker | `docker exec moot moot config > /dev/null && docker restart moot` for changes visible inside the container. Recreate it for new mounts or environment changes. |
 
 With `--config` the check fails if that file is missing. If the service uses extra inputs, give the check the same ones. A separate container or a shell outside the service does not automatically have them.
 
@@ -261,7 +261,7 @@ Use a file for the login provider secret, Postgres URL or upload keys. Only the 
 - **When moot cannot read the file it stops** and says as which user it runs, in the words that it has for the data folder: "moot cannot read /run/secrets/oidc. It runs as the user moot (10001). Give the file to that user."
 - **When there is no such file**, moot says so and does not repeat what stands there, wherever it stands: it can be the secret itself. The names of the two variables differ only in `_FILE`, and in `config.toml` a secret can begin with `/` like a path.
 - **When others can read that file, moot warns and starts.** Kubernetes gives such a file 0644 [if nobody says otherwise](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/), so to refuse would break the usual way. Below `/run/secrets` it says nothing: in a container there are no others. moot also warns when everybody can write `config.toml`.
-- With systemd: `LoadCredential=oidc:/etc/moot/oidc-secret` in the unit, where it stands with a `#` in front because systemd starts nothing when that file is missing, and `/run/credentials/moot.service/oidc` as the path. The file itself stays 0600 of root.
+- With systemd, enable both lines of the credential pair in [the unit](../../deploy/systemd/moot.service). Keep the source file root-only. `%d` selects each unit’s private copy. Do not put `/run/credentials/moot.service` paths in the shared file.
 - `moot config` must be able to read each selected secret file, just like `serve`. Run it with the same credentials and mounts. The service’s `/run/credentials` directory may not exist in your shell. Link commands only need the database secret.
 
 ### Choosing storage for a new server

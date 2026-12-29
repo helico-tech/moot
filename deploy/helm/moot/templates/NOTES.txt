@@ -1,6 +1,10 @@
 moot at https://{{ .Values.host }}
+This chart supports SQLite and local uploads only, both on /data.
 
-When the pod is ready, open the link this prints to set up a new server:
+When the pod is ready, check its mounted settings and secret files offline:
+  kubectl -n {{ .Release.Namespace }} exec {{ .Release.Name }}-0 -- moot config
+
+For a new server, open the link this prints:
   kubectl -n {{ .Release.Namespace }} exec {{ .Release.Name }}-0 -- moot setup-link
 
 If someone loses their passkeys, replace tom with their handle:

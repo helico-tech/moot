@@ -1,3 +1,4 @@
+# SQLite and local uploads only. Both live on the disk mounted at /data.
 # Required: the name people open, without https:// or a path.
 # host: chat.example.com
 
@@ -20,7 +21,9 @@ metrics:
   enabled: false
   from: "" # Prometheus namespace. Required when enabled.
 
-# config.toml settings as strings. The chart writes url, log_format (default json)
-# and, when enabled, metrics. Never put a secret here.
+# Settings as strings for /etc/moot/config.toml. The chart writes url from host,
+# log_format (default json) and, when enabled, metrics. The image sets
+# MOOT_ADDR=0.0.0.0:8484 and MOOT_DATA=/data. Leave out storage settings.
+# Use oidc_client_secret_file for a mounted path, never the secret itself.
 config: {}
-secretName: "" # Existing Secret to mount at /run/secrets/moot.
+secretName: "" # Existing Secret to mount read-only at /run/secrets/moot.

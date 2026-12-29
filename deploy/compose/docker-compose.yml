@@ -5,19 +5,24 @@
 #
 # Do this before the first person signs in: a passkey belongs to the name.
 # The name must already point at this machine, with ports 80 and 443 open.
+# .env supplies MOOT_HOST and MOOT_VERSION to Compose, not to moot. See README.md for storage examples.
 name: moot
 
 services:
   moot:
     image: ghcr.io/helico-tech/moot:${MOOT_VERSION:-latest}
+    # The image pins MOOT_ADDR=0.0.0.0:8484 and MOOT_DATA=/data. These and MOOT_URL override config.toml.
     environment:
       MOOT_URL: https://${MOOT_HOST:?put MOOT_HOST=<the name people open> in .env}
+      # New remote targets only. Remove after the first healthy start and recreate moot.
+      # MOOT_POSTGRES_INIT: "1"
+      # MOOT_UPLOAD_INIT: "1"
     volumes:
       - moot-data:/data
       # Other settings: make config.toml beside this file first, and then take the # away.
       # - ./config.toml:/etc/moot/config.toml:ro
-    # The secret of a login provider. In config.toml: oidc_client_secret_file = "/run/secrets/oidc-secret". moot is the user 10001,
-    # and the file must be readable for it: sudo chown 10001 oidc-secret && sudo chmod 400 oidc-secret
+    # List only the secrets you use. Enable their files below. Each must be readable by user 10001.
+    # For a login provider, set oidc_client_secret_file = "/run/secrets/oidc-secret" in config.toml.
     # secrets: [oidc-secret]
     read_only: true
     tmpfs: [/tmp]
@@ -46,5 +51,8 @@ volumes:
   caddy-data:
 
 # secrets:
-#   oidc-secret:
-#     file: ./oidc-secret
+#   oidc-secret: {file: ./oidc-secret}
+#   postgres-url: {file: ./postgres-url}
+#   aws-id: {file: ./aws-id}
+#   aws-key: {file: ./aws-key}
+#   azure-key: {file: ./azure-key}

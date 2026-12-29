@@ -4,6 +4,9 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- Linux archives include `moot-admin` for the supplied systemd unit. Existing units still run. To adopt the new one, follow [its upgrade notes](deploy/systemd/moot.service): keep `/etc/moot.env` and the file selected by `MOOT_CONFIG` (default `/etc/moot/config.toml`), move service-only credential paths to the paired directives, and use the helper for checks and links. The environment file can be empty.
+- The [Compose guide](deploy/compose/README.md) shows how to mount settings and credentials separately. The Helm chart remains limited to SQLite and local uploads.
+
 - `Settings: config` rejects empty or whitespace-only files to catch truncated settings before opening storage. Migration: restore the settings or remove the empty file if you want defaults. Check file discovery before restarting.
 - `Commands: moot setup-link`, `Commands: moot sign-in-link`, `Settings: database`, `Settings: postgres_url`. Migration: give link commands the same database and secret as the server. They ignore both first-start variables. Use `postgres_url_file` or keep `MOOT_POSTGRES_URL`. `--data` does not cancel Postgres.
 - `Settings: postgres_init`, `Settings: upload_init`. Migration: for new storage only, use `moot serve` with `--postgres-init` or `--upload-init`, or keep `MOOT_POSTGRES_INIT=1` or `MOOT_UPLOAD_INIT=1`. Remove first-start flags and variables before restarting. Neither belongs in TOML.

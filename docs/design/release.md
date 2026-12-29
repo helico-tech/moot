@@ -670,7 +670,7 @@ How it works:
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
 | `GET /healthz/full` | 200 and `ok`, or 503 and `not well` if the disk is full or a database cannot be written. Use for alerts, never to restart moot: people can still read. |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
-| `setup-link`, `sign-in-link <handle>` | use the same settings as `serve` (`--config`, `--data`, `--url`, `--addr`, their variables and defaults) and run beside it. They print the link and nothing else. With SQLite and no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
+| `setup-link`, `sign-in-link <handle>` | use the same settings as `serve` (`--config`, `--data`, `--url`, `--addr`, `--database`, `--postgres-url-file`, their variables and defaults) and run beside it. They print the link and nothing else. With SQLite and no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
 ### What the owner types
 
@@ -715,18 +715,15 @@ and the commands in a terminal both read it, so `moot setup-link` and `moot sign
 url = "https://chat.example.com"
 ```
 
-After a change, a line that leaves alone what runs when something in the file is wrong:
+Use a shell without extra server or provider variables. The formula sets `MOOT_LOG_FILE` so the service log survives a restart. Include that override in the check. The following command assumes you use the file above and no service-only overrides:
 
 ```sh
-moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot
+MOOT_LOG_FILE="$(brew --prefix)/var/log/moot/moot.log" moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot
 ```
 
 After another `url` everybody needs a passkey for the new name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
 
-The other way are variables, in `~/.homebrew/services/moot.env` (in `$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is
-set), one `NAME=value` a line, such as `MOOT_URL=https://chat.example.com`. That file must not be writable by others. Whoever has one can keep it. A variable beats
-the line in `config.toml`, and moot says so at the start. Only the service reads that file, so with it a command in a
-terminal needs `--url`: else the link, and the passkey made there, are for `localhost`.
+**Upgrading with a service environment file?** `~/.homebrew/services/moot.env` (or `$XDG_CONFIG_HOME/homebrew/services/moot.env`) still overrides TOML for the service, not for your shell. Before checking settings or creating links, make sure your shell has the same database, credentials, data folder and URL. Otherwise you could open a different database. Prefer moving ordinary settings to the shared file and credentials to private files, removing duplicate overrides and checking the new settings before restarting. Never source an environment file as shell code.
 
 ### Updating the tap
 
@@ -1127,7 +1124,7 @@ Without compose: `-v "$PWD/config.toml:/etc/moot/config.toml:ro"` at `docker run
 and `MOOT_ADDR`, and a variable beats the file: so `data` and `addr` in it do nothing. The other way are variables, under `environment`. In the
 compose file `MOOT_URL` is one, made of the name that Caddy needs too.
 
-- After a change: `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot`. The first half tries the file in a
+- After a change: `docker compose run --rm --no-deps moot config > /dev/null && docker compose up --detach --wait --force-recreate moot`. The first half tries the file in a
   container of its own, so a wrong one leaves alone what runs.
 - `docker compose exec moot moot config` shows what counts, and `docker compose logs moot` why moot does not start. A file that is not there when the
   container is made becomes a folder: moot says so.
@@ -1199,14 +1196,12 @@ max_upload = "100MB"
 
 | Installed with | The file | After a change |
 |---|---|---|
-| Homebrew | `~/.config/moot/config.toml` | `moot config --config ~/.config/moot/config.toml > /dev/null && brew services stop moot && brew services run moot` |
-| Docker | `/etc/moot/config.toml` in the container, mounted | `docker compose run --rm --no-deps moot config > /dev/null && docker compose restart moot` |
+| Homebrew | `~/.config/moot/config.toml` | [Check with the formula’s log setting](#5-homebrew) |
+| Compose | `/etc/moot/config.toml` in the container, mounted | [Check with the same mounts and recreate the container](../../deploy/compose/README.md) |
 | By hand | `~/.config/moot/config.toml` | start it again |
-| `moot.service` | `/etc/moot/config.toml` | `moot config --config /etc/moot/config.toml > /dev/null && systemctl restart moot` |
+| `moot.service` | `/etc/moot/config.toml` | `moot-admin config > /dev/null && systemctl restart moot` |
 
-**With `moot.service` it needs one line more: `data = "/var/lib/moot"`.** The unit tells that only to the service. Without the line
-`moot setup-link` and `moot sign-in-link`, as root, look in root's home folder and find no moot. Do not type `--data` in its place: then moot
-reads no file, and the link is for `localhost`.
+With the shipped systemd unit, follow [the installation instructions](../../deploy/systemd/moot.service). Run `moot-admin setup-link` or `moot-admin sign-in-link <handle>` as root. The helper uses the service settings, not root’s login environment.
 
 [Which file counts](settings.md#3-the-order) and [all that can be in it](settings.md#2-the-table). The first half of each line says what is
 wrong in the file, and then nothing is restarted. At the start the log has a line that names the file: `server.starting` with "settings in …, data in …".
@@ -1214,7 +1209,7 @@ The lines after it, `server.setting`, say what looks wrong with the settings: a 
 others can read.
 
 **The other way are variables:** `MOOT_URL` for `url`, `MOOT_MAX_UPLOAD` for `max_upload`. They stand in `~/.homebrew/services/moot.env`,
-in `/etc/moot.env`, or under `environment` in the compose file. A variable beats the file. Nobody who has them needs to move.
+in `/etc/moot.env`, or under `environment` in the compose file. A variable beats the file. A separate shell does not inherit these variables.
 
 ### Prometheus
 
@@ -1380,7 +1375,7 @@ oidc_name = "Harbour ID"                         # the button: Sign in with Harb
 |---|---|---|
 | Homebrew, by hand | `~/.config/moot/oidc-secret` | `chmod 600 ~/.config/moot/oidc-secret` |
 | Docker | `/run/secrets/oidc-secret` | [the lines in the compose file](#7-docker), with the `chown` |
-| `moot.service` | `/run/credentials/moot.service/oidc` | the secret in `/etc/moot/oidc-secret`, with `chmod 600`. Take the `#` away before `LoadCredential` in `/etc/systemd/system/moot.service`, then `systemctl daemon-reload` |
+| `moot.service` | Leave the path out of TOML. The unit sets `MOOT_OIDC_CLIENT_SECRET_FILE` | Save the secret in `/etc/moot/oidc-secret` with mode 600. Enable both OIDC lines in the unit, run `systemctl daemon-reload`, check with `moot-admin config` and restart. |
 
 As variables: `MOOT_OIDC_ISSUER` and the others, and `MOOT_OIDC_CLIENT_SECRET` with the secret itself. Then it is in the environment of the
 program, where a file is safer. Whoever can read the file with the variables has the secret, and moot cannot warn you there. So close it:
@@ -1408,8 +1403,7 @@ A passkey belongs to the host name it was made at. Nobody can move it, moot neit
 When it changes all the same, also from `localhost` to a real one:
 
 1. Set the new [`url`](#the-settings) and restart moot. Everything is still there; nobody is signed in.
-2. `moot sign-in-link <your handle>` on the server prints a link. Open it and make a passkey. When the address is not in `config.toml` but
-   in the variables of a service, the terminal does not know it: add `--url https://chat.example.com`.
+2. Make a link with the same database, credentials and URL as the service. With the supplied systemd unit run `moot-admin sign-in-link <handle>` as root. With Compose use `docker compose exec moot moot sign-in-link <handle>`. For a manual start, run `moot sign-in-link <handle>` with the [same settings](#the-settings). Open the link and make a passkey.
 3. In the server's settings, under People, make a link for each of the others and send it to them.
 
 moot signs people in at one name only, so at the old one nobody gets in any more, also when it still leads to moot. Set it back, and
@@ -1424,8 +1418,7 @@ the old passkeys work again.
 4. You keep a [backup](#backup) on another machine and have tested recovery of both messages and uploads.
 5. Something watches `https://chat.example.com/healthz`.
 6. There are two server admins, and two owners in each workspace. Everybody has a passkey on two devices, or one that their
-   devices share. When nobody can get in: `moot sign-in-link <handle>` on the server, with Docker
-   `docker compose exec moot moot sign-in-link <handle>`.
+   devices share. When nobody can get in, [make a sign-in link using the service’s settings](#when-the-address-changes).
 7. You watch the repository's releases on GitHub, and back up before you upgrade.
 8. Nothing you do not trust runs on the same host name, on any port. Browsers send moot's sign-in cookie to every port of
    a name, and a page there could ask for moot's passkeys. Give moot a name of its own when you can.
