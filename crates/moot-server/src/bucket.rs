@@ -3,36 +3,66 @@ use std::time::Duration;
 
 use moot_api::{ApiError, ErrorCode, Limit};
 
-use crate::identity::{Asks, With};
+use crate::identity::{Asks, Caller, With};
 
-/// The ordinary authenticated buckets. Only ids from a successful lookup, never supplied keys.
+/// Only ids from a successful lookup, never supplied keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Key {
+pub(crate) enum Credential {
     Session(i64),
     AccountToken(i64),
     /// Workspace and token within it.
     Token(i64, i64),
+}
+
+/// A user's buckets span all their sessions and tokens, but only within one workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Key {
+    Ordinary(Credential),
+    Destroys(Credential),
     WorkspaceMaker(i64),
+    Writer(i64, i64),
+    Searcher(i64, i64),
+    Uploader(i64, i64),
+    Maker(i64, i64),
+    Hook(i64, i64),
 }
 
 impl Key {
     /// A session counts even when the workspace is missing or the account is not a member.
     pub(crate) fn of(asks: &Asks, limit: Limit) -> Option<Self> {
-        if let Some(me) = &asks.account {
-            return Some(match &me.with {
-                _ if limit == Limit::Workspaces => Self::WorkspaceMaker(me.id),
-                With::Session(open) => Self::Session(open.id),
-                With::Token(key) => Self::AccountToken(key.id),
-            });
+        match (limit, &asks.account, &asks.caller) {
+            (Limit::Workspaces, Some(me), _) => return Some(Self::WorkspaceMaker(me.id)),
+            (Limit::Messages, _, Some(caller)) => return Some(Self::Writer(caller.workspace, caller.id)),
+            (Limit::Searches, _, Some(caller)) => return Some(Self::Searcher(caller.workspace, caller.id)),
+            (Limit::Uploads, _, Some(caller)) => return Some(Self::upload(caller)),
+            _ => {}
         }
-        let caller = asks.caller.as_ref()?;
-        Some(Self::Token(caller.workspace, caller.token()?))
+        let key = if let Some(me) = &asks.account {
+            match &me.with {
+                With::Session(open) => Credential::Session(open.id),
+                With::Token(key) => Credential::AccountToken(key.id),
+            }
+        } else {
+            let caller = asks.caller.as_ref()?;
+            Credential::Token(caller.workspace, caller.token()?)
+        };
+        Some(if limit == Limit::Destroys { Self::Destroys(key) } else { Self::Ordinary(key) })
+    }
+
+    pub(crate) fn upload(caller: &Caller) -> Self {
+        Self::Uploader(caller.workspace, caller.id)
     }
 
     pub(crate) fn limit(self) -> Limit {
         match self {
+            Self::Ordinary(_) => Limit::Others,
+            Self::Destroys(_) => Limit::Destroys,
             Self::WorkspaceMaker(_) => Limit::Workspaces,
-            _ => Limit::Others,
+            Self::Writer(..) => Limit::Messages,
+            Self::Searcher(..) => Limit::Searches,
+            Self::Uploader(..) => Limit::Uploads,
+            Self::Maker(..) => Limit::Makes,
+            Self::Hook(..) => Limit::Hook,
         }
     }
 }

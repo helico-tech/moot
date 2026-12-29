@@ -192,9 +192,13 @@ export async function routing(run) {
     assert.ok(await server.bucket('token', 1, 15_000));
     await call('harbour/channel.show', general, workspaceToken);
     assert.ok(await team(1).bucket(1, 15_000));
+    assert.equal(await server.specialLimits(false), true);
+    assert.equal(await team(1).specialLimits(false), true);
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    assert.equal(await server.specialLimits(true), true);
+    assert.equal(await team(1).specialLimits(true), true);
     // Same installation after eviction. Neither the workspace address nor role and input errors
     // distinguish private places when a session is exhausted. An invalid key still gets its 401.
     for (const address of ['harbour', 'bikes', 'missing']) {
@@ -208,6 +212,23 @@ export async function routing(run) {
     await call('bikes/channel.show', general, member, 429);
     await server.bucket('session', 2, 15_000);
     await call('missing/channel.show', general, member, 429);
+    // Message and search admission uses the workspace user, not the exhausted session.
+    // A failed lookup has no user and falls back to the same ordinary session as native.
+    const invalid = { unknown: true };
+    await call('harbour/message.send', invalid, admin, 400);
+    assert.ok(await team(1).bucket(1, 30_000, 'messages'));
+    await call('harbour/message.send', invalid, workspaceToken, 429);
+    await call('harbour/message.send', invalid, member, 400);
+    await call('harbour/message.search', invalid, workspaceToken, 400);
+    assert.ok(await team(1).bucket(1, 10_000, 'searches'));
+    await call('harbour/message.search', invalid, admin, 429);
+    await call('bikes/message.search', invalid, admin, 400);
+    await server.bucket('session', 2, 15_000);
+    await call('bikes/message.send', invalid, member, 429);
+    await server.bucket('session', 2, 15_000);
+    await call('missing/message.search', invalid, member, 429);
+    await call('missing/message.send', invalid, workspaceToken, 401);
+    console.log('PASS: authenticated user, upload, webhook, maker and destructive limits, rollback and exact refill across eviction');
     await server.bucket('session', 2, 0);
     await call('account.show', {}, admin, 429);
     await call('workspace.list', {}, serverToken, 429);

@@ -151,7 +151,7 @@ impl Database {
                     }
                 })?;
                 let asks = Asks { account: None, caller: Some(caller) };
-                // Only this workspace can identify its tokens. Server already counted sessions.
+                // Workspace owns user and token buckets. Server counted ordinary sessions.
                 db.charge(&asks, row.limit, now)?;
                 access::admit(&asks, row.who)?;
                 let input = input::json(content_type.as_deref(), body.as_bytes());

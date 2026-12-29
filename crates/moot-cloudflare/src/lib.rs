@@ -57,6 +57,10 @@ impl Database {
         matches!(moot_server::store::checks::limits(&self.0, resumed), Ok(true))
     }
 
+    pub fn special_limits(&self, resumed: bool) -> bool {
+        moot_server::store::checks::special_limits(&self.0, resumed).is_ok()
+    }
+
     pub fn search_pages(&self) -> bool {
         matches!(moot_server::store::checks::search_pages(&self.0), Ok(true))
     }

@@ -1,5 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace } from './worker.mjs';
+import { open } from './storage.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -41,6 +42,7 @@ export class CheckServer extends Server {
       VALUES (11, ?, 'operator', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manager'), now, now + day);
     sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'command', 'setup-link', 'server')`, now - 366 * day);
   }
+  specialLimits(resumed) { return this.db.special_limits(resumed); }
   bucket(kind, owner, debt) { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
@@ -77,7 +79,11 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
-  bucket(owner, debt) { return bucket(this.ctx.storage.sql, 'token', owner, debt); }
+  specialLimits(resumed) {
+    this.db ??= open(this.ctx.storage, 'workspace');
+    return this.db.special_limits(resumed);
+  }
+  bucket(owner, debt, kind = 'token') { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

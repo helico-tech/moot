@@ -73,6 +73,7 @@ pub enum QueryError {
 #[derive(Debug)]
 pub enum Error {
     Api(ApiError),
+    RebaseMaker(worker_limits::MakerCorrection),
     Query(QueryError),
     Storage,
     Value,
@@ -161,14 +162,19 @@ impl Store {
     ) -> Result<T> {
         let _turn = self.turn.try_borrow_mut().map_err(|_| Error::Storage)?;
         let mut out = Out::default();
-        let (value, frames) = self.transaction(false, |tx| {
+        let written = self.transaction(false, |tx| {
             let value = work(tx, &mut out)?;
             let server = self.kind == Kind::Server;
             if (server && !out.events.is_empty()) || out.action.as_ref().is_some_and(|a| a.is_server() != server) {
                 return Err(Error::WrongSchema);
             }
             Ok((value, out.save(tx, Clock.now())?))
-        })?;
+        });
+        let (value, frames) = match written {
+            // The creation rolled back. Only the refused bucket's clock correction may survive.
+            Err(Error::RebaseMaker(clock)) => return Err(self.transaction(false, |tx| clock.correct(tx))?.into()),
+            other => other?,
+        };
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
             publish(item);
         }
@@ -186,7 +192,7 @@ impl Store {
                     result = Some(Err(Error::Storage));
                     return false;
                 };
-                let outcome = work(&Transaction { exec: &self.exec });
+                let outcome = work(&Transaction { exec: &self.exec, writable: (!read_only).then_some(self.kind) });
                 let ok = outcome.is_ok();
                 result = Some(outcome);
                 ok
@@ -204,6 +210,7 @@ impl Store {
 
 pub struct Transaction<'a> {
     exec: &'a Function,
+    writable: Option<Kind>,
 }
 
 impl Transaction<'_> {
@@ -300,7 +307,7 @@ impl Statement<'_> {
 /// workerd refuses PRAGMA user_version. The stamp and every pending file commit together.
 /// Probe without creating tables. Workerd may keep its own tables after deleteAll.
 pub fn empty(exec: &Function) -> Result<bool> {
-    let tx = Transaction { exec };
+    let tx = Transaction { exec, writable: None };
     let sql =
         "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*')";
     Ok(tx.query_row(sql, [], |r| r.get(0))?)

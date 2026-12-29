@@ -18,19 +18,7 @@ use crate::ops::Cx;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
     Link(IpAddr),
-    /// The workspace, and the user in it.
-    Writer(i64, i64),
-    /// The same.
-    Uploader(i64, i64),
-    /// The same.
-    Searcher(i64, i64),
-    /// The workspace, and the webhook in it.
-    Hook(i64, i64),
     Request(bucket::Key),
-    /// What this session or token destroys.
-    Destroys(bucket::Key),
-    /// The workspace, and the user in it who makes something.
-    Maker(i64, i64),
     Nobody(IpAddr),
     /// Keys from there that do not work, of one kind. Not `Nobody`: whoever has no key yet needs that to sign in. And one for each kind:
     /// a browser whose session has ended needs its 401 to get to the page for signing in, whatever a script with an old token does.
@@ -71,15 +59,12 @@ impl Guessed {
 impl Limits {
     /// Takes one from this bucket of whoever calls, or says how long to wait.
     pub fn check(&self, cx: &Cx, limit: Limit) -> Result<(), ApiError> {
-        let (key, limit) = match (limit, &cx.asks.caller) {
-            (Limit::Links, _) => (Key::Link(cx.address.ip), limit),
-            (Limit::Messages, Some(caller)) => (Key::Writer(caller.workspace, caller.id), limit),
-            (Limit::Searches, Some(caller)) => (Key::Searcher(caller.workspace, caller.id), limit),
-            (Limit::Uploads, Some(caller)) => (Key::Uploader(caller.workspace, caller.id), limit),
-            _ => match bucket::Key::of(&cx.asks, limit) {
-                Some(key) => (Key::Request(key), key.limit()),
-                None => (Key::Nobody(cx.address.ip), Limit::Others),
-            },
+        let (key, limit) = if limit == Limit::Links {
+            (Key::Link(cx.address.ip), limit)
+        } else if let Some(key) = bucket::Key::of(&cx.asks, limit) {
+            (Key::Request(key), key.limit())
+        } else {
+            (Key::Nobody(cx.address.ip), Limit::Others)
         };
         self.take(key, limit, who(cx), cx.address)
     }
@@ -109,20 +94,22 @@ impl Limits {
 
     /// The same for what comes in through a webhook.
     pub fn check_hook(&self, workspace: i64, webhook: i64, from: Address) -> Result<(), ApiError> {
-        self.take(Key::Hook(workspace, webhook), Limit::Hook, Who::Webhook(webhook), from)
+        let key = bucket::Key::Hook(workspace, webhook);
+        self.take(Key::Request(key), key.limit(), Who::Webhook(webhook), from)
     }
 
     /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
     /// keep the owner from revoking the stolen token.
     pub fn check_destroys(&self, cx: &Cx) -> Result<(), ApiError> {
-        let key = bucket::Key::of(&cx.asks, Limit::Destroys).map_or(Key::Nobody(cx.address.ip), Key::Destroys);
+        let key = bucket::Key::of(&cx.asks, Limit::Destroys).map_or(Key::Nobody(cx.address.ip), Key::Request);
         self.take(key, Limit::Destroys, who(cx), cx.address)
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
     pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
         // It knows of no address, and does not have to: it is not counted by that.
-        self.take(Key::Maker(workspace, user), Limit::Makes, Who::User(user), Address::here())
+        let key = bucket::Key::Maker(workspace, user);
+        self.take(Key::Request(key), key.limit(), Who::User(user), Address::here())
     }
 
     /// `who`: whom the log names. Where the address counts, it is that and nobody.
@@ -249,7 +236,7 @@ mod tests {
     #[test]
     fn a_bucket_fills_up_again() {
         let (mut buckets, start) = (Buckets::default(), Instant::now());
-        let mut take = |at| buckets.take(Key::Writer(1, 2), Limit::Messages, at);
+        let mut take = |at| buckets.take(Key::Request(bucket::Key::Writer(1, 2)), Limit::Messages, at);
         for _ in 0..30 {
             assert_eq!(take(start), Ok(()));
         }
@@ -267,7 +254,7 @@ mod tests {
         }
         assert_eq!(take(later), Err(SECOND));
         // Somebody else has another one.
-        assert_eq!(buckets.take(Key::Writer(2, 2), Limit::Messages, later), Ok(()));
+        assert_eq!(buckets.take(Key::Request(bucket::Key::Writer(2, 2)), Limit::Messages, later), Ok(()));
     }
 
     #[test]
