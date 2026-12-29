@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T20:40:14.818Z",
+  "updated": "2026-12-29T21:20:32.462Z",
   "phase": "build",
   "now": "M5.9-04: trusted Server and Workspace routing, creation, repair, deletion and restore.",
   "milestones": [
@@ -936,8 +936,8 @@
         {
           "id": "M5.9-04",
           "title": "Server and workspace routing, creation and repair",
-          "status": "doing",
-          "note": "Implement trusted Server and Workspace routing, repair and lifecycle on lane/M5.9-04 from d275822fac626270ea36f2d43bfd694b5985af36. Local checks only.",
+          "status": "done",
+          "note": "Reviewed and integrated from d275822f at 0bda169a on lane/M5.9-all. Native CI, eight browser proof checks and 79 PostgreSQL tests passed. Integration reran 87 native cases and local workerd checks for admission, interruption, alarm repair, switching, invites, restore and fenced R2 cleanup. The local deletion fixture starts after approval; M5.9-05 covers passkeys.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T21:20:32.462Z",
+      "text": "M5.9-04 done: Reviewed and integrated from d275822f at 0bda169a on lane/M5.9-all. Native CI, eight browser proof checks and 79 PostgreSQL tests passed. Integration reran 87 native cases and local workerd checks for admission, interruption, alarm repair, switching, invites, restore and fenced R2 cleanup. The local deletion fixture starts after approval; M5.9-05 covers passkeys."
+    },
+    {
       "at": "2026-12-29T20:40:14.793Z",
       "text": "M5.9-04 doing: Implement trusted Server and Workspace routing, repair and lifecycle on lane/M5.9-04 from d275822fac626270ea36f2d43bfd694b5985af36. Local checks only."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.777Z",
       "text": "M5.8 e2e pass"
-    },
-    {
-      "at": "2026-12-29T11:48:35.752Z",
-      "text": "M5.8 ci pass"
     }
   ]
 }
