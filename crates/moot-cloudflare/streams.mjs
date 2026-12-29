@@ -8,6 +8,15 @@ function sameKey(a, b) {
   return a.id === b.id && a.address === b.address && a.stamp === b.stamp && a.generation === b.generation;
 }
 
+function put(socket, frame) {
+  if (socket.bufferedAmount > 1024 * 1024) {
+    socket.close(4408, 'too slow');
+    return false;
+  }
+  socket.send(frame);
+  return true;
+}
+
 function restart(socket) {
   try { socket.close(1001, 'restarting'); } catch { /* already closed */ }
 }
@@ -75,16 +84,13 @@ export class Streams {
 
   deliver(socket, { next, close, frames, more }, state) {
     // No await between the final check and enqueuing the page. A close never grants the right to read.
-    for (const frame of frames) {
-      if (socket.bufferedAmount > 1024 * 1024) { socket.close(4408, 'too slow'); return; }
-      socket.send(frame);
-    }
+    for (const frame of frames) if (!put(socket, frame)) return;
     if (close) { socket.close(...close); return; }
     const now = Date.now();
     let ready = state?.ready ?? false, due = state?.due ?? now;
     if (!more && (!ready || due <= now || due > now + heartbeat)) {
-      if (!ready) socket.send(JSON.stringify({ type: 'presence', at: now, data: { active_user_ids: [] } }));
-      socket.send(this.db.ping(BigInt(next.seq)));
+      if (!ready && !put(socket, JSON.stringify({ type: 'presence', at: now, data: { active_user_ids: [] } }))) return;
+      if (!put(socket, this.db.ping(BigInt(next.seq)))) return;
       ready = true;
       due = now + heartbeat;
     }
@@ -95,19 +101,25 @@ export class Streams {
   // visible since the last page. A lost commit reply is covered by the same check at heartbeat.
   async flush(alarm = false) {
     const all = this.db.take_changes();
-    if (!all && !alarm && !this.changed.size) return;
+    const typing = this.typing;
+    this.typing = undefined;
+    if (!all && !alarm && !this.changed.size && !typing) return;
+    const to = new Set(typing?.users);
     const waiting = [], now = Date.now();
     let earliest = Infinity;
     for (const socket of this.ctx.getWebSockets()) {
       if (socket.readyState !== WebSocket.OPEN) continue;
       const state = attached(socket);
       if (!state) continue;
-      if (state.pending == null && (all || this.changed.has(String(state.next.key.id)) ||
-          state.due <= now || state.due > now + heartbeat)) {
+      const id = String(state.next.key.id);
+      // Typing is valid for this turn only. Never hold a frame for a deferred reader:
+      // they may no longer be in that channel on the next turn.
+      const hears = typing?.id === id && state.ready && to.has(state.next.user);
+      if (state.pending == null && (hears || all || this.changed.has(id) || state.due <= now || state.due > now + heartbeat)) {
         state.pending = Math.min(now, state.due);
         socket.serializeAttachment(state);
       }
-      if (state.pending != null) waiting.push({ socket, state });
+      if (state.pending != null) waiting.push({ socket, state, hears });
       else earliest = Math.min(earliest, state.due);
     }
     this.changed.clear();
@@ -119,10 +131,15 @@ export class Streams {
       const group = waiting.filter(item => sameKey(item.state.next.key, first)).slice(0, maxReaders);
       if (group.length < waiting.length) earliest = now;
       const pages = await this.read(group.map(item => item.state.next)).catch(() => null);
-      for (const [i, { socket, state }] of group.entries()) {
+      for (const [i, { socket, state, hears }] of group.entries()) {
         try {
           if (!pages) restart(socket);
-          else if (pages[i]) this.deliver(socket, pages[i], state);
+          else if (pages[i]) {
+            this.deliver(socket, pages[i], state);
+            if (hears && !pages[i].more && !pages[i].close && socket.readyState === WebSocket.OPEN) {
+              put(socket, typing.frame);
+            }
+          }
           if (socket.readyState !== WebSocket.OPEN) continue;
           const after = attached(socket);
           if (after) earliest = Math.min(earliest, after.pending ?? after.due);

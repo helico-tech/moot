@@ -30,6 +30,22 @@ export class CheckServer extends Server {
     if (step === 'team') await team.seed();
     if (step === 'lose join') await team.loseJoin();
     if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'defer typing') {
+      await team.addToPlans(2);
+      const read = this.streams.read.bind(this.streams);
+      this.streams.read = async (...args) => {
+        this.streams.read = read;
+        const pages = await read(...args);
+        this.deferred = pages.length;
+        await team.removeFromPlans();
+        return pages.map(() => null); // the batch budget ran out before these two
+      };
+    }
+    if (step === 'resume typing') {
+      await this.streams.flush(true);
+      await team.addToPlans(1);
+      return String(this.deferred);
+    }
     if (step === 'history') {
       await team.history();
       // Hold just the immediate continuation until the test has evicted this instance.
@@ -165,6 +181,9 @@ export class CheckWorkspace extends Workspace {
     this.ctx.storage.sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload)
       WITH RECURSIVE n(i) AS (SELECT 9 UNION ALL SELECT i + 1 FROM n WHERE i < 510)
       SELECT i, i, 'old.event', CASE WHEN i = 509 THEN 2 ELSE NULL END, '{}' FROM n`);
+  }
+  addToPlans(id) {
+    this.ctx.storage.sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (?, 2, ?)', id, Date.now());
   }
   removeFromPlans() { this.ctx.storage.sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2'); }
   async seed() {

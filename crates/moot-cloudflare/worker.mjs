@@ -89,6 +89,7 @@ export class Server extends DurableObject {
     try {
       const result = await this.env.WORKSPACES.getByName(id).receive(message);
       if (result.changed) this.streams.changed.add(id);
+      if (result.typing) this.streams.typing = { id, ...JSON.parse(result.typing) };
       return result.reply;
     } catch (error) {
       // A transport failure may have happened after commit.
@@ -183,7 +184,7 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const reply = this.db.receive(message, creating ? await pushKey() : undefined);
+      const [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined);
       const changed = this.db.take_changes() || Object.hasOwn(command, 'Advance');
       if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return { reply, changed };
       if (command === 'VerifyPurge') {
@@ -199,7 +200,7 @@ export class Workspace extends DurableObject {
         this.db?.free();
         this.db = undefined;
       }
-      return { reply, changed };
+      return { reply, changed, typing: signal };
     });
   }
 }

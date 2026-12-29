@@ -33,7 +33,8 @@ export async function streams(config, resourcePersistencePath) {
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {
-    const response = await mf.dispatchFetch(`${site}/api/v1/${op}`, { method: 'POST',
+    const prefix = op === 'typing.start' ? '/harbour' : '';
+    const response = await mf.dispatchFetch(`${site}${prefix}/api/v1/${op}`, { method: 'POST',
       headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal(response.status, status, op);
     return response.json();
@@ -64,6 +65,22 @@ export async function streams(config, resourcePersistencePath) {
     const other = await openSocket(mf, url + '?since=7', member);
     await frame(other, 'read.updated', 8);
     await caughtUp(other, 8);
+    await hibernateServer(mf, 'CheckServer');
+    const typing = (channel, who, status) => post('typing.start', { channel }, who, status);
+    await typing('plans', member, 404);
+    await typing('general', token, 403);
+    assert.deepEqual(await typing('plans', owner), {});
+    await fixture('defer typing');
+    await typing('plans', member);
+    assert.equal(await fixture('resume typing'), '2');
+    // Neither deferred reader gets the old private typing after removal.
+    assert.deepEqual(await typing('general', member), {});
+    for (const stream of [one, program]) {
+      assert.deepEqual(await frame(stream, 'typing'), { channel_id: 1, user_id: 2 });
+    }
+    await typing('general', owner);
+    assert.deepEqual(await frame(other, 'typing'), { channel_id: 1, user_id: 1 });
+    // No typing for another tab of the typist, none to a nonmember, none in the log.
     const reset = await openSocket(mf, url + '?since=9', owner);
     await frame(reset, 'reset');
     const bad = await openSocket(mf, url + '?since=3&since=4', owner);

@@ -6,7 +6,7 @@ use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, input, row};
+use moot_server::{Clock, access, chat, input, row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -54,19 +54,36 @@ pub enum Command {
     Forget,
 }
 
+/// A private instruction for connected sockets, never part of the HTTP result or event log.
+#[derive(Serialize)]
+struct Typing {
+    users: Vec<i64>,
+    frame: String,
+}
+
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
+    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<js_sys::Array, JsError> {
+        let mut typing = None;
         let result = serde_json::from_str(message)
             .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push));
-        serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
+            .and_then(|(key, command)| self.apply(key, command, push, &mut typing));
+        let invalid = |_| JsError::new("Invalid workspace response");
+        let reply = serde_json::to_string(&result).map_err(invalid)?;
+        let signal = typing.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
+        Ok(js_sys::Array::of2(&reply.into(), &signal.into()))
     }
 }
 
 impl Database {
-    fn apply(&self, key: Key, command: Command, push: Option<Vec<u8>>) -> Result<Value, ApiError> {
+    fn apply(
+        &self,
+        key: Key,
+        command: Command,
+        push: Option<Vec<u8>>,
+        typing: &mut Option<Typing>,
+    ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -160,6 +177,13 @@ impl Database {
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "typing.start" => {
+                        let chat = input::read(fields)?;
+                        let (body, users) = db.read(|tx| chat::typing(tx, caller.id, chat))?;
+                        let frame = store::Frame::passing(now, body, None)?.text;
+                        *typing = Some(Typing { users, frame });
+                        json(moot_api::Done {})
+                    }
                     "event.list" => {
                         let input: ListEvents = input::read(fields)?;
                         json(db.read(|tx| store::list_events(tx, caller.id, input))?)
