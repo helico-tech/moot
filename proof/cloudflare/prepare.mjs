@@ -64,5 +64,5 @@ if (!stock) {
 }
 
 select(`${root}/crates/moot-server/src`, out);
-for (const file of ['lib.rs', 'store.rs', 'check.mjs', 'worker.mjs']) cpSync(`${import.meta.dirname}/${file}`, `${out}/${file}`);
+for (const file of ['lib.rs', 'store.rs', 'check.mjs', 'local.mjs', 'worker.mjs']) cpSync(`${import.meta.dirname}/${file}`, `${out}/${file}`);
 console.log(dependency('wasm-bindgen').version);

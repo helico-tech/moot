@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const origin = 'https://moot.test';
 const other = `${origin}:8443`;
 const modules = {};
-for (const file of ['worker.mjs', 'moot_proof.js', 'moot_proof_bg.wasm']) {
+for (const file of ['local.mjs', 'worker.mjs', 'moot_proof.js', 'moot_proof_bg.wasm']) {
   const wasm = file.endsWith('.wasm');
   modules[file] = { type: wasm ? 'wasm' : 'esm', contents: readFileSync(file, wasm ? null : 'utf8') };
 }
@@ -20,7 +20,7 @@ function schema(kind) {
 }
 const config = {
   name: 'proof', compatibilityDate: '2026-12-17',
-  manifest: { mainModule: 'worker.mjs', modules },
+  manifest: { mainModule: 'local.mjs', modules },
   exports: {
     Server: { type: 'durable-object', storage: 'sqlite' },
     Workspace: { type: 'durable-object', storage: 'sqlite' },
