@@ -3,15 +3,12 @@ use moot_api::{
     OneMessage, ReactToMessage, Role, SearchMessages, SendMessage, UserRef,
 };
 
+use super::Cx;
 use super::channel::can_write;
-use super::{Cx, invalid};
 use crate::auth::Caller;
-use crate::history::{self, gone, root};
+use crate::history::{self, Reaction, root, there};
 use crate::store::{self, Out, Sent, Transaction};
 use crate::{App, auth, mentions, push, text, time};
-
-/// How many different ones a message can have.
-const MOST_EMOJI: usize = 20;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let caller = cx.caller()?.clone();
@@ -102,32 +99,7 @@ pub async fn show(app: &App, cx: &Cx, input: OneMessage) -> Result<Message, ApiE
 }
 
 pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, ApiError> {
-    let me = cx.caller()?.id;
-    let text = text::message(&input.text).map_err(|e| e.at("text"))?;
-    let now = app.clock.now();
-    let message = app.store.write(move |tx, out| {
-        let old = there(tx, input.message_id, me)?;
-        if old.user_id != me {
-            return Err(ApiError::new(ErrorCode::Forbidden, "Only the person who wrote it can do this.").into());
-        }
-        can_write(tx, old.channel_id, me)?;
-        if text.is_empty() && old.files.is_empty() {
-            return Err(invalid("Delete the message instead.").at("text").into());
-        }
-        if old.text == text {
-            return Ok(old);
-        }
-        store::edit_message(tx, old.id, &text, now)?;
-        store::set_mentions(tx, old.id, old.thread_id, &mentions::named(&text))?;
-        let message = store::message(tx, old.id)?;
-        out.events.push(Sent {
-            channel_id: Some(message.channel_id),
-            user_id: None,
-            body: EventBody::MessageUpdated { message: message.clone(), thread: store::thread_of(tx, &message)? },
-        });
-        Ok(message)
-    });
-    Ok(message.await?)
+    Ok(app.store.write(history::edit(cx.caller()?.id, input, app.clock.now())?).await?)
 }
 
 /// A message that somebody can delete.
@@ -194,50 +166,15 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage, actor: store::Acto
 }
 
 pub async fn react(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Message, ApiError> {
-    let me = cx.caller()?.id;
-    text::emoji(&input.emoji).map_err(|e| e.at("emoji"))?;
-    let (emoji, now) = (input.emoji, app.clock.now());
-    let message = app.store.write(move |tx, out| {
-        let old = there(tx, input.message_id, me)?;
-        can_write(tx, old.channel_id, me)?;
-        if old.reactions.len() >= MOST_EMOJI && old.reactions.iter().all(|r| r.emoji != emoji) {
-            let text = format!("A message can have {MOST_EMOJI} different emoji.");
-            return Err(ApiError::new(ErrorCode::Conflict, text).into());
-        }
-        if !store::add_reaction(tx, old.id, me, &emoji, now)? {
-            return Ok(old);
-        }
-        let body = EventBody::ReactionAdded { channel_id: old.channel_id, message_id: old.id, emoji, user_id: me };
-        out.events.push(Sent { channel_id: Some(old.channel_id), user_id: None, body });
-        store::message(tx, old.id)
-    });
-    Ok(message.await?)
+    let change = Reaction::Add(app.clock.now());
+    Ok(app.store.write(history::react(cx.caller()?.id, input, change)?).await?)
 }
 
 pub async fn unreact(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Message, ApiError> {
-    let me = cx.caller()?.id;
-    text::emoji(&input.emoji).map_err(|e| e.at("emoji"))?;
-    let emoji = input.emoji;
-    let message = app.store.write(move |tx, out| {
-        let old = there(tx, input.message_id, me)?;
-        can_write(tx, old.channel_id, me)?;
-        if !store::remove_reaction(tx, old.id, me, &emoji)? {
-            return Ok(old);
-        }
-        let body = EventBody::ReactionRemoved { channel_id: old.channel_id, message_id: old.id, emoji, user_id: me };
-        out.events.push(Sent { channel_id: Some(old.channel_id), user_id: None, body });
-        store::message(tx, old.id)
-    });
-    Ok(message.await?)
+    Ok(app.store.write(history::react(cx.caller()?.id, input, Reaction::Remove)?).await?)
 }
 
 pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Message>, ApiError> {
     let me = cx.caller()?.id;
     Ok(app.store.read(history::search(me, input, app.clock.now())?).await?)
-}
-
-/// A message that this person can read, and that nobody has deleted. A deleted one with replies still shows, and is gone.
-fn there(tx: &Transaction, id: i64, me: i64) -> store::Result<Message> {
-    let message = store::message_for(tx, id, me)?.filter(|message| message.deleted_at.is_none());
-    message.ok_or_else(|| gone().into())
 }

@@ -6,7 +6,7 @@ use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, chat, input, row};
+use moot_server::{Clock, access, chat, history, input, row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -177,16 +177,29 @@ impl Database {
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "message.edit" => {
+                        let edit = history::edit(caller.id, input::read(fields)?, now)?;
+                        json(db.write(edit, |_| {})?)
+                    }
+                    "message.react" | "message.unreact" => {
+                        let change = if row.id == "message.react" {
+                            history::Reaction::Add(now)
+                        } else {
+                            history::Reaction::Remove
+                        };
+                        let react = history::react(caller.id, input::read(fields)?, change)?;
+                        json(db.write(react, |_| {})?)
+                    }
                     "message.list" => {
                         let input = input::read(fields)?;
-                        json(db.read(|tx| moot_server::history::list(tx, caller.id, input))?)
+                        json(db.read(|tx| history::list(tx, caller.id, input))?)
                     }
                     "message.show" => {
                         let input: moot_api::OneMessage = input::read(fields)?;
-                        json(db.read(|tx| moot_server::history::show(tx, caller.id, input.message_id))?)
+                        json(db.read(|tx| history::show(tx, caller.id, input.message_id))?)
                     }
                     "message.search" => {
-                        let search = moot_server::history::search(caller.id, input::read(fields)?, now)?;
+                        let search = history::search(caller.id, input::read(fields)?, now)?;
                         json(db.read(search)?)
                     }
                     "client.boot" => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
+import { openSocket } from './check-hibernation.mjs';
 
 const site = 'https://moot.example';
 const session = name => ({ cookie: `__Host-moot_session=not-a-real-session-${name}`, origin: site });
@@ -48,6 +49,8 @@ async function history(call, bot) {
     await search({ channel: 'plans' }, who, 404);
     assert.deepEqual(ids(await search({}, who)), [4, 3, 1]);
   }
+  await call('harbour/message.edit', { message_id: 1, text: 'Change' }, workspaceToken, 403);
+  await call('harbour/message.react', { message_id: 1, emoji: '🎉' }, workspaceToken, 403);
   await list({}, {}, 401);
   await list({ before: 1, after: 2 }, member, 400);
   await search({ cursor: '0' }, member, 400);
@@ -66,6 +69,59 @@ async function history(call, bot) {
   assert.equal((await list({ before: low })).has_newer, true);
   assert.deepEqual(ids(await list({ around: high })), [1, 4]);
   assert.deepEqual(ids(await search({ cursor: high.rawJSON, from: low, to: high })), [4, 3, 2, 1]);
+}
+
+async function edits(mf, call) {
+  const room = `${site}/harbour/api/v1/events?since=12`;
+  const readers = await Promise.all([admin, member].map(who => openSocket(mf, room, who)));
+  const next = async stream => JSON.parse((await stream.next()).data);
+  for (const stream of readers) {
+    assert.equal((await next(stream)).type, 'presence');
+    assert.equal((await next(stream)).seq, 12);
+  }
+  const edit = (message_id, text, who, status) => call('harbour/message.edit', { message_id, text }, who, status);
+  const react = (message_id, who, status, emoji = '🎉') => call('harbour/message.react', { message_id, emoji }, who, status);
+  const remove = () => call('harbour/message.unreact', { message_id: 1, emoji: '🎉' }, member);
+  await edit(2, 'private', admin, 404); // author who can no longer read it
+  await edit(3, 'not mine', admin, 403);
+  await edit(1, '', admin, 400);
+  await react(1, member, 400, 'not an emoji');
+  await react(2, admin, 404);
+  await react(JSON.rawJSON('9223372036854775807'), member, 404);
+  // This fixture still holds a Server RPC stub; the separate stream suite hibernates Server.
+  const evict = () => mf.unsafeEvictDurableObject('check', 'CheckWorkspace', { name: '1' });
+  await evict();
+  const text = 'Revised reply for @ana';
+  const edited = await edit(3, text, member);
+  assert.ok(edited.edited_at && edited.thread_id === 1);
+  assert.deepEqual(await edit(3, text, member), edited);
+  const added = await react(1, member);
+  assert.deepEqual(added.reactions, [{ emoji: '🎉', user_ids: [2] }]);
+  assert.deepEqual(await react(1, member), added);
+  assert.deepEqual((await react(1, admin)).reactions[0].user_ids, [2, 1]);
+  const left = await remove();
+  assert.deepEqual(left.reactions[0].user_ids, [1]);
+  assert.deepEqual(await remove(), left);
+  await react(2, member);
+  for (const [i, stream] of readers.entries()) {
+    const replay = await call('harbour/event.list', { since: 12 }, i ? member : admin);
+    const expected = ['message.updated', 'reaction.added', 'reaction.added', 'reaction.removed'];
+    if (i) expected.push('reaction.added'); // private
+    assert.deepEqual(replay.items.map(e => e.type), expected);
+    assert.deepEqual(replay.items[0].data.message, edited);
+    for (const item of replay.items) assert.deepEqual(await next(stream), item);
+    await assert.rejects(stream.next(30), /timed out/);
+    stream.socket.close();
+  }
+  const latest = await edit(3, 'Corrected reply', member);
+  await evict();
+  const { items } = await call('harbour/event.list', { since: 12 }, member);
+  const revisions = items.filter(e => e.type === 'message.updated');
+  assert.deepEqual(revisions.map(e => e.data.message), [latest, latest]);
+  assert.equal((await call('harbour/message.search', { query: 'revised' })).count, 0);
+  assert.deepEqual((await call('harbour/message.search', { query: 'corrected' })).items, [latest]);
+  assert.deepEqual(await call('harbour/message.show', { message_id: 1 }), left);
+  console.log('PASS: edits and reactions survive eviction, retries emit nothing, live and replay agree on private visibility');
 }
 
 async function replay(mf, call, server) {
@@ -288,6 +344,7 @@ export async function routing(run) {
     await call('harbour/channel.show', general, workspaceToken);
     assert.ok(await bucket.head(prefix + 'file'));
     await replay(mf, call, server);
+    await edits(mf, call);
     await team(1).deactivate();
     await call('harbour/channel.show', general, member, 404);
     await call('harbour/event.list', { since: 8 }, member, 404);

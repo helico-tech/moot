@@ -14,6 +14,7 @@ mod messages;
 mod migrations;
 mod people;
 mod push;
+mod reactions;
 mod tokens;
 mod worker_row;
 mod workspaces;
@@ -53,6 +54,7 @@ pub use people::{
     user_of_account, users,
 };
 pub use push::*;
+pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::*;
 pub use worker_row::Row;
 pub use workspaces::{
