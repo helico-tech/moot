@@ -74,15 +74,17 @@ impl Files {
                     }
                     store::add_file(tx, user_id, &upload, now).map(Some)
                 })
-                .await?;
+                .await;
             drop(turn);
-            if let Some(row) = row {
-                return Ok(row);
-            }
-            // The mapping changed during the network call. Check its successor before sharing it. Only a
-            // confirmed non-publication lets us discard our own object; an uncertain commit goes to the sweep.
-            if let Some(key) = fresh {
+            // A refusal or a changed mapping never published our fresh name. Leave uncertain commits to the sweep.
+            if matches!(row, Ok(None) | Err(store::Error::Api(_)))
+                && let Some(key) = fresh
+            {
                 self.discard(remote, &key).await;
+            }
+            // If the mapping changed during the network call, check its successor before sharing it.
+            if let Some(row) = row? {
+                return Ok(row);
             }
         }
     }

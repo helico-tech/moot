@@ -881,27 +881,49 @@ mod tests {
         assert_eq!(old_bytes(folder.path(), i64::MAX, false).unwrap(), (vec![digest], (0, 0)));
     }
 
-    #[tokio::test]
-    async fn a_disconnected_remote_upload_holds_its_place_against_inline_uploads() {
-        use std::time::Duration;
-
-        use crate::uploads::Uploads;
-        use crate::{Clock, Server, Settings};
-        use moot_api::{Role, UploadFile};
-
-        let data = tempfile::tempdir().unwrap();
-        let server = Server::open_with_uploads(data.path(), Settings::default(), Uploads::in_memory()).await.unwrap();
-        let store = Store::in_memory(store::Kind::Workspace, Clock::default()).unwrap();
+    async fn workspace(server: &crate::Server) -> (App, i64) {
+        let store = Store::in_memory(store::Kind::Workspace, crate::Clock::default()).unwrap();
         let app = server.app(1, "team", store);
         let me = app
             .store
             .write(|tx, _| {
                 store::set_place(tx, 1, "team")?;
-                let user = store::NewUser { account: None, handle: "ada", name: "Ada", role: Role::Member };
+                let user = store::NewUser { account: None, handle: "ada", name: "Ada", role: moot_api::Role::Member };
                 store::add_user(tx, &user, Time(0))
             })
             .await
             .unwrap();
+        (app, me)
+    }
+
+    #[tokio::test]
+    async fn rejected_uploads_in_memory_leave_only_shared_bytes() {
+        let server = crate::Server::demo(crate::Settings::default()).unwrap();
+        let (app, me) = workspace(&server).await;
+        // Stand in for a full allowance without allocating the gigabyte.
+        let mut part = app.files.begin().await.unwrap().push(b"keep").await.unwrap();
+        part.size = 1_000_000_000;
+        keep(&app, me, part, "first".into(), None, None).await.unwrap();
+        for bytes in [b"keep", b"drop"] {
+            let error = add(&app, me, "next", bytes, None, None).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::TooLarge);
+        }
+        let memory = app.files.memory();
+        assert_eq!(memory.len(), 1);
+        assert_eq!(memory.values().next().unwrap(), "keep");
+    }
+
+    #[tokio::test]
+    async fn a_disconnected_remote_upload_holds_its_place_against_inline_uploads() {
+        use std::time::Duration;
+
+        use crate::uploads::Uploads;
+        use crate::{Server, Settings};
+        use moot_api::{Role, UploadFile};
+
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::open_with_uploads(data.path(), Settings::default(), Uploads::in_memory()).await.unwrap();
+        let (app, me) = workspace(&server).await;
         let caller = auth::Caller::new(me, app.id, Role::Member, auth::Key::Token(1), May::Write, None);
         let asks = auth::Asks { account: None, caller: Some(caller) };
         let cx = Cx { asks, address: Address::here(), browser: Browser::default() };
