@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T20:14:15.646Z",
+  "updated": "2026-12-29T20:40:14.389Z",
   "phase": "build",
-  "now": "M5.9-03: adapt SQLite transactions and numbered migrations for Durable Objects.",
+  "now": "Next: M5.9-04, trusted routing, workspace creation and repair.",
   "milestones": [
     {
       "id": "M0",
@@ -929,8 +929,8 @@
         {
           "id": "M5.9-03",
           "title": "Durable Object SQLite and migrations",
-          "status": "doing",
-          "note": "Implement Durable Object SQLite transactions, migrations and workerd tests on lane/M5.9-03 from 22068c92e8cd10a1c51afc471fb8fcb10fe0a667. Local checks only.",
+          "status": "done",
+          "note": "Reviewed and integrated from 22068c92 at c1c20d29 on lane/M5.9-all. Native CI, eight browser proof checks and 17 focused PostgreSQL 17 tests passed. Local workerd verified migrations, rollback, typed bindings, shared search, publication order and replay across restart.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T20:40:14.365Z",
+      "text": "M5.9-03 done: Reviewed and integrated from 22068c92 at c1c20d29 on lane/M5.9-all. Native CI, eight browser proof checks and 17 focused PostgreSQL 17 tests passed. Local workerd verified migrations, rollback, typed bindings, shared search, publication order and replay across restart."
+    },
+    {
       "at": "2026-12-29T20:14:15.623Z",
       "text": "M5.9-03 doing: Implement Durable Object SQLite transactions, migrations and workerd tests on lane/M5.9-03 from 22068c92e8cd10a1c51afc471fb8fcb10fe0a667. Local checks only."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-29T11:48:35.729Z",
       "text": "0.10.1 local verification: just gen clean, 1,021 Rust and 489 Vitest passed, Chromium 498, shots 660 with 1,024 pictures and a clear UX scan; 22 speed budgets passed. No UI changes. Design and security reviews passed."
-    },
-    {
-      "at": "2026-12-29T11:48:35.706Z",
-      "text": "M5.8-01 done: lane/M5.8-all cf2c5922: integrated c06e040. Both reviews passed. CI 52509279448 verified read-only refusal, private multipart upload, anonymous denial and restart from a SAS file in Azurite. No hosted Azure tests."
     }
   ]
 }
