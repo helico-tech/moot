@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T09:33:50.479Z",
+  "updated": "2026-12-29T09:41:54.019Z",
   "phase": "build",
-  "now": "0.10.0: offline inspection and first-start switches",
+  "now": "0.10.0: check deployments against the shared settings",
   "milestones": [
     {
       "id": "M0",
@@ -835,15 +835,15 @@
         {
           "id": "M5.7-03",
           "title": "Inspect configuration and separate first-start actions",
-          "status": "doing",
-          "note": "Inspect settings offline and separate first-start switches.",
+          "status": "done",
+          "note": "lane/M5.7-all b2220f83: reviewed. Gen, fmt, Clippy, 37 unit, 82 CLI and 19 settings checks passed. Disposable Postgres 17: 421 passed. Docker matrix remains a release gate.",
           "ui": false
         },
         {
           "id": "M5.7-04",
           "title": "Make deployments use the same configuration",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Align deployment settings and administrative commands.",
           "ui": false
         },
         {
@@ -930,6 +930,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-29T09:41:53.995Z",
+      "text": "M5.7-04 doing: Align deployment settings and administrative commands."
+    },
+    {
+      "at": "2026-12-29T09:41:53.972Z",
+      "text": "M5.7-03 done: lane/M5.7-all b2220f83: reviewed. Gen, fmt, Clippy, 37 unit, 82 CLI and 19 settings checks passed. Disposable Postgres 17: 421 passed. Docker matrix remains a release gate."
+    },
     {
       "at": "2026-12-29T09:33:50.454Z",
       "text": "M5.7-03 doing: Inspect settings offline and separate first-start switches."
@@ -1041,14 +1049,6 @@
     {
       "at": "2026-12-28T16:42:13.941Z",
       "text": "M5.5-04 doing: Disposable Postgres 17 database: verified server and workspace migrations, lock contention and loss. Store and startup integration in progress."
-    },
-    {
-      "at": "2026-12-28T16:42:13.915Z",
-      "text": "M5.5-09 doing: Integrated on lane/M5.5-all at bdbee895. Compose HTTPS, persistence and optional mounts passed in GitHub run 52336251363. Add the Postgres settings example when available."
-    },
-    {
-      "at": "2026-12-28T16:42:13.889Z",
-      "text": "M5.5-06 done: Integrated on lane/M5.5-all at bdbee895. GitHub run 52336251363 passed chart install, upgrade, retained data and network policy checks. Public chart publication remains a release check."
     }
   ]
 }
