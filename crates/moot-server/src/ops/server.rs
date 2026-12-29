@@ -39,14 +39,6 @@ pub async fn check(server: &Server, cx: &Cx, _: Nothing) -> Result<moot_api::Ser
 
 pub async fn list_actions(server: &Server, cx: &Cx, input: ListActions) -> Result<List<Action>, ApiError> {
     let (me, clock) = (cx.account()?.clone(), server.clock.clone());
-    let page = super::Page::of(input.limit, input.cursor.as_deref())?;
-    let items = server
-        .accounts
-        .read(move |tx| {
-            let now = clock.now();
-            super::account::still_admin(tx, &me, now)?;
-            store::actions(tx, None, input.user, page.after, page.most(), now)
-        })
-        .await?;
-    Ok(page.list(items, |one| one.id))
+    let page = crate::ActionPage::of(input)?;
+    Ok(server.accounts.read(move |tx| page.server(tx, &me, clock.now())).await?)
 }

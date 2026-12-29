@@ -37,6 +37,9 @@ export class CheckServer extends Server {
     }
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
       await hash('moot_server_not-a-real-token'), now);
+    sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at, manage_until)
+      VALUES (11, ?, 'operator', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manager'), now, now + day);
+    sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'command', 'setup-link', 'server')`, now - 366 * day);
   }
   bucket(kind, owner, debt) { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   faultAt(fault) { this.fault = fault; }
@@ -84,6 +87,21 @@ export class CheckWorkspace extends Workspace {
       await hash('moot_not-a-real-token'), now);
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
+  }
+  async seedActions() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at, manage_until)
+      VALUES (1, ?, 'moderator', 'manage', 1, ?, ?)`, await hash('moot_not-a-real-manager'), now, now + day);
+    // The workspace writers are not ported yet. Same millisecond, different sequence numbers.
+    sql.exec(`INSERT INTO actions (time, by_id, key, token_id, op, "on", target_id, owner_id, channel_id) VALUES
+      (?, 1, 'token', 2, 'message.delete', 'message', 47, 2, 2),
+      (?, 1, 'session', NULL, 'channel.remove_member', 'user', 2, 2, 2),
+      (?, 1, 'session', NULL, 'channel.archive', 'channel', 2, NULL, 2)`, now, now, now - 366 * day);
+    sql.exec("UPDATE users SET name = 'Ben Today' WHERE id = 2");
+  }
+  promote() { this.ctx.storage.sql.exec("UPDATE users SET role = 'admin' WHERE id = 2"); }
+  leavePrivateChannel() {
+    this.ctx.storage.sql.exec('DELETE FROM members WHERE user_id = 1 AND channel_id = 2');
   }
   state() {
     const sql = this.ctx.storage.sql;

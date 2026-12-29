@@ -642,6 +642,8 @@ mod list_actions {
         ada.call("channel.remove_member", json!({"channel":channel,"user":ben.id})).await;
         ada.call("user.update", json!({"name":"Ada Today"})).await;
         let page = ada.call("workspace.list_actions", json!({"user":"ada", "limit":1})).await;
+        let from_top = json!({"limit":1, "user":"ada", "cursor":i64::MAX.to_string()});
+        assert_eq!(ada.call("workspace.list_actions", from_top).await, page);
         let first = &page["items"][0];
         assert_eq!(first["target_id"], ben.id);
         assert_eq!(first["channel_id"], channel);

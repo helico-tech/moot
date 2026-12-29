@@ -6,7 +6,7 @@ use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, input, row};
+use moot_server::{ActionPage, Clock, access, input, row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -160,6 +160,10 @@ impl Database {
                 let caller = asks.caller()?;
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "workspace.list_actions" => {
+                        let page = ActionPage::of(input::read(fields)?)?;
+                        json(db.read(|tx| page.workspace(tx, caller, now))?)
+                    }
                     "channel.show" => {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)

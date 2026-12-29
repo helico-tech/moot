@@ -12,7 +12,7 @@ use moot_server::store::{
     self, Kind, Store,
     lifecycle::{self, Entry, Key, Projection},
 };
-use moot_server::{Clock, access, directory, input, membership::Person, row, secrets};
+use moot_server::{ActionPage, Clock, access, directory, input, membership::Person, row, secrets};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::rc::Rc;
@@ -338,6 +338,11 @@ impl Server {
         }
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
+            "server.list_actions" => {
+                let page = ActionPage::of(input::read(input)?)?;
+                let me = asks.account()?;
+                json(self.db.read(|tx| page.server(tx, me, now))?)
+            }
             "workspace.create" => {
                 let (name, address) = directory::details(&input::read::<CreateWorkspace>(input)?)?;
                 let (me, actor) = (asks.account()?, actor()?);

@@ -9,6 +9,9 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+#[path = "ops/actions.rs"]
+mod actions;
+pub use actions::ActionPage;
 mod bucket;
 #[path = "ops/directory.rs"]
 pub mod directory;

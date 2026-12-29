@@ -7,6 +7,8 @@ const admin = session('ana');
 const member = session('ben');
 const serverToken = { authorization: 'Bearer moot_server_not-a-real-token' };
 const workspaceToken = { authorization: 'Bearer moot_not-a-real-token' };
+const serverManager = { authorization: 'Bearer moot_server_not-a-real-manager' };
+const workspaceManager = { authorization: 'Bearer moot_not-a-real-manager' };
 const general = { channel: 'general' };
 const link = { url: `${site}/harbour/invite#not-a-real-invite` };
 
@@ -32,13 +34,71 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function actions(call, harbour) {
+  const server = 'server.list_actions', workspace = 'harbour/workspace.list_actions';
+  await harbour.seedActions();
+  for (const [path, read, manage, wrong, id] of [
+    [server, serverToken, serverManager, workspaceManager, 11],
+    [workspace, workspaceToken, workspaceManager, serverManager, 1],
+  ]) {
+    await call(path, {}, {}, 401);
+    await call(path, {}, { ...admin, ...wrong }, 401);
+    await call(path, { limit: 0 }, read, 403);
+    await call(path, { cursor: 'bad' }, member, 403);
+    for (const cursor of ['0', 'bad', '9223372036854775808']) {
+      assert.equal((await call(path, { cursor }, admin, 400)).error.field, 'cursor');
+    }
+    await call(path, { limit: 0 }, admin, 400);
+    for (const user of ['unknown', '9223372036854775807']) await call(path, { user }, admin, 404);
+    const all = await call(path, {}, manage);
+    assert.equal(all.limit, 200);
+    assert.equal((await call(path, { limit: 1001 })).limit, 1000);
+    assert.deepEqual(await call(path, { cursor: '9223372036854775807' }), all);
+    assert.doesNotMatch(JSON.stringify(all), /not-a-real|setup-link|channel.archive/);
+    const first = await call(path, { user: '@Ana', limit: 1 }, manage);
+    assert.deepEqual([first.count, first.limit, first.truncated, first.next_cursor], [1, 1, true, String(first.items[0].id)]);
+    const rest = await call(path, { user: id, cursor: first.next_cursor });
+    assert.deepEqual([rest.truncated, rest.next_cursor], [false, null]);
+    assert.deepEqual([...first.items, ...rest.items], all.items.filter(item => item.by_id === id));
+  }
+  await call(workspace, {}, session('cal'), 404); // A server admin, not a member here.
+  await call('bikes/workspace.list_actions', {}, session('cal'), 403); // A member, not an admin there.
+  await call('bikes/workspace.list_actions', {}, workspaceManager, 401);
+  assert.equal((await call('bikes/workspace.list_actions', {})).count, 0);
+
+  const history = await call(server, {});
+  assert.deepEqual(history.items.map(a => [a.op, a.by_id, a.target_id]), [
+    ['workspace.restore', 13, 2], ['workspace.delete', 11, 2], ['workspace.create', 11, 2], ['workspace.create', 11, 1],
+  ]);
+  const created = history.items[2];
+  assert.deepEqual([created.key, created.token_id, created.sentence], ['token', 2, '“ana” created “Team bikes”, with the token “operator”.']);
+  const visible = await call(workspace, {});
+  assert.deepEqual(visible.items.map(a => [a.channel_id, a.target_id, a.sentence]), [
+    [2, 2, '“ana” took “Ben Today” out of #plans.'],
+    [2, 47, '“ana” deleted a message in #plans, with the token “moderator”.'],
+  ]);
+  await harbour.promote();
+  const hidden = await call(workspace, {}, member);
+  assert.equal(hidden.count, 2);
+  assert.doesNotMatch(JSON.stringify(hidden), /plans|Ben Today/);
+  for (const item of hidden.items) {
+    assert.deepEqual([item.channel_id, item.target_id], [null, null]);
+    assert.match(item.sentence, /a private channel/);
+  }
+  await harbour.leavePrivateChannel();
+  assert.deepEqual(await call(workspace, {}, workspaceManager), hidden);
+  console.log('PASS: server and workspace action lists, audit attribution, scope, filtering, cursors, retention and channel privacy');
+  return { history, hidden };
+}
+
 export async function routing(run) {
+  let audit;
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
     await server.seed();
     const first = await create('harbour');
     assert.equal(first.id, 1);
-    assert.equal((await create('bikes')).id, 2);
+    assert.equal((await call('workspace.create', { name: 'Team bikes', address: 'bikes' }, serverManager)).id, 2);
     await team(1).seed();
     assert.equal((await call('harbour/channel.show', general)).name, 'general');
     assert.equal((await call('bikes/channel.show', general)).name, 'general');
@@ -108,7 +168,8 @@ export async function routing(run) {
     assert.equal(deleted.people_count, 2);
     assert.equal((await server.info('bikes')).memberships, 2);
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
-    await call('workspace.restore', { address: 'bikes' });
+    await call('workspace.restore', { address: 'bikes' }, session('cal'));
+    audit = await actions(call, team(1));
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
     await server.faultAt('after Initialize');
     await create('repair', 503);
@@ -167,6 +228,8 @@ export async function routing(run) {
     await call('bikes/channel.show', general);
     console.log('PASS: durable session, token and creator limits, admission order, scope, refill and Retry-After');
 
+    assert.deepEqual(await call('server.list_actions', {}, serverManager), audit.history);
+    assert.deepEqual(await call('harbour/workspace.list_actions', {}), audit.hidden);
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);

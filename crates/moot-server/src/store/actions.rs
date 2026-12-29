@@ -2,7 +2,7 @@
 
 use moot_api::{Action, ApiError, ErrorCode, LinkMade, Noting, Time, UserRef};
 
-use super::{Out, QueryResult, Result, Row, Transaction, bind::params};
+use super::{OptionalExtension, Out, QueryResult, Result, Row, Transaction, bind::params};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::log::event;
 use crate::{text, time};
@@ -179,6 +179,18 @@ pub fn links_made(tx: &Transaction, account: i64, now: Time) -> Result<Vec<LinkM
     Ok(list.query_map([account, oldest(now)], link)?.collect::<QueryResult<_>>()?)
 }
 
+// A caller can supply a cursor or numeric reference larger than a safe JavaScript number.
+// Bind its validated decimal form on the Worker and cast the parameter, not the indexed column.
+#[cfg(target_arch = "wasm32")]
+fn bound_id(id: Option<i64>) -> Option<String> {
+    id.map(|n| n.to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn bound_id(id: Option<i64>) -> Option<i64> {
+    id
+}
+
 /// `viewer` is a workspace user. None means the server, where there are no channels.
 pub fn actions(
     tx: &Transaction,
@@ -188,23 +200,6 @@ pub fn actions(
     most: u32,
     now: Time,
 ) -> Result<Vec<Action>> {
-    let by = match user {
-        None => None,
-        Some(user) if viewer.is_some() => Some(super::user(tx, &user)?.id),
-        Some(user) => {
-            let account = match user {
-                UserRef::Id(id) => Some(id),
-                UserRef::Handle(ref s) => super::id_in(s),
-            };
-            let handle = match user {
-                UserRef::Handle(s) => text::handle(&s).ok(),
-                _ => None,
-            };
-            let mut find = tx.prepare_cached("SELECT id FROM accounts WHERE id = ?1 OR handle = ?2")?;
-            let id = find.query_map(params![account, handle], |r| r.get(0))?.next().transpose()?;
-            Some(id.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").at("user"))?)
-        }
-    };
     let (people, names, joins) = if viewer.is_some() {
         (
             "users",
@@ -219,6 +214,20 @@ pub fn actions(
             "LEFT JOIN workspaces w ON w.id = a.target_id AND a.\"on\" = 'workspace' AND CAST(?4 AS BIGINT) IS NULL",
         )
     };
+    let by: Option<i64> = if let Some(user) = user {
+        let (id, handle) = match user {
+            UserRef::Id(id) => (Some(id), None),
+            UserRef::Handle(s) => (super::id_in(&s), text::handle(&s).ok()),
+        };
+        let sql = format!("SELECT id FROM {people} WHERE id = CAST(?1 AS BIGINT) OR handle = ?2");
+        let id = tx.query_row(&sql, params![bound_id(id), handle], |r| r.get(0)).optional()?;
+        Some(id.ok_or_else(|| {
+            let missing = ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.");
+            if viewer.is_some() { missing } else { missing.at("user") }
+        })?)
+    } else {
+        None
+    };
     let filter = if by.is_some() { "a.by_id = ?3" } else { "CAST(?3 AS BIGINT) IS NULL" };
     let sql = format!(
         "SELECT a.seq, a.time, a.op, a.by_id, a.key, a.token_id, a.asked_by, a.\"on\", a.target_id, a.channel_id, a.role,
@@ -226,10 +235,11 @@ pub fn actions(
          FROM actions a LEFT JOIN {people} p ON p.id = a.by_id
          LEFT JOIN {people} target ON target.id = a.owner_id
          LEFT JOIN tokens t ON t.id = coalesce(a.token_id, a.asked_by) {joins}
-         WHERE a.seq < coalesce(?1, 9223372036854775807) AND a.time >= ?5 AND {filter} ORDER BY a.seq DESC LIMIT ?2"
+         WHERE a.seq < coalesce(CAST(?1 AS BIGINT), 9223372036854775807) AND a.time >= ?5 AND {filter}
+         ORDER BY a.seq DESC LIMIT ?2"
     );
     let mut list = tx.prepare_cached(&sql)?;
-    let before = (before != 0).then_some(before);
+    let before = bound_id((before != 0).then_some(before));
     Ok(list.query_map(params![before, most, by, viewer, oldest(now)], read)?.collect::<QueryResult<_>>()?)
 }
 
