@@ -115,18 +115,21 @@ async function wake(storage, state, at, now) {
 }
 
 // Arm before the write. A lost reply or an interrupted alarm cannot strand a committed event.
-async function guard(workspace) {
+async function guard(workspace, consuming) {
   const storage = workspace.ctx.storage;
   const state = storage.kv.get(hooks) ?? {};
   const now = workspace.webhookNow();
-  await wake(storage, state, Math.min(state.at > now ? state.at : Infinity, now + minute), now);
+  // Only an alarm can consume an overdue deadline. An ordinary write must leave it due.
+  const at = consuming && state.at <= now ? null : state.at;
+  await wake(storage, state, Math.min(at ?? Infinity, now + minute), now);
 }
 
 async function schedule(workspace, claim) {
   const storage = workspace.ctx.storage;
   const state = storage.kv.get(hooks) ?? {};
   const now = workspace.webhookNow();
-  const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim));
+  const active = JSON.stringify([...workspace.sending.keys()]);
+  const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active));
   if (plan.workspace !== null && workspace.ctx.id.toString() !==
       workspace.env.WORKSPACES.idFromName(String(plan.workspace)).toString()) {
     await wake(storage, state, null, now);
@@ -142,10 +145,8 @@ async function schedule(workspace, claim) {
 }
 
 // The trusted binding receives only one post and a cancellation signal. Only the status comes back.
-async function sendPost(workspace, post) {
+async function sendPost(workspace, post, controller) {
   if (!post) return 'broken_key';
-  const controller = new AbortController();
-  workspace.sending.add(controller);
   let timer;
   try {
     const expired = new Promise(resolve => {
@@ -156,31 +157,44 @@ async function sendPost(workspace, post) {
     return Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : 'other';
   } catch { return 'other'; } finally {
     clearTimeout(timer);
-    workspace.sending.delete(controller);
   }
 }
 
 async function attempt(workspace, db, claim) {
   const storage = workspace.ctx.storage;
-  const saved = storage.kv.get(hooks)?.schedule;
-  if (!saved || db !== workspace.db) return;
-  const prepared = db.prepare_webhook(saved, JSON.stringify(claim), workspace.env.MOOT_URL, BigInt(workspace.webhookNow()));
-  if (!prepared) return; // stopped, reset or superseded
-  const [tag, post] = JSON.parse(prepared);
-  // No object input gate or transaction spans this await. A slow receiver cannot block chat.
-  const answer = await sendPost(workspace, post);
+  let outcome;
+  try {
+    const saved = storage.kv.get(hooks)?.schedule;
+    if (!saved || db !== workspace.db) return;
+    const site = workspace.env.MOOT_URL;
+    const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.webhookNow()));
+    if (prepared) {
+      const [tag, post] = JSON.parse(prepared);
+      // Neither a transaction nor an object input gate spans the wait for a receiver.
+      const answer = await sendPost(workspace, post, workspace.sending.get(claim.id));
+      outcome = JSON.stringify({ claim, tag, answer });
+    }
+  } finally {
+    workspace.sending.delete(claim.id);
+  }
   const now = BigInt(workspace.webhookNow());
   await turn(workspace.ctx, async () => {
+    if (db !== workspace.db) return;
     const state = storage.kv.get(hooks);
-    if (!state?.schedule || db !== workspace.db) return;
-    state.schedule = db.finish_webhook(state.schedule, JSON.stringify({ claim, tag, answer }), workspace.env.MOOT_URL, now);
-    storage.kv.put(hooks, state);
+    if (outcome && state?.schedule) {
+      state.schedule = db.finish_webhook(state.schedule, outcome, workspace.env.MOOT_URL, now);
+      storage.kv.put(hooks, state);
+    }
+    await schedule(workspace, false);
   });
 }
 
 export class Workspace extends DurableObject {
   webhookNow = () => Date.now();
-  sending = new Set();
+  sending = new Map();
+  trackAttempts = attempts => {
+    for (const work of attempts) this.ctx.waitUntil(work);
+  };
 
   async alarm() {
     // No production transport until destination and redirect checks are in place.
@@ -193,17 +207,14 @@ export class Workspace extends DurableObject {
     const claims = await turn(this.ctx, async () => {
       if (!this.db && isEmpty(this.ctx.storage)) return [];
       this.db ??= open(this.ctx.storage, 'workspace');
-      await guard(this);
-      return schedule(this, true);
+      await guard(this, true);
+      const batch = await schedule(this, true);
+      for (const claim of batch) this.sending.set(claim.id, new AbortController());
+      return batch;
     });
-    if (!claims.length) return;
-    const db = this.db;
-    const results = await Promise.allSettled(claims.map(claim => attempt(this, db, claim)));
-    // Leave the prearmed recovery wake intact if an outcome could not be committed.
-    if (results.some(result => result.status === 'rejected')) throw new Error('Webhook turn failed');
-    await turn(this.ctx, async () => {
-      if (db && db === this.db) await schedule(this, false);
-    });
+    // Let the next alarm run while a slow receiver is still waiting. Each outcome rearms
+    // independently, and an interrupted attempt still has its durable recovery deadline.
+    return this.trackAttempts(claims.map(claim => attempt(this, this.db, claim)));
   }
 
   receive(message) {
@@ -224,11 +235,11 @@ export class Workspace extends DurableObject {
       }
       this.db ??= open(storage, 'workspace');
       const watch = this.sendWebhook && key.id > 0 && ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op));
-      if (watch) await guard(this);
+      if (watch) await guard(this, false);
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
       if (ok && command.Advance?.closed) {
-        for (const controller of this.sending) controller.abort();
+        for (const controller of this.sending.values()) controller.abort();
       }
       if (watch) await schedule(this, false);
       if (!ok) return reply;

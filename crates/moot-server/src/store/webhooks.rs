@@ -154,7 +154,8 @@ const FOR_WEBHOOKS: &str = "((e.channel_id IS NULL AND e.user_id IS NULL)
 pub struct PendingHook {
     pub id: i64,
     pub cursor: i64,
-    pub tries: i64,
+    pub retry_seq: Option<i64>,
+    pub retry_stage: u32,
     pub failed_at: Option<Time>,
     pub creator: i64,
     pub seq: Option<i64>,
@@ -164,7 +165,7 @@ pub struct PendingHook {
 #[cfg(target_arch = "wasm32")]
 pub fn pending_hooks(tx: &Transaction, id: Option<i64>) -> Result<Vec<PendingHook>> {
     let sql = format!(
-        "SELECT w.id, w.cursor_seq, w.tries, w.failed_at, w.created_by,
+        "SELECT w.id, w.cursor_seq, w.retry_seq, w.retry_stage, w.failed_at, w.created_by,
           (SELECT min(e.seq) FROM events e WHERE e.seq > w.cursor_seq AND {FOR_WEBHOOKS}),
           w.cursor_seq < (SELECT coalesce(min(seq), 1) - 1 FROM events)
             OR w.cursor_seq > (SELECT coalesce(max(seq), 0) FROM events)
@@ -174,14 +175,26 @@ pub fn pending_hooks(tx: &Transaction, id: Option<i64>) -> Result<Vec<PendingHoo
         Ok(PendingHook {
             id: r.get(0)?,
             cursor: r.get(1)?,
-            tries: r.get(2)?,
-            failed_at: r.get::<_, Option<i64>>(3)?.map(Time),
-            creator: r.get(4)?,
-            seq: r.get(5)?,
-            reset: r.get(6)?,
+            retry_seq: r.get(2)?,
+            retry_stage: r.get(3)?,
+            failed_at: r.get::<_, Option<i64>>(4)?.map(Time),
+            creator: r.get(5)?,
+            seq: r.get(6)?,
+            reset: r.get(7)?,
         })
     };
     Ok(tx.prepare_cached(&sql)?.query_map([id], pending)?.collect::<QueryResult<_>>()?)
+}
+
+/// Record the delay stage with the failure, never in the disposable alarm hints.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_retry(tx: &Transaction, id: i64, seq: i64, at: Time, reason: &'static str) -> Result<()> {
+    webhook_failed(tx, id, at, reason)?;
+    let sql = "UPDATE webhooks SET retry_seq = ?2,
+                 retry_stage = CASE WHEN retry_seq = ?2 THEN min(retry_stage + 1, ?3) ELSE 1 END
+               WHERE id = ?1";
+    tx.execute(sql, params![id, seq, crate::webhook_protocol::RETRY_SECONDS.len() as i64])?;
+    Ok(())
 }
 
 /// The next event for this webhook. `seen`: up to where the last look found nothing, so that the next one is short, however long nobody

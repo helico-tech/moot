@@ -58,7 +58,7 @@ pub use tokens::*;
 pub use webhooks::{
     Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for,
     outgoing, passed_over, pending_hooks, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed,
-    webhooks,
+    webhook_retry, webhooks,
 };
 pub use worker_row::Row;
 pub use workspaces::{

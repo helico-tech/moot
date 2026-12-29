@@ -17,19 +17,12 @@ const LEASE_MS: i64 = 30_000;
 struct Schedule {
     owner: [u8; 32],
     after: i64,
-    hooks: BTreeMap<i64, Progress>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Progress {
-    pending: PendingHook,
-    // SQL tries counts the whole run of failures, even across a skipped event.
-    stage: usize,
-    lease: Option<Lease>,
+    leases: BTreeMap<i64, Lease>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Lease {
+    pending: PendingHook,
     token: Uid,
     until: Time,
 }
@@ -52,90 +45,69 @@ fn owner(key: &lifecycle::Key) -> store::Result<[u8; 32]> {
     Ok(secrets::hash(&serde_json::to_string(key)?))
 }
 
-impl Progress {
-    fn resume(pending: PendingHook, old: Option<Self>) -> Self {
-        if let Some(p) = old {
-            if p.pending == pending {
-                return p;
-            }
-            // Cleanup or pass-over changed the head without ending the failure run.
-            if p.pending.tries == pending.tries && p.pending.failed_at == pending.failed_at {
-                return Self { pending, stage: 0, lease: None };
-            }
-        }
-        // Missing hints, or a failure committed before we saved them. Respect the SQL backoff.
-        let stage = pending.tries.clamp(0, RETRY_SECONDS.len() as i64) as usize;
-        Self { pending, stage, lease: None }
+fn ready_at(pending: &PendingHook, now: Time) -> Time {
+    if !pending.reset
+        && pending.seq == pending.retry_seq
+        && let Some(at) = pending.failed_at
+        && pending.retry_stage > 0
+    {
+        let delay = RETRY_SECONDS[(pending.retry_stage as usize - 1).min(RETRY_SECONDS.len() - 1)] as i64 * 1000;
+        return Time(at.0.saturating_add(delay));
     }
-
-    fn ready_at(&self, now: Time) -> Time {
-        let mut due = now;
-        if !self.pending.reset
-            && let Some(at) = self.pending.failed_at
-            && self.stage > 0
-        {
-            let delay = RETRY_SECONDS[(self.stage - 1).min(RETRY_SECONDS.len() - 1)] as i64 * 1000;
-            due = Time(at.0.saturating_add(delay));
-        }
-        if let Some(lease) = &self.lease
-            && lease.until.0 <= now.0 + LEASE_MS
-        {
-            due = due.max(lease.until);
-        }
-        due
-    }
+    now
 }
 
-fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool) -> store::Result<Plan> {
+fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -> store::Result<Plan> {
     let Some(key) = lifecycle::active_key(tx)? else { return Ok(Plan::default()) };
     let owner = owner(&key)?;
     let mut previous = serde_json::from_str::<Schedule>(saved).unwrap_or_default();
     if previous.owner != owner {
         previous = Schedule::default();
     }
-    let schedule = Schedule { owner, after: previous.after, hooks: BTreeMap::new() };
+    let schedule = Schedule { owner, after: previous.after, leases: BTreeMap::new() };
     let mut plan = Plan { workspace: Some(key.id), schedule, ..Plan::default() };
     let mut hooks = store::pending_hooks(tx, None)?;
     hooks.sort_by_key(|h| (h.id <= previous.after, h.id));
+    let recovery = Time(now.0 + LEASE_MS);
     for pending in hooks {
-        let id = pending.id;
-        let mut progress = Progress::resume(pending, previous.hooks.remove(&id));
-        if progress.pending.seq.is_some() || progress.pending.reset {
-            let mut due = progress.ready_at(now);
-            if due <= now {
-                if claim && plan.claims.len() < BATCH {
-                    let token = secrets::uid()?;
-                    due = Time(now.0 + LEASE_MS);
-                    progress.lease = Some(Lease { token, until: due });
-                    plan.claims.push(Claim { id, token });
-                    plan.schedule.after = id;
-                } else {
-                    due = now;
-                }
-            }
-            plan.wake = Some(plan.wake.map_or(due, |at| at.min(due)));
+        if pending.seq.is_none() && !pending.reset {
+            continue;
         }
-        plan.schedule.hooks.insert(id, progress);
+        let id = pending.id;
+        let mut due = ready_at(&pending, now);
+        if let Some(lease) = previous.leases.remove(&id)
+            && lease.pending == pending
+            && lease.until > now
+            && lease.until <= recovery
+        {
+            due = due.max(lease.until);
+            plan.schedule.leases.insert(id, lease);
+        } else if active.contains(&id) || active.len() + plan.claims.len() >= BATCH {
+            // Live sends outlast missing hints. Each completion replans as it frees a slot.
+            due = due.max(recovery);
+        } else if due <= now {
+            due = now;
+            if claim {
+                let token = secrets::uid()?;
+                due = recovery;
+                plan.schedule.leases.insert(id, Lease { pending, token, until: due });
+                plan.claims.push(Claim { id, token });
+                plan.schedule.after = id;
+            }
+        }
+        plan.wake = Some(plan.wake.map_or(due, |at| at.min(due)));
     }
     Ok(plan)
 }
 
 // A lease never grants authority. Recheck the object and SQL head before posting and again on return.
-fn current<'a>(
-    tx: &Transaction,
-    schedule: &'a mut Schedule,
-    claim: &Claim,
-    now: Time,
-) -> store::Result<Option<&'a mut Progress>> {
-    let Some(key) = lifecycle::active_key(tx)? else { return Ok(None) };
-    let Some(p) = schedule.hooks.get_mut(&claim.id) else { return Ok(None) };
-    if owner(&key)? != schedule.owner
-        || !p.lease.as_ref().is_some_and(|l| l.token == claim.token && l.until > now)
-        || store::pending_hooks(tx, Some(claim.id))?.first() != Some(&p.pending)
-    {
-        return Ok(None);
-    }
-    Ok(Some(p))
+fn current(tx: &Transaction, schedule: &Schedule, claim: &Claim, now: Time) -> store::Result<bool> {
+    let Some(key) = lifecycle::active_key(tx)? else { return Ok(false) };
+    let Some(lease) = schedule.leases.get(&claim.id) else { return Ok(false) };
+    Ok(owner(&key)? == schedule.owner
+        && lease.token == claim.token
+        && lease.until > now
+        && store::pending_hooks(tx, Some(claim.id))?.first() == Some(&lease.pending))
 }
 
 // This tag only travels with the in-memory attempt. No destination, body or signing key goes into KV.
@@ -146,8 +118,8 @@ fn version(event: &Delivery, site: &str) -> store::Result<[u8; 32]> {
 
 fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) -> store::Result<Option<String>> {
     let claim: Claim = serde_json::from_str(claim)?;
-    let mut schedule = serde_json::from_str(saved)?;
-    if current(tx, &mut schedule, &claim, now)?.is_none() {
+    let schedule = serde_json::from_str(saved)?;
+    if !current(tx, &schedule, &claim, now)? {
         return Ok(None);
     }
     let id = claim.id;
@@ -191,8 +163,10 @@ struct Outcome {
 fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<String> {
     let Outcome { claim, tag, answer } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
-    let Some(p) = current(tx, &mut schedule, &claim, now)? else { return Ok(saved.to_owned()) };
-    p.lease = None;
+    if !current(tx, &schedule, &claim, now)? {
+        return Ok(saved.to_owned());
+    }
+    schedule.leases.remove(&claim.id);
     let id = claim.id;
     if let Due::Send(event) = store::next_for(tx, id, 0)?
         && version(&event, site)? == tag
@@ -206,10 +180,7 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
                 Answer::Status(_) => "status",
                 Answer::Other => "other",
             };
-            store::webhook_failed(tx, id, now, reason)?;
-            p.pending.failed_at = Some(now);
-            p.pending.tries += 1;
-            p.stage = p.stage.saturating_add(1).min(RETRY_SECONDS.len());
+            store::webhook_retry(tx, id, event.seq, now, reason)?;
             if now.0.saturating_sub(event.at.0) > KEPT {
                 store::passed_over(tx, id, event.seq, false)?;
             }
@@ -224,11 +195,16 @@ fn failed(_: store::Error) -> JsError {
 
 #[wasm_bindgen]
 impl Database {
-    pub fn webhook_plan(&self, saved: &str, now: i64, claim: bool) -> Result<String, JsError> {
+    pub fn webhook_plan(&self, saved: &str, now: i64, claim: bool, active: &str) -> Result<String, JsError> {
         if self.0.kind() != Kind::Workspace {
             return Err(failed(store::Error::WrongSchema));
         }
-        self.0.read(|tx| Ok(serde_json::to_string(&plan(tx, saved, Time(now), claim)?)?)).map_err(failed)
+        self.0
+            .read(|tx| {
+                let active: Vec<i64> = serde_json::from_str(active)?;
+                Ok(serde_json::to_string(&plan(tx, saved, Time(now), claim, &active)?)?)
+            })
+            .map_err(failed)
     }
 
     pub fn prepare_webhook(&self, saved: &str, claim: &str, site: &str, now: i64) -> Result<Option<String>, JsError> {

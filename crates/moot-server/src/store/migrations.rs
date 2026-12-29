@@ -37,6 +37,8 @@ impl Kind {
                 include_str!("../../migrations/workspace/0012_uploads.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0001_identity.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0004_webhook_retry.sql"),
             ],
         }
     }
