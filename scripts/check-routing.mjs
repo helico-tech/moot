@@ -26,6 +26,79 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+const handles = async (team, id) => JSON.parse(await team.handles(id));
+
+async function accounts(server, call, team) {
+  const token = grant => ({ authorization: `Bearer moot_server_not-a-real-token-${grant}` });
+  for (const op of ['account.list', 'account.update']) {
+    await call(op, {}, {}, 401);
+    await call(op, {}, { ...admin, ...workspaceToken }, 401);
+    await call(op, {}, { ...admin, ...serverToken }, 403);
+    await call(`harbour/${op}`, {}, admin, 404);
+  }
+  for (const who of [member, token('member'), token('write'), token('expired')]) {
+    await call('account.list', { cursor: 'bad' }, who, 403);
+  }
+  const first = await call('account.list', { limit: 2 }, token('manage'));
+  assert.deepEqual([first.count, first.truncated, first.next_cursor], [2, true, '12']);
+  assert.deepEqual(first.items.map(a => [a.handle, a.workspace_addresses]),
+    [['ana', ['bikes', 'harbour']], ['ben', ['harbour']]]);
+  const ben = (await call('account.show', {}, member)).account;
+  assert.deepEqual(first.items[1], { ...ben, last_used_at: ben.created_at, workspace_addresses: ['harbour'] });
+  const last = await call('account.list', { cursor: first.next_cursor });
+  assert.deepEqual([last.count, last.limit, last.truncated, last.next_cursor, last.items[0].handle], [1, 200, false, null, 'cal']);
+  assert.equal((await call('account.list', { limit: 5000 })).limit, 1000);
+  assert.equal((await call('account.list', { cursor: '9223372036854775807' })).count, 0);
+  for (const cursor of ['0', '-1', 'x', '9223372036854775808']) {
+    assert.equal((await call('account.list', { cursor }, admin, 400)).error.field, 'cursor');
+  }
+  await call('account.list', { limit: 0 }, admin, 400);
+  const rename = (handle, who, status) => call('account.update', { handle }, who, status);
+  for (const handle of ['@all', '123', 'x'.repeat(33)]) {
+    assert.equal((await rename(handle, member, 400)).error.field, 'handle');
+  }
+  await call('account.update', { account: 'ben', handle: 'other' }, admin, 400);
+  await team(2).bot('robot');
+  for (const handle of ['@Ben', '@Robot']) {
+    const { error } = await rename(handle, token('write'), 409);
+    assert.deepEqual([error.field, error.message], ['handle', 'That handle is taken.']);
+  }
+  // The account has no user in bikes, so the bot there keeps its handle and does not block this change.
+  assert.equal((await rename('robot', { ...admin, ...token('member') })).id, 12);
+  assert.deepEqual((await call('account.list', {})).items.map(a => a.handle), ['ana', 'robot', 'cal']);
+  assert.deepEqual(await handles(team(2), 3), ['robot', []]);
+  await rename('ben', member);
+  await server.faultAt('after HandleOfBot');
+  await rename('never', admin, 503);
+  assert.equal((await call('account.show', {})).account.handle, 'ana');
+  assert.equal((await server.info('harbour')).dirty, 0);
+  await server.disarm();
+  await server.faultAt('before Reconcile');
+  assert.equal((await rename(' @Ana-L ', token('write'))).handle, 'ana-l');
+  assert.equal(await server.armed(), true);
+  for (const address of ['harbour', 'bikes']) assert.equal((await server.info(address)).dirty, 1);
+  assert.deepEqual(await handles(team(1), 1), ['ana', []]);
+  await server.faultAt(null);
+  // An existing member retrying a join must not clear the pending handle repair without copying it.
+  await call('invite.join', link, member);
+  assert.equal((await server.info('harbour')).dirty, 0);
+  assert.deepEqual(await handles(team(1), 1), ['ana-l', ['ana-l']]);
+  assert.equal(await server.runRepair(), true);
+  await rename('ana', member, 409);
+  await server.faultAt('after Reconcile');
+  await rename('ana-m', token('expired')); // A former manage grant can still write.
+  await server.faultAt(null);
+  for (const address of ['harbour', 'bikes']) assert.equal((await server.info(address)).dirty, 1);
+  assert.equal(await server.runRepair(), true);
+  await rename('ana-m');
+  for (const id of [1, 2]) assert.deepEqual(await handles(team(id), 1), ['ana-m', ['ana-l', 'ana-m']]);
+  for (const handle of ['a'.repeat(32), 'ana-4', 'ana-5']) await rename(handle);
+  assert.match((await rename('ana-6', admin, 409)).error.message, /5 times this month/);
+  await rename('ana-l');
+  await rename('ana-6', admin, 409);
+  console.log('PASS: account pages, roles, token grants, handle conflicts and retention, armed repair before and after a lost copy');
+}
+
 export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -104,6 +177,11 @@ export async function routing(run) {
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
     await call('workspace.restore', { address: 'bikes' });
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
+  });
+  await run(async (_, mf) => {
+    // Use the directory, grants and workspace copies that survived the restart.
+    const { server, call, create, team } = await fixture(mf);
+    await accounts(server, call, team);
     await server.faultAt('after Initialize');
     await create('repair', 503);
     assert.equal(await server.armed(), true);
@@ -145,6 +223,9 @@ export async function routing(run) {
     const other = [`workspaces/1/other/file`, `workspaces/11/${before.incarnation}/file`, `workspaces/2/${(await server.info('bikes')).incarnation}/file`];
     for (const key of [prefix + 'file', ...other]) await bucket.put(key, 'private');
     await call('workspace.delete', { address: 'harbour' });
+    assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
+    await call('account.update', { handle: 'ben-closed' }, member);
+    assert.equal((await handles(team(1), 2))[0], 'ben');
     await call('harbour/channel.show', general, admin, 404);
     await call('harbour/channel.show', general, workspaceToken, 401);
     await call('invite.show', link, member, 404);
@@ -154,6 +235,9 @@ export async function routing(run) {
     await server.faultAt('before Advance');
     await call('workspace.restore', { address: 'harbour' }, admin, 503);
     await server.faultAt(null);
+    await call('account.update', { handle: 'ben-opening' }, member);
+    assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
+    assert.equal((await server.info('harbour')).dirty, 1);
     assert.ok((await call('account.show', {})).workspaces.some(w => w.address === 'bikes'));
     await call('harbour/channel.show', general, serverToken, 401);
     assert.equal(await server.lastLookup(), '0:Call');
@@ -164,7 +248,14 @@ export async function routing(run) {
     await call('harbour/channel.show', general, member);
     await call('harbour/channel.show', general, workspaceToken);
     assert.ok(await bucket.head(prefix + 'file'));
+    assert.equal((await handles(team(1), 2))[0], 'ben-opening');
     await team(1).deactivate();
+    await team(1).bot('keeper');
+    await team(1).deactivate(3);
+    await call('account.update', { handle: 'ben-out' }, member);
+    assert.equal((await handles(team(1), 2))[0], 'ben-out');
+    assert.deepEqual((await call('account.list', {})).items[1].workspace_addresses, []);
+    await call('account.update', { handle: 'keeper' }, member, 409);
     await call('harbour/channel.show', general, member, 404);
     await server.forget(12);
     await call('account.show', {}, member, 401);

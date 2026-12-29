@@ -6,8 +6,8 @@ use js_sys::{
     futures::{JsFuture, future_to_promise},
 };
 use moot_api::{
-    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
-    RestoreWorkspace, Scope, Time,
+    Account, AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
+    RestoreWorkspace, Scope, Time, UpdateAccount,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
@@ -188,6 +188,10 @@ impl Server {
                 return Ok(());
             }
         }
+        self.publish(key).await
+    }
+
+    async fn publish(&self, key: &Key) -> Result<()> {
         let projection = self.reconcile(key, false).await?;
         self.db.write(|tx, out| lifecycle::project(tx, out, key, &projection), |_| {})?;
         Ok(())
@@ -259,6 +263,47 @@ impl Server {
         }
         shown.workspaces = directory::by_name(shown.workspaces, |one| (&one.name, one.id)).items;
         Ok(shown)
+    }
+
+    async fn update_account(&self, me: &SignedIn, input: UpdateAccount) -> Result<Account> {
+        let handle = directory::requested_handle(input)?;
+        // The switcher omits deactivated users and can lag a committed join. Ask every open workspace.
+        let keys = self.db.read(|tx| {
+            let mut keys = Vec::new();
+            for place in store::workspaces(tx)? {
+                if !place.is_deleted
+                    && place.ready
+                    && let Some(key) = lifecycle::route(tx, &place.address)?
+                {
+                    keys.push(key);
+                }
+            }
+            Ok(keys)
+        })?;
+        let mut affected = Vec::new();
+        let mut of_a_bot = false;
+        for key in keys {
+            let check = Command::HandleOfBot { uid: me.uid, handle: handle.clone() };
+            if let Some(taken) = self.call::<Option<bool>>(&key, check).await? {
+                of_a_bot |= taken;
+                affected.push(key);
+            }
+        }
+        let account = self.db.write(
+            |tx, _| {
+                let account = directory::update_account(tx, me, &handle, of_a_bot, Clock.now())?;
+                for key in &affected {
+                    lifecycle::mark(tx, key, true)?;
+                }
+                Ok(account)
+            },
+            |_| {},
+        )?;
+        // The account is final. A failed copy or lost reply leaves its marker for the alarm.
+        for key in affected {
+            let _ = self.publish(&key).await;
+        }
+        Ok(account)
     }
 
     async fn invite(&self, url: &str, site: &str, asks: &Asks, join: bool) -> Result<Value> {
@@ -484,6 +529,11 @@ impl Server {
                 self.sync(&self.db.read(|tx| lifecycle::current(tx, &key))?).await?;
                 json(restored)
             }
+            "account.list" => {
+                let (me, input) = (asks.account()?, input::read(input)?);
+                json(self.db.read(|tx| directory::list_accounts(tx, me, input, now))?)
+            }
+            "account.update" => json(self.update_account(asks.account()?, input::read(input)?).await?),
             "account.show" => {
                 let floor = self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {})?;
                 json(self.mine(asks.account()?, floor).await?)
@@ -530,6 +580,7 @@ impl Database {
                 "workspace.create"
                     | "workspace.delete"
                     | "workspace.restore"
+                    | "account.update"
                     | "invite.join"
                     | "invite.finish"
                     | "setup.finish"

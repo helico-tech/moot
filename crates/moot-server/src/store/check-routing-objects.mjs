@@ -27,8 +27,11 @@ export class CheckServer extends Server {
       sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (?, ?, ?, ?, ?)',
         id, await hash(`not-a-real-session-${name}`), now, now, now);
     }
-    sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
-      await hash('moot_server_not-a-real-token'), now);
+    for (const [id, suffix, may, until] of [[11, '', 'read'], [11, '-write', 'write'],
+      [11, '-manage', 'manage', now + day], [11, '-expired', 'manage', now], [12, '-member', 'manage', now + day]]) {
+      sql.exec(`INSERT INTO tokens (account_id, hash, name, may, manage_until, created_at) VALUES (?, ?, 'check', ?, ?, ?)`,
+        id, await hash(`moot_server_not-a-real-token${suffix}`), may, until ?? null, now);
+    }
   }
   access() {
     const sql = this.ctx.storage.sql;
@@ -50,7 +53,9 @@ export class CheckServer extends Server {
     } finally { Date.now = now; }
   }
   earlier() { this.ctx.storage.sql.exec('UPDATE accounts SET created_at = created_at - ? WHERE id = 1', day); }
-  renameOwner(handle) { this.ctx.storage.sql.exec('UPDATE accounts SET handle = ? WHERE id = 1', handle); }
+  rescueActive() {
+    return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM access_keys WHERE purpose = 'rescue' AND active").one().n;
+  }
   admin(value) { this.ctx.storage.sql.exec('UPDATE accounts SET server_admin = ? WHERE id = 1', Number(value)); }
   async link(token, expires) {
     this.ctx.storage.sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, 1, ?, ?)`,
@@ -116,6 +121,13 @@ export class CheckWorkspace extends Workspace {
     this.db?.free();
     this.db = undefined;
   }
-  deactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = ? WHERE id = 2', Date.now()); }
+  deactivate(id = 2) { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = ? WHERE id = ?', Date.now(), id); }
+  handles(id) {
+    const sql = this.ctx.storage.sql;
+    const current = sql.exec('SELECT handle FROM users WHERE id = ?', id).one().handle;
+    const updates = sql.exec("SELECT payload FROM events WHERE type = 'user.updated' ORDER BY seq").toArray()
+      .map(row => JSON.parse(row.payload).user).filter(user => user.id === id).map(user => user.handle);
+    return JSON.stringify([current, updates]);
+  }
   replaceStamp(stamp) { this.ctx.storage.sql.exec('UPDATE workspace SET incarnation = ?', stamp); }
 }

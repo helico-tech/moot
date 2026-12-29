@@ -66,6 +66,11 @@ pub fn show_channel(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<C
     Ok(Channel { message_count: Some(store::message_count(tx, channel.id)?), ..channel })
 }
 
+/// Whether a bot has this handle. `None` if the account has never been here. Deactivated users still count.
+pub fn handle_of_bot(tx: &Transaction, uid: &Uid, handle: &str) -> Result<Option<bool>> {
+    store::known_here(tx, uid)?.map(|_| store::is_handle_of_bot(tx, handle)).transpose()
+}
+
 /// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
 /// Gives the account of each user that changed, or `None` for a bot or a person the server does not know.
 pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<Vec<Option<i64>>> {
@@ -130,6 +135,8 @@ pub fn bring_in(
         return Err(ApiError::new(ErrorCode::Forbidden, text).into());
     }
     if known.is_some() {
+        // A successful retry also confirms the workspace copy after an interrupted handle change.
+        settle(tx, out, handles, None)?;
         return Ok(());
     }
     settle(tx, out, handles, Some(&who.handle))?;

@@ -1,9 +1,12 @@
-//! Server transactions behind workspace operations. No workspace database is open here.
+//! Server transactions behind account and workspace operations. No workspace database is open here.
 use crate::identity::{self, SignedIn};
-use crate::input::invalid;
+use crate::input::{Page, invalid};
 use crate::store::{self, Actor, Out, Transaction};
-use crate::text;
-use moot_api::{Account, ApiError, CreateWorkspace, ErrorCode, List, ServerWorkspace, Time};
+use crate::{text, time};
+use moot_api::{
+    Account, ApiError, CreateWorkspace, ErrorCode, List, ListAccounts, ServerAccount, ServerWorkspace, Time,
+    UpdateAccount,
+};
 use url::Url;
 
 /// How many can be open. Each holds about 12 files open, and a service of Homebrew gets 256.
@@ -24,6 +27,52 @@ pub fn still_admin(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<
 
 pub fn admins_only() -> ApiError {
     ApiError::new(ErrorCode::Forbidden, "Only a server admin can do this.")
+}
+
+pub fn list_accounts(
+    tx: &Transaction,
+    me: &SignedIn,
+    input: ListAccounts,
+    now: Time,
+) -> store::Result<List<ServerAccount>> {
+    still_admin(tx, me, now)?;
+    let page = Page::of(input.limit, input.cursor.as_deref())?;
+    let all = store::all_accounts(tx, page.after, page.most())?;
+    Ok(page.list(all, |one| one.id))
+}
+
+pub fn requested_handle(input: UpdateAccount) -> Result<String, ApiError> {
+    text::handle(&input.handle).map_err(|e| e.at("handle"))
+}
+
+/// How many handles are kept for one account. Else somebody takes many, and nobody else can have them.
+const MOST_OLD_HANDLES: usize = 5;
+
+/// The caller holds the cross-workspace turn from the bot check until the handle has been copied.
+pub fn update_account(
+    tx: &Transaction,
+    me: &SignedIn,
+    handle: &str,
+    of_a_bot: bool,
+    now: Time,
+) -> store::Result<Account> {
+    identity::still_there(tx, me, now)?;
+    let account = store::account(tx, me.id)?;
+    if account.handle == handle {
+        return Ok(account);
+    }
+    if of_a_bot || !store::handle_is_free(tx, handle, Some(me.id), now)? {
+        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+    }
+    let old = store::old_handles(tx, me.id, now)?;
+    let is_back = old.iter().any(|(old, _)| old == handle);
+    if let Some((_, until)) = old.first().filter(|_| old.len() >= MOST_OLD_HANDLES && !is_back) {
+        let day = time::day(*until, now);
+        let text = format!("You changed your handle 5 times this month. Take an old one back, or wait until {day}.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
+    }
+    store::change_handle(tx, me.id, handle, now)?;
+    store::account(tx, me.id)
 }
 
 /// Whether there can be one more.

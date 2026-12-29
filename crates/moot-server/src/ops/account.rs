@@ -6,19 +6,17 @@ use moot_api::{
     SignInLink, Time, UpdateAccount,
 };
 
-use super::{Cx, Page, token};
+use super::{Cx, token};
 use crate::auth::SignedIn;
 use crate::folder::settle;
 use crate::log::event;
 use crate::store::View;
-use crate::{App, Server, auth, store, text, time};
+use crate::{App, Server, auth, directory, membership, store, text};
 
 use crate::credentials::{make_link, whose_link, with_handle};
 pub use crate::directory::{by_name, still_admin};
 /// How many access tokens of the server one account can have.
 const MOST_TOKENS: u32 = 10;
-/// How many handles are kept for one account. Else somebody takes many, and nobody else can have them.
-const MOST_OLD_HANDLES: usize = 5;
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
     let me = cx.account()?;
@@ -55,29 +53,15 @@ pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, 
 /// Writes it in the server's database, and then in each workspace: contract.md, section 2, "When a write needs both databases".
 pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Account, ApiError> {
     let (me, server) = (cx.account()?.clone(), server.clone());
-    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+    let handle = directory::requested_handle(input)?;
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
-        let now = server.clock.now();
         let of_a_bot = is_of_a_bot(&server, me.uid, &handle).await?;
+        let clock = server.clock.clone();
         let written = server.accounts.write(move |tx, _| {
-            auth::still_there(tx, &me, now)?;
-            if store::account(tx, me.id)?.handle != handle {
-                if of_a_bot || !store::handle_is_free(tx, &handle, Some(me.id), now)? {
-                    return Err(taken().into());
-                }
-                let old = store::old_handles(tx, me.id, now)?;
-                let is_back = old.iter().any(|(old, _)| *old == handle);
-                if let Some((_, until)) = old.first().filter(|_| old.len() >= MOST_OLD_HANDLES && !is_back) {
-                    let day = time::day(*until, now);
-                    let text = format!(
-                        "You changed your handle 5 times this month. Take an old one back, or wait until {day}."
-                    );
-                    return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
-                }
-                store::change_handle(tx, me.id, &handle, now)?;
-            }
-            Ok((store::account(tx, me.id)?, store::handles(tx, now)?))
+            let now = clock.now();
+            let account = directory::update_account(tx, &me, &handle, of_a_bot, now)?;
+            Ok((account, store::handles(tx, now)?))
         });
         let (account, handles) = written.await?;
         let handles = Arc::new(handles);
@@ -97,28 +81,21 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Ac
     .await
 }
 
-fn taken() -> ApiError {
-    ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle")
-}
-
 /// Whether a bot has this handle in a workspace that this account is in, or was. What is meant for the bot would go to them.
 async fn is_of_a_bot(server: &Server, uid: store::Uid, handle: &str) -> Result<bool, ApiError> {
     for app in server.workspaces() {
         let handle = handle.to_string();
-        let is_one = app
-            .store
-            .read(move |tx| Ok(store::known_here(tx, &uid)?.is_some() && store::is_handle_of_bot(tx, &handle)?));
-        if is_one.await? {
+        let is_one = app.store.read(move |tx| membership::handle_of_bot(tx, &uid, &handle));
+        if is_one.await? == Some(true) {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-pub async fn list(server: &Server, _: &Cx, input: ListAccounts) -> Result<List<ServerAccount>, ApiError> {
-    let page = Page::of(input.limit, input.cursor.as_deref())?;
-    let all = server.accounts.read(move |tx| store::all_accounts(tx, page.after, page.most())).await?;
-    Ok(page.list(all, |one| one.id))
+pub async fn list(server: &Server, cx: &Cx, input: ListAccounts) -> Result<List<ServerAccount>, ApiError> {
+    let (me, clock) = (cx.account()?.clone(), server.clock.clone());
+    Ok(server.accounts.read(move |tx| directory::list_accounts(tx, &me, input, clock.now())).await?)
 }
 
 pub async fn set_admin(

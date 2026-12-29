@@ -48,7 +48,7 @@ use serde_json::Value;
 use crate::access::{self, ADMINS};
 use crate::auth::{Address, Asks, Browser, Caller, SignedIn, browsers_only, touch, wrong_key};
 pub use crate::input::invalid;
-use crate::input::{self, read};
+use crate::input::{self, Page, read};
 use crate::log::{self, Request, via};
 use crate::passkeys::{self, Site};
 use crate::row::Slot;
@@ -320,38 +320,6 @@ async fn people_only(app: &App, user: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Which page of a list is asked for: contract.md, section 1, "Lists". A list is in the order of its ids, so its cursor is the
-/// last id of the page before.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Page {
-    after: i64,
-    limit: u32,
-}
-
-impl Page {
-    /// `limit`: the type of the input says how few and how many.
-    fn of(limit: u32, cursor: Option<&str>) -> Result<Self, ApiError> {
-        let after = cursor.map_or(Ok(0), |cursor| {
-            let id = cursor.parse().ok().filter(|id| *id > 0);
-            id.ok_or_else(|| invalid("That cursor doesn’t work. Leave it out to start over.").at("cursor"))
-        });
-        Ok(Self { after: after?, limit })
-    }
-
-    /// How many to read: one more than the page has, to see whether there is another page.
-    fn most(self) -> u32 {
-        self.limit + 1
-    }
-
-    /// The answer, from what was read.
-    fn list<T>(self, mut items: Vec<T>, id: impl Fn(&T) -> i64) -> List<T> {
-        let truncated = items.len() > self.limit as usize;
-        items.truncate(self.limit as usize);
-        let next_cursor = items.last().filter(|_| truncated).map(|last| id(last).to_string());
-        List { count: items.len() as u32, limit: self.limit, truncated, next_cursor, items }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use moot_api::{May, Role, Time};
@@ -374,11 +342,14 @@ mod tests {
             browser: Browser::default(),
         };
         let page = || ListActions { user: None, cursor: None, limit: 1 };
+        let accounts = || ListAccounts { cursor: None, limit: 1 };
         let (here, there) = (cx(None), cx(Some(caller)));
+        account::list(&server, &here, accounts()).await.unwrap();
         server::list_actions(&server, &here, page()).await.unwrap();
         workspace::list_actions(&app, &there, page()).await.unwrap();
         server.accounts.write(move |tx, _| store::set_server_admin(tx, account, false)).await.unwrap();
         app.store.write(move |tx, _| store::set_role(tx, user, Role::Member)).await.unwrap();
+        assert_eq!(account::list(&server, &here, accounts()).await.unwrap_err().code, ErrorCode::Forbidden);
         assert_eq!(server::list_actions(&server, &here, page()).await.unwrap_err().code, ErrorCode::Forbidden);
         assert_eq!(workspace::list_actions(&app, &there, page()).await.unwrap_err().code, ErrorCode::Forbidden);
     }

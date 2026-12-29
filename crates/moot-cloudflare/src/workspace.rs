@@ -46,6 +46,7 @@ pub enum Command {
     Advance { closed: bool },
     Reconcile { closed: bool, names: Names },
     Mine(Uid),
+    HandleOfBot { uid: Uid, handle: String },
     Invite { hash: [u8; 32], uid: Option<Uid> },
     Registration { hash: [u8; 32], site: String, op: String, valid: bool },
     MayJoin { hash: [u8; 32], handle: String },
@@ -131,6 +132,10 @@ impl Database {
             Command::Mine(uid) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
                 membership::mine(tx, &uid, key.id, key.address)
+            })?),
+            Command::HandleOfBot { uid, handle } => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                membership::handle_of_bot(tx, &uid, &handle)
             })?),
             Command::Invite { hash, uid } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;

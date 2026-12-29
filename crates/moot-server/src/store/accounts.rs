@@ -77,6 +77,9 @@ pub fn all_accounts(tx: &Transaction, after: i64, most: u32) -> Result<Vec<Serve
         let workspace_addresses = Vec::new();
         Ok(ServerAccount { id, handle, name, server_admin, created_at, workspace_addresses, last_used_at })
     };
+    // A valid cursor can exceed the exact JS integer range. SQLite compares the decimal text as an integer.
+    #[cfg(target_arch = "wasm32")]
+    let after = after.to_string();
     let mut all = tx.prepare_cached(sql)?.query_map(params![after, most], one)?.collect::<QueryResult<Vec<_>>>()?;
     for one in &mut all {
         one.workspace_addresses = super::workspaces::addresses_of(tx, one.id)?;
