@@ -55,6 +55,7 @@ pub use people::{
 };
 pub use push::*;
 pub use tokens::*;
+pub use worker_limits::AddressLimit;
 pub use worker_row::Row;
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,

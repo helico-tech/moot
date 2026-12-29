@@ -167,20 +167,97 @@ pub fn limits(store: &super::Store, resumed: bool) -> Result<bool> {
     Ok(true)
 }
 
+#[cfg(target_arch = "wasm32")]
+fn refused(result: Result<()>, seconds: u32) -> Result<()> {
+    use moot_api::ErrorCode;
+    match result {
+        Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(seconds) => Ok(()),
+        _ => Err(Error::Value),
+    }
+}
+
+/// Strict rolling windows and address buckets survive eviction and a clock correction.
+#[cfg(target_arch = "wasm32")]
+pub fn public_limits(store: &super::Store, resumed: bool) -> Result<()> {
+    use super::{AddressLimit, account_of_token, add_session, session};
+    use crate::secrets::hash;
+    use moot_api::ErrorCode;
+    let now = crate::Clock.now();
+    let browser = |key| store.read(|tx| session(tx, &hash(key), now))?.ok_or(Error::Value);
+    let ana = browser("not-a-real-session-ana")?;
+    let ben = browser("not-a-real-session-ben")?;
+    let cal = browser("not-a-real-session-cal")?;
+    let another = "not-a-real-second-session-ana";
+    let wrong = |at| store.charge_address(AddressLimit::WrongToken, [192, 0, 2, 42].into(), Time(at));
+    if !resumed {
+        let token = store
+            .read(|tx| account_of_token(tx, None, &hash("moot_server_not-a-real-token"), now))?
+            .ok_or(Error::Value)?;
+        if !matches!(store.charge_report(&token, now), Err(Error::Api(e)) if e.code == ErrorCode::Forbidden) {
+            return Err(Error::Value);
+        }
+        store.charge_report(&ana, Time(120_000))?;
+        store.charge_report(&ben, Time(120_000))?;
+        store.write(
+            |tx, _| {
+                add_session(tx, ana.id, &hash(another), None, "check", now)?;
+                // Fill the remaining 998 windows without doing hundreds of credential lookups.
+                tx.execute(
+                    "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 998)
+                        INSERT INTO report_windows SELECT 1000+i, '[3600000]', 3600000 FROM n",
+                    [],
+                )?;
+                Ok(())
+            },
+            |_| {},
+        )?;
+        for _ in 1..20 {
+            store.charge_report(&ana, Time(121_000))?;
+        }
+        refused(store.charge_report(&cal, Time(121_000)), 3599)?;
+        refused(store.charge_report(&browser(another)?, Time(121_000)), 3599)?;
+        // Each new group reclaims at most eight expired entries and no live ones.
+        for id in 1..=12 {
+            store.charge_address(AddressLimit::Anonymous, [198, 51, 100, id].into(), Time(119_950))?;
+        }
+        for _ in 0..300 {
+            wrong(120_000)?;
+        }
+        let expired: usize = store.read(|tx| {
+            Ok(tx.query_row("SELECT count(*) FROM address_buckets WHERE full_at <= 120000", [], |r| r.get(0))?)
+        })?;
+        if expired != 4 {
+            return Err(Error::Value);
+        }
+        refused(wrong(120_000), 1)?;
+        refused(wrong(0), 1)?;
+        return Ok(());
+    }
+    refused(wrong(49), 1)?;
+    wrong(50)?;
+    refused(wrong(50), 1)?;
+    // The full account and a new one wait for their own earliest possible expiry.
+    refused(store.charge_report(&browser(another)?, Time(0)), 3599)?;
+    refused(store.charge_report(&cal, Time(3_598_999)), 1)?;
+    store.charge_report(&cal, Time(3_599_000))?;
+    store.charge_report(&ana, Time(3_599_000))?;
+    refused(store.charge_report(&ana, Time(3_599_000)), 1)?;
+    store.charge_report(&ana, Time(3_600_000))?;
+    store.read(|tx| {
+        if tx.query_row("SELECT count(*) FROM report_windows", [], |r| r.get::<_, usize>(0))? != 1000 {
+            return Err(Error::Value);
+        }
+        Ok(())
+    })
+}
+
 /// Use the credentials of the routing fixture on both sides of a real object restart.
 #[cfg(target_arch = "wasm32")]
 pub fn special_limits(store: &super::Store, resumed: bool) -> Result<()> {
     use super::{Kind, account_of_token, session, token_caller, user_of_account};
     use crate::identity::{Asks, Caller, Key};
     use crate::secrets::hash;
-    use moot_api::{ErrorCode, Limit, May};
-
-    fn refused(result: Result<()>, seconds: u32) -> Result<()> {
-        match result {
-            Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(seconds) => Ok(()),
-            _ => Err(Error::Value),
-        }
-    }
+    use moot_api::{Limit, May};
 
     // Reopen with the clock two minutes behind. No free token, no extra wait, exact refill.
     let burst = |count, every: i64, take: &dyn Fn(Time) -> Result<()>| -> Result<()> {

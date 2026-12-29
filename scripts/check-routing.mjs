@@ -34,6 +34,54 @@ async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function addressLimits(server, call) {
+  const from = (ip, headers = {}) => ({ ...headers, 'cf-connecting-ip': ip });
+  const invalid = { authorization: 'Bearer moot_not-a-real-expired-token' };
+  const old = session('expired');
+  const otherSite = { ...admin, origin: 'https://elsewhere.example' };
+  const group = '2001:db8:1:2::';
+  const here = headers => from(group + '1', headers);
+  const near = headers => from(group + 'ffff', { ...headers, 'x-forwarded-for': '203.0.113.89' });
+  const empty = async (kind, ip = group) => assert.equal(await server.addressBucket(kind, ip), 1, `${kind} ${ip}`);
+  await call('account.show', {}, here(invalid), 401);
+  for (const address of ['harbour', 'missing']) {
+    await empty('token');
+    const denied = await call(`${address}/message.send`, {}, near({ ...admin, ...invalid }), 429);
+    assert.equal(denied.error.open_url, null);
+    assert.equal(await server.lastLookup(), address === 'harbour' ? '1:Call' : '0:Call');
+    await call(`${address}/message.send`, {}, here(), 401);
+  }
+  await call('account.show', {}, from('2001:db8:1:3::1', invalid), 401);
+  await call('account.show', {}, near(old), 401);
+  await empty('session');
+  await call('missing/channel.show', {}, here(old), 429);
+  await call('account.show', {}, here(otherSite), 403);
+  await call('harbour/account.show', {}, here(otherSite), 403); // Origin precedes scope.
+  await empty('site');
+  await call('harbour/channel.show', {}, near(otherSite), 429);
+  await empty('token');
+  await call('harbour/channel.show', general, near({ ...otherSite, ...workspaceToken }));
+  await call('account.show', {}, near(admin));
+  await empty('token');
+  await call('account.show', {}, here({ authorization: 'Bearer' }), 429);
+  await call('invite.show', link, near());
+  // Public operations count even malformed input and a supplied key that has expired.
+  const malformed = { unknown: true };
+  await call('server.info', malformed, here(invalid), 400);
+  await empty('anonymous');
+  await call('server.info', malformed, near(), 429);
+  await call('account.show', {}, near(), 401);
+  await call('server.info', malformed, near(admin), 400);
+  await call('server.info', malformed, from('::ffff:192.0.2.9'), 400);
+  await empty('anonymous', '192.0.2.9');
+  await call('server.info', malformed, from('192.0.2.9'), 429);
+  await call('server.info', malformed, from('192.0.2.10'), 400);
+  await call('server.info', malformed, from('not an address'), 400);
+  await empty('anonymous', '0.0.0.0');
+  await call('server.info', malformed, from('also invalid'), 429);
+  console.log('PASS: anonymous and wrong credentials, wrong sites, trusted IP grouping, valid keys and missing workspace privacy');
+}
+
 async function actions(call, harbour) {
   const server = 'server.list_actions', workspace = 'harbour/workspace.list_actions';
   await harbour.seedActions();
@@ -100,6 +148,8 @@ export async function routing(run) {
     assert.equal(first.id, 1);
     assert.equal((await call('workspace.create', { name: 'Team bikes', address: 'bikes' }, serverManager)).id, 2);
     await team(1).seed();
+    await addressLimits(server, call);
+    await call('client.report', { unknown: true }, admin, 400);
     assert.equal((await call('harbour/channel.show', general)).name, 'general');
     assert.equal((await call('bikes/channel.show', general)).name, 'general');
     await call('harbour/channel.show', general, { 'x-moot-user': '1', 'x-moot-account': '11' }, 401);
@@ -192,11 +242,14 @@ export async function routing(run) {
     assert.ok(await server.bucket('token', 1, 15_000));
     await call('harbour/channel.show', general, workspaceToken);
     assert.ok(await team(1).bucket(1, 15_000));
+    assert.equal(await server.publicLimits(false), true);
     assert.equal(await server.specialLimits(false), true);
     assert.equal(await team(1).specialLimits(false), true);
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
+    assert.equal(await server.publicLimits(true), true);
+    console.log('PASS: rolling report windows, active account cap and wrong-key refill across eviction and clock correction');
     assert.equal(await server.specialLimits(true), true);
     assert.equal(await team(1).specialLimits(true), true);
     // Same installation after eviction. Neither the workspace address nor role and input errors

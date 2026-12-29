@@ -5,16 +5,17 @@ use js_sys::{
 };
 use moot_api::{
     AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, Limit, MyWorkspace,
-    RestoreWorkspace, Scope, Time,
+    RestoreWorkspace, Scope, Time, Who,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
-    self, Kind, Store,
+    self, AddressLimit, Kind, Store,
     lifecycle::{self, Entry, Key, Projection},
 };
 use moot_server::{ActionPage, Clock, access, directory, input, membership::Person, row, secrets};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::net::{IpAddr, Ipv4Addr};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
@@ -43,6 +44,7 @@ struct Request {
     origin: Option<String>,
     fetch_site: Option<String>,
     content_type: Option<String>,
+    address: Option<String>,
     body: String,
 }
 
@@ -51,6 +53,11 @@ impl Request {
         let value = self.authorization.as_deref()?;
         let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
         scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+    }
+
+    fn address(&self) -> IpAddr {
+        let address = self.address.as_deref().and_then(|s| s.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into());
+        identity::address_group(address)
     }
 
     fn session(&self) -> Result<Option<&str>> {
@@ -89,19 +96,30 @@ impl Server {
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| unavailable())?
     }
 
-    fn identify(&self, request: &Request, now: Time) -> Result<Asks> {
-        let account = if let Some(token) = request.bearer() {
+    fn identify(&self, request: &Request, now: Time) -> Result<(Asks, Option<AddressLimit>)> {
+        let (account, supplied) = if let Some(token) = request.bearer() {
             if request.workspace.is_some() {
-                return Ok(Asks::default());
+                // Only Workspace can say whether this key works, even for a missing address.
+                return Ok((Asks::default(), None));
             }
             let page = format!("{}{}", request.site, identity::ACCOUNT_TOKENS);
-            self.db.read(|tx| store::account_of_token(tx, Some(page.into()), &secrets::hash(token), now))?
-        } else if let Some(value) = request.session()? {
-            self.db.read(|tx| store::session(tx, &secrets::hash(value), now))?
+            let me = self.db.read(|tx| store::account_of_token(tx, Some(page.into()), &secrets::hash(token), now))?;
+            (me, Some(AddressLimit::WrongToken))
         } else {
-            None
+            match request.session() {
+                Err(error) => {
+                    self.db.charge_address(AddressLimit::WrongSite, request.address(), now)?;
+                    return Err(error);
+                }
+                Ok(Some(value)) => {
+                    let me = self.db.read(|tx| store::session(tx, &secrets::hash(value), now))?;
+                    (me, Some(AddressLimit::WrongSession))
+                }
+                Ok(None) => (None, None),
+            }
         };
-        Ok(Asks { account, caller: None })
+        let wrong = if account.is_none() { supplied } else { None };
+        Ok((Asks { account, caller: None }, wrong))
     }
 
     fn touch(&self, asks: &Asks) {
@@ -285,13 +303,22 @@ impl Server {
 
     async fn admit(&self, request: Request, approved: bool) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
+        let now = Clock.now();
+        let (asks, wrong) = self.identify(&request, now)?;
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
-        let now = Clock.now();
-        let asks = self.identify(&request, now)?;
-        // One session across all workspaces, including a missing address or a non-member.
-        self.db.charge(&asks, op.limit, now)?;
+        // A public call needs no key. A protected one without a key always gets its 401.
+        if op.who != Who::Anyone
+            && let Some(kind) = wrong
+        {
+            self.db.charge_address(kind, request.address(), now)?;
+        } else if op.who == Who::Anyone && op.limit == Limit::Others && asks.account.is_none() {
+            self.db.charge_address(AddressLimit::Anonymous, request.address(), now)?;
+        } else {
+            // One ordinary session across all workspaces, including missing addresses.
+            self.db.charge(&asks, op.limit, now)?;
+        }
         if let Some(address) = &request.workspace {
             let principal = if let Some(token) = request.bearer() {
                 Principal::Bearer(secrets::hash(token))
@@ -300,6 +327,8 @@ impl Server {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            let from = request.address();
+            let bearer = matches!(principal, Principal::Bearer(_));
             let command = Command::Call {
                 principal,
                 site: request.site,
@@ -308,6 +337,10 @@ impl Server {
                 body: request.body,
             };
             let answer = self.call::<Result<Value>>(&key, command).await;
+            // The outer 401 is a failed lookup. Never count an admitted handler's own error.
+            if bearer && op.who != Who::Anyone && matches!(&answer, Err(e) if e.code == ErrorCode::Unauthorized) {
+                self.db.charge_address(AddressLimit::WrongToken, from, Clock.now())?;
+            }
             // A missing workspace or membership has no user bucket. Only a lookup refusal
             // falls back to the session, never a handler's own not_found response.
             if matches!(op.limit, Limit::Messages | Limit::Searches)

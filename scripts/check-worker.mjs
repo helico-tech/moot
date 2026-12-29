@@ -9,6 +9,13 @@ import { Miniflare } from 'miniflare';
 const migrations = '../../crates/moot-server/migrations';
 const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
   .filter(name => name.endsWith('.sql')).length;
+// The actual files that preceded the rate_buckets replacement, with a matching stamp.
+function beforeSpecialLimits(kind) {
+  const files = [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)).sort()
+    .filter(name => name.endsWith('.sql') && (dir === kind || name < '0005_special_limits.sql'))
+    .map(name => readFileSync(join(migrations, dir, name), 'utf8')));
+  return { type: 'text', value: JSON.stringify(files) };
+}
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
@@ -44,6 +51,8 @@ const config = {
     WORKSPACES: { type: 'durable-object', worker: 'check', exportName: 'CheckWorkspace' },
     FILES: { type: 'r2' },
     OBJECTS: { type: 'durable-object', worker: 'check', exportName: 'Fixture' },
+    BEFORE_SERVER: beforeSpecialLimits('server'),
+    BEFORE_WORKSPACE: beforeSpecialLimits('workspace'),
     FIRST: { type: 'text', value: readFileSync(join(migrations, 'workspace/0001_start.sql'), 'utf8') + '\nSELECT 1;' },
   },
 };
@@ -97,11 +106,17 @@ try {
   await run(async (object, mf) => {
     await bindings(mf);
     for (const kind of ['server', 'workspace']) {
+      const upgrade = object(`upgrade-${kind}`);
+      const debt = await upgrade.seedDebt(kind);
+      assert.equal(await upgrade.migrate(kind), version(kind));
+      assert.deepEqual(await upgrade.debt(), debt);
+      assert.equal(await upgrade.refill(kind), true);
       const db = object(kind);
       assert.equal(await db.migrate(kind), version(kind));
       assert.equal((await state(db)).version, version(kind));
       assert.equal(await db.migrate(kind), version(kind));
     }
+    console.log('PASS: both populated bucket upgrades preserve clocks, legacy debt, expiry index and exact refill');
     const team = object('writers');
     assert.equal(await team.values(), true);
     assert.equal(await team.nameOfTeam(), '');

@@ -57,6 +57,14 @@ impl Database {
         matches!(moot_server::store::checks::limits(&self.0, resumed), Ok(true))
     }
 
+    pub fn upgraded_limits(&self) -> bool {
+        self.0.upgraded_limits().is_ok()
+    }
+
+    pub fn public_limits(&self, resumed: bool) -> bool {
+        moot_server::store::checks::public_limits(&self.0, resumed).is_ok()
+    }
+
     pub fn special_limits(&self, resumed: bool) -> bool {
         moot_server::store::checks::special_limits(&self.0, resumed).is_ok()
     }

@@ -74,6 +74,20 @@ pub(crate) fn take(limit: Limit, remaining: Duration) -> Result<Duration, Durati
     if wait.is_zero() { Ok(full) } else { Err(wait) }
 }
 
+pub(crate) const REPORT_ACCOUNTS: usize = 1000;
+
+/// Reports expire individually, one hour after acceptance. Return the new last expiry,
+/// or the first to expire when there is no room. A refusal never changes the window.
+pub(crate) fn report(ends: &mut Vec<i64>, now: i64) -> Result<i64, i64> {
+    if ends.len() >= 20 && ends[0] > now {
+        return Err(ends[0]);
+    }
+    ends.retain(|&end| end > now);
+    let last = now + 3_600_000;
+    ends.push(last);
+    Ok(last)
+}
+
 /// `retry_after` is rounded up, so whoever waits that long gets through. The sentence is rounded up further: nobody counts
 /// 47 seconds.
 pub(crate) fn too_many(wait: Duration) -> ApiError {

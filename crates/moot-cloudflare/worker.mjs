@@ -43,7 +43,7 @@ export default {
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
       const get = name => request.headers.get(name);
       const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
-        authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
+        address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const result = await env.SERVER.getByName('server').request(message);
       return answer(...JSON.parse(result));

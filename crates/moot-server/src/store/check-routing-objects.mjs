@@ -42,6 +42,13 @@ export class CheckServer extends Server {
       VALUES (11, ?, 'operator', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manager'), now, now + day);
     sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'command', 'setup-link', 'server')`, now - 366 * day);
   }
+  publicLimits(resumed) { return this.db.public_limits(resumed); }
+  async addressBucket(kind, group) {
+    const sql = this.ctx.storage.sql, digest = await hash(group), now = Date.now() + 120_000;
+    sql.exec(`UPDATE address_buckets SET charged_at = ?, full_at = ? WHERE kind = ? AND address = ?`,
+      now, now + 15_000, kind, digest);
+    return sql.exec('SELECT changes() AS n').one().n;
+  }
   specialLimits(resumed) { return this.db.special_limits(resumed); }
   bucket(kind, owner, debt) { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   faultAt(fault) { this.fault = fault; }

@@ -1,6 +1,6 @@
 //! Who is asking: a browser by its session cookie, a program by its bearer token.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 
 pub use crate::identity::*;
@@ -449,10 +449,7 @@ pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> Address {
     // The last one is what our own proxy added; those before it came with the request.
     let last = headers.get_all("x-forwarded-for").into_iter().next_back().filter(|_| proxy);
     let said = last.and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
-    let ip = match said.map_or(peer, |ip| ip.to_canonical()) {
-        IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
-        ip => ip,
-    };
+    let ip = address_group(said.unwrap_or(peer));
     // moot itself speaks no TLS.
     Address { ip, of_a_proxy: said.is_none() && is_https(server, headers) }
 }

@@ -180,7 +180,7 @@ struct Reports {
 impl Reports {
     /// Or says when there is room again, without evicting an active account.
     fn take(&mut self, account: i64, now: i64) -> Result<(), i64> {
-        if self.ends.len() >= 1000
+        if self.ends.len() >= bucket::REPORT_ACCOUNTS
             && !self.ends.contains_key(&account)
             && let Some(&(end, first)) = self.expires.first()
         {
@@ -191,15 +191,11 @@ impl Reports {
             self.ends.remove(&first);
         }
         let ends = self.ends.entry(account).or_default();
-        if let Some(&last) = ends.last() {
-            if ends.len() >= 20 && ends[0] > now {
-                return Err(ends[0]);
-            }
+        let previous = ends.last().copied();
+        let end = bucket::report(ends, now)?;
+        if let Some(last) = previous {
             self.expires.remove(&(last, account));
-            ends.retain(|&end| end > now);
         }
-        let end = now + 3_600_000;
-        ends.push(end);
         self.expires.insert((end, account));
         Ok(())
     }

@@ -54,6 +54,32 @@ export class Fixture extends DurableObject {
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
 
+  seedDebt(kind) {
+    const sql = this.ctx.storage.sql;
+    const files = JSON.parse(kind === 'server' ? this.env.BEFORE_SERVER : this.env.BEFORE_WORKSPACE);
+    this.ctx.storage.transactionSync(() => {
+      for (const file of files) sql.exec(`${file}\n;\nSELECT 1;`);
+      sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+      sql.exec('INSERT INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+      for (const key of kind === 'server' ? ['session', 'token', 'creator'] : ['token']) {
+        sql.exec(`INSERT INTO rate_buckets (kind, owner, full_at, charged_at) VALUES
+          (?, 1, 15100, 100), (?, 2, 15100, NULL)`, key, key);
+      }
+    });
+    return this.debt();
+  }
+
+  debt() {
+    // INDEXED BY fails if the migration lost the expiry index.
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT kind, owner, full_at, charged_at
+      FROM rate_buckets INDEXED BY rate_buckets_full ORDER BY kind, owner`).toArray());
+  }
+
+  refill(kind) {
+    const db = open(this.ctx.storage, kind);
+    try { return db.upgraded_limits(); } finally { db.free(); }
+  }
+
   migrate(kind, fault) {
     const storage = this.ctx.storage;
     try {
