@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T11:48:35.869Z",
+  "updated": "2026-12-29T11:53:29.650Z",
   "phase": "build",
-  "now": "Preparing 0.10.1 for final GitHub CI",
+  "now": "Releasing 0.10.1: preparing the reviewed commit for CI",
   "milestones": [
     {
       "id": "M0",

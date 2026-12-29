@@ -2,7 +2,7 @@
 
 Team chat a small team hosts for itself.
 
-What works in version 0.10.0:
+What works in version 0.10.1:
 
 - **Talk.** Public and private channels, direct messages, threads, reactions, mentions and messages with Markdown. You see what is new
   and what is for you, and choose what you hear of each channel. In the browser, on a desktop and on a phone.
@@ -54,11 +54,11 @@ at the name where it was made.
    Or without Docker: download it, check it, unpack it, start it. It is one program, and runs on any Linux.
 
    ```sh
-   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.10.0/{moot-0.10.0-x86_64-linux.tar.gz,SHA256SUMS}"
+   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.10.1/{moot-0.10.1-x86_64-linux.tar.gz,SHA256SUMS}"
    grep x86_64-linux SHA256SUMS | sha256sum -c
-   tar -xzf moot-0.10.0-x86_64-linux.tar.gz
+   tar -xzf moot-0.10.1-x86_64-linux.tar.gz
    echo 'url = "https://chat.example.com"' > config.toml
-   moot-0.10.0-x86_64-linux/moot serve --config config.toml
+   moot-0.10.1-x86_64-linux/moot serve --config config.toml
    ```
 
    `moot serve` runs in the foreground. To keep it running with systemd, as a user of its own, follow the lines at the
@@ -106,7 +106,7 @@ put the host name (without `https://`) and a [released version](https://github.c
 
 ```dotenv
 MOOT_HOST=chat.example.com
-MOOT_VERSION=0.10.0
+MOOT_VERSION=0.10.1
 ```
 
 ```sh

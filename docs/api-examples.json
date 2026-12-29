@@ -1263,8 +1263,8 @@
           "operation": "server.check",
           "input": {},
           "output": {
-            "report": "moot 0.10.0, started 2026-03-12 14:30Z. Connected: 0.\nAll is well.\nServer database: 0 bytes. Log: 0 bytes.\nWorkspace 1: database 0 bytes, write-ahead log 0 bytes, files 0 bytes.\nWorkspace 2: database 0 bytes, write-ahead log 0 bytes, files 0 bytes.\nWorkspace 1, webhook 1: 0 sent, 0 failed, 0 waiting.\nWorkspace 1, webhook 2: 0 sent, 0 failed, 0 waiting.\nLogin provider: 0 begun, 0 returned, 0 signed in, 0 failed. Last sign-in: never.\nLog: info. Slow requests: 1s.\nSettings file: none.",
-            "version": "0.10.0",
+            "report": "moot 0.10.1, started 2026-03-12 14:30Z. Connected: 0.\nAll is well.\nServer database: 0 bytes. Log: 0 bytes.\nWorkspace 1: database 0 bytes, write-ahead log 0 bytes, files 0 bytes.\nWorkspace 2: database 0 bytes, write-ahead log 0 bytes, files 0 bytes.\nWorkspace 1, webhook 1: 0 sent, 0 failed, 0 waiting.\nWorkspace 1, webhook 2: 0 sent, 0 failed, 0 waiting.\nLogin provider: 0 begun, 0 returned, 0 signed in, 0 failed. Last sign-in: never.\nLog: info. Slow requests: 1s.\nSettings file: none.",
+            "version": "0.10.1",
             "started_at": 1773325800000,
             "connected": 0,
             "disk": {
@@ -1433,7 +1433,7 @@
           "operation": "server.info",
           "input": {},
           "output": {
-            "version": "0.10.0",
+            "version": "0.10.1",
             "needs_setup": false,
             "open_url": "https://chat.example.com",
             "provider": "Harbour ID",
@@ -7473,7 +7473,7 @@
               3
             ],
             "seq": 776,
-            "version": "0.10.0",
+            "version": "0.10.1",
             "max_message": 8000,
             "max_upload": 50000000
           }

@@ -2088,7 +2088,7 @@ dependencies = [
 
 [[package]]
 name = "moot"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "moot-api"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "moot-server"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2158,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "moot-web"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "axum",
 ]
