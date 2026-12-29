@@ -1,6 +1,6 @@
 # Queue
 
-The order of the work. One milestone at a time, its stories from top to bottom, each ending with a release. The status is in
+The order of the work. One milestone at a time, its stories from top to bottom unless the epic allows parallel work. Each milestone ends with a release. The status is in
 [progress.json](progress.json), written only by `node scripts/progress.mjs`. Before claiming, building or integrating work, read
 [the worktree procedure](README.md). Planning lives on main; unreleased implementation can live on a milestone integration branch.
 
@@ -17,11 +17,12 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 9 | [M5.5 Storage and hosting](epics/M5.5-storage.md) | 0.9.0 | host with serve only, choose SQLite or Postgres and local, AWS S3 or Azure uploads; deploy with Docker Compose or Kubernetes |
 | 10 | [M5.7 Configuration consistency](epics/M5.7-configuration.md) | 0.10.0 | configure ordinary startup settings through a file, environment or flag, handle secrets consistently, and follow one checked reference |
 | 11 | [M5.8 Azure SAS](epics/M5.8-azure-sas.md) | 0.10.1 | use a container SAS instead of giving moot the Azure account key |
-| 12 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
+| 12 | [M5.9 Cloudflare hosting](epics/M5.9-cloudflare.md) | 0.11.0 | deploy the same moot in their own Cloudflare account and upgrade without a terminal |
+| 13 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
 
 The 0.8.0 implementation was integrated from `lane/M5.3-all`. See [the reconciliation record](reconciliation.md) for how the plans fit together.
 
-M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. Azure container SAS support requires 0.10.1. M6 starts after that release.
+M5.7 builds on the 0.9.0 [configuration and CLI reference](https://github.com/helico-tech/moot/blob/v0.9.0/docs/configuration.md). The new storage settings in TOML and flags require 0.10.0. Azure container SAS support requires 0.10.1. M5.9 starts with a hosted Rust proof. If it passes, ship 0.11.0 before M6. If it fails, stop and revisit the order with the owner.
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -38,16 +39,11 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | When | What |
 |---|---|
 | M5.7-04 | Only if promoting hosted AWS or Azure support: authorize disposable targets for verification. Routine tests use containers. |
+| M5.9-01 | Authorize a disposable Cloudflare test and its cost, sign in locally and decide whether to proceed on the evidence |
+| M5.9-11 to 14 | Authorize isolated deployment and usage tests, a test domain, and publication to the generated deployment repository |
 | M6-03 | Lend a public name and a machine for the compose test |
+| M6-07 and M6-06 | Authorize disposable Cloudflare installs to verify the deploy page and the released package |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
-
-## Follow-ups
-
-These are not gates for M5.5.
-
-| Work | When |
-|---|---|
-| [Production Cloudflare deployment](epics/M5.5-hosting.md), including the Worker, deploy button and a tested way out | After the storage milestone; release not scheduled |
 
 ## Issues
 
@@ -83,7 +79,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
 | M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
 | M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
-| M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
+| M5.9-07 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
+| M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | the next change to how the CLI connects | [Without the system's certificates the CLI says only "builder error"](issues/no-certificates.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |

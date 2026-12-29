@@ -21,8 +21,7 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
   A local copy does not include remote objects or records held in Postgres.
 - No other service is needed by default. [ADR 0011](adr/0011-configurable-storage.md) separates the database from
   the upload store. The storage layout below describes the local default.
-- Native Cloudflare hosting with Durable Objects is a follow-up, not part of the binary storage release
-  ([ADR 0005](adr/0005-hosts.md), [hosting](design/hosting.md#5-cloudflare)).
+- [M5.9](../work/epics/M5.9-cloudflare.md) plans a second host for 0.11.0, subject to a proof on Cloudflare. It is not available in 0.10.1.
 
 ## Picture
 
@@ -37,6 +36,18 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
  browser ─────────── POST /api/v1/<noun>.<verb> ─▶ the same table ─▶ handler ─▶ server.db
                      (accounts, passkeys, sessions, the workspaces)
 ```
+
+### Native Cloudflare hosting (planned)
+
+The picture above is the binary. In the Worker, `Server` and each `Workspace` are separate SQLite Durable Objects.
+The Worker resolves identity and workspace through `Server`; the workspace checks membership and access itself.
+It owns the message, its event and the live sockets. R2 holds only private bytes. Object calls and bucket writes happen
+outside the local transaction. After a lost reply, check what committed before retrying or repairing it.
+
+`crates/moot-cloudflare` will host the same Rust operations and web app, not run the binary in a container.
+Keep SQL and transaction adapters in `moot-server::store`. The Worker supplies bindings, hibernating WebSockets,
+alarms and outbound Fetch. The native process keeps its own runtime. See [ADR 0015](adr/0015-native-cloudflare.md)
+and [hosting](design/hosting.md#5-cloudflare).
 
 ## The one rule: operations in, events out
 
@@ -80,7 +91,7 @@ fails when another appears.
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
+ADR 0001 accepts both, 0002, 0004, 0006, 0009 and 0010 what came later, 0005 the proposed Worker dependency for Cloudflare only.
 
 ## Stack
 

@@ -56,7 +56,11 @@ no service to start.
   [contract](docs/design/contract.md#the-texts), and the test `every_text_has_the_form` holds them.
 - **Events out.** An operation that changes data other people see writes its events in the same transaction.
   Nothing learns about a change any other way.
-- **Only `moot serve` hosts moot.** Leave background runs, restarts and process status to the process manager. Changing folders
+- **One application, two hosts.** For [M5.9](work/epics/M5.9-cloudflare.md) read [ADR 0015](docs/adr/0015-native-cloudflare.md)
+  and [hosting §5](docs/design/hosting.md#5-cloudflare). Keep host differences out of `ops/` and the shared client.
+  Keep Worker dependencies out of native builds. Test shared behaviour on both targets as the port lands.
+  Use local fixtures by default. Hosted checks need explicit owner approval, isolated resources and synthetic data.
+- **Only `moot serve` hosts the native server.** Leave background runs, restarts and process status to the process manager. Changing folders
   must never select a server or login. Leave backup and restore to the host's database and upload storage tools.
   For operations, `--server` wins over the saved login. `moot login` needs an address.
 - **A setting is a row** in `moot-server/src/settings.rs`: the option, the variable, the line in `config.toml`, the help and the page come from it

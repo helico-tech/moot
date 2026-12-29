@@ -11,9 +11,9 @@ How moot is built, released, installed and shown to the world. It expands
 
 ## 1. Versions
 
-| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.3 | M5.5 | M5.7 | M5.8 | M6 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.8.0 | 0.9.0 | 0.10.0 | 0.10.1 | 1.0.0 |
+| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.3 | M5.5 | M5.7 | M5.8 | M5.9 | M6 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.8.0 | 0.9.0 | 0.10.0 | 0.10.1 | 0.11.0 | 1.0.0 |
 
 - Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
   release with something new raises the middle number.
@@ -867,6 +867,23 @@ the upgrade (section 8, Upgrades); `git revert`
 the commit in the tap and push it; `brew update`; `brew uninstall moot`; install again; start. Messages written after
 the upgrade are lost, so do it at once or fix forward. When the new version brought no migration, the database stays as
 it is and nothing is lost.
+
+### Cloudflare distribution
+
+Planned for [M5.9](../../work/epics/M5.9-cloudflare.md) and each release after it. This distributes the application,
+not the product site in section 9. Use the same version, tag and release workflow as the binary. No separate release cycle.
+
+- **Before tagging:** require the [Cloudflare checks](testing.md#cloudflare-checks), independent security review and
+  hosted evidence for the candidate. Verify a fresh install and an explicit, browser-only upgrade of a populated copy.
+  Test through the official button using an isolated candidate template before the first publication. Repeat affected
+  checks if the code or package changes. No Cloudflare credentials in CI or the distribution repository.
+- **Step 8:** generate the Worker entry point, precompiled Wasm, web assets, Wrangler configuration, package metadata,
+  secret prompts with no real values, licences and instructions. Include a versioned archive in the GitHub release and
+  its digest in `SHA256SUMS`. Publish the same contents to `helico-tech/moot-cloudflare` with permission scoped to that
+  repository. No hand edits there. A missing or mismatched package fails the release. A retry must not move a tag.
+- **Before recording the release:** verify the archive, generated repository, button and `server.info` version.
+  Publication never updates a user's installation. The copy made by the button is not assumed to follow upstream.
+  Document the tested upgrade steps and schema compatibility in [hosting](hosting.md#5-cloudflare).
 
 ## 7. Docker
 

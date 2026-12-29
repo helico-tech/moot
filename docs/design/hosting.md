@@ -8,6 +8,8 @@ that nobody tried is not on the deploy page.
 
 ## 1. What moot needs from a host
 
+These requirements are for the native binary. The planned Worker has [different requirements](#5-cloudflare).
+
 | | Why |
 |---|---|
 | One process, always on, never two at once | the live streams are in its memory. A lock on the data folder holds a second one off |
@@ -26,7 +28,7 @@ Deploy. They have no disk that stays, or only a network share, or start a second
 | For whom | Place | From | Tried by |
 |---|---|---|---|
 | wants to look | `docker run … serve --demo` | 0.1.0 | README |
-| has no server and wants none | Cloudflare: one button | deferred | original trial only; not a supported deployment |
+| has no server and wants none | Cloudflare: one button | 0.11.0 planned | [M5.9](../../work/epics/M5.9-cloudflare.md); not yet supported |
 | has a Linux server with a name | [Docker Compose with Caddy](../../README.md#docker-compose-with-caddy) | 0.9.0 | [M5.5-09](../../work/epics/M5.5-storage.md#m55-09-docker-compose-with-caddy) in CI with a local certificate; public HTTPS trial planned for [M6-03](../../work/epics/M6-release.md#m6-03-compose-with-caddy-and-the-pages-for-a-host) |
 | has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-06 |
 | has a machine at home or in an office | the same, or Docker, with Tailscale or a Cloudflare Tunnel in front | 1.0.0 | M6-03 |
@@ -115,13 +117,15 @@ Prometheus. This opens `0.0.0.0:9464` in the pod and port 9464 on the Service, n
 
 ## 5. Cloudflare
 
-This section records the old design for the [production Cloudflare follow-up](../../work/epics/M5.5-hosting.md). The storage milestone runs a small native Worker proof, not a production deploy. Recheck the design against ADR 0011 and the proof before resuming the port.
+**Planned for [M5.9](../../work/epics/M5.9-cloudflare.md), not yet an installation guide.** [ADR 0015](../adr/0015-native-cloudflare.md)
+keeps one application. A Worker runs the Rust handlers compiled to WebAssembly and serves the same web app. This is not a
+Cloudflare Tunnel to a machine running `moot serve`.
 
 | In the binary | On Cloudflare |
 |---|---|
 | `server.db` | one Durable Object, `Server` |
 | `workspaces/<id>/moot.db` | one Durable Object, `Workspace`, for each |
-| `files/` | an R2 bucket, with the same names under the workspace's id |
+| `files/` | a private R2 bucket, with scoped keys and the [remote upload rules](../adr/0012-remote-uploads.md) |
 | the broadcast | the object's own WebSockets, which may sleep |
 | the hourly clean-up, timers | alarms |
 | reqwest | Cloudflare's `fetch` |
@@ -133,28 +137,43 @@ from outside past that. The actions that need both databases
 ([contract](contract.md#when-a-write-needs-both-databases)) are calls from one object to another, in the same order; an alarm of
 `Server` does the repair that the binary does at each start.
 
-**The package.** People do not compile Rust. The release workflow builds the package and puts it on the GitHub release and in a small
-repository of its own, `helico-tech/moot-cloudflare`: the wasm, the web app's files, `wrangler.jsonc`, a README. The button points
-there. Cloudflare then copies that repository to the person's own account at GitHub or GitLab, makes the objects and the bucket, and
-deploys. An upgrade is a new version of those files in the copy. M5.5-05 finds the shortest way that is safe, and writes it here.
+**Install.** The [official button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) points to the
+[prebuilt release](release.md#cloudflare-distribution). The owner needs a Cloudflare account with [R2 enabled](https://developers.cloudflare.com/r2/get-started/)
+and GitHub or GitLab. Cloudflare copies the template to the owner's account and provisions the bindings. No local tools,
+credentials sent to moot's maintainers or automatic updates. Prove the whole flow before advertising it.
 
-**The setup link.** There is no terminal to print it in. The person types a secret of their own choice in Cloudflare's form,
-`MOOT_SETUP_KEY`, at least 20 characters, and opens `/setup#<that>`. It is worth nothing once there is an account.
-`moot sign-in-link` has no terminal either: with a new `MOOT_RESCUE_KEY` set, `/link#<that>` signs in one server admin, once for each
-value. Both are compared in constant time, and count as tries.
+**Address and settings.** Default the Worker name to `moot`. Choose one trusted HTTPS address: the deployment's
+`workers.dev` address or a custom domain. Prefer the final name before setup. Require `MOOT_URL` unless the deployment
+can supply the address from trusted configuration. Never infer it from request headers. [Passkeys](contract.md#where-passkeys-work)
+and cookies do not move to a new name. After a change, recover an administrator, register a new passkey and issue sign-in
+links to the others. Test this before recommending a move.
 
-**Taking your data out.** The original design proposed exporting a local data folder that `moot serve --data` could open.
-Cloudflare offered point-in-time recovery for each database for 30 days. That did not cover the R2 uploads.
+Use the existing settings table for Worker variables and secrets. Keep the 50 MB upload default, `info` logging and no login
+provider by default. Storage comes from the bindings. Don't offer process, disk or listener settings. Send structured log
+rows to Workers Logs. Keep server checks, recent problems, temporary logging and admin actions in moot. Use Cloudflare for
+infrastructure metrics, alerts and charges, not a second billing dashboard in moot.
 
-**What it does not do:** `MOOT_MAX_UPLOAD` above 100 MB, Cloudflare's own limit; commands that run beside the server; the demo.
+**Setup.** Require a fresh, strong random `MOOT_SETUP_KEY` as a Worker secret in the deploy form. Without proof of the key
+nobody can claim an empty installation. Use the existing setup steps to create the first passkey, administrator and workspace.
+The first successful setup disables the key permanently, including after redeployment. The owner can remove it.
 
-**What it costs a team.** Cloudflare's free plan allows 100 000 requests and 100 000 written rows a day. A message wrote 5 rows in the
-trial. So a small team fits, and one that does not gets errors until midnight UTC, unless it pays (from $5 a month). The page says
-both. M5.5-05 measures it again with what M3 to M5 added.
+**Emergency access.** Off by default. The operator sets a fresh `MOOT_RESCUE_KEY` through the dashboard for a named,
+existing server administrator, uses it once through the sign-in link flow and removes it. Check the target is still an
+administrator at redemption. Bind a short expiry to activation, not to the first attempted login. Persist consumption
+across eviction and redeployment. Never reactivate an old key. Audit recovery without recording the key. Neither mechanism
+adds a standing password. Rate-limit attempts, compare secrets in constant time and keep them out of source, logs, query
+strings and browser history. The binary keeps its existing commands.
 
-**Known from the trial, and open:** a tab had not heard after 15 seconds that the server closed its stream. A ping every 20 seconds
-kept streams open for as long as was tried, half a minute. MCP never ran; the free plan's limit of 10 ms of computing for each request may
-be too little.
+**Upgrades and data.** The owner explicitly applies a release to the existing installation in the browser. Preserve object
+identities, R2 bindings, settings, secrets, domains, sessions and data. Migrate each object transactionally before use.
+Rolling back Worker code does not undo migrations. Refuse newer schemas and document which rollbacks work. The operator
+handles backup and restore of both records and uploads. Restoring a database alone does not restore R2. No export or
+cross-host migration command.
+
+**Limits.** Publish [measured workloads](testing.md#cloudflare-checks), not a promise of free hosting. Account-wide daily
+limits can prevent even reads. R2's included usage is not a spending cap. Explain how to check both in Cloudflare. When
+possible, identify the failure and continue serving reads. Preserve drafts, bound retries and resume after recovery. No
+special read-only edition and no automatic deletion of conversation history to make space.
 
 ## 6. The deploy page
 
@@ -170,11 +189,11 @@ follow without another tab.
 | Headline | "Put moot somewhere." · "Pick what you have. Your messages stay in the place that you pick." |
 | Just looking? | the demo command in a copy field: a made-up team, nothing is kept |
 | What do you have? | one link to each place below, with what it asks for: "No server" · "A Linux server and a name" · "A computer that stays on" · "A Kubernetes cluster" |
-| No server (only after the Cloudflare follow-up ships) | Cloudflare: the button, and what moot does not do there |
+| No server (after M5.9 ships) | Cloudflare: the button, required accounts, R2, supported plan and measured limits |
 | A Linux server and a name | three lines for the compose file; below it the program with systemd |
 | A computer that stays on | Docker or the program, then Tailscale, or a Cloudflare Tunnel |
 | A Kubernetes cluster | the `helm install` line |
-| The first five minutes | the same everywhere: open the setup link, make a passkey, add a second device, invite people |
+| The first five minutes | use the setup link or Worker key, make a passkey, add a second device, invite people |
 | Where it does not run | the list of section 1, with the reason in one sentence |
 | Footer | as on the front page |
 
@@ -182,7 +201,7 @@ Every place has the same parts, in this order, so that two of them can be compar
 
 1. **You need**: an account, a card or not, a name or not.
 2. **Do this**: numbered steps, commands in copy fields. The name of the server comes before the setup link.
-3. **Your setup link**: where it is.
+3. **Setup**: where to find the link or use the Worker key.
 4. **Upgrade** and **Back up**: one line each. Say what the host must save for both records and uploads.
 5. **Good to know**: only what surprises people: it sleeps, it is away during an upgrade, what the free plan stops.
 

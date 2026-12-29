@@ -403,6 +403,7 @@ work is in [the queue](../../work/queue.md).
 | M5.5 Storage and hosting | 0.9.0 | choose records and upload storage, deploy with Compose or Kubernetes |
 | M5.7 Configuration consistency | 0.10.0 | configure ordinary settings through TOML, environment or flags and verify that the reference matches the binary |
 | M5.8 Azure SAS | 0.10.1 | use a container SAS without an account key and verify private uploads against Azurite |
+| M5.9 Cloudflare hosting | 0.11.0 | deploy and upgrade the same moot in the team's Cloudflare account without a terminal |
 | M6 Release | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and upgrade safely |
 
 A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each
@@ -1184,7 +1185,45 @@ file mounted, with that file by its name, with a wrong one, and with a secret th
 the lines of the head of `moot.service`, changes a setting, breaks one, gives a secret with `LoadCredential`, and then does it with the unit of
 0.5.0, which is in `deploy/systemd/smoke/`. Both ask the server which address it has, and the command beside it the same.
 
-**Flaky tests.** A test that fails once without a change in the code is a bug, in the product or in the test.
+### Cloudflare checks
+
+Planned for [M5.9](../../work/epics/M5.9-cloudflare.md). The [JavaScript fixture](../../proof/storage/worker/README.md)
+is evidence about storage only. The new checks run the actual Rust handlers. Keep the existing native checks.
+
+| Planned recipe | Where | Checks |
+|---|---|---|
+| `just cloudflare` | local | run the application in workerd with temporary storage |
+| `just test-cloudflare` | every CI run | compile Wasm, run shared storage and access tests and Worker-specific fault tests |
+| `just e2e-cloudflare` | every CI run | same browser scenarios against the local Worker, including WebKit on Linux |
+| `just build-cloudflare` | every CI run | build and verify the self-contained deployment package |
+| `just cloudflare-bench` | authorized hosted test | measure the workloads below before release |
+
+CI uses pinned tools and local bindings, never credentials. Keep one list of cases specific to a host, with reasons and
+replacement coverage. A failed shared scenario is not an exception. Exercise eviction between sign-in steps, hibernation
+and revocation, lost replies, repeated alarms, interrupted R2 writes, quota failures, mixed versions and migration recovery.
+Force faults locally. Do not exhaust a live account to test failures.
+
+**Hosted evidence.** The owner authorizes resources and potential charges first and signs in locally. Use only disposable,
+isolated objects, buckets, domains and synthetic teams. Check the target before provisioning or cleanup. Record the
+commit, package, plan, date, scenarios, results and verified teardown without credentials. Local emulation cannot prove
+hosted passkeys, quotas, live R2, provisioning or upgrades. Test the button and upgrade procedure before release.
+
+| Workload | Members | Messages/day | Channels | Uploads/day | Active hours | Workspaces |
+|---|---:|---:|---:|---:|---:|---:|
+| Personal | 3 | 100 | 5 | 5 | 8 | 1 |
+| Small team (target) | 20 | 1,000 | 20 | 50 | 8 | 2 |
+| Busy team | 50 | 5,000 | 50 | 250 | 10 | 5 |
+
+Include DMs, typing, threads, reactions, search, reconnects, presence and idle periods. Record upload sizes, concurrency,
+background tabs and starting history. Measure Worker and object requests separately, CPU, startup, object duration and
+hibernation, rows read and written, database growth, R2 operations and bytes, and median and p95 delivery time. Compare
+with the current [Worker](https://developers.cloudflare.com/workers/platform/limits/), [object](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+and [R2](https://developers.cloudflare.com/r2/pricing/) allowances. Separate measured usage from projected monthly costs.
+Free for the small team is a target, not a gate. Never trade features or security for it.
+
+### Flaky tests
+
+A test that fails once without a change in the code is a bug, in the product or in the test.
 
 - No retries, no longer time limit, no `#[ignore]` (except in `speed.rs`), no `test.skip` or `test.fixme`.
 - Find the cause with the trace, on the same day. If the cause is not found, delete the test and write an

@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-29T12:45:32.971Z",
+  "updated": "2026-12-29T15:31:04.021Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -900,6 +900,120 @@
       ]
     },
     {
+      "id": "M5.9",
+      "title": "Cloudflare hosting",
+      "version": "0.11.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M5.9-01",
+          "title": "Prove current Rust handlers on Cloudflare",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-02",
+          "title": "Separate host code from shared operations",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-03",
+          "title": "Durable Object SQLite and migrations",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-04",
+          "title": "Server and workspace routing, creation and repair",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-05",
+          "title": "Passkeys, sessions, setup and recovery",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5.9-06",
+          "title": "Hibernating WebSockets, presence and live events",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5.9-07",
+          "title": "Private R2 uploads and shared upload protection",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-08",
+          "title": "Alarms, push notifications, webhooks and MCP",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-09",
+          "title": "Configuration, logging and server diagnostics",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5.9-10",
+          "title": "Shared end-to-end tests and permanent CI",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-11",
+          "title": "Deployment package, button and upgrades",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-12",
+          "title": "Performance, reliability and cost verification",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-13",
+          "title": "Hosted verification and independent security review",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.9-14",
+          "title": "Release 0.11.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
       "id": "M6",
       "title": "Release",
       "version": "1.0.0",
@@ -967,6 +1081,66 @@
   ],
   "log": [
     {
+      "at": "2026-12-29T15:31:04.021Z",
+      "text": "M5.9-14 planned: Release 0.11.0"
+    },
+    {
+      "at": "2026-12-29T15:31:03.997Z",
+      "text": "M5.9-13 planned: Hosted verification and independent security review"
+    },
+    {
+      "at": "2026-12-29T15:31:03.975Z",
+      "text": "M5.9-12 planned: Performance, reliability and cost verification"
+    },
+    {
+      "at": "2026-12-29T15:31:03.952Z",
+      "text": "M5.9-11 planned: Deployment package, button and upgrades"
+    },
+    {
+      "at": "2026-12-29T15:31:03.927Z",
+      "text": "M5.9-10 planned: Shared end-to-end tests and permanent CI"
+    },
+    {
+      "at": "2026-12-29T15:31:03.904Z",
+      "text": "M5.9-09 planned: Configuration, logging and server diagnostics"
+    },
+    {
+      "at": "2026-12-29T15:31:03.881Z",
+      "text": "M5.9-08 planned: Alarms, push notifications, webhooks and MCP"
+    },
+    {
+      "at": "2026-12-29T15:31:03.856Z",
+      "text": "M5.9-07 planned: Private R2 uploads and shared upload protection"
+    },
+    {
+      "at": "2026-12-29T15:31:03.832Z",
+      "text": "M5.9-06 planned: Hibernating WebSockets, presence and live events"
+    },
+    {
+      "at": "2026-12-29T15:31:03.808Z",
+      "text": "M5.9-05 planned: Passkeys, sessions, setup and recovery"
+    },
+    {
+      "at": "2026-12-29T15:31:03.784Z",
+      "text": "M5.9-04 planned: Server and workspace routing, creation and repair"
+    },
+    {
+      "at": "2026-12-29T15:31:03.761Z",
+      "text": "M5.9-03 planned: Durable Object SQLite and migrations"
+    },
+    {
+      "at": "2026-12-29T15:31:03.738Z",
+      "text": "M5.9-02 planned: Separate host code from shared operations"
+    },
+    {
+      "at": "2026-12-29T15:31:03.713Z",
+      "text": "M5.9-01 planned: Prove current Rust handlers on Cloudflare"
+    },
+    {
+      "at": "2026-12-29T15:31:03.680Z",
+      "text": "M5.9 planned for 0.11.0: Cloudflare hosting"
+    },
+    {
       "at": "2026-12-29T12:45:32.948Z",
       "text": "M5.8 released as v0.10.1, in Homebrew"
     },
@@ -1025,66 +1199,6 @@
     {
       "at": "2026-12-29T11:48:20.538Z",
       "text": "0.10.0: CI 52504845101 all nine jobs passed, including 617 browser tests and the storage matrix. Release 52507359717 passed after retrying Mac runner allocation. Verified checksums, images, chart, Homebrew, isolated upgrade and rollback."
-    },
-    {
-      "at": "2026-12-29T10:45:40.515Z",
-      "text": "Security review passed. Design review found rapid Back after a tap, reproduced and fixed at 1ffe3a2. All 18 repeated phone checks and final review passed. Disposable PostgreSQL parity passed; CI will repeat storage and deployment checks for the release."
-    },
-    {
-      "at": "2026-12-29T10:45:40.492Z",
-      "text": "lane/M5.7-all a05f9e74: just ci 1,016 Rust and 489 Vitest passed. Chromium 498, shots 660 and 1,024 pictures, UX scan clear; phone pictures inspected. All 22 speed checks within budget (339 KB first screen, 13 MB binary)."
-    },
-    {
-      "at": "2026-12-29T10:45:40.468Z",
-      "text": "M5.7 design pass"
-    },
-    {
-      "at": "2026-12-29T10:45:40.444Z",
-      "text": "M5.7 security pass"
-    },
-    {
-      "at": "2026-12-29T10:45:40.419Z",
-      "text": "M5.7 e2e pass"
-    },
-    {
-      "at": "2026-12-29T10:45:40.390Z",
-      "text": "M5.7 ci pass"
-    },
-    {
-      "at": "2026-12-29T10:20:00.763Z",
-      "text": "M5.7-06 doing: Verify the merged milestone and release 0.10.0 only after all gates pass."
-    },
-    {
-      "at": "2026-12-29T10:20:00.739Z",
-      "text": "CI 52495324293: deployment gates passed but quick Forward then Back left the app. Fixed at 2a3beed. Reproduced on old build; 24 guarded Chromium navigation checks passed with the fix."
-    },
-    {
-      "at": "2026-12-29T10:20:00.716Z",
-      "text": "M5.7-05 done: lane/M5.7-all 9f4bdb5e: gen twice byte-identical; 43 unit, 85 CLI checks and Clippy passed. Independent operator review and six offline checks. Extended real-binary TOML tests to deployment and design examples; all 14 configuration checks passed."
-    },
-    {
-      "at": "2026-12-29T10:08:19.852Z",
-      "text": "M5.7-05 doing: Publish the concise guide and check generated documentation against the binary."
-    },
-    {
-      "at": "2026-12-29T10:08:19.827Z",
-      "text": "M5.7-04 done: lane/M5.7-all f838db0c: just ci passed, 1008 Rust and 489 Vitest. CI 52495324293 passed systemd, private logs, six Docker combinations, Compose HTTPS and Postgres, K3s and program. E2E still running. Helm remains local only; hosted identity unverified."
-    },
-    {
-      "at": "2026-12-29T09:41:53.995Z",
-      "text": "M5.7-04 doing: Align deployment settings and administrative commands."
-    },
-    {
-      "at": "2026-12-29T09:41:53.972Z",
-      "text": "M5.7-03 done: lane/M5.7-all b2220f83: reviewed. Gen, fmt, Clippy, 37 unit, 82 CLI and 19 settings checks passed. Disposable Postgres 17: 421 passed. Docker matrix remains a release gate."
-    },
-    {
-      "at": "2026-12-29T09:33:50.454Z",
-      "text": "M5.7-03 doing: Inspect settings offline and separate first-start switches."
-    },
-    {
-      "at": "2026-12-29T09:33:50.428Z",
-      "text": "M5.7-02 done: lane/M5.7-all 09c05b96: just ci passed (1001 Rust, 489 Vitest). Review fixes for blank files and all six endpoint exclusions: gen, Clippy, 37 unit and 79 CLI checks passed."
     }
   ]
 }
