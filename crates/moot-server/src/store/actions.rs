@@ -3,7 +3,6 @@
 use moot_api::{Action, ApiError, ErrorCode, LinkMade, Noting, Time, UserRef};
 
 use super::{OptionalExtension, Out, QueryResult, Result, Row, Transaction, bind::params};
-#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 use crate::log::event;
 use crate::{text, time};
 
@@ -79,7 +78,6 @@ impl Change {
         self.actor.is_none_or(|a| a.server)
     }
 
-    #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
     pub(super) fn server_action(self) -> Option<event::action::done> {
         self.is_server().then(|| {
             let by = self.actor.map(|a| a.by);

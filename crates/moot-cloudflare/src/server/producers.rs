@@ -83,9 +83,13 @@ impl Server {
         }
     }
 
-    pub(super) fn begin_producers(&mut self, op: &'static str, bearer: bool, now: Time) {
+    pub(super) fn begin_producers(&mut self, op: &'static str, request: &Request, now: Time) {
         let Some(check) = self.log.as_mut().filter(|check| check.producers) else { return };
-        let how = crate::asked_how(bearer, check.cli);
+        let how = if request.mcp_number.is_some() {
+            AskedHow::Mcp
+        } else {
+            crate::asked_how(request.bearer().is_some(), check.cli)
+        };
         check.call = Some(CredentialCall { op, how, number: Some(check.number), account: None, member: None });
         self.db =
             actions(&self.db, check.inspect.clone(), check.base, check.run.as_ref(), now, Some((check.number, how)));
@@ -131,22 +135,33 @@ impl Server {
     pub(super) fn credential(&self, event: CredentialEvent) {
         let Some(check) = &self.log else { return };
         let (Some(call), Some(run)) = (&check.call, &check.run) else { return };
-        if let Ok(Some(line)) = self.db.record_credential(run, check.base, call, event, Clock.now()) {
-            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
-        }
+        credential(&self.db, run, check.base, &check.inspect, call, event);
+    }
+}
+
+pub(super) fn credential(
+    db: &Store,
+    run: &store::LogRun,
+    base: Policy,
+    sink: &Function,
+    call: &CredentialCall,
+    event: CredentialEvent,
+) {
+    if let Ok(Some(line)) = db.record_credential(run, base, call, event, Clock.now()) {
+        let _ = sink.call1(&JsValue::UNDEFINED, &line.into());
     }
 }
 
 #[wasm_bindgen]
 impl Database {
-    pub fn check_keys(&self, settings: Function, inspect: Function) {
+    pub fn observe_keys(&self, settings: Function, inspect: Function) {
         if let Some(access) = &self.1 {
             let _ = access.key_sink.set((settings, inspect));
         }
     }
 
     /// Called only after Workspace confirms the event and cursor transaction.
-    pub fn check_lost(&self, key: &str, rows: &str, env: &JsValue, sink: Function) -> Option<bool> {
+    pub fn record_lost(&self, key: &str, rows: &str, env: &JsValue, sink: Function) -> Option<bool> {
         let key = serde_json::from_str(key).ok()?;
         let rows = serde_json::from_str(rows).ok()?;
         let settings = crate::config(env).ok()?;
@@ -160,7 +175,7 @@ impl Database {
     }
 
     /// A repair or a fixture approval has no HTTP request number. Use the same guarded store.
-    pub fn check_actions(&self, env: &JsValue, sink: Function) -> Database {
+    pub fn with_actions(&self, env: &JsValue, sink: Function) -> Database {
         let Ok(settings) = crate::config(env) else { return Database(self.0.clone(), self.1.clone(), self.2.clone()) };
         let now = Clock.now();
         let base = Policy { levels: settings.log, slow: settings.log_slow };

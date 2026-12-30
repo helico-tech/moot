@@ -191,7 +191,6 @@ pub enum Command {
         touch: bool,
     },
     Probe,
-    #[cfg(feature = "worker-checks")]
     CheckDatabase {
         run: Option<i64>,
         closed: bool,
@@ -319,40 +318,42 @@ pub enum CallResult {
 #[derive(Serialize, Deserialize)]
 pub struct CallReply {
     pub answer: Result<CallResult, ApiError>,
-    #[cfg(feature = "worker-checks")]
     pub member: Option<(i64, Option<i64>, bool)>,
 }
 
-/// Keep an explicit handler refusal distinct from a lost terminal reply. Diagnostics
-/// travel only in private checks; the normal wire result stays unchanged.
+impl Command {
+    pub fn approval_turn(&self) -> bool {
+        matches!(
+            self,
+            Self::CheckApproval { .. } | Self::Create { .. } | Self::ConfirmToken { .. } | Self::UndoToken { .. }
+        )
+    }
+}
+
+/// Keep the existing Ok/Err receipt and the wait for this Workspace turn together.
 #[derive(Serialize, Deserialize)]
-#[cfg_attr(not(feature = "worker-checks"), serde(transparent))]
+pub struct ApprovalReply<T> {
+    #[serde(flatten)]
+    pub answer: Result<T, ApiError>,
+    pub waited_ms: Option<i64>,
+}
+
+/// Keep an explicit refusal distinct from a lost terminal reply. Only Server sees the diagnostics.
+#[derive(Serialize, Deserialize)]
 pub struct CommitReply {
     pub answer: Result<Value, ApiError>,
-    #[cfg(feature = "worker-checks")]
     pub not_noted: bool,
-    #[cfg(feature = "worker-checks")]
     pub waited_ms: Option<i64>,
 }
 
 impl CommitReply {
-    fn new(answer: Result<Value, ApiError>, _not_noted: bool, _waited_ms: Option<f64>) -> Self {
-        Self {
-            answer,
-            #[cfg(feature = "worker-checks")]
-            not_noted: _not_noted,
-            #[cfg(feature = "worker-checks")]
-            waited_ms: _waited_ms.map(|n| n as i64),
-        }
+    fn new(answer: Result<Value, ApiError>, not_noted: bool, waited_ms: Option<f64>) -> Self {
+        Self { answer, not_noted, waited_ms: waited_ms.map(|n| n as i64) }
     }
 }
 
 fn no_membership() -> Result<Value, ApiError> {
-    json(CallReply {
-        answer: Ok(CallResult::NoMembership),
-        #[cfg(feature = "worker-checks")]
-        member: None,
-    })
+    json(CallReply { answer: Ok(CallResult::NoMembership), member: None })
 }
 
 /// A private instruction for connected sockets, never part of the HTTP result or event log.
@@ -495,12 +496,16 @@ impl Database {
     ) -> Result<js_sys::Array, JsError> {
         let mut turn =
             Turn { signal: None, counts, arrivals, webhook_now: Time(webhook_now), prearm, measure, waited_ms };
-        let result = match serde_json::from_str(&message) {
-            Ok((key, command)) => self.apply(key, command, &mut turn).await,
-            Err(_) => Err(unavailable()),
-        };
         let invalid = |_| JsError::new("Invalid workspace response");
-        let reply = serde_json::to_string(&result).map_err(invalid)?;
+        let reply = match serde_json::from_str::<(Key, Command)>(&message) {
+            Ok((key, command)) if command.approval_turn() => {
+                let answer = self.apply(key, command, &mut turn).await;
+                serde_json::to_string(&ApprovalReply { answer, waited_ms: waited_ms.map(|n| n as i64) })
+            }
+            Ok((key, command)) => serde_json::to_string(&self.apply(key, command, &mut turn).await),
+            Err(_) => serde_json::to_string(&Result::<(), _>::Err(unavailable())),
+        }
+        .map_err(invalid)?;
         let signal = turn.signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
         Ok(js_sys::Array::of2(&reply.into(), &signal.into()))
     }
@@ -512,7 +517,6 @@ struct Turn {
     arrivals: Function,
     webhook_now: Time,
     prearm: Function,
-    #[cfg_attr(not(feature = "worker-checks"), allow(dead_code))]
     measure: Option<Function>,
     waited_ms: Option<f64>,
 }
@@ -640,12 +644,12 @@ impl Database {
                     lifecycle::gate(tx, &key, false)?;
                     store::token_caller(tx, key.id, None, &hash, now)
                 })?;
-                if touch && let Some(caller) = &caller {
-                    self.touch_token(caller, now);
+                if !touch {
+                    return Ok(Value::Bool(caller.is_some()));
                 }
-                Ok(Value::Bool(caller.is_some()))
+                // Discovery gets only a boolean. Only a failed write needs a member for its warning.
+                json(caller.filter(|caller| self.touch_token(caller, now)).map(|caller| caller.id))
             }
-            #[cfg(feature = "worker-checks")]
             Command::CheckDatabase { closed, run } => {
                 let size = crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?;
                 let snapshot = db
@@ -707,10 +711,7 @@ impl Database {
                     calls.record(db, caller.id, token, now);
                 }
                 access::key_opens(&asks, &row, None)?;
-                if valid && let Some(caller) = &asks.caller {
-                    self.touch_token(caller, now);
-                }
-                Ok(Value::Null)
+                json(asks.caller.as_ref().map(|caller| (caller.id, valid && self.touch_token(caller, now))))
             }
             Command::MayJoin { hash, handle } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
@@ -760,7 +761,7 @@ impl Database {
                     asks.caller = Some(current);
                     now = checked;
                 }
-                json(self.prepare_approval(&calls, asks, &op, valid, now)?)
+                json((self.prepare_approval(&calls, asks, &op, valid, now)?, turn.waited_ms.map(|n| n as i64)))
             }
             Command::CheckApproval { authority, input } => json(db.read(|tx| {
                 let caller = authority.check(tx, &key, now)?;
@@ -857,12 +858,8 @@ impl Database {
                 {
                     return Err(addresses::ended());
                 }
-                let reply = |answer, _not_noted| {
-                    json(CallReply {
-                        answer,
-                        #[cfg(feature = "worker-checks")]
-                        member: Some((caller.id, turn.waited_ms.map(|n| n as i64), _not_noted)),
-                    })
+                let reply = |answer, not_noted| {
+                    json(CallReply { answer, member: Some((caller.id, turn.waited_ms.map(|n| n as i64), not_noted)) })
                 };
                 if let Some(step) = stream {
                     // As on native, count a raw attempt before token rights and header checks.

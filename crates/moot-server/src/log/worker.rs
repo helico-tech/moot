@@ -1,9 +1,6 @@
 //! The entry Worker owns one request across all its object calls. No process log or task-local state.
-#[cfg(feature = "worker-checks")]
 mod credential;
-#[cfg(feature = "worker-checks")]
 pub(crate) use credential::AddressWarning;
-#[cfg(feature = "worker-checks")]
 pub use credential::{AddressEvent, AuthFailure, CredentialCall, CredentialEvent};
 mod line;
 mod policy;
@@ -257,7 +254,6 @@ impl Record {
     }
 }
 
-#[cfg(feature = "worker-checks")]
 impl event::action::done {
     /// A committed Server action has its own op and is never held back by a repeat or line budget.
     pub fn line(self, now: Time, levels: Levels, request: Option<(Number, AskedHow)>) -> Option<String> {
@@ -284,14 +280,16 @@ fn stamp(now: Time) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(now.0.max(0) as u64)
 }
 
-/// The private fixture inspects these views. Only `saved` may be written to the database.
-#[derive(serde::Serialize)]
+/// Only the filtered line leaves Wasm. The local fixture can also inspect the grouping views.
+#[cfg_attr(feature = "worker-checks", derive(serde::Serialize))]
 pub struct Report {
     pub(crate) key: String,
+    #[cfg(feature = "worker-checks")]
     shared: String,
+    #[cfg(feature = "worker-checks")]
     problem: String,
-    pub(crate) line: Option<String>,
-    #[serde(skip)]
+    pub line: Option<String>,
+    #[cfg_attr(feature = "worker-checks", serde(skip))]
     pub(crate) saved: Saved,
 }
 
@@ -334,20 +332,11 @@ impl Browser {
 pub(crate) enum Saved {
     Browser(Browser),
     Http(Http),
-    #[cfg(feature = "worker-checks")]
     Credential(credential::SavedCredential),
-    #[cfg(feature = "worker-checks")]
     Address(AddressWarning),
-    #[cfg(feature = "worker-checks")]
     Provider(credential::ProviderFailure),
-    #[cfg(feature = "worker-checks")]
     Refusal(credential::Refusal),
-    #[cfg(feature = "worker-checks")]
-    Lost {
-        workspace: i64,
-        webhook: i64,
-        events: Option<i64>,
-    },
+    Lost { workspace: i64, webhook: i64, events: Option<i64> },
 }
 
 impl Saved {
@@ -355,15 +344,10 @@ impl Saved {
         let record = match self {
             Self::Browser(browser) => browser.record(assets)?,
             Self::Http(http) => http.record()?,
-            #[cfg(feature = "worker-checks")]
             Self::Credential(saved) => saved.record()?,
-            #[cfg(feature = "worker-checks")]
             Self::Address(saved) => saved.record()?,
-            #[cfg(feature = "worker-checks")]
             Self::Provider(saved) => saved.record()?,
-            #[cfg(feature = "worker-checks")]
             Self::Refusal(saved) => saved.record()?,
-            #[cfg(feature = "worker-checks")]
             Self::Lost { workspace, webhook, events } => lost(workspace, webhook, events)?,
         };
         (record.row.event == row.event).then_some(record)
@@ -375,14 +359,12 @@ impl Saved {
     }
 }
 
-#[cfg(feature = "worker-checks")]
 fn lost(workspace: i64, webhook: i64, events: Option<i64>) -> Option<Record> {
     let valid = |id| (1..=9_007_199_254_740_991).contains(&id);
     (valid(workspace) && valid(webhook) && events.is_none_or(valid))
         .then(|| Record::from(event::hook::lost { workspace, webhook, events }))
 }
 
-#[cfg(feature = "worker-checks")]
 impl event::hook::lost {
     pub(crate) fn observation(
         self,
@@ -403,15 +385,10 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::http::failed::ROW,
     &event::http::unavailable::ROW,
     &event::http::slow::ROW,
-    #[cfg(feature = "worker-checks")]
     &event::db::not_noted::ROW,
-    #[cfg(feature = "worker-checks")]
     &event::auth::provider_failed::ROW,
-    #[cfg(feature = "worker-checks")]
     &event::auth::guessing::ROW,
-    #[cfg(feature = "worker-checks")]
     &event::http::limited::ROW,
-    #[cfg(feature = "worker-checks")]
     &event::hook::lost::ROW,
 ];
 
@@ -420,11 +397,9 @@ pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
 }
 
 pub(crate) fn repeat(name: &str) -> Option<&'static Row> {
-    #[cfg(feature = "worker-checks")]
     if name == event::auth::not_signed_in::ROW.event {
         return Some(&event::auth::not_signed_in::ROW);
     }
-    #[cfg(feature = "worker-checks")]
     if name == event::auth::bad_key::ROW.event {
         return Some(&event::auth::bad_key::ROW);
     }
@@ -472,13 +447,23 @@ impl event::app::failed {
         };
         let record = self.record();
         let key = record.row.key(&record.fields);
+        #[cfg(feature = "worker-checks")]
         let shared = record.row.shared(&record.fields, true);
+        #[cfg(feature = "worker-checks")]
         let problem = line::problem(&record.fields);
         let line = record.json(now, levels, |fields| {
             line::put(fields, true, "via", &via(AskedHow::Web).into());
             line::put(fields, true, "account", &account.into());
             line::put(fields, true, "request", &number.into());
         });
-        Report { key, shared, problem, line, saved: Saved::Browser(saved) }
+        Report {
+            key,
+            #[cfg(feature = "worker-checks")]
+            shared,
+            #[cfg(feature = "worker-checks")]
+            problem,
+            line,
+            saved: Saved::Browser(saved),
+        }
     }
 }

@@ -1,6 +1,6 @@
 // A private Server sink, separate from the entry's single HTTP outcome.
 import assert from 'node:assert/strict';
-import { fixture } from './check-routing.mjs';
+import { fixture, renew } from './check-routing.mjs';
 import { alarm, counts, state } from './check-report.mjs';
 
 const site = 'https://moot.example';
@@ -43,7 +43,115 @@ async function installation(mf, seed = true) {
   return { server, team, create, send, list };
 }
 
+async function terminalUses(run) {
+  for (const kind of ['address', 'upload', 'download']) {
+    await run(async mf => {
+      const { server, call, create, team } = await fixture(mf);
+      await server.seed();
+      await create('harbour');
+      const browser = await renew(mf, admin, await call('account.sign_in_link', {}));
+      const inline = { name: 'private-name.txt', content: 'aGk=' };
+      const input = kind === 'address' ? { name: inline.name } : kind === 'upload' ? inline
+        : { file_id: (await call('harbour/file.upload', inline, browser)).file.id, inline: true };
+      const op = kind === 'download' ? 'file.download' : 'file.upload';
+      await server.producerMode('info');
+      await server.providerSession(browser.cookie, true);
+      await server.diagnosticFault('touch');
+      const response = await mf.dispatchFetch(`${site}/harbour/api/v1/${op}`, { method: 'POST',
+        headers: { ...browser, 'content-type': 'application/json' }, body: JSON.stringify(input) });
+      const number = response.headers.get('x-request-id');
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.has('set-cookie'), false);
+      const result = await response.json();
+      if (kind === 'download') assert.equal(result.content, 'hi');
+      else assert.ok(kind === 'upload' ? result.file : result.upload_url);
+      assert.equal(JSON.parse(await team(1).fileCounts()).files, kind === 'address' ? 0 : 1);
+      await server.diagnosticFault(null);
+      const lines = await take(server);
+      assert.deepEqual(lines.map(l => [l.event, l.what, l.op, l.via, l.workspace, l.user, l.request]),
+        [['db.not_noted', 'session', op, 'web', 1, 1, number]]);
+      assert.equal((await call('server.list_problems', { request: number }, browser)).items[0].count, 1);
+      assert.ok(await server.fits(50 * 1024 * 1024));
+      // The list call renewed the session. A second file call cannot fail a write that is not due.
+      await server.diagnosticFault('touch');
+      await call('harbour/file.upload', { name: inline.name }, browser);
+      await server.diagnosticFault(null);
+      assert.deepEqual(await take(server), []);
+      assert.equal((await call('server.list_problems', { request: number }, browser)).items[0].count, 1);
+    }, 'producer-file-' + kind);
+  }
+  console.log('PASS: failed hourly file renewals warn once without renewing a cookie or replaying a transfer');
+
+  const rpc = async (mf, path, who, name, args = {}, code) => {
+    const response = await mf.dispatchFetch(`${site}/${path}mcp`, { method: 'POST',
+      headers: { ...who, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+        'user-agent': 'moot/cli', 'x-request-id': '00000000' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', params: { name, arguments: args }, id: 1 }) });
+    assert.equal(response.status, 200);
+    const number = response.headers.get('x-request-id');
+    assert.notEqual(number, '00000000');
+    const { result } = await response.json();
+    assert.equal(result.structuredContent.error?.code, code, name);
+    if (code) assert.equal(result.structuredContent.error.request, number);
+    return number;
+  };
+  await run(async mf => {
+    const { server, create, team, list } = await installation(mf);
+    await create('harbour');
+    await team(1).seedWriter();
+    await server.producerMode('info');
+    await team(1).seedWriter('temporary');
+    await team(1).expiryFault('touch');
+    await server.faultAt('revoke after lookup');
+    await rpc(mf, 'harbour/', token('not-a-real-temporary'), 'server_info', {}, 'unauthorized');
+    assert.deepEqual(await take(server), [], 'an expired credential is not a failed write');
+    const info = () => rpc(mf, 'harbour/', token('not-a-real-writer'), 'server_info');
+    await server.faultAt('lost MCP touch');
+    await info();
+    assert.deepEqual(await take(server), [], 'an unanswered touch is not a confirmed failed write');
+    await server.faultAt(null);
+    const number = await info();
+    assert.equal(await team(1).writerUsage(), null);
+    const lines = await take(server);
+    assert.deepEqual(lines.map(l => [l.event, l.what, l.op, l.via, l.workspace, l.user, l.request]),
+      [['db.not_noted', 'token', 'server.info', 'mcp', 1, 1, number]]);
+    assert.deepEqual((await list()).map(p => [p.count, p.requests]), [[1, [number]]]);
+    await team(1).expiryFault(null);
+    await info();
+    assert.ok(await team(1).writerUsage());
+    assert.deepEqual(await take(server), []);
+  }, 'producer-mcp-info');
+  console.log('PASS: only a confirmed failed workspace bearer touch warns on the MCP server.info exception');
+  await run(async mf => {
+    const { server } = await installation(mf);
+    await server.producerMode('info');
+    assert.equal(await server.usedToken('check'), null);
+    await server.diagnosticFault('touch');
+    const refused = await rpc(mf, '', reader, 'server_check', {}, 'forbidden');
+    const warnings = await take(server);
+    assert.deepEqual(warnings.map(l => [l.event, l.what, l.op, l.via, l.request]),
+      [['db.not_noted', 'server_token', 'server.check', 'mcp', refused]]);
+    assert.equal(await server.usedToken('check'), null);
+    await server.diagnosticFault(null);
+    await rpc(mf, '', reader, 'server_check', {}, 'forbidden');
+    assert.ok(await server.usedToken('check'), 'a refused resolved server.check still uses the token');
+    assert.deepEqual(await take(server), []);
+  }, 'producer-mcp-check');
+  console.log('PASS: a refused MCP server.check notes token use without a wrong-key warning');
+  await run(async mf => {
+    const { server } = await installation(mf);
+    await server.producerMode('info');
+    const number = await rpc(mf, '', manager, 'server_set_log', { log: 'http=debug' });
+    const lines = await take(server);
+    assert.deepEqual(lines.map(l => [l.event, l.op, l.via, l.request]),
+      ['action.done', 'server.log_changed'].map(event => [event, 'server.set_log', 'mcp', number]));
+    assert.equal(JSON.parse(await server.logState()).changes, 1);
+  }, 'producer-mcp-log');
+  console.log('PASS: the MCP log change and its audit use the same trusted source and request number');
+}
+
 export async function producers(run) {
+  await terminalUses(run);
   await run(async mf => {
     const { server, create, send, list } = await installation(mf);
     await server.producerMode('info');
@@ -174,6 +282,37 @@ export async function producers(run) {
   console.log('PASS: typed wrong keys after lookup only, not missing keys, grants or wrong sites; only warnings enter history');
   await addresses(run);
   await transportKeys(run);
+
+  await run(async mf => {
+    const { server, team, create, send, list } = await installation(mf);
+    await create('harbour');
+    const harbour = team(1);
+    const key = 'moot_not-a-real-approver';
+    await harbour.token(key, 'manage');
+    const who = { authorization: 'Bearer ' + key };
+    await server.producerMode('info');
+    await server.almostExpired();
+    await server.diagnosticFault('touch');
+    await harbour.expiryFault('touch');
+    const session = await send('harbour/invite.create');
+    const approval = await send('harbour/invite.create', 403, who);
+    assert.equal(approval.body.error.code, 'needs_person');
+    const registration = await send('harbour/invite.start', 404, who,
+      { name: 'Dia', handle: 'dia', token: 'not-a-real-wrong-invite' });
+    for (const [result, what] of [[session, 'session'], [approval, 'token']]) {
+      const warnings = result.lines.filter(line => line.event === 'db.not_noted');
+      assert.deepEqual(warnings.map(line => [line.what, line.workspace, line.user]), [[what, 1, 1]]);
+    }
+    await server.diagnosticFault(null);
+    // Registration is the second token warning. It counts without repeating the individual line.
+    assert.deepEqual(registration.lines.map(line => [line.event, line.kind, line.via]), [['auth.bad_key', 'invite', 'api']]);
+    assert.doesNotMatch(JSON.stringify(registration.lines), /workspace|user|account|digest/);
+    assert.equal((await server.guesses('192.0.2.77')).tries, 1);
+    const problems = (await list()).filter(p => p.event === 'db.not_noted');
+    assert.deepEqual(problems.map(p => p.count).sort(), [1, 2]);
+    assert.deepEqual(problems.flatMap(p => p.requests).sort(), [session.number, approval.number, registration.number].sort());
+  }, 'producer-approval');
+  console.log('PASS: failed approval and registration touches retain trusted member context once');
 
   await run(async mf => {
     const { server, team, create, send, list } = await installation(mf);

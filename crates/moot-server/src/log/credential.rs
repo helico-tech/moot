@@ -48,7 +48,10 @@ impl SavedCredential {
             (BadToken | BadSession, "/{workspace}/api/v1/events") => "/{workspace}/api/v1/events",
             _ => {
                 let op = row::find(&self.op)?;
-                if !bad && self.workspace.is_some() != (op.scope == Scope::Workspace) {
+                // On a Workspace MCP URL, server.info uses the Workspace token.
+                let workspace = op.scope == Scope::Workspace
+                    || (op.id == "server.info" && matches!(self.credential, TokenNotNoted));
+                if !bad && self.workspace.is_some() != workspace {
                     return None;
                 }
                 op.id
@@ -86,7 +89,13 @@ impl CredentialCall {
         now: Time,
         levels: Levels,
     ) -> Option<(Saved, &'static line::Row, String, Option<String>)> {
-        let saved = SavedCredential { credential, op: self.op.into(), workspace: self.member.map(|(id, _)| id) };
+        // A caller can present a valid workspace token and a bad invitation together.
+        // Only a failed use write belongs to that member, never a guessed key.
+        let workspace = match credential {
+            CredentialEvent::SessionNotNoted | CredentialEvent::TokenNotNoted => self.member.map(|(id, _)| id),
+            _ => None,
+        };
+        let saved = SavedCredential { credential, op: self.op.into(), workspace };
         let record = saved.record()?;
         let row = record.row;
         let key = row.key(&record.fields);

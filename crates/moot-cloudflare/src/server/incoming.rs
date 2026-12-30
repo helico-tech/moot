@@ -32,7 +32,6 @@ struct Head {
     address: Option<String>,
     now: Time,
     run: Option<i64>,
-    #[cfg_attr(not(feature = "worker-checks"), allow(dead_code))]
     number: moot_api::Number,
 }
 
@@ -51,7 +50,6 @@ impl Server {
     async fn incoming(&self, head: Head, bytes: Option<Vec<u8>>, before: Option<Function>) -> Result<Value> {
         // A path that could not be decoded is not a credential lookup.
         let hash = head.hash.ok_or_else(missing)?;
-        #[cfg(feature = "worker-checks")]
         self.transport_keys("/{workspace}/hooks/{token}", moot_api::AskedHow::Http, Some(head.number));
         let key =
             self.db.read(|tx| lifecycle::route(tx, &head.workspace.to_ascii_lowercase()))?.unwrap_or_else(Key::nowhere);

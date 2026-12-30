@@ -22,7 +22,6 @@ use moot_api::{
     MyWorkspace, Nothing, RestoreWorkspace, RevokeAccountToken, Scope, ServerWorkspace, Time, UpdateAccount, Who,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
-#[cfg(feature = "worker-checks")]
 use moot_server::log::{AddressEvent, CredentialCall, CredentialEvent};
 use moot_server::store::{
     self, AddressLimit, Kind, Store, access_expiry,
@@ -41,7 +40,7 @@ use moot_server::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     net::{IpAddr, Ipv4Addr},
     rc::Rc,
 };
@@ -180,7 +179,6 @@ enum Departure {
     Token(Target),
 }
 
-#[cfg(feature = "worker-checks")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckRequest {
@@ -191,7 +189,6 @@ struct CheckRequest {
     admission: Option<[Time; 2]>,
 }
 
-#[cfg(feature = "worker-checks")]
 struct CheckLog {
     producers: bool,
     call: Option<CredentialCall>,
@@ -201,22 +198,35 @@ struct CheckLog {
     run: Option<store::LogRun>,
     cli: bool,
     inspect: Function,
+    #[cfg(feature = "worker-checks")]
+    report_views: Option<Function>,
     measure: Option<Function>,
     sources: Vec<moot_api::SettingSource>,
     pending_timing: Option<(row::Row, i64)>,
+    approval_wait: Cell<Option<i64>>,
+    upload_renewal: Cell<bool>,
     admission: Option<[Time; 2]>,
 }
 
-#[cfg(feature = "worker-checks")]
+impl CheckLog {
+    fn member(&mut self, key: &Key, user: i64) {
+        if let Some(context) = &mut self.context {
+            context.workspace = Some(key.id);
+            context.user = Some(user);
+        }
+        if let Some(call) = &mut self.call {
+            call.member = Some((key.id, user));
+        }
+    }
+}
+
 mod check;
-#[cfg(feature = "worker-checks")]
 mod producers;
 #[cfg(feature = "worker-checks")]
 mod provider_log;
 
 enum Admitted {
     Done(Value),
-    #[cfg(feature = "worker-checks")]
     Files(Box<check::Plan>),
 }
 
@@ -231,9 +241,8 @@ struct Server {
     active: Option<Function>,
     withdraw: Option<Function>,
     arm: Option<Function>,
-    #[cfg(feature = "worker-checks")]
     log: Option<CheckLog>,
-    #[cfg(feature = "worker-checks")]
+    file_result: Option<Rc<FileResult>>,
     transport: OnceCell<producers::Transport>,
     #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
@@ -265,9 +274,8 @@ impl Server {
             withdraw: None,
             arm: None,
             defer_upload_cookie: None,
-            #[cfg(feature = "worker-checks")]
             log: None,
-            #[cfg(feature = "worker-checks")]
+            file_result: None,
             transport: Default::default(),
             #[cfg(feature = "worker-checks")]
             visit: Default::default(),
@@ -295,6 +303,10 @@ impl Server {
             Command::Create { creation, .. } => creation.unconfirmed(),
             _ => unavailable(),
         };
+        // Invalidate the sample before crossing the boundary. An unanswered turn can
+        // still commit; neither a preview nor a later readback is its receipt.
+        let approval = command.approval_turn();
+        let previous = self.log.as_ref().filter(|_| approval).and_then(|log| log.approval_wait.take());
         let body = serde_json::to_string(&(key, &command)).map_err(|_| unavailable())?;
         // Even a throw from the binding can hide a successful commit.
         if let Some(dispatched) = dispatched {
@@ -306,6 +318,13 @@ impl Server {
             .and_then(JsCast::dyn_into::<Promise>)
             .map_err(|_| lost())?;
         let reply = JsFuture::from(sent).await.map_err(|_| lost())?.as_string().ok_or_else(lost)?;
+        if approval {
+            let receipt = serde_json::from_str::<crate::workspace::ApprovalReply<T>>(&reply).map_err(|_| lost())?;
+            if let (Some(log), Some(ms), Some(wait)) = (&self.log, previous, receipt.waited_ms) {
+                log.approval_wait.set(Some(ms.max(wait)));
+            }
+            return receipt.answer;
+        }
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| lost())?
     }
 
@@ -342,17 +361,14 @@ impl Server {
 
     fn charge_address(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
         let charged = self.db.charge_address(kind, address, now);
-        #[cfg(feature = "worker-checks")]
-        {
-            match kind {
-                AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
-                AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
-                AddressLimit::WrongWebhook => self.wrong_key(CredentialEvent::BadWebhook, address),
-                AddressLimit::WrongSite | AddressLimit::Anonymous => {}
-            }
-            if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
-                self.address_event(address, AddressEvent::Limited(Limit::Others));
-            }
+        match kind {
+            AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
+            AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
+            AddressLimit::WrongWebhook => self.wrong_key(CredentialEvent::BadWebhook, address),
+            AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+        }
+        if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
+            self.address_event(address, AddressEvent::Limited(Limit::Others));
         }
         charged.map_err(Into::into)
     }
@@ -377,7 +393,10 @@ impl Server {
                 }
                 if op == "file.upload" {
                     if let (Some(defer), Some(value)) = (&self.defer_upload_cookie, cookie) {
-                        let _ = defer.call1(&JsValue::UNDEFINED, &value.into());
+                        let deferred = defer.call1(&JsValue::UNDEFINED, &value.into());
+                        if let Some(log) = &self.log {
+                            log.upload_renewal.set(deferred.is_ok());
+                        }
                     }
                     return;
                 }
@@ -388,7 +407,6 @@ impl Server {
                     },
                     |_| {},
                 );
-                #[cfg(feature = "worker-checks")]
                 if used.is_err() {
                     self.credential(match me.with {
                         With::Session(_) => CredentialEvent::SessionNotNoted,
@@ -832,7 +850,6 @@ impl Server {
         }
     }
 
-    #[cfg(feature = "worker-checks")]
     fn record_timing(&self, key: &Key, op: &row::Row, workspace_wait_ms: i64) {
         let Some(check) = &self.log else { return };
         if let (Some(run), Some([received, admitted])) = (&check.run, check.admission) {
@@ -846,7 +863,6 @@ impl Server {
             self.departure(key, target, "begin")?;
         }
         let reply = self.call::<CommitReply>(key, command).await;
-        #[cfg(feature = "worker-checks")]
         if let Ok(done) = &reply {
             if let Some((op, first_wait)) = self.log.as_ref().and_then(|check| check.pending_timing)
                 && let Some(wait) = done.waited_ms
@@ -905,7 +921,6 @@ impl Server {
     ) -> Result<Value> {
         match self.operation(request, publication, grant).await? {
             Admitted::Done(value) => Ok(value),
-            #[cfg(feature = "worker-checks")]
             Admitted::Files(_) => Err(unavailable()),
         }
     }
@@ -974,13 +989,13 @@ impl Server {
             return Err(row::elsewhere(&op));
         }
         if direct {
-            #[cfg(feature = "worker-checks")]
-            if let Some(number) = request.mcp_number {
-                // A resolved MCP tool re-enters dispatch with a fresh Server.
+            if let Some(number) = request.mcp_number
+                && !self.log.as_ref().is_some_and(|log| log.producers)
+            {
+                // A transport-only sink still observes a resolved tool without numbered diagnostics.
                 self.transport_keys(op.id, moot_api::AskedHow::Mcp, Some(number));
-            } else {
-                self.begin_producers(op.id, bearer, now);
             }
+            self.begin_producers(op.id, request, now);
             if op.who != Who::Anyone && asks.account.is_none() {
                 if bearer && request.workspace.is_none() {
                     // A finished answer can survive its own grant. An exact match is not a bad key.
@@ -1023,7 +1038,11 @@ impl Server {
                 return self.refresh(request, &asks, &key, principal).await.map(Admitted::Done);
             }
             if crate::workspace::Preview::handles(op.id) {
-                return self.ask_workspace(&asks, op, request, key, principal).await.map(Admitted::Done);
+                let answer = self.ask_workspace(&asks, op, request, key.clone(), principal).await;
+                if let Some(wait) = self.log.as_ref().and_then(|log| log.approval_wait.get()) {
+                    self.record_timing(&key, &op, wait);
+                }
+                return answer.map(Admitted::Done);
             }
             // Never forward the original credentials or body to a replacement workspace.
             let (staged, dispatched) = publication.unzip();
@@ -1059,22 +1078,16 @@ impl Server {
                 self.charge_address(AddressLimit::WrongToken, from, Clock.now())?;
             }
             let reply = reply?;
-            #[cfg(feature = "worker-checks")]
             if initial && let Some((user, wait, not_noted)) = reply.member {
                 // No workspace context on a failed lookup, failed handoff or missing membership.
                 if let Some(check) = self.log.as_mut() {
-                    if let Some(context) = check.context.as_mut() {
-                        context.workspace = Some(key.id);
-                        context.user = Some(user);
-                    }
-                    if let Some(call) = &mut check.call {
-                        call.member = Some((key.id, user));
-                    }
+                    check.member(&key, user);
                     // A preview cannot be sampled: its terminal handoff may never answer.
                     if matches!(
                         reply.answer,
                         Ok(CallResult::Directory(_) | CallResult::Commit(_) | CallResult::Notify(_))
-                    ) {
+                    ) || (matches!(op.id, "file.upload" | "file.download") && reply.answer.is_ok())
+                    {
                         check.pending_timing = wait.map(|ms| (op, ms));
                     } else if let Some(ms) = wait {
                         self.record_timing(&key, &op, ms);
@@ -1083,6 +1096,13 @@ impl Server {
                 if bearer && not_noted {
                     self.credential(CredentialEvent::TokenNotNoted);
                 }
+            }
+            if !initial
+                && let Some(result) = &self.file_result
+                && let Some((_, Some(wait), _)) = reply.member
+            {
+                // A recheck that never reached the handler (or lost its reply) cannot complete a timing.
+                result.confirmed.set(Some((key.clone(), wait)));
             }
             let answer = match reply.answer {
                 Ok(CallResult::Answer(value)) => Ok(value),
@@ -1125,7 +1145,6 @@ impl Server {
             }
             return Ok(Admitted::Done(answer));
         }
-        #[cfg(feature = "worker-checks")]
         if let Some(check) = self.log.as_mut() {
             let account = asks.account.as_ref().map(|me| me.id);
             if let Some(context) = &mut check.context {
@@ -1142,7 +1161,10 @@ impl Server {
             return answer.map(Admitted::Done);
         }
         let fields = self.server_input(&asks, op, body, request, now);
-        #[cfg(feature = "worker-checks")]
+        // Native MCP notes every resolved server tool, even an input or permission refusal.
+        if request.mcp_number.is_some() && fields.is_err() {
+            self.touch_server(&asks, request).await;
+        }
         if op.id == "server.check" {
             fields?;
             let answer = self.check(asks.account()?, request).await;
@@ -1152,10 +1174,6 @@ impl Server {
             return answer;
         }
 
-        // Native MCP notes every resolved server tool, even an input or permission refusal.
-        if request.mcp_number.is_some() && fields.is_err() {
-            self.touch_server(&asks, request).await;
-        }
         let answer = if registration {
             let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
             let key = self.db.read(|tx| lifecycle::route(tx, &address))?.unwrap_or_else(Key::nowhere);
@@ -1166,13 +1184,19 @@ impl Server {
                     op: request.op.clone(),
                     valid: fields.is_ok(),
                 };
-                self.call::<()>(&key, check).await?;
+                if let Some((user, not_noted)) = self.call::<Option<(i64, bool)>>(&key, check).await? {
+                    if let Some(log) = &mut self.log {
+                        log.member(&key, user);
+                    }
+                    if not_noted {
+                        self.credential(CredentialEvent::TokenNotNoted);
+                    }
+                }
             }
             self.registration(&asks, op, fields?, request, &key).await
         } else {
             self.handle(&asks, op, fields?, request).await
         };
-        #[cfg(feature = "worker-checks")]
         self.link_result(op.id, &answer, from);
         self.touch_server(&asks, request).await;
         answer.map(Admitted::Done)
@@ -1206,7 +1230,6 @@ impl Server {
                 |_| {},
             )?;
             if let Some(error) = refusal {
-                #[cfg(feature = "worker-checks")]
                 self.address_event(request.address(), AddressEvent::Limited(Limit::Links));
                 return Err(error);
             }
@@ -1228,11 +1251,8 @@ impl Server {
 
     async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
         let site = || passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable);
-        #[cfg(feature = "worker-checks")]
         let now = Clock.now();
         match op.id {
-            // These are private until all problem producers feed the same history.
-            #[cfg(feature = "worker-checks")]
             "server.set_log" => {
                 let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
                 let check = self.log.as_mut().ok_or_else(unavailable)?;
@@ -1244,9 +1264,9 @@ impl Server {
                     }
                     error
                 })?;
+                let how = check.call.as_ref().map_or_else(|| request.how(), |call| call.how);
                 let run = check.run.as_mut().ok_or_else(unavailable)?;
                 let effective = run.change(&self.db, me, actor()?, &change, check.base, now).map_err(check_error)?;
-                let how = crate::asked_how(me.token().is_some(), check.cli);
                 let changed = moot_server::log::event::server::log_changed {
                     account: me.id,
                     minutes: change.minutes(),
@@ -1257,7 +1277,6 @@ impl Server {
                 }
                 return json(effective);
             }
-            #[cfg(feature = "worker-checks")]
             "client.report" => {
                 let check = self.log.as_ref().ok_or_else(unavailable)?;
                 // An ordinary Cargo check need not have a UI. Never treat its absence as an old tab.
@@ -1269,15 +1288,21 @@ impl Server {
                 self.db.charge_report(me, now)?;
                 if let Some(run) = &check.run {
                     let record = failure.report(now, run.effective(check.base, now).levels, me.id, check.number);
-                    if let Ok(retained) = self.db.record_report(record, check.number, now)
-                        && let Ok(line) = serde_json::to_string(&retained)
-                    {
-                        let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                    if let Ok(retained) = self.db.record_report(record, check.number, now) {
+                        #[cfg(feature = "worker-checks")]
+                        if let Some(views) = &check.report_views {
+                            if let Ok(value) = serde_json::to_string(&retained) {
+                                let _ = views.call1(&JsValue::UNDEFINED, &value.into());
+                            }
+                            return json(moot_api::Done {});
+                        }
+                        if let Some(line) = retained.line {
+                            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                        }
                     }
                 }
                 return json(moot_api::Done {});
             }
-            #[cfg(feature = "worker-checks")]
             "server.list_problems" if self.log.as_ref().is_some_and(|check| check.run.is_some()) => {
                 let page = moot_server::ProblemPage::of(input::read(input)?)?;
                 let me = asks.account()?;
@@ -1420,15 +1445,77 @@ impl Server {
     }
 }
 
+/// Only the terminal Server can confirm an admitted Workspace reply or failed renewal.
+#[derive(Default)]
+struct FileResult {
+    confirmed: Cell<Option<(Key, i64)>>,
+    not_noted: Cell<bool>,
+}
+
+/// One private receipt per invocation, never part of a plan or a second admission.
+#[wasm_bindgen]
+pub struct FileLog {
+    run: store::LogRun,
+    context: Option<moot_server::log::HttpContext>,
+    timing: Option<([Time; 2], (row::Row, i64))>,
+    credential: Option<(CredentialCall, moot_server::log::Policy, Function)>,
+    result: Rc<FileResult>,
+}
+
+#[wasm_bindgen]
+impl FileLog {
+    pub fn confirm(
+        &self,
+        db: &Database,
+        message: &str,
+        binding: Function,
+        plan: String,
+        content: Option<js_sys::Uint8Array>,
+    ) -> Promise {
+        let server = Server::new(db, binding).map(|mut server| {
+            server.file_result = Some(self.result.clone());
+            server
+        });
+        db.dispatch(message, server, Some(plan), content)
+    }
+
+    pub fn finish(mut self, db: &Database, env: &JsValue, failed_refresh: bool) -> Option<String> {
+        let finished = Clock.now();
+        let extra = self.run.finish(&db.0, deployment(env), finished).ok()?;
+        if let (Some(([received, admitted], (op, initial))), Some((key, wait))) =
+            (self.timing, self.result.confirmed.take())
+        {
+            let timing = store::Timing { received, admitted, finished, workspace_wait_ms: initial.max(wait) };
+            let _ = self.run.record_timing(&db.0, &key, &op, timing);
+        }
+        if (failed_refresh || self.result.not_noted.get())
+            && let Some((call, base, sink)) = self.credential
+        {
+            producers::credential(&db.0, &self.run, base, &sink, &call, CredentialEvent::SessionNotNoted);
+        }
+        let context = self.context.and_then(|value| serde_json::to_string(&value).ok());
+        serde_json::to_string(&(extra, context)).ok()
+    }
+}
+
 impl Server {
-    fn reply(self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-        #[cfg(feature = "worker-checks")]
-        let (extra, context) = self.log.map_or((None, None), |check| {
+    fn file_plan(&mut self, kind: &str, plan: impl Into<JsValue>) -> JsValue {
+        let parts = js_sys::Array::of2(&kind.into(), &plan.into());
+        if let Some(CheckLog { run: Some(run), context, admission, pending_timing, call, base, inspect, .. }) =
+            self.log.take()
+        {
+            let timing = admission.zip(pending_timing);
+            let credential = call.map(|call| (call, base, inspect));
+            parts.push(&FileLog { run, context, timing, credential, result: Rc::default() }.into());
+        }
+        parts.into()
+    }
+
+    fn reply(&mut self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
+        let (extra, context) = self.log.take().map_or((None, None), |check| {
             let extra = check.run.and_then(|run| run.extra(&self.db, Clock.now()));
             (extra, check.context.and_then(|context| serde_json::to_string(&context).ok()))
         });
-        #[cfg(not(feature = "worker-checks"))]
-        let (extra, context) = (None, None);
         encode(result, self.cookie.get(), self.tie.get(), extra, context)
     }
 }
@@ -1446,7 +1533,6 @@ impl Database {
         future_to_promise(async move {
             match (server, request) {
                 (Some(mut server), Ok(mut request)) if server.db.kind() == Kind::Server => {
-                    #[cfg(feature = "worker-checks")]
                     if staged.is_none() {
                         if request.raw.is_some() {
                             server.transport_keys("/{workspace}/api/v1/files", request.how(), None);
@@ -1463,14 +1549,23 @@ impl Database {
                     if request.op == "file.download" {
                         let preparing = staged.is_none();
                         return match server.download(request, addresses, staged, content).await {
-                            Ok(plan) if preparing => {
-                                Ok(js_sys::Array::of2(&"download".into(), &plan.to_string().into()).into())
-                            }
+                            Ok(plan) if preparing => Ok(server.file_plan("download", plan.to_string())),
                             Ok(answer) => {
                                 // Encode once, before releasing the inline transfer reservation.
-                                let cookie = server.cookie.get().filter(|value| refresh_file(&server.db, value));
+                                let cookie =
+                                    server.cookie.get().filter(|value| match refresh_file(&server.db, value) {
+                                        Ok(renewed) => renewed,
+                                        Err(_) => {
+                                            if let Some(result) = &server.file_result {
+                                                result.not_noted.set(true);
+                                            }
+                                            false
+                                        }
+                                    });
                                 encode(Ok(answer), cookie, None, None, None)
                             }
+                            Err(error) if preparing => server.reply(Err(error)),
+                            // A failed inline validation may already have a renewal candidate.
                             Err(error) => response(Err(error)),
                         };
                     }
@@ -1489,7 +1584,6 @@ impl Database {
                     }
                     let result = match server.operation(request, None, None).await {
                         Ok(Admitted::Done(value)) => Ok(value),
-                        #[cfg(feature = "worker-checks")]
                         Ok(Admitted::Files(plan)) => return Ok(check::CheckFiles::new(server, *plan).into()),
                         Err(error) => Err(error),
                     };
@@ -1503,16 +1597,19 @@ impl Database {
 
 /// Only after a successful file operation, including any R2 cleanup. The browser
 /// may have signed out or rotated this session while Server released its turn.
-fn refresh_file(db: &Store, cookie: &str) -> bool {
+fn refresh_file(db: &Store, cookie: &str) -> store::Result<bool> {
     let now = Clock.now();
     db.write(
         |tx, _| {
             let Some(me) = store::session(tx, &secrets::hash(cookie), now)? else { return Ok(false) };
-            store::use_session(tx, me.session()?.id, now, Time(now.0 - identity::HOUR))
+            let before = Time(now.0 - identity::HOUR);
+            if me.used_at.is_some_and(|at| at > before) {
+                return Ok(false); // Another call renewed it while this transfer was outside the gate.
+            }
+            store::use_session(tx, me.session()?.id, now, before)
         },
         |_| {},
     )
-    .unwrap_or(false)
 }
 
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
@@ -1624,8 +1721,8 @@ impl Database {
         self.dispatch(message, server, None, None)
     }
 
-    pub fn refresh_file(&self, cookie: &str) -> bool {
-        refresh_file(&self.0, cookie)
+    pub fn refresh_file(&self, cookie: &str) -> Option<bool> {
+        refresh_file(&self.0, cookie).ok()
     }
 
     pub fn finish_file(
@@ -1638,9 +1735,8 @@ impl Database {
         self.dispatch(message, Server::new(self, binding), Some(plan), content)
     }
 
-    /// Private workerd sink. Neither the record nor its grouping key goes in the response.
-    #[cfg(feature = "worker-checks")]
-    pub fn check_report(
+    /// The entry supplies the number separately. Policy and deployment come from Server bindings.
+    pub fn numbered_request(
         &self,
         message: &str,
         binding: Function,
@@ -1673,6 +1769,7 @@ impl Database {
         {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
+            #[cfg(feature = "worker-checks")]
             if measure.is_some() && server.access.provider.is_some() {
                 sources.extend(moot_server::settings::Login::sources());
             }
@@ -1681,11 +1778,15 @@ impl Database {
                 base,
                 run,
                 inspect,
+                #[cfg(feature = "worker-checks")]
+                report_views: callback(6),
                 cli,
                 context,
                 measure,
                 sources,
                 pending_timing: None,
+                approval_wait: Cell::default(),
+                upload_renewal: Cell::default(),
                 admission,
                 producers,
                 call: None,
@@ -1695,15 +1796,13 @@ impl Database {
     }
 
     /// A positive decision lets the entry emit its filtered individual line. None means no commit.
-    #[cfg(feature = "worker-checks")]
-    pub fn check_http(&self, observation: &str, env: &JsValue) -> Option<bool> {
+    pub fn record_http(&self, observation: &str, env: &JsValue) -> Option<bool> {
         let observation = serde_json::from_str(observation).ok()?;
         self.0.record_http(observation, deployment(env)?, Clock.now()).ok()
     }
 
     /// Publish only once the entire batch has committed. A failed sink never replays a batch.
-    #[cfg(feature = "worker-checks")]
-    pub fn check_due(&self, env: &JsValue, inspect: Function) -> std::result::Result<Option<f64>, JsValue> {
+    pub fn due_diagnostics(&self, env: &JsValue, inspect: Function) -> std::result::Result<Option<f64>, JsValue> {
         let now = Clock.now();
         let Some(run) = self.0.log_run(deployment(env), now).map_err(|_| JsValue::UNDEFINED)? else {
             // No trusted deployment: no override or counts. Retry on the next turn, not an idle polling loop.
@@ -1791,7 +1890,6 @@ impl Database {
     }
 }
 
-#[cfg(feature = "worker-checks")]
 fn check_error(error: store::Error) -> ApiError {
     match error {
         store::Error::Api(error) => error,
@@ -1800,7 +1898,6 @@ fn check_error(error: store::Error) -> ApiError {
 }
 
 /// Only the Server object has authority to identify a restart. No metadata travels in a request.
-#[cfg(feature = "worker-checks")]
 pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     let version = js_sys::Reflect::get(env, &"VERSION".into()).ok()?;
     let id = js_sys::Reflect::get(&version, &"id".into()).ok()?.as_string()?;
@@ -1812,10 +1909,8 @@ pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     .then(|| secrets::hash(&id))
 }
 
-#[cfg(feature = "worker-checks")]
 static ASSETS: &[&str] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
-#[cfg(feature = "worker-checks")]
 fn asset(path: &str) -> Option<&'static str> {
     ASSETS.iter().copied().find(|&file| file == path)
 }

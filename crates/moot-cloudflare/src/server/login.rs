@@ -42,16 +42,11 @@ impl Request {
 
 impl Server {
     pub(super) fn passkey<T>(&self, check: impl FnOnce() -> Result<T>) -> Result<T> {
-        #[cfg(not(feature = "worker-checks"))]
-        return check();
-        #[cfg(feature = "worker-checks")]
-        {
-            let (result, refusal) = passkeys::observed(check);
-            if let Some(reason) = refusal {
-                self.refused_passkey(reason);
-            }
-            result
+        let (result, refusal) = passkeys::observed(check);
+        if let Some(reason) = refusal {
+            self.refused_passkey(reason);
         }
+        result
     }
 
     pub(super) fn provider(&self) -> Result<&super::provider::Provider> {
@@ -138,7 +133,6 @@ impl Server {
                     let _ = self.cookie.set(secret);
                     Ok(account)
                 })?;
-                #[cfg(feature = "worker-checks")]
                 self.signed_in(account.id, "passkey");
                 json(account)
             }
@@ -188,7 +182,6 @@ impl Server {
                     },
                     |_| None,
                 )?;
-                #[cfg(feature = "worker-checks")]
                 self.signed_in(account.id, "link");
                 let _ = self.cookie.set(secret);
                 json(account)
@@ -331,7 +324,6 @@ impl Server {
                     Invited::finish(&self.access.attempts, key.id, &site, input::read(input)?, Clock.now())
                 })?;
                 let account = self.register(key, invited, uid, way, request.opening(asks)?, None).await?;
-                #[cfg(feature = "worker-checks")]
                 self.signed_in(account.id, "passkey");
                 json(account)
             }
@@ -405,7 +397,6 @@ impl Server {
         )?;
         // If a remote reply is lost, the account and reservation stand. The alarm can finish it.
         let _ = self.cookie.set(secret);
-        #[cfg(feature = "worker-checks")]
         self.signed_in(account.id, "passkey");
         self.sync(&pending).await?;
         let workspace =

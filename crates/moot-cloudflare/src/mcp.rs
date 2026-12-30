@@ -17,6 +17,9 @@ pub(crate) struct Reply {
     kind: Option<&'static str>,
     body: String,
     op: Option<&'static str>,
+    // Private Server-to-entry metadata. Only body goes on the wire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) diagnostics: Option<String>,
     // Tool refusals travel over HTTP 200. Only the outer request log needs this distinction.
     refusal: Option<(u16, &'static str, Option<&'static str>)>,
 }
@@ -37,11 +40,11 @@ impl Reply {
     }
 
     fn plain(status: u16, text: impl Into<String>) -> Self {
-        Self { status, op: None, refusal: None, kind: None, body: text.into() }
+        Self { status, op: None, refusal: None, diagnostics: None, kind: None, body: text.into() }
     }
 
     fn json(status: u16, body: Value) -> Self {
-        Self { status, op: None, refusal: None, kind: Some(JSON), body: body.to_string() }
+        Self { status, op: None, refusal: None, diagnostics: None, kind: Some(JSON), body: body.to_string() }
     }
 
     fn rpc(status: u16, id: Option<&Value>, key: &str, value: Value) -> Self {

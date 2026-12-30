@@ -60,7 +60,7 @@ type WorkspaceToken = (Key, [u8; 32]);
 
 impl Server {
     /// A bad bearer is an HTTP refusal even for discovery, malformed JSON or a wrong method.
-    async fn mcp_access(&self, site: &str, head: &Head, _number: Number) -> Result<Option<WorkspaceToken>> {
+    async fn mcp_access(&self, site: &str, head: &Head, number: Number) -> Result<Option<WorkspaceToken>> {
         let Some(token) = head.authorization.as_deref().and_then(bearer) else { return Ok(None) };
         let hash = secrets::hash(token);
         if let Some(address) = &head.workspace {
@@ -76,11 +76,8 @@ impl Server {
         if self.access.questions.waits_for(&hash, Clock.now()) {
             return Ok(None);
         }
-        #[cfg(feature = "worker-checks")]
-        {
-            let route = if head.workspace.is_some() { "/{workspace}/mcp" } else { "/mcp" };
-            self.transport_keys(route, moot_api::AskedHow::Mcp, Some(_number));
-        }
+        let route = if head.workspace.is_some() { "/{workspace}/mcp" } else { "/mcp" };
+        self.transport_keys(route, moot_api::AskedHow::Mcp, Some(number));
         self.charge_address(AddressLimit::WrongToken, super::peer(head.address.as_deref()), Clock.now())?;
         Err(identity::sign_in_first())
     }
@@ -91,6 +88,7 @@ impl Server {
         head: Head,
         bytes: &[u8],
         number: Number,
+        version: Option<[u8; 32]>,
     ) -> std::result::Result<JsValue, JsValue> {
         let way_in = |error| identity::way_in(error, Some(site.into()), head.workspace.as_deref());
         if let Err(error) = mcp::size(bytes) {
@@ -118,6 +116,7 @@ impl Server {
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
                 "address": head.address, "max_upload": head.max_upload, "mcp_number": number}))
             .map_err(|_| JsValue::UNDEFINED)?;
+            let run = self.db.log_run(version, Clock.now()).ok().flatten();
             let asks = Asks::default();
             let result = match self.call::<bool>(&key, Command::CheckScope { hash }).await {
                 Ok(true) => match self.server_input(&asks, row, Ok(arguments), &request, Clock.now()) {
@@ -127,8 +126,32 @@ impl Server {
                 Ok(false) => Err(identity::sign_in_first()),
                 Err(error) => Err(error),
             };
-            let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
-            return completed(call.finish(result.map_err(way_in), number));
+            // Only a confirmed failed write identifies a member for this warning. An
+            // absent bearer or a lost handoff is not evidence that the write failed.
+            if let Ok(Some(user)) = self.call::<Option<i64>>(&key, Command::McpBearer { hash, touch: true }).await
+                && let Some(run) = &run
+                && let Some((settings, sink)) = self.access.key_sink.get()
+                && let Ok(env) = settings.call0(&JsValue::UNDEFINED)
+                && let Ok(settings) = crate::config(&env)
+            {
+                let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
+                let call = super::CredentialCall {
+                    op: row.id,
+                    how: moot_api::AskedHow::Mcp,
+                    number: Some(number),
+                    account: None,
+                    member: Some((key.id, user)),
+                };
+                super::producers::credential(&self.db, run, base, sink, &call, super::CredentialEvent::TokenNotNoted);
+            }
+            let mut reply = call.finish(result.map_err(way_in), number);
+            // This resolved server.info never enters the ordinary dispatcher. A workspace
+            // token authorizes it, but a Server operation has no Workspace caller context.
+            if let Some(run) = run {
+                let context = serde_json::to_string(&run.http_context()).ok();
+                reply.diagnostics = serde_json::to_string(&(run.extra(&self.db, Clock.now()), context)).ok();
+            }
+            return completed(reply);
         }
         // Never accept raw routes, cookies, grants or approvals from the RPC envelope.
         let workspace = head.workspace.filter(|_| row.scope == Scope::Workspace);
@@ -153,15 +176,24 @@ pub struct PendingTool {
 
 #[wasm_bindgen]
 impl PendingTool {
-    pub fn finish(self, response: &str) -> std::result::Result<JsValue, JsValue> {
-        let (status, body, _, _, _, _, _): (u16, String, (), Option<String>, (), Option<Value>, Option<String>) =
-            serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
+    pub fn finish(self, response: &str, diagnostics: Option<String>) -> std::result::Result<JsValue, JsValue> {
+        let (status, body, _, _, _, extra, context): (
+            u16,
+            String,
+            (),
+            Option<String>,
+            (),
+            Option<Value>,
+            Option<String>,
+        ) = serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
         let result = if status == 200 {
             serde_json::from_str(&body).map_err(|_| unavailable())
         } else {
             Err(serde_json::from_str::<moot_api::ErrorBody>(&body).map_err(|_| JsValue::UNDEFINED)?.error)
         };
-        completed(self.call.finish(result, self.number))
+        let mut reply = self.call.finish(result, self.number);
+        reply.diagnostics = diagnostics.or_else(|| serde_json::to_string(&(extra, context)).ok());
+        completed(reply)
     }
 }
 
@@ -176,13 +208,21 @@ impl Database {
     ) -> std::result::Result<Option<String>, JsError> {
         let address = super::peer(address.as_deref());
         let server = Server::new(self, binding).ok_or_else(|| JsError::new("No Server"))?;
-        #[cfg(feature = "worker-checks")]
         server.transport_keys("/mcp", moot_api::AskedHow::Mcp, Number::read(number));
         let result = server.charge_address(AddressLimit::WrongSite, address, Clock.now());
         result.err().map(|error| refusal(number, error)).transpose()
     }
 
-    pub fn mcp(&self, site: String, head: &str, bytes: Vec<u8>, number: &str, binding: Function) -> Promise {
+    pub fn mcp(
+        &self,
+        site: String,
+        head: &str,
+        bytes: Vec<u8>,
+        number: &str,
+        binding: Function,
+        env: &JsValue,
+    ) -> Promise {
+        let version = super::deployment(env);
         let server = Server::new(self, binding);
         let number = Number::read(number);
         let head = serde_json::from_str::<Head>(head);
@@ -191,7 +231,7 @@ impl Database {
             let number = number.ok_or(JsValue::UNDEFINED)?;
             match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => {
-                    server.mcp_reply(&site, head, &bytes, number).await
+                    server.mcp_reply(&site, head, &bytes, number, version).await
                 }
                 _ => completed(Reply::refused(unavailable(), number)),
             }

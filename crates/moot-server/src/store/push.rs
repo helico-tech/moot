@@ -191,7 +191,7 @@ pub fn end_subscriptions(tx: &Transaction, sessions: &[i64]) -> Result<Vec<i64>>
 }
 
 /// The private Worker check must not buffer an entire subscription table or report a partial count.
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+#[cfg(target_arch = "wasm32")]
 pub fn checked_browsers(tx: &Transaction) -> Result<Vec<String>> {
     let mut statement =
         tx.prepare_cached("SELECT CASE WHEN NOT off THEN endpoint END FROM push_subscriptions LIMIT 1001")?;

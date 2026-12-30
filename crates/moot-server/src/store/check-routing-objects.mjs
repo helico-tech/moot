@@ -93,7 +93,7 @@ export class CheckServer extends Server {
     if (env.TEST_PROVIDER === 'throwing-getter') {
       env = Object.create(env, { MOOT_OIDC_CLIENT_SECRET: { get() { throw Error('not-a-real-secret'); } } });
     }
-    super(ctx, env, provider?.fetch);
+    super(ctx, env, provider?.fetch, null); // keyMode installs the isolated transport sink.
     this.provider = provider;
     const before = this.beforeSend;
     this.beforeSend = async address => {
@@ -307,7 +307,9 @@ export class CheckServer extends Server {
         if (this.clock) Date.now = () => this.clock[3] ?? this.clock[2];
         if (this.fault === 'stale timing') this.ctx.storage.sql.exec('UPDATE temporary_log SET generation = generation + 1');
       }
-      if (this.clock && (op === 'Directory' || op === 'Commit' || op === 'Send')) Date.now = () => this.clock[2];
+      if (op === 'PrepareApproval') this.approvals++;
+      if (this.clock && (op === 'PrepareApproval' || op === 'CheckApproval')) Date.now = () => this.clock[3] ?? this.clock[2];
+      if (this.clock && (op === 'Directory' || op === 'Commit' || op === 'Send' || command.Create)) Date.now = () => this.clock[2];
       if (op === 'Call' && this.hopClock != null) {
         this.completed = true;
         const finish = Date.now() + this.hopClock;
@@ -328,13 +330,15 @@ export class CheckServer extends Server {
       if (this.fault === 'handle check' && command.Call?.op === 'user.update') this.failRead = true;
       // The next Server read after inspection belongs to final admission, before publication RPC.
       if (this.fault === 'final admission' && command.Call?.stream?.Inspect) this.failRead = true;
-      if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
+      if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged) ||
+          (this.fault === 'after confirmation' && command.Call?.op === 'file.download' && !command.Call.initial) ||
+          (this.fault === 'lost MCP touch' && command.McpBearer?.touch)) {
         throw new Error('Lost reply');
       }
       return reply;
     };
   }
-  // Only a private check can enable the report sink. A normal call uses the unmodified Server.
+  // Keep the synthetic run, clock and captured output separate from the deployment bindings.
   reports = [];
   counts = [];
   deliveries = 0;
@@ -345,9 +349,9 @@ export class CheckServer extends Server {
     let expiry;
     try {
       if (this.pushTime != null) Date.now = () => this.pushTime;
-      expiry = super.drain();
+      expiry = this.db.server_expiry(true);
     } finally { Date.now = clock; }
-    const due = this.db.check_due(this.logEnv(), line => {
+    const due = this.db.due_diagnostics(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
       this.counts.push(JSON.parse(line));
     });
@@ -448,6 +452,7 @@ export class CheckServer extends Server {
     const statement = {
       allowance: 'BEFORE INSERT ON rate_buckets',
       override: 'BEFORE UPDATE OF by_id ON temporary_log',
+      resume: 'BEFORE UPDATE OF seen ON temporary_log',
       audit: 'BEFORE INSERT ON actions',
       problem: 'BEFORE INSERT ON diagnostic_problems',
     }[which];
@@ -510,14 +515,14 @@ export class CheckServer extends Server {
   }
   // Observe only transport admission, leaving ordinary HTTP dispatch and its clocks alone.
   keyMode(level) {
-    this.db.check_keys(() => ({ ...this.logEnv(), MOOT_LOG: level ?? this.reportLevel }), this.inspect);
+    this.db.observe_keys(() => ({ ...this.logEnv(), MOOT_LOG: level ?? this.reportLevel }), this.inspect);
   }
   inspect = record => {
     if (this.fault === 'individual sink') throw Error('not-a-real-secret');
     const line = JSON.parse(record);
     if (this.fault === 'reenter' && line.event === 'action.done') {
       this.rejected = false;
-      try { this.db.check_due(this.logEnv(), () => {}); } catch { this.rejected = true; }
+      try { this.db.due_diagnostics(this.logEnv(), () => {}); } catch { this.rejected = true; }
     }
     this.reports.push(line);
   };
@@ -525,12 +530,12 @@ export class CheckServer extends Server {
   recordLost(key, rows) {
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      this.db.check_lost(key, rows, this.logEnv(), this.inspect);
+      this.db.record_lost(key, rows, this.logEnv(), this.inspect);
     });
   }
   async withActions(work) {
     if (!this.producers) return work(this.db);
-    const view = this.db.check_actions(this.logEnv(), this.inspect);
+    const view = this.db.with_actions(this.logEnv(), this.inspect);
     try { return await work(view); } finally { view.free(); }
   }
   reportMode(level, slow, http = false) { this.reportLevel = level; this.slow = slow; this.http = http; }
@@ -541,7 +546,7 @@ export class CheckServer extends Server {
       const original = Date.now;
       try {
         if (at != null) Date.now = () => at;
-        return this.db.check_http(observation, this.logEnv()) ?? true;
+        return this.db.record_http(observation, this.logEnv()) ?? true;
       } finally { Date.now = original; }
     });
   }
@@ -559,10 +564,11 @@ export class CheckServer extends Server {
   }
   calls = 0;
   timingWrites = 0;
+  approvals = 0;
   timingClock(received, admitted, finished, preview) { this.clock = [received, admitted, finished, preview]; }
   timingState() {
     const slots = this.ctx.storage.sql.exec('SELECT * FROM workspace_timings ORDER BY workspace_id, slot').toArray();
-    return JSON.stringify({ slots, calls: this.calls, writes: this.timingWrites });
+    return JSON.stringify({ slots, calls: this.calls, approvals: this.approvals, writes: this.timingWrites });
   }
   corruptTiming(op) { this.ctx.storage.sql.exec('UPDATE workspace_timings SET op = ?', op); }
   healthMode(upload) { this.health = { upload }; }
@@ -635,6 +641,7 @@ export class CheckServer extends Server {
   checkDirectory(opening, purging, ready = 1) {
     this.ctx.storage.sql.exec('UPDATE workspaces SET opening = ?, purging = ?, ready = ? WHERE id = 1', opening, purging, ready);
   }
+  diagnosticBindings = () => this.reportLevel || this.health ? { env: this.logEnv(), sink: this.inspect } : undefined;
   logEnv() {
     return { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel, MOOT_LOG_SLOW: this.slow,
       MOOT_MAX_UPLOAD: this.health?.upload, MOOT_DATA: 'not-a-real-secret', MOOT_RESCUE_KEY: 'not-a-real-secret',
@@ -1028,8 +1035,8 @@ export class CheckServer extends Server {
         const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
           ? [received, admitted] : undefined;
         const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
-        return this.db.check_report(message, send, metadata, this.logEnv(), this.inspect,
-          [measure, arm, active, withdraw, cookie => { uploadCookie = cookie; }, this.pushes.enabled ? this.beforeSend : undefined]);
+        return this.db.numbered_request(message, send, metadata, this.logEnv(), this.inspect,
+          [measure, arm, active, withdraw, cookie => { uploadCookie = cookie; }, this.pushes.enabled ? this.beforeSend : undefined, this.inspect]);
       });
     });
     if (!health) return this.finishRequest(message, undefined, result, uploadCookie);
@@ -2675,7 +2682,7 @@ export class CheckWorkspace extends Workspace {
     const cmd = JSON.parse(message)[1];
     this.bootstrap = cmd.Push?.Expire?.Scan?.after === 0;
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
-    if ((cmd.Commit || cmd.Directory || cmd.Send) && this.terminalWait != null) {
+    if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create || call?.initial === false) && this.terminalWait != null) {
       this.times = [2000, 2000 + this.terminalWait];
       this.terminalWait = null;
     }

@@ -1,6 +1,7 @@
 // Real Server and Workspace calls, with separate clocks at the three Server and two Workspace boundaries.
 import assert from 'node:assert/strict';
-import { fixture } from './check-routing.mjs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fixture, held } from './check-routing.mjs';
 
 const minute = 60_000;
 const state = async server => JSON.parse(await server.timingState());
@@ -67,6 +68,61 @@ export async function checkTimings(run) {
       [4, 'message.send', 60, 11]);
   }, 'timing-commit');
   console.log('PASS: terminal Send, Directory and Commit timings include refusals but not lost replies');
+  await run(async mf => {
+    const { server, call, harbour, sample } = await installation(mf);
+    for (const fault of ['after CheckApproval', 'after CreateInvite', null]) {
+      await server.faultAt(fault);
+      await server.timingClock(start, start + 2, start + 50, start + 5);
+      await harbour.timingClock(1000, 1003, 11);
+      await call('harbour/invite.create', {}, undefined, fault === 'after CreateInvite' ? 500 : fault ? 503 : 200);
+      if (fault) assert.deepEqual((await state(server)).slots, []);
+    }
+    assert.deepEqual(await sample(start + 50), [high('invite.create', 50, 11), null]);
+    const { writes, approvals } = await state(server);
+    assert.deepEqual([writes, approvals], [1, 3], 'one admission per call, only one completed sample');
+  }, 'timing-approval');
+  console.log('PASS: only a terminal approval receipt supplies the timing, including the longest gate wait');
+  await run(async mf => {
+    const { server, call, harbour } = await installation(mf);
+    const upload = 'harbour/file.upload', download = 'harbour/file.download';
+    const input = { name: 'private-name.txt', content: 'aGk=' };
+    await server.faultAt('after publication');
+    await call(upload, input, undefined, 503);
+    assert.equal(JSON.parse(await harbour.fileCounts()).files, 1, 'a lost receipt must not replay publication');
+    await server.faultAt('after confirmation');
+    await call(download, { file_id: 1, inline: true }, undefined, 503);
+    assert.deepEqual((await state(server)).slots, [], 'neither preliminary file plan is a completed call');
+    await server.faultAt(null);
+    await harbour.seedWriter();
+    await held(server, 'hold get', () => call(download, { file_id: 1, inline: true },
+      { authorization: 'Bearer moot_not-a-real-writer' }, 401), () => harbour.revokeWriter());
+    assert.deepEqual((await state(server)).slots, [], 'a failed terminal lookup is not a handler reply');
+    await call(upload, { name: input.name });
+    assert.deepEqual((await state(server)).slots.map(row => row.op), ['file.upload'], 'address issuance is terminal');
+  }, 'timing-file');
+  for (const op of ['upload', 'download']) {
+    await run(async mf => {
+      const { server, call, harbour } = await installation(mf);
+      const input = { name: 'private-name.txt', content: 'aGk=' };
+      if (op === 'download') {
+        await server.faultAt('after publication');
+        await call('harbour/file.upload', input, undefined, 503);
+      }
+      const fields = op === 'upload' ? input : { file_id: 1, inline: true };
+      const at = Date.now();
+      await server.timingClock(at, at, at + 2, at + 2);
+      await harbour.timingClock(1000, 1003, 11);
+      await held(server, op === 'upload' ? 'hold put' : 'hold get', () => call(`harbour/file.${op}`, fields), async () => {
+        assert.equal((await state(server)).writes, 0, 'no sample before the terminal turn');
+        await wait(30);
+      });
+      const { slots, writes, calls } = await state(server);
+      assert.deepEqual([writes, slots[0].op, slots[0].longest_wait_ms], [1, `file.${op}`, 11]);
+      assert.ok(slots[0].slowest_ms >= 30);
+      assert.equal(calls, op === 'upload' ? 2 : 4, 'one initial and one terminal Workspace call per transfer');
+    }, 'timing-file-' + op);
+  }
+  console.log('PASS: lost file receipts leave no timing; confirmed transfers include R2 and the terminal wait once');
   const peak = high('channel.show', 21, 14);
   await run(async mf => {
     const { server, call, measure, sample } = await installation(mf);
