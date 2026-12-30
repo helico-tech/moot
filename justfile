@@ -27,7 +27,8 @@ cloudflare: _worker-ui
 test-cloudflare: _worker-ui
     sh scripts/check-worker.sh
     sh scripts/check-worker-delivery.sh
-    cargo test --locked -p moot-server --test it -- --ignored --exact access::worker::both_hosts --nocapture
+    bash -o pipefail -c 'cargo test --locked -p moot-server --test it -- --ignored --exact access::worker::both_hosts --nocapture --color never | tee target/check-worker/access.log'
+    grep -q '^test result: ok\. 1 passed;' target/check-worker/access.log
     sh scripts/check-default-diagnostics.sh
     sh scripts/check-default-provider.sh
     sh scripts/check-default-push.sh

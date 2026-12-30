@@ -128,16 +128,14 @@ A timed-out write may still succeed. Try to remove a late success and repeat the
 
 ### Local R2 check
 
-Run the isolated [R2 check](../../scripts/check-r2.mjs) from the repository root with the packages from `scripts/check-worker.sh` already cached:
+`just test-cloudflare` includes the isolated [R2 check](../../scripts/check-r2.mjs). To run it alone from the repository root with the pinned packages already cached:
 
 ```sh
-mkdir -p target/check-worker
-cp crates/moot-cloudflare/r2.mjs scripts/check-r2.mjs target/check-worker/
+npm_config_offline=true just _worker-tools
+cp crates/moot-cloudflare/r2.mjs scripts/check-r2.mjs scripts/check-outbound.mjs target/check-worker/
 (
   set -e
   cd target/check-worker
-  npm install --prefix . --offline --ignore-scripts --no-save --no-package-lock --no-audit --no-fund --logs-dir=. \
-    miniflare@5.20261217.1 workerd@1.20261217.1
   env -i PATH="$PATH" HOME="$PWD" TMPDIR="$PWD" node check-r2.mjs
 )
 ```
