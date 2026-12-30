@@ -313,6 +313,14 @@ export default {
         (!match && (request.method === 'GET' || request.method === 'HEAD') && /^\/[^/]+\/files\//.test(url.pathname))) {
       return transfer(request, env, ctx, url, match).catch(() => failure(503, 'unavailable', didNotWork));
     }
+    // Like native Path extraction, decode POST parameters once, after matching literal routes.
+    // Reject invalid UTF-8 in either parameter, but keep the workspace's original spelling for lookup.
+    if (match && request.method === 'POST' && url.pathname.includes('%')) {
+      try {
+        if (match[1]) capturePart(match[1]);
+        match[2] = capturePart(match[2]);
+      } catch { match[2] = ''; }
+    }
     const mcp = /^\/(?:([a-zA-Z][^/]*)\/)?mcp$/.exec(url.pathname);
     const hook = request.method === 'POST' && /^\/([^/]+)\/hooks\/([^/]+)$/.exec(url.pathname);
     const response = respond(request, env, url, match, ctx, mcp, hook);

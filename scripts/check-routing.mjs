@@ -2159,7 +2159,14 @@ export async function filePages(run, policy) {
     await team(1).attachFiles(1, [file.id], '', null, 2);
     const { download_url: keyed } = await call('harbour/file.download', { file_id: file.id });
     const get = (url, headers, method) => mf.dispatchFetch(url, { method, headers, redirect: 'manual' });
-    for (const id of ['nothing', 'openapi.json', '%3Cb%3E.x', `a.${'b'.repeat(70)}`]) {
+    const post = path => mf.dispatchFetch(site + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const info = await post('/api/v1/server%2Einfo');
+    assert.equal(info.status, 200);
+    const { version } = await info.json();
+    const unknown = await original(await post('/harbour/api/v1/message%2Esned'), 404, 'POST');
+    assert.deepEqual([unknown.code, unknown.message],
+      ['no_operation', `This moot (${version}) has no message.sned. It may be older than your program.`]);
+    for (const id of ['nothing', 'openapi.json', '%3Cb%3E.x', 'message%252Esned', 'message%2Esned%ff', `a.${'b'.repeat(70)}`]) {
       const error = await original(await get(`${site}/harbour/api/v1/${id}`, opened[0], 'POST'), 404, 'POST');
       assert.deepEqual([error.code, error.message], ['not_found', 'There is nothing here.']);
     }

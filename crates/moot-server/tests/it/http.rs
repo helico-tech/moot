@@ -162,6 +162,8 @@ async fn an_operation_that_is_not_there_says_so() {
     let nowhere = "There is nothing here.".to_string();
     let long = format!("a.{}", "b".repeat(70));
     let (get, by_post) = (Method::GET, Method::POST);
+    let info = nobody.raw(nobody.request(Method::POST, "/api/v1/server%2Einfo").json(&json!({}))).await;
+    assert_eq!(info.status(), 200);
     for (method, path, code, message) in [
         (&get, INFO, "no_operation", post("server.info")),
         (&Method::PUT, INFO, "no_operation", post("server.info")),
@@ -171,6 +173,9 @@ async fn an_operation_that_is_not_there_says_so() {
         (&get, "/api/v1/message.sned", "no_operation", none("message.sned")),
         (&by_post, "/api/v1/message.sned", "no_operation", none("message.sned")),
         (&by_post, "/test/api/v1/message.sned", "no_operation", none("message.sned")),
+        (&by_post, "/test/api/v1/message%2Esned", "no_operation", none("message.sned")),
+        (&by_post, "/test/api/v1/message%252Esned", "not_found", nowhere.clone()),
+        (&by_post, "/test/api/v1/message%2Esned%ff", "not_found", nowhere.clone()),
         (&by_post, "/nowhere/api/v1/message.sned", "no_operation", none("message.sned")),
         // Whatever does not look like one is an address with nothing at it, and is not said again.
         (&by_post, "/api/v1/openapi.json", "not_found", nowhere.clone()),
