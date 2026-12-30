@@ -4,6 +4,9 @@ set -eu
 cd "$(dirname "$0")/.."
 unset MINIFLARE_WORKERD_PATH NODE_USE_ENV_PROXY HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 unset DEBUG PWDEBUG PLAYWRIGHT_HTML_OUTPUT_DIR PLAYWRIGHT_JSON_OUTPUT_FILE
+# Playwright can connect to a remote browser and append reporters independently of its config.
+unset PW_TEST_CONNECT_WS_ENDPOINT PW_TEST_CONNECT_HEADERS PW_TEST_CONNECT_EXPOSE_NETWORK PW_TEST_REUSE_CONTEXT
+unset PW_TEST_REPORTER PW_TEST_DEBUG_REPORTERS PW_TEST_HTML_REPORT_OPEN PW_TEST_SOURCE_TRANSFORM PW_TEST_SOURCE_TRANSFORM_SCOPE
 case ${1:-} in serve|test) command=$1; shift ;; *) echo 'Usage: browser-worker.sh serve | test [Playwright filters]' >&2; exit 2 ;; esac
 # Do not let a filter turn on Playwright diagnostics or substitute a configuration/reporter.
 for arg in "$@"; do
