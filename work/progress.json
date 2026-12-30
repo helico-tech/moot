@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T13:08:34.363Z",
+  "updated": "2026-12-30T13:09:05.293Z",
   "phase": "build",
-  "now": "M5.9: 01–09 integrated through 08e312ad on lane/M5.9-all. Next: shared CI and deployment packaging. Local only; no approval for hosted testing or publication.",
+  "now": "M5.9: 01–09 integrated. Running 10 and 11 in parallel: local CI, shared scenarios, deployment packaging and upgrade checks. No hosted or publication permission.",
   "milestones": [
     {
       "id": "M0",
@@ -978,15 +978,15 @@
         {
           "id": "M5.9-10",
           "title": "Shared end-to-end tests and permanent CI",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Starting from 4c1d7a8d on lane/M5.9-all. Shared browser runs, operation access, local CI and Miniflare lifecycle verification.",
           "ui": false
         },
         {
           "id": "M5.9-11",
           "title": "Deployment package, button and upgrades",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "Local packaging and upgrade fixtures from 4c1d7a8d. No hosted deployment, publication, provisioning or cost authorization.",
           "ui": false
         },
         {
@@ -1080,6 +1080,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T13:09:05.267Z",
+      "text": "M5.9-11 doing: Local packaging and upgrade fixtures from 4c1d7a8d. No hosted deployment, publication, provisioning or cost authorization."
+    },
+    {
+      "at": "2026-12-30T13:09:05.241Z",
+      "text": "M5.9-10 doing: Starting from 4c1d7a8d on lane/M5.9-all. Shared browser runs, operation access, local CI and Miniflare lifecycle verification."
+    },
     {
       "at": "2026-12-30T13:08:34.337Z",
       "text": "M5.9-08 done: Reviewed db906350 integrated at 08e312ad on lane/M5.9-all. 330 Worker groups, 20 default release groups, eight R2 checks, Wasm docs and admin polling passed. Both builds matched 530 native MCP probes. Native CI, 434 PostgreSQL and eight proof checks on cc980b63. Package routing and hosted verification still required."
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-30T06:40:54.453Z",
       "text": "M5.9-05 doing: Reviewed f8deb30d, 65 Worker checks. Combining login and approvals with a9e23afc in lane/M5.9-05, including sleeping sockets, membership epochs and file grants. Provider transport stays off."
-    },
-    {
-      "at": "2026-12-30T06:40:54.421Z",
-      "text": "M5.9-06 doing: Integrated the reviewed live and upload checkpoint a9e23afc on lane/M5.9-all. 101 Worker checks passed, including ordering across clock skew. Two native browser races fixed in 29adc578 passed 20 repeats. Verify actual session changes with 05. Protocol Ping decision pending."
-    },
-    {
-      "at": "2026-12-30T05:44:34.811Z",
-      "text": "M5.9-09 doing: lane/M5.9-09 through f73634be: reviewed private action and credential logging, repair clock and routing fixture fixes. 46 Worker groups and 421 PostgreSQL cases passed. Temporary logging and counted address decisions pending. SQL-only check across lanes passed 20 Server and 25 Workspace steps including upgrades from 04 and 07."
     }
   ]
 }
