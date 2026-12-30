@@ -18,7 +18,7 @@ use moot_api::{
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 #[cfg(feature = "worker-checks")]
-use moot_server::log::{CredentialCall, CredentialEvent};
+use moot_server::log::{AddressEvent, CredentialCall, CredentialEvent};
 use moot_server::store::{
     self, AddressLimit, Kind, Store, access_expiry,
     lifecycle::{self, Entry, Key, Membership, Projection},
@@ -310,13 +310,18 @@ impl Server {
         Ok(Asks { account, caller: None })
     }
 
-    fn wrong_key(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
+    fn charge_address(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
         let charged = self.db.charge_address(kind, address, now);
         #[cfg(feature = "worker-checks")]
-        match kind {
-            AddressLimit::WrongToken => self.credential(CredentialEvent::BadToken),
-            AddressLimit::WrongSession => self.credential(CredentialEvent::BadSession),
-            AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+        {
+            match kind {
+                AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
+                AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
+                AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+            }
+            if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
+                self.address_event(address, AddressEvent::Limited(Limit::Others));
+            }
         }
         charged.map_err(Into::into)
     }
@@ -886,7 +891,7 @@ impl Server {
         let step = op.scope == Scope::Server && op.right.is_none();
         if step || (registration && (request.origin.is_some() || request.fetch_site.is_some())) {
             if let Err(error) = request.check_origin() {
-                self.db.charge_address(AddressLimit::WrongSite, from, now)?;
+                self.charge_address(AddressLimit::WrongSite, from, now)?;
                 return Err(error);
             }
             if step && bearer {
@@ -903,9 +908,9 @@ impl Server {
             None => Self::identify(&self.db, request, now).map_err(|error| {
                 if direct
                     && error.code == ErrorCode::Forbidden
-                    && let Err(limited) = self.db.charge_address(AddressLimit::WrongSite, from, now)
+                    && let Err(limited) = self.charge_address(AddressLimit::WrongSite, from, now)
                 {
-                    return limited.into();
+                    return limited;
                 }
                 error
             })?,
@@ -923,15 +928,15 @@ impl Server {
                         && let Ok(body) = request.input()
                         && let Some(answer) = self.requester(&asks, request).answered(&op, Some(&body))
                     {
-                        self.db.charge_address(AddressLimit::Anonymous, from, now)?;
+                        self.charge_address(AddressLimit::Anonymous, from, now)?;
                         return answer.map(Admitted::Done);
                     }
-                    self.wrong_key(AddressLimit::WrongToken, from, now)?;
+                    self.charge_address(AddressLimit::WrongToken, from, now)?;
                 } else if !bearer && request.session()?.is_some() {
-                    self.wrong_key(AddressLimit::WrongSession, from, now)?;
+                    self.charge_address(AddressLimit::WrongSession, from, now)?;
                 }
             } else if op.who == Who::Anyone && op.limit == Limit::Others && asks.account.is_none() {
-                self.db.charge_address(AddressLimit::Anonymous, from, now)?;
+                self.charge_address(AddressLimit::Anonymous, from, now)?;
             } else if request.stream.is_none() && request.bytes.is_none() {
                 // One ordinary session across workspaces. Raw uploads charge the uploader instead.
                 self.db.charge(&asks, op.limit, now)?;
@@ -981,7 +986,7 @@ impl Server {
             let reply = self.send::<crate::workspace::CallReply>(&key, command, dispatched).await;
             // Only a failed initial token lookup counts. Never charge for a lost reply or recheck.
             if direct && bearer && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
-                self.wrong_key(AddressLimit::WrongToken, from, Clock.now())?;
+                self.charge_address(AddressLimit::WrongToken, from, Clock.now())?;
             }
             let reply = reply?;
             #[cfg(feature = "worker-checks")]
@@ -1076,6 +1081,8 @@ impl Server {
                 |_| {},
             )?;
             if let Some(error) = refusal {
+                #[cfg(feature = "worker-checks")]
+                self.address_event(from, AddressEvent::Limited(Limit::Links));
                 return Err(error);
             }
         }
@@ -1106,6 +1113,18 @@ impl Server {
         } else {
             self.handle(&asks, op, fields?, request).await
         };
+        // A link bucket refusal precedes lookup. Only a handler can identify a wrong link.
+        #[cfg(feature = "worker-checks")]
+        if matches!(&answer, Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Gone)) {
+            match op.id {
+                "invite.show" | "invite.join" | "invite.start" | "invite.finish" | "invite.use_provider" => {
+                    self.wrong_key(CredentialEvent::BadInvite, from);
+                }
+                "auth.use_link" => self.wrong_key(CredentialEvent::BadSignInLink, from),
+                "setup.start" | "setup.finish" => self.wrong_key(CredentialEvent::BadSetupLink, from),
+                _ => {}
+            }
+        }
         // Prearm before recording a first use, which can move expiry earlier. Touch is
         // best effort: a failure here must not lose the reply to a committed operation.
         if asks.account.as_ref().is_some_and(|me| me.token().is_some() && me.used_at.is_none())

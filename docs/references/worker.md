@@ -176,10 +176,10 @@ Drain at most 64 rows from each index per wake. For an overdue cleanup batch the
 
 ## Private logging checks
 
-`server.set_log` is not ready for public use. Two gaps with the [contract](../design/contract.md) need investigation before activation:
+`server.set_log` stays private until the combined checks pass. The Worker has two rules of its own:
 
-- Native can log more on a full disk after checking the admin again, even if it cannot record the action. The Worker cannot reliably distinguish a full store from other failures or keep a change in process memory across eviction. Never guess from exception text. For now, refuse the change if the Server cannot commit it and its action together.
-- Requests that end before a Server reply (including wrong methods and an unavailable object) use the entry Worker’s configured levels. A returned override can only add to those levels. Check the cost and availability of covering these early outcomes before activation.
+- Persist the change and its audit action together or refuse it, even on a full store. No in-memory fallback and no `action=missing`. Never infer a full store from exception text. The local fixture refuses real SQLite writes to the allowance, override and action in turn. It does not simulate a hosted quota.
+- Use the entry Worker’s configured level before a trusted Server reply. A wrong method and a lost reply get no increase. Oversized or interrupted operation bodies still go through admission, so those refusals can carry a private increase back to the entry. It can only add to the configured level. Never expose it in the deployment receipt or retry a call to get it.
 
 Only the Server’s trusted version metadata (`VERSION.id`) identifies the run. Entry Workers from either side of a rollout may call the same Server. Never take a deployment id from them or from a browser. Reopening on the same version keeps the override and recent problems. A committed change of Server version, including a rollback, starts fresh. A failed check uses the configured levels and retries; a deployment never observed in durable storage cannot mark a restart. Missing metadata disables temporary logging. Do not publish counts from an unverified run.
 
@@ -191,7 +191,11 @@ Only the entry prints the individual HTTP line. It uses `waitUntil` to ask the S
 
 The private Server also logs `action.done` once a Server action commits, including when repair finishes a creation. Repair has no request number. The sink shares the store’s guard against nested writes. A failed sink never retries the action.
 
-A rejected session or token lookup gives `auth.bad_key`, not a missing key, a wrong site or a denied operation. A failed write of the last use gives `db.not_noted`. The private Workspace reply carries only a flag for that failure, not the storage error. Count repeats by key kind or by what could not be noted. Only the warning goes into problem history. Neither stored observations nor counts contain a caller or address. These checks do not aggregate guesses by address.
+A rejected session, token or link lookup gives `auth.bad_key`, not a missing key, a wrong site or a denied operation. A failed write of the last use gives `db.not_noted`. The private Workspace reply carries only a flag for that failure, not the storage error. Count repeats by key kind or by what could not be noted. Only the warning goes into problem history. Neither stored observations nor counts contain a caller or address.
+
+In the private operation checks the Server counts wrong keys across kinds, including a rejected key over its allowance. A link refusal before lookup does not prove a wrong key. At 20 in ten minutes, `auth.guessing` may show the grouped address, as may the first `http.limited` for an address limit. Neither line has a request number or caller. Use the trusted address, IPv6 grouped by /64. A missing or malformed address can still share an admission bucket but cannot identify a group for the log.
+
+Keep only digests for grouping. They are still identifying data. Never print them. Problems and delayed lines omit the address and keep the last `tries` or `limit`. Keep up to 1,000 guessing windows from the first wrong key. At capacity, leave new addresses out rather than pooling them. Neither warning uses the shared `others` count when out of room. The diagnostic clock survives eviction and counts only forward intervals. The alarm expires up to 32 windows at a time by index. Changing the Server run clears them with the holds. A failed observation cannot change admission or the response.
 
 ## Private server check
 

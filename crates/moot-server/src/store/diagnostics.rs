@@ -84,6 +84,42 @@ impl Store {
         )
     }
 
+    /// Count wrong keys after lookup, even when the kind's admission bucket was empty.
+    /// A failed diagnostic write must not change the result of that admission.
+    #[cfg(feature = "worker-checks")]
+    pub fn record_address(
+        &self,
+        run: &super::LogRun,
+        base: log::Policy,
+        ip: std::net::IpAddr,
+        event: log::AddressEvent,
+        now: Time,
+    ) -> Result<Option<String>> {
+        if self.kind() != Kind::Server {
+            return Err(Error::WrongSchema);
+        }
+        self.write(
+            |tx, _| {
+                let levels = run.observed_levels(tx, base, now)?;
+                let warning = match event {
+                    log::AddressEvent::WrongKey => {
+                        let elapsed = advance(tx, now)?;
+                        let Some(tries) = guess(tx, &secrets::hash(&ip.to_string()), elapsed)? else {
+                            return Ok(None);
+                        };
+                        log::AddressWarning::Guessing { tries }
+                    }
+                    log::AddressEvent::Limited(limit) => log::AddressWarning::Limited { limit: limit.word().into() },
+                };
+                let Some((row, key, line)) = warning.observation(ip, now, levels) else { return Ok(None) };
+                let saved = Saved::Address(warning);
+                let item = Observation { row, key: &key, saved: &saved, number: None, enabled: line.is_some() };
+                Ok(if note(tx, item, now)? { line } else { None })
+            },
+            |_| {},
+        )
+    }
+
     /// Redirects have no numbered HTTP operation. Never save a URL, identity or provider response.
     #[cfg(feature = "worker-checks")]
     pub fn record_auth(
@@ -213,6 +249,31 @@ fn advance(tx: &Transaction, now: Time) -> Result<i64> {
     )?)
 }
 
+const DROP_GUESSES: &str = "DELETE FROM diagnostic_guesses WHERE rowid IN
+    (SELECT rowid FROM diagnostic_guesses WHERE ends <= ?1 ORDER BY ends LIMIT ?2)";
+
+/// Start at the first wrong key, not at a wall-clock boundary. Never pool excess addresses.
+#[cfg(feature = "worker-checks")]
+fn guess(tx: &Transaction, digest: &[u8; 32], elapsed: i64) -> Result<Option<u32>> {
+    let ends = elapsed + 10 * MINUTE;
+    if let Some(tries) = tx
+        .query_row(
+            "UPDATE diagnostic_guesses SET tries = CASE WHEN ends <= ?1 THEN 1 ELSE min(4294967295, tries + 1) END,
+         ends = CASE WHEN ends <= ?1 THEN ?2 ELSE ends END WHERE digest = ?3 RETURNING tries",
+            (elapsed, ends, digest),
+            |r| r.get(0),
+        )
+        .optional()?
+    {
+        return Ok(Some(tries));
+    }
+    tx.execute(DROP_GUESSES, [elapsed, 8])?;
+    if tx.query_row("SELECT count(*) FROM diagnostic_guesses", [], |r| r.get::<_, usize>(0))? < log::KEYS {
+        tx.execute("INSERT INTO diagnostic_guesses (digest, ends, tries) VALUES (?1, ?2, 1)", (digest, ends))?;
+    }
+    Ok(None)
+}
+
 fn reserve(tx: &Transaction, row: &log::Row, elapsed: i64) -> Result<bool> {
     Ok(tx.execute(
         "INSERT INTO diagnostic_budgets VALUES (?1, ?2, 1) ON CONFLICT(event) DO UPDATE
@@ -245,6 +306,11 @@ fn hold(tx: &Transaction, row: &log::Row, digest: &[u8; 32], fields: &str, now: 
         keys >= log::KEYS
     };
     if full || !reserve(tx, row, elapsed)? {
+        // Unlike a general flood, an address warning can never stand for several addresses.
+        #[cfg(feature = "worker-checks")]
+        if row.event == "auth.guessing" || row.event == "http.limited" {
+            return Ok(false);
+        }
         tx.execute(
             "INSERT INTO diagnostic_repeats VALUES (?1, x'', ?2, ?3, ?4, 1, NULL)
              ON CONFLICT(event, digest) DO UPDATE SET repeats = min(?5, repeats + 1)",
@@ -288,6 +354,7 @@ fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<Stri
     }
     let elapsed = advance(tx, now)?;
     tx.execute("DELETE FROM diagnostic_budgets WHERE ends <= ?1", [elapsed])?;
+    tx.execute(DROP_GUESSES, [elapsed, BATCH])?;
     let mut selected = tx
         .prepare_cached(
             "SELECT rowid, event, digest = x'', since, wait_ms, repeats, fields FROM diagnostic_repeats
@@ -321,7 +388,8 @@ fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<Stri
     }
     let next: Option<i64> = tx.query_row(
         "SELECT min(deadline) FROM (SELECT min(due) AS deadline FROM diagnostic_repeats
-         UNION ALL SELECT min(ends) FROM diagnostic_budgets)",
+         UNION ALL SELECT min(ends) FROM diagnostic_budgets
+         UNION ALL SELECT min(ends) FROM diagnostic_guesses)",
         [],
         |r| r.get(0),
     )?;

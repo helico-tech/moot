@@ -379,6 +379,33 @@ export class CheckServer extends Server {
       sql.exec('UPDATE diagnostic_problems SET seq = ?', max);
     }
   }
+  async guesses(group) {
+    const sql = this.ctx.storage.sql;
+    return sql.exec(`SELECT (SELECT count(*) FROM diagnostic_guesses) AS windows,
+      (SELECT tries FROM diagnostic_guesses WHERE digest = ?) AS tries,
+      (SELECT min(ends) FROM diagnostic_guesses INDEXED BY diagnostic_guesses_end) AS next`, await hash(group)).one();
+  }
+  fillGuesses() {
+    this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 999)
+      INSERT INTO diagnostic_guesses SELECT CAST(printf('%032d', i) AS BLOB), elapsed + 600000, 19 FROM n, diagnostic_clock`);
+  }
+  async emptyLinks(group) {
+    const now = Date.now() + 120_000;
+    this.ctx.storage.sql.exec(`UPDATE link_limits SET charged_at = ?, full_at = ? WHERE address = ?`,
+      now, now + 120_000, await hash(group));
+  }
+  // Exercise actual SQLite statement failures, including the audit insert after writing the override.
+  rejectLogWrite(which) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('DROP TRIGGER IF EXISTS stop_log');
+    const statement = {
+      allowance: 'BEFORE INSERT ON rate_buckets',
+      override: 'BEFORE UPDATE OF by_id ON temporary_log',
+      audit: 'BEFORE INSERT ON actions',
+      problem: 'BEFORE INSERT ON diagnostic_problems',
+    }[which];
+    if (statement) sql.exec(`CREATE TRIGGER stop_log ${statement} BEGIN SELECT RAISE(ABORT, 'not-a-real-secret'); END`);
+  }
   diagnosticFault(fault) {
     const storage = this.ctx.storage;
     const server = this;

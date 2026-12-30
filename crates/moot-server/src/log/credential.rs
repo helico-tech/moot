@@ -1,12 +1,16 @@
 //! The per-call identity is only for the individual warning, never for a repeat or problem.
-use super::{AskedHow, Levels, Number, Record, Saved, Time, event, line, row, via};
-use moot_api::Scope;
+use super::{AskedHow, Levels, Number, Record, Saved, Time, Who, event, line, row, via};
+use moot_api::{Limit, Scope};
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum CredentialEvent {
     BadSession,
     BadToken,
+    BadInvite,
+    BadSignInLink,
+    BadSetupLink,
     SessionNotNoted,
     ServerTokenNotNoted,
     TokenNotNoted,
@@ -32,7 +36,7 @@ impl SavedCredential {
     pub(super) fn record(&self) -> Option<Record> {
         use CredentialEvent::*;
         let op = row::find(&self.op)?;
-        let bad = matches!(self.credential, BadSession | BadToken);
+        let bad = matches!(self.credential, BadSession | BadToken | BadInvite | BadSignInLink | BadSetupLink);
         if self.workspace.is_some_and(|id| !(1..=9_007_199_254_740_991).contains(&id))
             || self.workspace.is_some() != (!bad && op.scope == Scope::Workspace)
         {
@@ -41,6 +45,9 @@ impl SavedCredential {
         let mut record = match self.credential {
             BadSession => Record::from(event::auth::bad_key { kind: "session" }),
             BadToken => Record::from(event::auth::bad_key { kind: "token" }),
+            BadInvite => Record::from(event::auth::bad_key { kind: "invite" }),
+            BadSignInLink => Record::from(event::auth::bad_key { kind: "sign_in_link" }),
+            BadSetupLink => Record::from(event::auth::bad_key { kind: "setup_link" }),
             other => {
                 let what = match other {
                     SessionNotNoted => "session",
@@ -76,6 +83,58 @@ impl CredentialCall {
             line::put(fields, true, "request", &self.number.into());
         });
         Some((Saved::Credential(saved), row, key, line))
+    }
+}
+
+/// A refusal of a wrong key can cause both events. Neither takes a request context.
+pub enum AddressEvent {
+    WrongKey,
+    Limited(Limit),
+}
+
+/// The address exists only while building the first line and its grouping key.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) enum AddressWarning {
+    Guessing { tries: u32 },
+    Limited { limit: String },
+}
+
+impl AddressWarning {
+    fn with_address(&self, ip: Option<IpAddr>) -> Option<Record> {
+        match self {
+            Self::Guessing { tries } if *tries >= 20 => {
+                let tries = i64::from(*tries);
+                Some(match ip {
+                    Some(ip) => event::auth::guessing { ip, tries }.into(),
+                    None => Record { row: &event::auth::guessing::ROW, fields: vec![("tries", tries.into())] },
+                })
+            }
+            Self::Limited { limit } => {
+                let limit = [Limit::Links, Limit::Others].into_iter().find(|l| l.word() == limit)?.word();
+                Some(match ip {
+                    Some(ip) => event::http::limited { limit, who: Who::Ip(ip), behind_proxy: None }.into(),
+                    None => Record { row: &event::http::limited::ROW, fields: vec![("limit", limit.into())] },
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn record(&self) -> Option<Record> {
+        self.with_address(None)
+    }
+
+    pub(crate) fn observation(
+        &self,
+        ip: IpAddr,
+        now: Time,
+        levels: Levels,
+    ) -> Option<(&'static line::Row, String, Option<String>)> {
+        let record = self.with_address(Some(ip))?;
+        let row = record.row;
+        let key = row.key(&record.fields);
+        Some((row, key, record.json(now, levels, |_| {})))
     }
 }
 

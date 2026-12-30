@@ -60,6 +60,24 @@ impl Server {
         }
     }
 
+    pub(super) fn wrong_key(&self, event: CredentialEvent, address: IpAddr) {
+        self.credential(event);
+        self.address_event(address, AddressEvent::WrongKey);
+    }
+
+    pub(super) fn address_event(&self, address: IpAddr, event: AddressEvent) {
+        // Admission shares a fallback bucket if the binding supplied no usable address.
+        // It is not evidence that these requests came from the same place.
+        if address.is_unspecified() {
+            return;
+        }
+        let Some(check) = self.log.as_ref().filter(|check| check.producers) else { return };
+        let Some(run) = &check.run else { return };
+        if let Ok(Some(line)) = self.db.record_address(run, check.base, address, event, Clock.now()) {
+            let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+        }
+    }
+
     pub(super) fn credential(&self, event: CredentialEvent) {
         let Some(check) = &self.log else { return };
         let (Some(call), Some(run)) = (&check.call, &check.run) else { return };

@@ -65,7 +65,7 @@ impl Server {
             let hash = requester.bearer.ok_or_else(unavailable)?;
             let charged = self.call::<bool>(&key, Command::CheckScope { hash }).await?;
             if !charged {
-                self.db.charge_address(super::AddressLimit::Anonymous, request.address(), Clock.now())?;
+                self.charge_address(super::AddressLimit::Anonymous, request.address(), Clock.now())?;
             }
             requester.now = Clock.now();
             return requester.answered(&op, body.as_ref().ok()).ok_or_else(questions::over)?;
@@ -75,7 +75,7 @@ impl Server {
             Command::PrepareApproval { principal, op: op.id.into(), site: request.site.clone(), valid: typed.is_ok() };
         let reply = self.call::<PreparedApproval>(&key, prepare).await;
         if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
-            self.wrong_key(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
+            self.charge_address(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
         }
         let prepared = reply?;
         let typed = typed?;
