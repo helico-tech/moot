@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T12:36:34.812Z",
+  "updated": "2026-12-30T13:08:34.363Z",
   "phase": "build",
-  "now": "M5.9: 01–07 and 09 integrated on lane/M5.9-all. Completing default Web Push and outgoing webhook accounting on 08. Local intercepted Fetch only.",
+  "now": "M5.9: 01–09 integrated through 08e312ad on lane/M5.9-all. Next: shared CI and deployment packaging. Local only; no approval for hosted testing or publication.",
   "milestones": [
     {
       "id": "M0",
@@ -964,8 +964,8 @@
         {
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
-          "status": "doing",
-          "note": "Integrated bdcbe519 at d6eb4093 on lane/M5.9-all. Nine default delivery groups passed including 530 native MCP comparisons, signed webhook retries, timeouts and diagnostics. Checking Web Push outage windows and bounded counts before combining.",
+          "status": "done",
+          "note": "Reviewed db906350 integrated at 08e312ad on lane/M5.9-all. 330 Worker groups, 20 default release groups, eight R2 checks, Wasm docs and admin polling passed. Both builds matched 530 native MCP probes. Native CI, 434 PostgreSQL and eight proof checks on cc980b63. Package routing and hosted verification still required.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T13:08:34.337Z",
+      "text": "M5.9-08 done: Reviewed db906350 integrated at 08e312ad on lane/M5.9-all. 330 Worker groups, 20 default release groups, eight R2 checks, Wasm docs and admin polling passed. Both builds matched 530 native MCP probes. Native CI, 434 PostgreSQL and eight proof checks on cc980b63. Package routing and hosted verification still required."
+    },
+    {
       "at": "2026-12-30T12:36:34.811Z",
       "text": "M5.9-08 doing: Integrated bdcbe519 at d6eb4093 on lane/M5.9-all. Nine default delivery groups passed including 530 native MCP comparisons, signed webhook retries, timeouts and diagnostics. Checking Web Push outage windows and bounded counts before combining."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-30T05:44:34.811Z",
       "text": "M5.9-09 doing: lane/M5.9-09 through f73634be: reviewed private action and credential logging, repair clock and routing fixture fixes. 46 Worker groups and 421 PostgreSQL cases passed. Temporary logging and counted address decisions pending. SQL-only check across lanes passed 20 Server and 25 Workspace steps including upgrades from 04 and 07."
-    },
-    {
-      "at": "2026-12-30T05:44:34.789Z",
-      "text": "M5.9-08 doing: lane/M5.9-08 through 74604b5e: CLI server login on loopback, private browser refresh and session cleanup. 64 Worker groups and 423 PostgreSQL cases passed. Review found interrupted closure, missed expiry, cursor reset and final purge issues. Production delivery off."
     }
   ]
 }
