@@ -1,0 +1,124 @@
+//! The profile belongs to the workspace. The account only gets a copy of a person's name.
+use crate::access::ADMINS;
+use crate::identity::Caller;
+use crate::input::invalid;
+use crate::store::{self, Actor, Out, Sent, Transaction};
+use crate::{attachments, download::PICTURES, text};
+use moot_api::{ApiError, ErrorCode, EventBody, File, Me, Notify, Role, UpdateUser, User, UserKind, UserRef};
+
+const MAX_PICTURE: u64 = 2_000_000;
+
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+pub struct Update {
+    pub name: Option<String>,
+    pub handle: Option<String>,
+    status: Option<String>,
+    avatar_id: Option<i64>,
+    remove_avatar: bool,
+    notify: Option<Notify>,
+    user: Option<UserRef>,
+}
+
+impl Update {
+    pub fn new(input: UpdateUser) -> Result<Self, ApiError> {
+        let UpdateUser { name, handle, status, avatar_id, remove_avatar, notify, user } = input;
+        let name = name.map(|name| text::name(&name).map_err(|e| e.at("name"))).transpose()?;
+        let handle = handle.map(|handle| text::handle(&handle).map_err(|e| e.at("handle"))).transpose()?;
+        let status = status.map(|status| text::status(&status).map_err(|e| e.at("status"))).transpose()?;
+        if avatar_id.is_some() && remove_avatar {
+            return Err(invalid("Give a picture, or take it away. Not both.").at("remove_avatar"));
+        }
+        Ok(Self { name, handle, status, avatar_id, remove_avatar, notify, user })
+    }
+
+    pub fn target(&mut self, tx: &Transaction, caller: &Caller) -> store::Result<Me> {
+        let id = match &self.user {
+            Some(user) => changeable(&store::user(tx, user)?, caller)?,
+            None => caller.id,
+        };
+        let before = store::me(tx, id)?;
+        if self.handle.is_some() && before.user.kind == UserKind::Human {
+            return Err(invalid("Change your handle in your account.").at("handle").into());
+        }
+        // Never follow a handle to another user after a trip to the directory.
+        self.user = Some(UserRef::Id(id));
+        Ok(before)
+    }
+
+    /// Use the target checked in this transaction. A repeated choice keeps the current file.
+    pub fn changes_avatar(&self, tx: &Transaction, id: i64) -> store::Result<bool> {
+        if !self.remove_avatar && self.avatar_id.is_none() {
+            return Ok(false);
+        }
+        Ok(store::avatar_of(tx, id)? != self.avatar_id)
+    }
+
+    pub fn apply(
+        self,
+        tx: &Transaction,
+        out: &mut Out,
+        caller: &Caller,
+        actor: Actor,
+        before: Me,
+        of_an_account: bool,
+    ) -> store::Result<(Me, Vec<String>)> {
+        let id = before.user.id;
+        let changing = self.changes_avatar(tx, id)?;
+        let Self { handle, name, status, notify, avatar_id, .. } = self;
+        let mut next = before.clone();
+        if let Some(handle) = handle {
+            // It keeps the one that it has, also when somebody elsewhere has taken that for their account since.
+            if handle != before.user.handle && (of_an_account || store::is_handle_taken(tx, &handle, Some(id))?) {
+                return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+            }
+            next.user.handle = handle;
+        }
+        next.user.name = name.unwrap_or(next.user.name);
+        next.user.status = status.unwrap_or(next.user.status);
+        next.notify = notify.unwrap_or(next.notify);
+        if next != before {
+            store::set_profile(tx, &next)?;
+        }
+        if let Some(file) = avatar_id.filter(|_| changing) {
+            fits(&store::loose_file(tx, file, caller.id)?.ok_or_else(|| attachments::gone().at("avatar_id"))?)?;
+        }
+        let old = if changing { store::set_avatar(tx, id, avatar_id)? } else { Vec::new() };
+        let after = store::me(tx, id)?;
+        tell(out, &before, &after);
+        if after != before {
+            out.note(actor.on("user", id).of(id));
+        }
+        Ok((after, old))
+    }
+}
+
+/// The id of somebody whom the caller may change: themselves, and for an admin a bot.
+fn changeable(user: &User, caller: &Caller) -> Result<i64, ApiError> {
+    match user.kind {
+        _ if user.id == caller.id => Ok(user.id),
+        UserKind::Human => Err(ApiError::new(ErrorCode::Forbidden, "Only they can change this.")),
+        UserKind::Bot if caller.role == Role::Member => Err(caller.refusal(ADMINS)),
+        UserKind::Bot => Ok(user.id),
+    }
+}
+
+fn fits(picture: &File) -> Result<(), ApiError> {
+    if !PICTURES.contains(&picture.r#type.as_str()) {
+        return Err(invalid("Use a PNG, JPEG, GIF or WebP picture.").at("avatar_id"));
+    }
+    if picture.size > MAX_PICTURE {
+        return Err(invalid("That picture is too big. The limit is 2 MB.").at("avatar_id"));
+    }
+    Ok(())
+}
+
+/// Everybody hears what they can see, and only whose it is what they want to hear of.
+fn tell(out: &mut Out, before: &Me, after: &Me) {
+    if after.user != before.user {
+        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: after.user.clone() }));
+    }
+    if after.notify != before.notify {
+        let body = EventBody::NotifyUpdated { notify: after.notify, membership: None };
+        out.events.push(Sent { channel_id: None, user_id: Some(after.user.id), body });
+    }
+}

@@ -108,7 +108,7 @@ export default {
         const send = () => env.SERVER.getByName('server').request(message, request.body);
         return answer(...JSON.parse(await finish(ctx, withUploadBuffers(2 * message.length, send))));
       }
-      const fileWrite = match[2] === 'file.upload' || removesFiles(match[2]);
+      const fileWrite = match[2] === 'file.upload' || match[2] === 'user.update' || removesFiles(match[2]);
       const fileCall = fileWrite || match[2] === 'file.download';
       const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
       // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
@@ -501,10 +501,10 @@ export class Workspace extends DurableObject {
         if (command === 'Probe') return JSON.stringify({ Ok: false });
         throw new Error('Missing workspace');
       }
-      // Only a private Commit can delete a file. An unauthenticated Call must never
+      // Only an admitted private write can remove or replace a file. An unauthenticated Call must never
       // write an alarm or learn whether another workspace could arm one.
       const changing = command.Stage || command.Discarded || command.Advance || command.Call?.staged ||
-        removesFiles(command.Commit?.op);
+        removesFiles(command.Commit?.op) || command.Directory?.pending.changes_avatar;
       if (changing) await guardUploads(this, false);
       this.db ??= open(storage, 'workspace');
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);

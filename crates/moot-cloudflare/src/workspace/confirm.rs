@@ -1,6 +1,6 @@
 //! Workspace alone can preview a change. Only Server can charge a session across workspaces.
 use moot_api::{ApiError, DeleteFile, DeleteMessage, Done, ErrorCode, Limit, Scope, Time};
-use moot_server::identity::{self, Asks};
+use moot_server::identity::Asks;
 use moot_server::store::{
     self, Transaction,
     lifecycle::{self, Key, Membership},
@@ -93,12 +93,7 @@ impl Checked {
         }
         Ok(db.0.write(
             |tx, out| {
-                let caller =
-                    principal.identify(tx, key, self.page.as_deref(), now)?.ok_or_else(|| match principal {
-                        Principal::Session { .. } => identity::no_workspace(),
-                        Principal::Bearer(_) => identity::sign_in_first(),
-                    })?;
-                let asks = Asks { account: None, caller: Some(caller) };
+                let asks = principal.recheck(tx, key, self.page.as_deref(), now)?;
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, row, Some(&self.input))?;
                 let fields = Value::Object(input::fields(row, self.input.clone())?);

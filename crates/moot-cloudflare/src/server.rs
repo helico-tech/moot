@@ -22,7 +22,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{CallResult, Checked, Command, Names, Principal, Staged, Stream},
+    workspace::{CallResult, Checked, Command, Names, Pending, Principal, Staged, Stream},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -349,6 +349,56 @@ impl Server {
         json(one)
     }
 
+    fn still_here(
+        tx: &store::Transaction,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        now: Time,
+    ) -> store::Result<()> {
+        if let Principal::Session { uid, id, .. } = principal {
+            let me = asks.account()?;
+            let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
+            if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
+                return Err(identity::sign_in_first().into());
+            }
+        }
+        if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
+            return Err(Self::changed_workspace(asks, false).into());
+        }
+        Ok(())
+    }
+
+    async fn directory_change(
+        &self,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        op: row::Row,
+        pending: Box<Pending>,
+    ) -> Result<Value> {
+        if op.id != "user.update" || op.needs_a_person() {
+            return Err(unavailable());
+        }
+        // Server holds its turn from this lookup through the workspace write and name copy.
+        let now = Clock.now();
+        let of_an_account = self.db.read(|tx| {
+            Self::still_here(tx, key, asks, principal, now)?;
+            match &pending.update.handle {
+                Some(handle) => Ok(!store::handle_is_free(tx, handle, None, now)?),
+                None => Ok(false),
+            }
+        })?;
+        let copy = pending.name_copy();
+        let command = Command::Directory { principal, pending, of_an_account };
+        let answer = self.call::<Result<Value>>(key, command).await??;
+        // The workspace is authoritative. Even a no-op retry repairs a missed copy.
+        if let Some((uid, name)) = copy {
+            let _ = self.db.write(|tx, _| store::set_name(tx, &uid, &name), |_| {});
+        }
+        Ok(answer)
+    }
+
     /// Workspace has checked the target and confirmation. Re-resolve the exact session
     /// and workspace before spending its shared allowance. Workspace already charged a bearer.
     async fn commit(
@@ -363,19 +413,7 @@ impl Server {
             return Err(unavailable());
         }
         let now = Clock.now();
-        self.db.read(|tx| {
-            if let Principal::Session { uid, id, .. } = principal {
-                let me = asks.account()?;
-                let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
-                if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
-                    return Err(identity::sign_in_first().into());
-                }
-            }
-            if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
-                return Err(Self::changed_workspace(asks, false).into());
-            }
-            Ok(())
-        })?;
+        self.db.read(|tx| Self::still_here(tx, key, asks, principal, now))?;
         if matches!(principal, Principal::Session { .. }) {
             self.db.charge_destroys(asks, now)?;
         }
@@ -419,7 +457,10 @@ impl Server {
         if let Some(address) = &request.workspace {
             let initial = request.checked_workspace.is_none() && publication.is_none();
             // A JSON call counts against the session even for a missing workspace.
-            if initial && (op.id == "file.upload" || Checked::handles(op.id)) && request.stream.is_none() {
+            if initial
+                && (matches!(op.id, "file.upload" | "user.update") || Checked::handles(op.id))
+                && request.stream.is_none()
+            {
                 self.db.charge(&asks, op.limit, now)?;
             }
             let principal = if let Some(me) = &asks.account {
@@ -455,6 +496,7 @@ impl Server {
             };
             let answer = match self.send::<Result<CallResult>>(&key, command, dispatched).await? {
                 Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::Directory(pending)) => self.directory_change(&key, &asks, principal, op, pending).await,
                 Ok(CallResult::Commit(checked)) => self.commit(&key, &asks, principal, op, checked).await,
                 Ok(CallResult::NoMembership) => {
                     // A direct upload has no uploader bucket without a workspace user. Never

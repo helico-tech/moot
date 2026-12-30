@@ -111,6 +111,10 @@ impl TryFrom<&Row> for (i64, i64, String, String) {
     }
 }
 
+mod bind {
+    include!("comparison.rs");
+}
+
 // Values are serialized separately. The bridge never edits SQL or interpolates data.
 macro_rules! params {
     ($($value:expr),+ $(,)?) => { vec![$(serde_json::to_value(&$value)?),+] };

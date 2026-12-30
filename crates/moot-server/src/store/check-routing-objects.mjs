@@ -92,10 +92,12 @@ export class CheckServer extends Server {
       if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
-      if (command.Call?.op === 'file.delete' || command.Call?.op === 'message.delete') {
+      if (['file.delete', 'message.delete', 'user.update'].includes(command.Call?.op)) {
         if (this.fault === 'renew session') await this.renewTemporary();
         if (this.fault === 'change route') this.changeGeneration('harbour', 1);
       }
+      if (this.fault === 'name copy' && command.Directory) this.failRead = true;
+      if (this.fault === 'handle check' && command.Call?.op === 'user.update') this.failRead = true;
       // The next Server read after inspection belongs to final admission, before publication RPC.
       if (this.fault === 'final admission' && command.Call?.stream?.Inspect) this.failRead = true;
       if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
@@ -112,6 +114,9 @@ export class CheckServer extends Server {
     Date.now = () => this.now;
     try { return await super.request(message, body); }
     finally { Date.now = original; }
+  }
+  keepHandle(handle, until) {
+    this.ctx.storage.sql.exec('INSERT INTO old_handles (handle, account_id, until) VALUES (?, 13, ?)', handle, until);
   }
   async temporarySession() {
     const now = Date.now();
@@ -234,7 +239,10 @@ export class CheckWorkspace extends Workspace {
       await setAlarm(at);
     };
     storage.transactionSync = work => transaction(() => {
+      const changes = () => storage.sql.exec("SELECT count(*) AS n FROM actions WHERE op = 'user.update'").one().n;
+      const before = this.fault === 'rollback profile' && changes();
       const result = work();
+      if (this.fault === 'rollback profile' && changes() !== before) throw new Error('Interrupted after profile action');
       if (this.fault === 'rollback action' && storage.sql.exec("SELECT 1 FROM actions WHERE op IN ('file.delete','message.delete')").toArray().length) {
         throw new Error('Interrupted after action insert');
       }
@@ -314,19 +322,39 @@ export class CheckWorkspace extends Workspace {
       (SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?2 AND rowid = ?1) AS matches
       FROM messages WHERE id = ?1`, id, word).one());
   }
-  deletionHistory(what) {
+  #history(user) {
     const frames = [];
     let since = 0;
     for (;;) {
-      const [seq, more, page] = this.db.replay(since);
-      frames.push(...page.map(text => JSON.parse(text)).filter(event => event.type.startsWith('message.')));
+      const [seq, more, page] = this.db.replay(since, user);
+      frames.push(...page.map(text => JSON.parse(text)));
       if (!more) break;
       since = seq;
     }
+    return frames;
+  }
+  profileHistory(user) {
+    const frames = this.#history(user).filter(event => ['user.updated', 'notify.updated'].includes(event.type));
+    const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id FROM actions
+      WHERE op = 'user.update' AND "on" = 'user' ORDER BY seq`).toArray();
+    return JSON.stringify({ frames, actions });
+  }
+  deletionHistory(what) {
+    const frames = this.#history(1).filter(event => event.type.startsWith('message.'));
     const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id, channel_id
       FROM actions WHERE op = ? AND "on" = ? ORDER BY seq`, `${what}.delete`, what).toArray();
     return JSON.stringify({ frames, actions });
   }
+  async seedBot(handle) {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec(`INSERT INTO users (kind, handle, name, created_at)
+      VALUES ('bot', ?, 'Build bot', ?) RETURNING id`, handle, Date.now()).one();
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (?, ?, ?, 'write', 1, ?)`,
+      id, await hash(`moot_not-a-real-bot-${handle}`), handle, Date.now());
+    return id;
+  }
+  account(id) { this.ctx.storage.sql.exec('UPDATE users SET account = ? WHERE id = 1', new Uint8Array(16).fill(id).buffer); }
+  owner(enabled) { this.ctx.storage.sql.exec('UPDATE users SET role = ? WHERE id = 1', enabled ? 'owner' : 'member'); }
   avatar(id) { this.ctx.storage.sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', id); }
   archiveGeneral(archived) { this.ctx.storage.sql.exec('UPDATE channels SET archived_at = ? WHERE id = 1', archived ? Date.now() : null); }
   manageWriter() {
@@ -338,7 +366,27 @@ export class CheckWorkspace extends Workspace {
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message) {
     if (this.fault) {
-      const commit = JSON.parse(message)[1].Commit;
+      const { Commit: commit, Directory: directory } = JSON.parse(message)[1];
+      if (directory) {
+        const { target, update } = directory.pending;
+        const sql = this.ctx.storage.sql;
+        if (this.fault === 'swap handle') {
+          sql.exec("UPDATE users SET handle = 'renamed' WHERE id = ?", target.id);
+          sql.exec("UPDATE users SET handle = ? WHERE handle = 'other'", target.handle);
+        }
+        if (this.fault === 'bot returns') {
+          sql.exec('UPDATE users SET deactivated_at = 1 WHERE id = ?', target.id);
+          sql.exec('UPDATE users SET deactivated_at = NULL WHERE id = ?', target.id);
+        }
+        if (this.fault === 'change uid') this.account(13);
+        if (this.fault === 'lose admin') this.owner(false);
+        if (this.fault === 'attach') this.attachFiles(1, [update.avatar_id]);
+        if (this.fault === 'hold profile') {
+          this.fault = null;
+          this.waiting = Promise.withResolvers();
+          await this.waiting.promise;
+        }
+      }
       if (commit?.op === 'message.delete') {
         if (this.fault === 'new year') this.admission++;
         if (this.fault === 'edit') this.ctx.storage.sql.exec(
@@ -349,7 +397,7 @@ export class CheckWorkspace extends Workspace {
         if (this.fault === 'attach') this.attachFiles(1, [id]);
         if (this.fault === 'avatar') this.avatar(id);
       }
-      if (commit) {
+      if (commit || directory) {
         if (this.fault === 'downgrade') this.restrictWriter();
         if (this.fault === 'lose access') this.privateMember(false);
         if (this.fault === 'return') { this.deactivate(); this.reactivate(); }
@@ -421,9 +469,9 @@ export class CheckWorkspace extends Workspace {
     sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', avatar);
   }
   removeAllowanceFixture() { this.ctx.storage.sql.exec("DELETE FROM files WHERE user_id = 2 AND sha256 = 'synthetic'"); }
-  fillAllowance() {
+  fillAllowance(size = 1000000000) {
     this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at)
-      VALUES (2, 'large', 'text/plain', 1000000000, 'synthetic', ?)`, Date.now());
+      VALUES (2, 'large', 'text/plain', ?, 'synthetic', ?)`, size, Date.now());
   }
   async seed() {
     const sql = this.ctx.storage.sql;

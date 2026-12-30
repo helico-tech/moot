@@ -1,18 +1,13 @@
 use moot_api::{
-    ApiError, CreateBot, DeactivateUser, ErrorCode, EventBody, File, List, ListUsers, Me, OneUser, Role, SetRole, Time,
+    ApiError, CreateBot, DeactivateUser, ErrorCode, EventBody, List, ListUsers, Me, OneUser, Role, SetRole, Time,
     UpdateUser, User, UserKind, UserRef,
 };
 
-use super::{ADMINS, Cx, Page, file, invalid};
+use super::{ADMINS, Cx, Page, invalid};
 use crate::auth::Caller;
 use crate::log::event;
-use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
-use crate::{App, auth, text};
-
-/// What a picture of somebody can be: every browser shows these.
-const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-/// 2 MB. The web app sends one of 512 px, which is far smaller.
-const MAX_PICTURE: u64 = 2_000_000;
+use crate::store::{self, NewUser, Sent, Transaction, Uid};
+use crate::{App, auth, profile, text};
 
 pub async fn list(app: &App, _: &Cx, input: ListUsers) -> Result<List<User>, ApiError> {
     let page = Page::of(input.limit, input.cursor.as_deref())?;
@@ -25,59 +20,23 @@ pub async fn show(app: &App, _: &Cx, input: OneUser) -> Result<User, ApiError> {
 }
 
 pub async fn update(app: &App, cx: &Cx, input: UpdateUser, actor: store::Actor) -> Result<Me, ApiError> {
-    let UpdateUser { name, handle, status, avatar_id, remove_avatar, notify, user } = input;
-    let name = name.map(|name| text::name(&name).map_err(|e| e.at("name"))).transpose()?;
-    let handle = handle.map(|handle| text::handle(&handle).map_err(|e| e.at("handle"))).transpose()?;
-    let status = status.map(|status| text::status(&status).map_err(|e| e.at("status"))).transpose()?;
-    if avatar_id.is_some() && remove_avatar {
-        return Err(invalid("Give a picture, or take it away. Not both.").at("remove_avatar"));
-    }
+    let mut update = profile::Update::new(input)?;
     let (caller, app, now) = (cx.caller()?.clone(), app.clone(), app.clock.now());
     // What follows the first write is done too when whoever asks is gone by then.
     auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile, and of two new names the last one is the account's.
-        let _turn = if name.is_some() || handle.is_some() { Some(app.my_turn().await?) } else { None };
-        let of_an_account = match handle.clone() {
+        let _turn = if update.name.is_some() || update.handle.is_some() { Some(app.my_turn().await?) } else { None };
+        let of_an_account = match update.handle.clone() {
             Some(handle) => !app.accounts.read(move |tx| store::handle_is_free(tx, &handle, None, now)).await?,
             None => false,
         };
-        let new_name = name.clone();
+        let new_name = update.name.clone();
         let written = app.store.write(move |tx, out| {
             let caller = store::rights(tx, &caller, now)?;
-            let id = match user {
-                Some(user) => changeable(&store::user(tx, &user)?, &caller)?,
-                None => caller.id,
-            };
-            let before = store::me(tx, id)?;
-            let mut next = before.clone();
-            if let Some(handle) = handle {
-                if before.user.kind == UserKind::Human {
-                    return Err(invalid("Change your handle in your account.").at("handle").into());
-                }
-                // It keeps the one that it has, also when somebody elsewhere has taken that for their account since.
-                if handle != before.user.handle && (of_an_account || store::is_handle_taken(tx, &handle, Some(id))?) {
-                    return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
-                }
-                next.user.handle = handle;
-            }
-            next.user.name = name.unwrap_or(next.user.name);
-            next.user.status = status.unwrap_or(next.user.status);
-            next.notify = notify.unwrap_or(next.notify);
-            if next != before {
-                store::set_profile(tx, &next)?;
-            }
-            let stays =
-                if remove_avatar { false } else { avatar_id.is_none() || store::avatar_of(tx, id)? == avatar_id };
-            if let Some(file) = avatar_id.filter(|_| !stays) {
-                fits(&store::loose_file(tx, file, caller.id)?.ok_or_else(|| file::gone().at("avatar_id"))?)?;
-            }
-            let old = if stays { Vec::new() } else { store::set_avatar(tx, id, avatar_id)? };
-            let after = store::me(tx, id)?;
-            tell(out, &before, &after);
-            if after != before {
-                out.note(actor.on("user", id).of(id));
-            }
-            Ok((after, old, store::uid_of(tx, id)?))
+            let before = update.target(tx, &caller)?;
+            let (after, old) = update.apply(tx, out, &caller, actor, before, of_an_account)?;
+            let uid = store::uid_of(tx, after.user.id)?;
+            Ok((after, old, uid))
         });
         let (after, old, uid) = written.await?;
         app.step().await;
@@ -92,37 +51,6 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser, actor: store::Actor) 
         Ok(after)
     })
     .await
-}
-
-/// The id of somebody whom the caller may change: themselves, and for an admin a bot.
-fn changeable(user: &User, caller: &Caller) -> Result<i64, ApiError> {
-    match user.kind {
-        _ if user.id == caller.id => Ok(user.id),
-        UserKind::Human => Err(ApiError::new(ErrorCode::Forbidden, "Only they can change this.")),
-        UserKind::Bot if caller.role == Role::Member => Err(caller.refusal(ADMINS)),
-        UserKind::Bot => Ok(user.id),
-    }
-}
-
-fn fits(picture: &File) -> Result<(), ApiError> {
-    if !PICTURES.contains(&picture.r#type.as_str()) {
-        return Err(invalid("Use a PNG, JPEG, GIF or WebP picture.").at("avatar_id"));
-    }
-    if picture.size > MAX_PICTURE {
-        return Err(invalid("That picture is too big. The limit is 2 MB.").at("avatar_id"));
-    }
-    Ok(())
-}
-
-/// Everybody hears what they can see, and only whose it is what they want to hear of.
-fn tell(out: &mut Out, before: &Me, after: &Me) {
-    if after.user != before.user {
-        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: after.user.clone() }));
-    }
-    if after.notify != before.notify {
-        let body = EventBody::NotifyUpdated { notify: after.notify, membership: None };
-        out.events.push(Sent { channel_id: None, user_id: Some(after.user.id), body });
-    }
 }
 
 /// Who asks, and whom they want to do something to.

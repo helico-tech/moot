@@ -131,10 +131,10 @@ pub fn remove_file(tx: &Transaction, id: i64) -> Result<()> {
 /// An upload of this person that is on no message and is nobody's picture.
 pub fn loose_file(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<File>> {
     let sql = format!(
-        "SELECT {} FROM files f WHERE id = ?1 AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}",
+        "SELECT {} FROM files f WHERE id = CAST(?1 AS BIGINT) AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}",
         file_column(tx)
     );
-    Ok(tx.prepare_cached(&sql)?.query_row([id, user_id], file_of).optional()?)
+    Ok(tx.prepare_cached(&sql)?.query_row(params![super::bind::comparison(id), user_id], file_of).optional()?)
 }
 
 /// Whether this person uploaded it and it is still there, on a message or not.

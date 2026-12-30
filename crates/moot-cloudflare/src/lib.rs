@@ -120,10 +120,10 @@ impl Database {
             .map_err(|_| JsError::new("Could not attach the test files."))
     }
 
-    pub fn replay(&self, since: u32) -> Result<js_sys::Array, JsError> {
+    pub fn replay(&self, since: u32, user: Option<u32>) -> Result<js_sys::Array, JsError> {
         let page = self
             .0
-            .read(|tx| moot_server::store::events_after(tx, 1, i64::from(since), 3))
+            .read(|tx| moot_server::store::events_after(tx, i64::from(user.unwrap_or(1)), i64::from(since), 3))
             .map_err(|_| JsError::new("Read failed"))?
             .ok_or_else(|| JsError::new("Reset"))?;
         let frames: js_sys::Array = page.frames.into_iter().map(|(_, text)| JsValue::from(text)).collect();

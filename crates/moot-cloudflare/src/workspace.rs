@@ -1,6 +1,8 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 mod confirm;
+mod directory;
 pub use confirm::Checked;
+pub use directory::Pending;
 use js_sys::Uint8Array;
 use moot_api::{ApiError, DownloadFile, File, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
@@ -25,6 +27,14 @@ pub enum Principal {
 }
 
 impl Principal {
+    fn recheck(&self, tx: &store::Transaction, key: &Key, page: Option<&str>, now: Time) -> store::Result<Asks> {
+        let caller = self.identify(tx, key, page, now)?.ok_or_else(|| match self {
+            Self::Session { .. } => identity::no_workspace(),
+            Self::Bearer(_) => identity::sign_in_first(),
+        })?;
+        Ok(Asks { account: None, caller: Some(caller) })
+    }
+
     fn identify(
         &self,
         tx: &store::Transaction,
@@ -148,6 +158,11 @@ pub enum Command {
         stream: Option<Box<Stream>>,
         staged: Option<Box<Staged>>,
     },
+    Directory {
+        principal: Principal,
+        pending: Box<Pending>,
+        of_an_account: bool,
+    },
     Commit {
         principal: Principal,
         op: String,
@@ -170,6 +185,7 @@ pub enum Command {
 pub enum CallResult {
     Answer(Value),
     Commit(Checked),
+    Directory(Box<Pending>),
     NoMembership,
 }
 
@@ -301,7 +317,10 @@ impl Database {
                 };
                 let asks = Asks { account: None, caller: Some(caller) };
                 // Server counted ordinary sessions. Only Workspace knows the token owner.
-                if initial && (row.id == "file.upload" || Checked::handles(row.id)) && stream.is_none() {
+                if initial
+                    && (matches!(row.id, "file.upload" | "user.update") || Checked::handles(row.id))
+                    && stream.is_none()
+                {
                     db.charge(&asks, row.limit, now)?;
                 }
                 access::admit(&asks, row.who)?;
@@ -328,7 +347,9 @@ impl Database {
                     };
                     access::key_opens(&asks, &row, input.as_ref().ok())?;
                     let fields = Value::Object(input::fields(&row, input?)?);
-                    if Checked::handles(row.id) {
+                    if row.id == "user.update" {
+                        Pending::prepare(self, caller, fields)
+                    } else if Checked::handles(row.id) {
                         Checked::prepare(self, &asks, &row, fields, now)
                     } else {
                         // The inner result distinguishes a handler failure from refusal before admission.
@@ -359,6 +380,9 @@ impl Database {
                     }
                 }
                 json(answer)
+            }
+            Command::Directory { principal, pending, of_an_account } => {
+                json(pending.commit(self, &key, principal, of_an_account, now))
             }
             Command::Commit { principal, op, checked } => {
                 let row = row::find(&op).ok_or_else(unavailable)?;

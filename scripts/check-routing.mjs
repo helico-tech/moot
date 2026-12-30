@@ -1869,3 +1869,329 @@ export async function messageDelete(run) {
     console.log('PASS: message.delete counts once per session or token and shares the destructive allowance with file.delete');
   });
 }
+
+export async function profileUpdate(run) {
+  const now = Date.now() + 3_600_000; // Manual failure and recovery checks run ahead of real alarms.
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const robot = { authorization: 'Bearer moot_not-a-real-bot-cal' };
+  const png = Buffer.from('\x89PNG\r\n\x1a\nprofile', 'latin1');
+  const open = async mf => {
+    const { call, create, team, server } = await fixture(mf);
+    const ws = team(1);
+    const freeze = async at => { await server.at(at); await ws.freezeAdmission(at); };
+    await freeze(now);
+    const update = (fields = {}, who = admin, status = 200) => call('harbour/user.update', fields, who, status);
+    const name = async (who = admin) => (await call('account.show', {}, who)).account.name;
+    const history = async (user = 1) => JSON.parse(await ws.profileHistory(user));
+    const state = async () => JSON.parse(await ws.cleanup());
+    const upload = async (who, bytes = png, status = 200) => (await call('harbour/file.upload', {
+      name: 'portrait.png', content: bytes.toString('base64'),
+    }, who, status)).file;
+    return { call, create, ws, server, freeze, update, name, history, state, upload };
+  };
+  let bot, other, guard;
+  await run(async (_, mf) => {
+    const { call, create, ws, server, update, name, history } = await open(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    await ws.seed();
+    await ws.seedWriter();
+    await call('invite.join', link, member);
+    bot = await ws.seedBot('cal'); // a bot may keep a handle later taken by an account elsewhere
+    other = await ws.seedBot('other');
+    await server.keepHandle('retained', now + 1);
+    await server.keepHandle('released', now);
+    await ws.faultAt('alarm');
+    for (const [who, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
+      [{ cookie: admin.cookie }, 403]]) await update({ avatar_id: 1 }, who, status);
+    assert.equal(await ws.alarmAttempts(), 0);
+    await ws.faultAt(null);
+    const overflow = { status: 'x'.repeat(256 * 1024) };
+    await update(overflow, workspaceToken, 403);
+    await update(overflow, member, 413);
+    for (const [fields, field] of [[{ name: ' \u202e' }, 'name'], [{ name: 'é'.repeat(81) }, 'name'],
+      [{ handle: 'bad handle' }, 'handle'], [{ handle: 'ben' }, 'handle'], [{ status: 'é'.repeat(81) }, 'status'],
+      [{ notify: 'some' }, 'notify'], [{ role: 'owner' }, 'role'], [{ avatar_id: '1' }, 'avatar_id'],
+      [{ remove_avatar: true, avatar_id: 1 }, 'remove_avatar'], [{ of_an_account: false }, 'of_an_account'],
+      [{ pending: {} }, 'pending']]) assert.equal((await update(fields, member, 400)).error.field, field);
+    assert.equal((await update({ user: 'nobody' }, member, 404)).error.message, 'That person doesn’t exist.');
+    for (const id of ['9007199254740993', '-9223372036854775808', '9223372036854775807']) {
+      for (const field of ['user', 'avatar_id']) {
+        const { error } = await post(mf, site + '/harbour/api/v1/user.update', `{"${field}":${id}}`,
+          { ...member, 'content-type': 'application/json' }, 404);
+        assert.equal(error.message, field === 'user' ? 'That person doesn’t exist.' : 'That file is gone.');
+      }
+    }
+    await update({ user: ' 9007199254740993 ' }, member, 404);
+    for (const who of [admin, writer, robot]) {
+      assert.equal((await update({ user: '@ben', avatar_id: 1 }, who, 403)).error.message, 'Only they can change this.');
+    }
+    for (const who of [member, robot]) {
+      assert.equal((await update({ user: other, notify: 'all' }, who, 403)).error.message, 'Only an admin can do this.');
+    }
+    assert.equal((await update({ user: bot, name: 'No' }, writer, 403)).error.open_url, site + '/harbour/settings/tokens');
+    assert.deepEqual(await history(), { frames: [], actions: [] });
+    const me = await update({ name: '  Ben   Jones ', status: 'At\nwork', notify: 'all', user: '2' }, member);
+    assert.deepEqual(me, { user: { id: 2, kind: 'human', handle: 'ben', name: 'Ben Jones', role: 'member',
+      status: 'At work', avatar_url: null, created_at: me.user.created_at, deactivated_at: null }, notify: 'all' });
+    assert.equal(await name(member), 'Ben Jones');
+    assert.equal(await name(), 'ana');
+    const mine = await history(2);
+    assert.deepEqual(mine.frames.map(e => e.type), ['user.updated', 'notify.updated']);
+    assert.deepEqual(mine.frames.map(e => e.data), [{ user: me.user }, { notify: 'all', membership: null }]);
+    assert.deepEqual(await history(), { frames: [mine.frames[0]], actions: [] });
+    assert.deepEqual(await update({ user: '@Ben', status: 'At   work', notify: 'all', name: 'Ben Jones' }, member), me);
+    assert.deepEqual(await history(2), mine);
+    assert.equal((await update({ notify: 'none' }, member)).notify, 'none');
+    assert.deepEqual((await history()).frames, [mine.frames[0]]);
+    assert.equal((await update({ status: '' }, member)).user.status, '');
+    const self = await update({ name: ' Ana  Maria ', status: 'Ready' }, writer);
+    assert.equal(await name(), self.user.name);
+    assert.equal((await call('bikes/user.update', {})).user.name, 'ana');
+    await create('next');
+    assert.equal((await call('next/user.update', {})).user.name, 'Ana Maria');
+    console.log('PASS: user.update validation, exact ids, self, bot and token rights, scoped notifications and a normalized name for future workspaces');
+
+    const kept = await update({ user: 'cal', handle: '@CAL', name: 'Build service', notify: 'none' });
+    assert.equal(kept.user.id, bot);
+    assert.deepEqual((await history()).actions, [{ by_id: 1, key: 'session', token_id: null, target_id: bot, owner_id: bot }]);
+    assert.equal((await history(bot)).frames.at(-1).type, 'notify.updated');
+    assert.equal((await history()).frames.at(-1).type, 'user.updated');
+    assert.equal(await name(), 'Ana Maria');
+    const own = await update({ handle: ' @RELEASED ', status: 'busy' }, robot);
+    assert.equal(own.user.handle, 'released');
+    const before = await history(bot);
+    for (const handle of ['@CAL', 'retained', 'other', 'ben']) {
+      const { error } = await update({ user: bot, handle, name: 'No', notify: 'all' }, admin, 409);
+      assert.deepEqual([error.message, error.field], ['That handle is taken.', 'handle']);
+    }
+    await server.faultAt('handle check');
+    await update({ handle: 'builds' }, robot, 500);
+    await server.faultAt(null);
+    assert.deepEqual(await update({}, robot), own);
+    assert.deepEqual(await history(bot), before);
+    await ws.faultAt('swap handle');
+    await update({ user: '@released', status: 'No' }, admin, 409);
+    await ws.faultAt(null);
+    assert.equal((await update({ user: 'released' })).user.id, other);
+    assert.equal((await update({ user: other })).user.status, '');
+    assert.equal((await update({}, robot)).user.status, 'busy');
+    await ws.faultAt('bot returns');
+    await update({ user: bot, status: 'No' }, admin, 409);
+    await ws.faultAt('lose admin');
+    await update({ user: bot, status: 'No' }, admin, 403);
+    await ws.owner(true);
+    await update({ status: 'No' }, robot, 401); // the bot's token maker loses the right during the handoff
+    await ws.owner(true);
+    await ws.faultAt('return');
+    await update({ status: 'No' }, member, 503);
+    await ws.faultAt('change uid');
+    await update({ name: 'No' }, writer, 409);
+    await ws.account(11);
+    assert.equal(await name(session('cal')), 'cal');
+    await ws.faultAt('downgrade');
+    await update({ status: 'No' }, writer, 403);
+    await ws.faultAt(null);
+    const token = await ws.manageWriter();
+    await server.temporarySession();
+    await server.faultAt('renew session');
+    await update({ name: 'No' }, session('temporary'), 401);
+    await server.faultAt('change route');
+    await update({ name: 'No' }, admin, 404);
+    await server.changeGeneration('harbour', -1);
+    await update({ name: 'No' }, writer, 401);
+    await server.changeGeneration('harbour', -1);
+    await server.faultAt(null);
+    assert.deepEqual(await history(bot), before);
+    assert.equal((await update({ user: bot, handle: 'builds', name: 'Helper' }, writer)).user.handle, 'builds');
+    const action = { by_id: 1, key: 'token', token_id: token, target_id: bot, owner_id: bot };
+    assert.deepEqual((await history()).actions.at(-1), action);
+    assert.equal(await name(), 'Ana Maria');
+    console.log('PASS: current and retained account handles, bot self changes, exact target after handle reassignment, membership epochs, session, generation and role rechecks');
+  });
+  await run(async (_, mf) => {
+    const { call, ws, server, update, name, history } = await open(mf);
+    await ws.faultAt('alarm');
+    const invalid = { authorization: 'Bearer moot_not-a-real-invalid' };
+    for (const address of ['harbour', 'missing']) {
+      await call(`${address}/user.update`, { avatar_id: 1 }, invalid, 401);
+      await call(`${address}/user.update`, { avatar_id: 1 }, session('cal'), 404);
+    }
+    await update({ user: bot, remove_avatar: true }, member, 403);
+    assert.equal(await ws.alarmAttempts(), 0);
+    await ws.faultAt(null);
+    const before = await history();
+    await server.faultAt('before Directory');
+    await update({ name: 'Never committed' }, admin, 503);
+    await server.faultAt(null);
+    assert.deepEqual(await history(), before);
+    assert.equal(await name(), 'Ana Maria');
+    await server.faultAt('after Directory');
+    await update({ name: 'Committed' }, writer, 503);
+    await server.faultAt(null);
+    assert.equal((await update()).user.name, 'Committed');
+    assert.equal(await name(), 'Ana Maria');
+    const committed = await history();
+    assert.equal(committed.frames.length, before.frames.length + 1);
+    await update({ name: 'Committed' }, writer);
+    assert.equal(await name(), 'Committed');
+    assert.deepEqual(await history(), committed);
+    await server.faultAt('name copy');
+    assert.equal((await update({ name: 'Local only' })).user.name, 'Local only');
+    await server.faultAt(null);
+    assert.equal(await name(), 'Committed');
+    const local = await history();
+    await update({ name: 'Local only' });
+    assert.equal(await name(), 'Local only');
+    assert.deepEqual(await history(), local);
+    let next;
+    await held(ws, 'hold profile', () => update({ name: 'First' }), async () => {
+      next = call('bikes/user.update', { name: 'Second' });
+      assert.equal(await Promise.race([next.then(() => 'early'), wait(50, 'waiting')]), 'waiting');
+    });
+    assert.equal((await next).user.name, 'Second');
+    assert.equal((await update()).user.name, 'First');
+    assert.equal(await name(), 'Second');
+    console.log('PASS: rejected profile requests never arm cleanup; refused, lost and failed copies preserve the workspace result, idempotent retry and name order');
+  });
+  await run(async (_, mf) => {
+    const { call, ws, update, name, history, state, upload } = await open(mf);
+    const selected = await upload(member);
+    await ws.fillAllowance(1_000_000_000 - selected.size);
+    await upload(member, png, 413);
+    const input = { name: 'New Ben', avatar_id: selected.id, notify: 'all' };
+    const before = await history(2);
+    await ws.faultAt('alarm');
+    await update(input, member, 503);
+    await ws.faultAt(null);
+    assert.deepEqual(await history(2), before);
+    assert.equal(await name(member), 'Ben Jones');
+    assert.equal((await state()).loose, 2);
+    const chosen = await update(input, member);
+    assert.equal(chosen.user.avatar_url, selected.url);
+    const told = await history(2);
+    assert.deepEqual(told.frames.slice(-2).map(e => e.type), ['user.updated', 'notify.updated']);
+    assert.equal((await state()).loose, 1);
+    const loose = await upload(member);
+    await upload(member, png, 413);
+    await ws.removeAllowanceFixture();
+    const seen = await mf.dispatchFetch(site + selected.url, { headers: admin });
+    assert.deepEqual(Buffer.from(await seen.arrayBuffer()), png);
+    await ws.faultAt('alarm');
+    assert.deepEqual(await update(input, member), chosen);
+    assert.equal(await ws.alarmAttempts(), 0);
+    await ws.faultAt(null);
+    assert.deepEqual(await history(2), told);
+    const missing = await update({ avatar_id: 9999 }, admin, 404);
+    assert.deepEqual([missing.error.field, missing.error.message], ['avatar_id', 'That file is gone.']);
+    for (const avatar_id of [loose.id, selected.id]) assert.deepEqual(await update({ user: bot, avatar_id }, admin, 404), missing);
+    const sent = await upload(admin);
+    await ws.faultAt('attach');
+    assert.deepEqual(await update({ avatar_id: sent.id, name: 'Never' }, admin, 404), missing);
+    await ws.faultAt(null);
+    assert.deepEqual(await update({ avatar_id: sent.id }, admin, 404), missing);
+    await call('harbour/file.delete', { file_id: sent.id, sure: true });
+    assert.equal((await update()).user.name, 'First');
+    assert.equal(await name(), 'Second');
+    const text = await upload(member, Buffer.from('not a picture'));
+    const { error } = await update({ avatar_id: text.id, name: 'No', notify: 'none' }, member, 400);
+    assert.deepEqual([error.message, error.field], ['Use a PNG, JPEG, GIF or WebP picture.', 'avatar_id']);
+    const large = Buffer.alloc(2_000_001);
+    png.copy(large);
+    const send = bytes => post(mf, files + '?name=full.png', bytes, member);
+    const big = await send(large);
+    assert.equal((await update({ avatar_id: big.id }, member, 400)).error.message, 'That picture is too big. The limit is 2 MB.');
+    assert.deepEqual(await update({}, member), chosen);
+    assert.equal(await name(member), 'New Ben');
+    assert.deepEqual(await history(2), told);
+    await ws.sweep(now + 86_400_000);
+    assert.deepEqual(await state(), { files: 1, loose: 0, live: 1, staged: 0, pending: 0 });
+    assert.equal(await ws.wake(), null);
+    assert.deepEqual(await update({ avatar_id: loose.id }, member, 404), missing);
+    assert.deepEqual(await update({}, member), chosen);
+    const shared = await upload(admin);
+    const profile = await update({ user: bot, avatar_id: shared.id });
+    assert.equal(profile.user.avatar_url, shared.url);
+    const atLimit = await send(large.subarray(0, 2_000_000));
+    assert.equal((await update({ avatar_id: atLimit.id }, member)).user.avatar_url, atLimit.url);
+    assert.equal((await state()).pending, 0); // the bot still has the first picture's bytes
+    assert.equal((await mf.dispatchFetch(site + selected.url, { headers: member })).status, 404);
+    const picture = await mf.dispatchFetch(site + shared.url, { headers: member });
+    assert.deepEqual(Buffer.from(await picture.arrayBuffer()), png);
+    console.log('PASS: only a caller’s loose picture becomes an avatar, 2 MB boundary, rollback, quota release, expiry, visibility and shared references');
+
+    const replacement = await upload(admin, Buffer.from('GIF89areplacement'));
+    const change = { user: bot, avatar_id: replacement.id, status: 'Changed', notify: 'all' };
+    const current = await state(), events = await history(bot);
+    await ws.faultAt('rollback profile');
+    await update(change, writer, 500);
+    await ws.faultAt(null);
+    assert.deepEqual(await update({}, robot), profile);
+    assert.deepEqual(await state(), current);
+    assert.deepEqual(await history(bot), events);
+    await ws.interruptPlan('Directory');
+    await update(change, writer, 503);
+    guard = await ws.wake();
+    assert.equal(guard, now + 60_000);
+    assert.deepEqual(await state(), { files: 2, loose: 0, live: 2, staged: 0, pending: 1 });
+    const changed = await history(bot);
+    assert.equal(changed.actions.length, events.actions.length + 1);
+    assert.deepEqual(changed.frames.slice(-2).map(e => e.type), ['user.updated', 'notify.updated']);
+    assert.equal((await update(change, writer)).user.avatar_url, replacement.url);
+    assert.deepEqual(await history(bot), changed);
+    assert.equal((await mf.dispatchFetch(site + shared.url, { headers: member })).status, 404);
+    console.log('PASS: profile, picture, events, audit and last-reference retirement roll back together; interrupted commit acknowledgement leaves a durable wake');
+  });
+  await run(async (_, mf) => {
+    const { ws, update, state, history, upload, freeze } = await open(mf);
+    const bucket = await mf.getR2Bucket('FILES');
+    assert.equal(await ws.wake(), guard);
+    await ws.faultAt('lost delete');
+    await ws.sweep(guard);
+    assert.equal((await state()).pending, 1);
+    let fresh;
+    await held(ws, 'hold delete', () => ws.sweep(guard + 60_000), async () => {
+      fresh = await upload(admin);
+      await update({ avatar_id: fresh.id });
+    });
+    assert.equal((await state()).pending, 0);
+    const seen = await mf.dispatchFetch(site + fresh.url, { headers: member });
+    assert.deepEqual(Buffer.from(await seen.arrayBuffer()), png);
+    await ws.faultAt('replan');
+    assert.equal((await update({ remove_avatar: true }, robot)).user.avatar_url, null);
+    assert.equal(await ws.alarmAttempts(), 2);
+    assert.equal(await ws.wake(), now + 60_000);
+    await ws.faultAt(null);
+    const after = await history(bot);
+    await update({ remove_avatar: true }, robot);
+    assert.deepEqual(await history(bot), after);
+    await ws.sweep(now + 60_000);
+    for (const bytes of [Buffer.from('RIFF0000WEBP'), Buffer.from([255, 216, 255])]) {
+      const image = await upload(admin, bytes);
+      assert.equal((await update({ avatar_id: image.id })).user.avatar_url, image.url);
+    }
+    await update({ remove_avatar: true });
+    await update({ remove_avatar: true }, member);
+    await ws.sweep(now + 60_000);
+    assert.deepEqual(await state(), { files: 0, loose: 0, live: 0, staged: 0, pending: 0 });
+    assert.equal(await ws.wake(), null);
+    assert.equal((await bucket.list()).objects.length, 0);
+    console.log('PASS: interrupted avatar cleanup survives restart and lost R2 replies; unlocked retry, late replan failure, all four formats and idempotent removal');
+
+    const start = now + 600_000;
+    await freeze(start);
+    for (const who of [admin, writer]) {
+      await update({ status: 'x'.repeat(256 * 1024) }, who, 413);
+      await update({ user: 'ben' }, who, 403);
+      for (let i = 2; i < 300; i++) await update({ status: String(i) }, who);
+      assert.equal((await update({}, who, 429)).error.retry_after, 1);
+    }
+    await freeze(start + 50);
+    for (const who of [admin, writer]) {
+      assert.equal((await update({}, who)).user.status, '299');
+      await update({}, who, 429);
+    }
+    console.log('PASS: 300 profile attempts per session or token, including oversized and unauthorized targets, exactly one ordinary charge and no destructive charge');
+  });
+}
