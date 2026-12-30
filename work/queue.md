@@ -83,7 +83,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5.9-05, 08 | [Worker HTTPS identity and outbound addresses](issues/worker-outbound.md) |
 | M5.9-09 | [Logging more when the Server cannot write](issues/worker-temporary-log.md) |
 | M5.9-09 | [Counting repeated warnings without storing an address](issues/worker-counted-address.md) |
-| M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
+| Fixed in M5.9-09 | [One request had no matching log line in the full test suite](issues/missing-request-log.md) |
 | Fixed in M5.9-06 | [Two native browser checks change between runs](issues/native-audio-and-unsent.md) |
 | M5.9-10 | [The local Worker checks sometimes warn about an RPC stub](issues/miniflare-rpc-stubs.md) |
 | M5.9-12 | [My own message took longer than 50 ms to appear](issues/own-message-speed.md) |

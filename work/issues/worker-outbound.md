@@ -20,7 +20,7 @@ In the pinned Worker types (`@cloudflare/workers-types` 5.20261217.1, `index.d.t
 
 ## Web Push
 
-Push has a different rule: HTTPS to the listed services, with the address checked again before sending. The Worker has one ten-second total timeout, without the [native three-second connection limit](../../docs/design/contract.md#who-is-notified). Test a slow response within the deadline, cancellation at the deadline, and redirects without contacting a real push service.
+Push has a different rule: HTTPS to the listed services, with the address checked again before sending. The Worker has one ten-second total timeout, without the [native three-second connection limit](../../docs/design/contract.md#who-is-notified). In `f1c6fb0f` the local intercepted Fetch check cancelled stalled requests after 10,016 and 10,177 ms. It accepted responses after 3,513 and 3,516 ms and did not follow a 307. Closing the workspace cancelled a pending request. This checks timing and cancellation, not hosted routing or HTTPS identity. No push service was contacted.
 
 ## What would close this
 

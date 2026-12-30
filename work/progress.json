@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T10:12:18.701Z",
+  "updated": "2026-12-30T10:36:50.036Z",
   "phase": "build",
-  "now": "M5.9: default MCP and incoming hooks integrated on lane/M5.9-all. Testing default diagnostics and the Worker Web Push deadline. HTTPS identity and outgoing webhook destination checks remain open.",
+  "now": "M5.9: integrated through 0bc1d5a5 on lane/M5.9-all. Checking approval, MCP and file diagnostics. External sign-in and both senders remain off pending the HTTPS decision and, for webhooks, destination policy.",
   "milestones": [
     {
       "id": "M0",
@@ -965,14 +965,14 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off.",
+          "note": "Integrated MCP and incoming hooks through 4c973c16 and the push deadline fixture f1c6fb0f. 18 focused groups passed. Intercepted Fetch timed out in about ten seconds, accepted 3.5-second replies, refused redirects and stopped on closure. No production senders yet.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build.",
+          "note": "Integrated the isolated request log regression in 0bc1d5a5 on lane/M5.9-all. Default-concurrency just ci passed: 738 integration and 495 web tests. Combining the diagnostic handlers with MCP, file and approval observations in lane/M5.9-09.",
           "ui": true
         },
         {
@@ -1080,6 +1080,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T10:36:50.009Z",
+      "text": "M5.9-08 doing: Integrated MCP and incoming hooks through 4c973c16 and the push deadline fixture f1c6fb0f. 18 focused groups passed. Intercepted Fetch timed out in about ten seconds, accepted 3.5-second replies, refused redirects and stopped on closure. No production senders yet."
+    },
+    {
+      "at": "2026-12-30T10:36:49.977Z",
+      "text": "M5.9-09 doing: Integrated the isolated request log regression in 0bc1d5a5 on lane/M5.9-all. Default-concurrency just ci passed: 738 integration and 495 web tests. Combining the diagnostic handlers with MCP, file and approval observations in lane/M5.9-09."
+    },
     {
       "at": "2026-12-30T10:12:18.668Z",
       "text": "M5.9-08 doing: Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off."
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-30T04:53:31.730Z",
       "text": "M5.9-06 doing: lane/M5.9-06: native CI and 494 UI tests at 18ab2ae6. Reviewed stream close reasons and 66 readers across two workspaces at af4d79ec, 29 Worker checks passed. Fix repair rotation when only part of the deadline remains. Protocol Ping decision pending."
-    },
-    {
-      "at": "2026-12-30T04:53:31.704Z",
-      "text": "M5.9-05 doing: lane/M5.9-05 through 7b1c3fab: reviewed access expiry, batch retirement and trusted provider settings. All 64 Worker checks including Chromium passed. Provider transport not active. Combined approvals, grants, limits and alarms still need testing."
-    },
-    {
-      "at": "2026-12-30T04:53:31.676Z",
-      "text": "M5.9-07 done: Reviewed and integrated from ad10e75d at 3ee0dc3a on lane/M5.9-all. Native CI, 426 PostgreSQL cases, 21 Chromium tests, 64 local Worker checks, eight isolated R2 checks and eight browser proof checks passed. Quota covers all backends. Verify combined sessions, attachments, delivery and alarms again in M5.9-10."
     }
   ]
 }
