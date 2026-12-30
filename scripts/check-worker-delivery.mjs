@@ -1,7 +1,7 @@
 // Default Worker and real bindings only, even for setup. No seeded credentials or database access.
 import assert from 'node:assert/strict';
 import { authenticator } from './check-authenticator.mjs';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createECDH, createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Miniflare } from 'miniflare';
@@ -157,7 +157,7 @@ try {
   await rpc(true, { ...manager, origin: 'https://other.example' }, '{', 403);
   await rpc(true, manager, 'x'.repeat(256 * 1024 + 1), 413);
   await tool(browser, 'webhook_list', {}, 'unauthorized');
-  await tool(manager, 'push_subscribe', {}, 'needs_person');
+  await approvePush(manager);
   await rpc(true, manager, { jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name: 'marker-never-log' } });
   const refused = await tool(read, 'webhook_list', {}, 'forbidden');
   assert.equal(refused.message, (await call('test/webhook.list', {}, 403, read)).error.message);
@@ -263,6 +263,25 @@ assert.ok(logs.some(line => line.includes("op: 'webhook.create'") && line.includ
   line.includes('http.refused') && line.includes("code: 'invalid'")));
 assert.ok(secrets.every(secret => secret && !logs.some(line => line.includes(secret))), 'A private value reached a request line');
 console.log('PASS: one correlated redacted line per post and tool, no fixture exports or unexpected Fetch');
+
+async function approvePush(manager) {
+  const ask = await tool(manager, 'push_subscribe', {}, 'needs_person');
+  const page = { secret: new URL(ask.open_url).hash.slice(1) };
+  const shown = await call('allow.show', page);
+  assert.deepEqual([shown.operation, shown.asked_how, shown.prove], ['push.subscribe', 'mcp', null]);
+  assert.equal((await call('allow.answer', { ...page, allow: true })).outcome, 'go');
+  const poll = { question: ask.question };
+  await tool(manager, 'push_subscribe', poll, 'needs_person');
+  const endpoint = 'https://fcm.googleapis.com/marker-never-log';
+  const p256dh = createECDH('prime256v1').generateKeys().toString('base64url'), auth = randomBytes(16).toString('base64url');
+  secrets.push(ask.question, page.secret, p256dh, auth);
+  await call('test/push.keep', { ...page, endpoint, p256dh, auth });
+  assert.deepEqual(await tool(manager, 'push_subscribe', poll), {});
+  assert.equal((await call('server.check')).pushes[0].browsers, 1);
+  await call('test/push.unsubscribe', { endpoint });
+  assert.deepEqual((await call('server.check')).pushes, []);
+  console.log('PASS: default MCP subscription waits for the approving browser to register, then completes');
+}
 
 async function outgoingDelivery(input, proof, manager, token) {
   const needed = await tool(manager, 'webhook_create', input, 'needs_person');
