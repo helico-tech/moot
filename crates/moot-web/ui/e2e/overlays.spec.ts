@@ -292,6 +292,8 @@ test("Enter sends nothing while the text matches nobody", async ({ page }) => {
   await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
 
   await page.goto("/kit/overlays");
+  // The open menu in the kit takes focus on its first frame.
+  await expect(page.getByRole("menuitemradio", { checked: true })).toBeFocused();
   await page.locator("[data-slot=combobox] input").and(page.getByRole("combobox", { name: "Channel" })).nth(1).fill("mny"); // over "general"
   await page.keyboard.press("Enter");
   await expect(page.getByText("No channel matches “mny”")).toBeVisible();

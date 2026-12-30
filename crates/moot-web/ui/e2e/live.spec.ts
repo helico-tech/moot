@@ -463,7 +463,14 @@ test("on a phone the box grows in whole lines too, and what it is for ends in â€
 test("on a phone the line that one types is whole in a box that is full, and in sight when the box gets lower", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" }), field = box(page);
   /** How far the last line is above the lower edge of what the mask shows, and the first one that shows is below the upper. */
-  const cut = () => field.evaluate((el: HTMLTextAreaElement) => [el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollTop % 24]);
+  const cut = () => field.evaluate((el: HTMLTextAreaElement) => new Promise<number[]>((resolve) => {
+    // Let the composer observe each size. Two changes in one frame can cancel each other out.
+    const size = new ResizeObserver(() => {
+      size.disconnect();
+      resolve([el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollTop % 24]);
+    });
+    size.observe(el);
+  }));
   await field.fill(Array.from({ length: 30 }, (_, n) => `line ${n}`).join("\n"));
   await field.press("Enter");
   await page.keyboard.type("typed last");
