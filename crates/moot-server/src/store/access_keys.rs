@@ -1,11 +1,12 @@
 //! Operator keys are not ordinary links. Forgetting a link is safe; forgetting a retired
 //! dashboard key would let an old deployment bring it back.
 use super::{OptionalExtension, Out, Result, Transaction, params};
-use crate::{secrets, text};
+use crate::{bucket, secrets, text};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use moot_api::{ApiError, ErrorCode, Limit, Time};
 use sha2::{Sha256, digest::CtOutput};
 use std::net::IpAddr;
+use std::time::Duration;
 
 type Fingerprint = [u8; 32];
 const WINDOW: i64 = 10 * 60_000;
@@ -205,8 +206,6 @@ pub fn charge(tx: &Transaction, ip: IpAddr, now: Time) -> Result<Option<ApiError
         // A burst of distinct addresses can outpace an alarm. Keep the insertion path bounded too.
         remove_full(tx, now, 8)?;
     }
-    Ok((wait > 0).then(|| ApiError {
-        retry_after: Some(u32::try_from((wait + 999) / 1000).unwrap_or(u32::MAX)),
-        ..ApiError::new(ErrorCode::RateLimited, "Too many tries. Wait and try again.")
-    }))
+    // A refusal waits at most one refill: debt is capped at capacity above.
+    Ok((wait > 0).then(|| bucket::too_many(Duration::from_millis(wait as u64))))
 }
