@@ -22,5 +22,14 @@ How one reader has a **Message document** open, including expanded sections, foc
 **Live update**:
 A change to a **Message document** that reflects ongoing work, such as a build finishing a step. It is not a correction by the author or another post.
 
+**Message question**:
+One request for an answer in a **Message document**. Several controls can offer answers to the same question, such as Approve and Cancel.
+
+**Question attempt**:
+One opening of a **Message question** for answers. Reopening the same question starts a new attempt.
+
 **Submission**:
-A person's answer through a control in a **Message document**. Choosing Approve is a submission; expanding a section just for yourself is not.
+An answer a person or bot sends during a **Question attempt**. Choosing Approve submits an answer; it does not grant permission to deploy.
+
+**Respondent**:
+The person or bot whose answer a **Submission** records.

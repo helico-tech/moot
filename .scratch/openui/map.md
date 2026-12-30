@@ -22,6 +22,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [How do published protocols update a live message?](issues/02-update-precedents.md): Slack streams and A2UI replacements differ; neither settles retries and stale writes for moot.
 - [What can an MCP client discover and receive without a callback?](issues/03-mcp.md): Tools can expose a catalogue and poll for answers; moot must keep the history.
 - [What belongs to a message document?](issues/04-document.md): Every message has one replaceable component tree. Attachments belong to the message; drafts and submissions stay separate.
+- [Who can act on a message and see each answer?](issues/05-audience.md): Eligible members answer privately to the author. Moot enforces submission rules; the author publishes results and the integration checks external permissions.
 
 ## Not yet specified
 

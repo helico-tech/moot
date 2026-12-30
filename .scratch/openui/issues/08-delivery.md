@@ -12,4 +12,4 @@ Blocked by: 03, 05
 
 ## Question
 
-An agent asks a question, disconnects, and returns after someone answers. How does it correlate and acknowledge the right submission through polling, a live connection or an outgoing webhook? Decide recipients, payload visibility, retention, retries, duplicate clicks, invalidated controls and what the respondent sees when delivery or the external action fails. Include two integrations acting as the same user.
+An agent asks a question, disconnects, and returns after someone answers. How does it correlate and acknowledge the right submission through polling, a live connection or an outgoing webhook? How does moot keep answers private to the respondent and author, and how do two integrations acting as the same author tell their answers apart? Decide payload visibility, retention, retries and what the respondent sees when delivery or the external action fails. Trace duplicate clicks, revisions, withdrawals, a late answer from a previous attempt, loss of access and deletion before replay.
