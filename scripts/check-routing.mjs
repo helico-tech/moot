@@ -2983,6 +2983,13 @@ export async function routing(run) {
   }, 'accounts');
   await run(rawCalls, 'raw-calls');
   await run(upgradedAlarm, 'upgraded-alarm');
+  await run(async (_, mf) => {
+    const { server } = await fixture(mf);
+    const cleanup = await server.repairBeforeCleanup();
+    await until(async () => await server.repairWake() > cleanup, 'manual repair did not rearm');
+    assert.deepEqual([await server.cleanupWake(), await server.alarmTime()], [cleanup, cleanup]);
+    console.log('PASS: manual repair keeps the earlier cleanup deadline and physical alarm');
+  }, 'manual-repair');
   await run(handoffFence, 'handoff-fence');
   await projectionOrder(check => run(check, 'projection-order'));
   await run(slowGuard, 'slow-guard');

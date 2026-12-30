@@ -1665,14 +1665,23 @@ export class CheckServer extends Server {
   async alarm() {
     if (this.synthetic) return;
     if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) {
-      // Even a manual turn consumes the physical alarm. Keep later deadlines and
-      // rearm a due repair, or every new request schedules the same past alarm.
-      return turn(this.ctx, () => this.streams.wakeAt(Infinity, { alarm: Date.now() }));
+      // Rearm due work after consuming the physical alarm. Unlike a real repair,
+      // this turn does not drain cleanup, so keep its pending deadline.
+      return turn(this.ctx, () => {
+        const alarm = Date.now(), cleanup = this.ctx.storage.kv.get('cleanupAt');
+        return this.streams.wakeAt(Infinity, { alarm, cleaned: cleanup > alarm ? cleanup : undefined });
+      });
     }
     this.ctx.storage.kv.delete('deliver-repair');
     await super.alarm();
     this.deliveries++;
   }
+  async repairBeforeCleanup() {
+    const now = Date.now(), cleanup = now + 5000;
+    await this.streams.wakeAt(Infinity, { arm: now, cleanup });
+    return cleanup;
+  }
+  cleanupWake() { return this.ctx.storage.kv.get('cleanupAt'); }
   async legacyAlarm() {
     const { storage } = this.ctx;
     await storage.delete('repairAt');
