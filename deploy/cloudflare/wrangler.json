@@ -1,0 +1,30 @@
+{
+  "name": "moot",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "preview_urls": false,
+  "keep_vars": true,
+  "assets": {
+    "directory": "./assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SERVER", "class_name": "Server" },
+      { "name": "WORKSPACES", "class_name": "Workspace" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Server", "Workspace"] }],
+  "r2_buckets": [{ "binding": "FILES" }],
+  "version_metadata": { "binding": "VERSION" },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false, "persist": true },
+    "traces": { "enabled": false },
+    "redact_query_string": true
+  }
+}
