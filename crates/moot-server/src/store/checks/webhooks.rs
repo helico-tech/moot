@@ -458,7 +458,7 @@ fn delete(tx: &Transaction) -> Result<bool> {
         && matches!(store::next_for(tx, OUTGOING, 0)?, Due::Gone))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn webhook_queries_survive_reopening() {
     let dir = tempfile::tempdir().unwrap();
@@ -469,7 +469,7 @@ async fn webhook_queries_survive_reopening() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn webhook_creation_rechecks_and_commits_together() {
     let dir = tempfile::tempdir().unwrap();

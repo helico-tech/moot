@@ -49,7 +49,7 @@ impl Whose {
 pub struct Places(HashMap<Share, usize>);
 
 impl Places {
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -138,7 +138,7 @@ impl<T: Copy + Ord + Sub<Output = Duration>> Silence<T> {
         *tries == TRIES
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }

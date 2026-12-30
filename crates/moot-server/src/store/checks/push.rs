@@ -110,7 +110,7 @@ pub fn verify((ready, key): (News, PushKey), now: Time) -> Option<()> {
     (body == expected).then_some(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn a_thread_push_is_checked_signed_and_encrypted() {
     let db = store::Store::in_memory(store::Kind::Workspace, crate::Clock::default()).unwrap();
