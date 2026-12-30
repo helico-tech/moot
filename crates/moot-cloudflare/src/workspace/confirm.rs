@@ -29,7 +29,11 @@ pub struct Checked {
 }
 
 impl Checked {
-    fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
+    pub(super) fn webhook(&self) -> Option<i64> {
+        self.input["webhook_id"].as_i64()
+    }
+
+    pub(super) fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
         let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
         let membership = lifecycle::active_membership(tx, caller.id)?;
@@ -58,6 +62,7 @@ impl Checked {
                 revoking = Some(target);
                 asked
             }
+            "webhook.delete" => moot_server::webhooks::ask_delete(tx, caller, input::read(fields)?, now)?,
             "invite.revoke" => invitations::asks::revoke(tx, caller, input::read(fields)?, now)?,
             "channel.archive" => chat::asks::archive(tx, caller, input::read(fields)?)?,
             "channel.leave" => chat::asks::leave(tx, caller, input::read(fields)?)?,
@@ -75,14 +80,25 @@ impl Checked {
         Ok(checked(found.input, seen, revoking))
     }
 
-    /// Only confirmed revocations and file or message deletions need another turn after Workspace charged the bearer.
+    /// Confirmed revocations and deletions need another turn after Workspace charged the bearer.
     pub(crate) fn bearer_commit(&self, op: &str) -> bool {
         self.token.is_some()
             && self.seen.is_some()
             && matches!(
                 (op, self.revoking),
-                ("invite.revoke" | "file.delete" | "message.delete", None) | ("token.revoke", Some(_))
+                ("webhook.delete" | "invite.revoke" | "file.delete" | "message.delete", None)
+                    | ("token.revoke", Some(_))
             )
+    }
+
+    /// A preview has already returned an error from `look`. A successful lookup can
+    /// still commit here without a second turn, including leaving a public channel.
+    pub(super) fn handoff(&self, op: &str) -> bool {
+        if self.token.is_some() {
+            self.bearer_commit(op)
+        } else {
+            op != "channel.add_member" && (self.seen.is_some() || op == "message.edit")
+        }
     }
 
     pub(super) fn prepare(
@@ -96,16 +112,11 @@ impl Checked {
     ) -> Result<CallResult, ApiError> {
         let checked = db.0.read(|tx| Self::look(tx, asks, row, fields, now))?;
         // As in question::meant, no charge for a harmless change or a browser adding someone.
-        if checked.seen.is_some() || row.id == "message.edit" {
-            if checked.token.is_some() {
-                db.0.charge_destroys(asks, now)?;
-                // Hand off only confirmed changes. Never arm cleanup on an unverified Call.
-                if checked.bearer_commit(row.id) {
-                    return Ok(CallResult::Commit(checked));
-                }
-            } else if row.id != "channel.add_member" {
-                return Ok(CallResult::Commit(checked));
-            }
+        if checked.token.is_some() && (checked.seen.is_some() || row.id == "message.edit") {
+            db.0.charge_destroys(asks, now)?;
+        }
+        if checked.handoff(row.id) {
+            return Ok(CallResult::Commit(checked));
         }
         checked.commit(db, key, principal, row, now, None).answer.map(CallResult::Answer)
     }
@@ -149,6 +160,11 @@ impl Checked {
                             removal::delete(tx, out, &input::read(fields)?, caller, actor, now)?
                         };
                         upload_cleanup::retire(tx, &removed, now)?;
+                        serde_json::to_value(Done {})?
+                    }
+                    "webhook.delete" => {
+                        let input: moot_api::DeleteWebhook = input::read(fields)?;
+                        moot_server::webhooks::delete(tx, out, caller, input.webhook_id, actor()?, now)?;
                         serde_json::to_value(Done {})?
                     }
                     "token.revoke" => serde_json::to_value(workspace_tokens::revoke(

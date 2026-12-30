@@ -71,6 +71,20 @@ impl Server {
 
 #[wasm_bindgen]
 impl Database {
+    /// Called only after Workspace confirms the event and cursor transaction.
+    pub fn check_lost(&self, key: &str, rows: &str, env: &JsValue, sink: Function) -> Option<bool> {
+        let key = serde_json::from_str(key).ok()?;
+        let rows = serde_json::from_str(rows).ok()?;
+        let settings = crate::config(env).ok()?;
+        let now = Clock.now();
+        let run = self.0.log_run(Some(deployment(env)?), now).ok()??;
+        let base = Policy { levels: settings.log, slow: settings.log_slow };
+        for line in self.0.record_lost(&run, base, &key, rows, now).ok()? {
+            let _ = sink.call1(&JsValue::UNDEFINED, &line.into());
+        }
+        Some(true)
+    }
+
     /// A repair or a fixture approval has no HTTP request number. Use the same guarded store.
     pub fn check_actions(&self, env: &JsValue, sink: Function) -> Database {
         let Ok(settings) = crate::config(env) else { return Database(self.0.clone(), self.1.clone(), self.2.clone()) };

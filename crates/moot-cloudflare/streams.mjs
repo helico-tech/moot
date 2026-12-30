@@ -67,22 +67,42 @@ export class Streams {
     else this.publications.set(key.id, { key, count });
   }
 
-  // One alarm for access expiry, directory repair and all readers. Only a completed alarm turn can
+  // One alarm for access expiry, directory repair, push work and all readers. Only a completed alarm turn can
   // remove the fallback. Preserve an earlier wake even on a manual or interrupted turn.
-  wakeAt(at, { arm, armAccess, access, alarm, force, finish, cleanup, cleaned } = {}) {
+  wakeAt(at, { arm, armAccess, access, alarm, force, finish, push, cleanup, cleaned } = {}) {
     return this.ctx.storage.transaction(async tx => {
       const current = await tx.getAlarm();
       const saved = await tx.get('repairAt');
+      const pushed = await tx.get('pushAt');
       const previousCleanup = await tx.get('cleanupAt');
+      const previous = await tx.get('accessAt');
+      // Preserve an untracked wake, not a second copy of a tracked deadline as a
+      // heartbeat. An early alarm can run while cleanup is still in the future.
+      const tracked = [saved, pushed, previousCleanup, previous].includes(current);
+      const earlier = current != null && !tracked && (alarm === undefined || current > alarm) ? current : Infinity;
+      const savedLive = await tx.get('liveAt');
+      let live = savedLive ?? Infinity;
+      if (alarm !== undefined && live <= alarm) live = Infinity;
+      if (cleanup === undefined && alarm === undefined && arm === undefined && armAccess === undefined && (access === undefined || finish !== undefined)) {
+        live = Math.min(live, at);
+      }
+      if (live !== (savedLive ?? Infinity)) {
+        if (live === Infinity) await tx.delete('liveAt');
+        else await tx.put('liveAt', live);
+      }
+      let pending = push ?? pushed ?? Infinity;
+      if (alarm !== undefined && pending <= alarm) pending = Infinity;
+      if (pending !== (pushed ?? Infinity)) {
+        if (pending === Infinity) await tx.delete('pushAt');
+        else await tx.put('pushAt', pending);
+      }
       let local = previousCleanup ?? null;
       if (cleanup !== undefined) local = Math.min(local ?? Infinity, cleanup);
-      const previous = await tx.get('accessAt');
       const accessDue = alarm !== undefined && (force || previous === undefined || (previous !== null && previous <= alarm));
       let expiry = previous;
       if (armAccess !== undefined) expiry = Math.min(armAccess, expiry ?? Infinity);
       if (accessDue) expiry = alarm + 60_000;
       if (access !== undefined) expiry = access;
-      const earlier = current != null && (alarm === undefined || current > alarm) ? current : Infinity;
       // Before sockets were added an existing alarm had no separate directory marker.
       const due = alarm !== undefined && (force || saved === undefined || (saved !== null && saved <= alarm));
       // Capture the pre-stream alarm before a new arm or heartbeat can displace it.
@@ -94,7 +114,7 @@ export class Streams {
       if (clean) local = alarm + 60_000;
       if (cleaned !== undefined) local = cleaned;
       if (finish !== undefined) repair = finish;
-      const next = Math.min(at, local ?? Infinity, repair ?? Infinity, expiry ?? Infinity,
+      const next = Math.min(at, live, pending, local ?? Infinity, repair ?? Infinity, expiry ?? Infinity,
         finish === undefined && access === undefined ? earlier : Infinity);
       if (next !== (current ?? Infinity)) {
         if (next === Infinity) await tx.deleteAlarm();

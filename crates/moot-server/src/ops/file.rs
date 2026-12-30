@@ -4,7 +4,6 @@ use moot_api::{
 
 use super::Cx;
 pub use crate::attachments::gone;
-pub use crate::download::PICTURES;
 use crate::store::{self, Out, Transaction};
 use crate::{App, attachments, auth, download, files, upload};
 

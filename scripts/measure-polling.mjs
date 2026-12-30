@@ -56,7 +56,7 @@ const modules = {
   'probe.mjs': { type: 'esm', contents: fixture },
   'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
 };
-for (const file of ['worker.mjs', 'memory.mjs', 'presence.mjs', 'r2.mjs', 'streams.mjs', 'storage.mjs',
+for (const file of ['worker.mjs', 'memory.mjs', 'presence.mjs', 'push.mjs', 'r2.mjs', 'streams.mjs', 'storage.mjs',
   'moot_cloudflare.js', 'check-provider.mjs', 'check-routing-objects.mjs']) {
   modules[file] = { type: 'esm', contents: readFileSync(file, 'utf8') };
 }

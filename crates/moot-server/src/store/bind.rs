@@ -11,6 +11,11 @@ pub(super) use params;
 mod driver;
 pub use driver::{Bind, Value};
 
+/// The Worker passes integers through JavaScript numbers. Native drivers keep all 64 bits.
+pub(super) fn exact_integer(value: i64) -> bool {
+    !cfg!(target_arch = "wasm32") || value.unsigned_abs() < (1 << 53)
+}
+
 /// For a comparison with `CAST(?N AS BIGINT)` only. A requested id, cursor or date
 /// can exceed the exact integer range of a JS number. Never round it to a real id.
 #[cfg(target_arch = "wasm32")]

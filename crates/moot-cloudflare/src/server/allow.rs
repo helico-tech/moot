@@ -214,7 +214,7 @@ impl Server {
             by,
             bearer: requester.bearer,
             asked_with,
-            how: approval::how(requester.bearer.is_some(), request.user_agent.as_deref()),
+            how: request.how(),
             from: request.address(),
             op,
             workspace: None,
@@ -248,6 +248,10 @@ impl Server {
     }
 
     fn proof(&self, me: &SignedIn, site: &Site, question: &Question) -> Result<Proof> {
+        // As on native, notifications confer no power over anything else.
+        if question.op.id == "push.subscribe" {
+            return Ok(Proof::None);
+        }
         let shows = self.shows(me, std::slice::from_ref(site))?;
         Ok(approval::proof(shows, me, question))
     }

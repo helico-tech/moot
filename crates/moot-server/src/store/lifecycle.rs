@@ -64,6 +64,19 @@ pub fn route(tx: &Transaction, address: &str) -> Result<Option<Key>> {
     Ok(tx.query_row(&sql, [address], entry).optional()?.map(|one| one.key))
 }
 
+/// A matching creation or restore may finish publication without another Workspace
+/// call. Only a missing, closed or replaced owner is a definitive refusal.
+pub fn delivery_active(tx: &Transaction, key: &Key) -> Result<Option<bool>> {
+    let sql = "SELECT ready AND NOT opening FROM workspaces WHERE id = ?1 AND address = ?2
+               AND incarnation = ?3 AND generation = ?4 AND deleted_at IS NULL AND NOT purging";
+    let owner = params![key.id, key.address, key.stamp, key.generation];
+    Ok(match tx.query_row(sql, owner, |r| r.get(0)).optional()? {
+        None => Some(false),
+        Some(false) => None,
+        Some(true) => Some(true),
+    })
+}
+
 /// Retained closed workspaces still occupy space. Refuse an incomplete snapshot rather than
 /// silently dropping workspaces beyond the private check's RPC budget.
 #[cfg(feature = "worker-checks")]
@@ -293,6 +306,8 @@ pub fn finish_purge(tx: &Transaction, key: &Key) -> Result<()> {
     if !one.purging || !one.files_gone || one.deleted.is_none() {
         return Err(Error::WrongSchema);
     }
+    // A final purge need not wait for the session deadlines of former members.
+    tx.execute("UPDATE push_cleanup SET due = 0, retry = 0 WHERE workspace = ?1", [key.id])?;
     store::remove_deleted(tx, key.id)
 }
 
@@ -338,15 +353,7 @@ pub fn probe(tx: &Transaction, key: &Key) -> Result<bool> {
     Ok(true)
 }
 
-pub fn initialize(
-    tx: &Transaction,
-    out: &mut Out,
-    key: &Key,
-    owner: &Person,
-    name: &str,
-    now: Time,
-    push: &[u8; 32],
-) -> Result<()> {
+pub fn initialize(tx: &Transaction, out: &mut Out, key: &Key, owner: &Person, name: &str, now: Time) -> Result<()> {
     if probe(tx, key)? {
         return Ok(());
     }
@@ -355,7 +362,7 @@ pub fn initialize(
     }
     store::set_place(tx, key.id, &key.address)?;
     tx.execute("UPDATE workspace SET incarnation = ?1", [&key.stamp])?;
-    membership::first_things(tx, out, owner, name, now, |tx| store::set_push_key(tx, push))
+    membership::first_things(tx, out, owner, name, now)
 }
 
 /// Refuse restoration from an older directory once removal of this object's files has begun.

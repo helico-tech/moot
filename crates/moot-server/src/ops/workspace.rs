@@ -1,14 +1,14 @@
 use moot_api::{
     Action, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, List, ListActions, Nothing, RestoreWorkspace,
-    ServerWorkspace, Time, UpdateWorkspace, Workspace,
+    ServerWorkspace, UpdateWorkspace, Workspace,
 };
 
 use super::{Cx, account};
 use crate::directory::{self, room, there};
 use crate::folder::Owner;
 use crate::log::{self, event};
-use crate::store::{self, Out, Transaction, Uid};
-use crate::{App, Server, auth, membership, push};
+use crate::store::{self, Transaction, Uid};
+use crate::{App, Server, auth, membership};
 
 /// From the server's own database: no workspace is opened for it.
 pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWorkspace>, ApiError> {
@@ -141,11 +141,6 @@ pub mod asks {
         let (me, now, soonest) = (cx.account()?.clone(), server.clock.now(), server.soonest());
         Ok(server.accounts.read(move |tx| directory::ask_delete(tx, &me, input, now, soonest)).await?)
     }
-}
-
-/// What is in a new workspace: its name, its owner and `general`.
-pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, now: Time) -> store::Result<()> {
-    crate::membership::first_things(tx, out, owner, name, now, push::make_key)
 }
 
 pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace, actor: store::Actor) -> Result<Workspace, ApiError> {

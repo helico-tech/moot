@@ -1,56 +1,15 @@
 //! Whose turn it is to go out, of all the pushes that wait. One push service that says nothing, or one person with twenty
 //! browsers there, holds up nobody else: contract.md, section 6, "Who is notified".
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+#[cfg(test)]
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-/// How many of one workspace can wait. When there are more, the oldest go.
-pub const WAITING: usize = 1000;
-/// After so many tries in a row without an answer an address rests for a while.
-const TRIES: u32 = 3;
-const REST: Duration = Duration::from_secs(5 * 60);
-
-/// What a push counts in. Each has only some of the places, so that there is always one left for the others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Share {
-    /// Each is an open connection.
-    All,
-    /// One of the makers of browsers.
-    Service(&'static str),
-    Workspace(i64),
-    /// The workspace, and the user in it.
-    Person(i64, i64),
-}
-
-impl Share {
-    /// How many go out at once.
-    fn most(self) -> usize {
-        match self {
-            Self::All => 32,
-            Self::Service(_) => 16,
-            Self::Workspace(_) => 8,
-            Self::Person(..) => 4,
-        }
-    }
-}
-
-/// Where a push goes, and whose it is.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Whose {
-    pub service: &'static str,
-    pub workspace: i64,
-    pub user: i64,
-}
-
-impl Whose {
-    fn shares(self) -> [Share; 4] {
-        let Self { service, workspace, user } = self;
-        [Share::All, Share::Service(service), Share::Workspace(workspace), Share::Person(workspace, user)]
-    }
-}
+pub use crate::push_turns::Whose;
+use crate::push_turns::{Places, Silence, WAITING};
 
 pub struct Turns<T>(Mutex<Line<T>>);
 
@@ -58,12 +17,12 @@ struct Line<T> {
     /// The oldest first.
     waiting: VecDeque<(Whose, T)>,
     /// How many are out.
-    out: HashMap<Share, usize>,
+    out: Places,
 }
 
 impl<T> Default for Turns<T> {
     fn default() -> Self {
-        Self(Mutex::new(Line { waiting: VecDeque::new(), out: HashMap::new() }))
+        Self(Mutex::new(Line { waiting: VecDeque::new(), out: Places::default() }))
     }
 }
 
@@ -92,15 +51,11 @@ impl<T> Turns<T> {
     pub fn next(self: &Arc<Self>) -> Option<(Turn<T>, T)> {
         let mut line = self.lock();
         let Line { waiting, out } = &mut *line;
-        let full = |share: &Share| out.get(share).is_some_and(|count| *count >= share.most());
-        if full(&Share::All) {
+        if out.full() {
             return None;
         }
-        let at = waiting.iter().position(|(whose, _)| !whose.shares().iter().any(full))?;
+        let at = waiting.iter().position(|(whose, _)| out.take(*whose))?;
         let (whose, one) = waiting.remove(at)?;
-        for share in whose.shares() {
-            *out.entry(share).or_default() += 1;
-        }
         Some((Turn { turns: self.clone(), whose }, one))
     }
 
@@ -117,42 +72,24 @@ pub struct Turn<T> {
 
 impl<T> Drop for Turn<T> {
     fn drop(&mut self) {
-        let mut line = self.turns.lock();
-        for share in self.whose.shares() {
-            if let Some(count) = line.out.get_mut(&share) {
-                *count -= 1;
-                if *count == 0 {
-                    line.out.remove(&share);
-                }
-            }
-        }
+        self.turns.lock().out.release(self.whose);
     }
 }
 
 /// The addresses that did not answer: how often in a row, and when last.
 #[derive(Default)]
-pub struct Silent(Mutex<HashMap<String, (u32, Instant)>>);
+pub struct Silent(Mutex<Silence<Instant>>);
 
 impl Silent {
-    /// Whether nothing goes there for now.
     pub fn rests(&self, address: &str, now: Instant) -> bool {
-        self.lock().get(address).is_some_and(|(tries, last)| *tries >= TRIES && now - *last < REST)
+        self.lock().rests(address, now)
     }
 
-    /// Notes how a try has ended. Whether the address rests from here on.
     pub fn note(&self, address: &str, answered: bool, now: Instant) -> bool {
-        let mut all = self.lock();
-        if answered {
-            all.remove(address);
-            return false;
-        }
-        all.retain(|_, (_, last)| now - *last < REST);
-        let (tries, last) = all.entry(address.into()).or_insert((0, now));
-        (*tries, *last) = (*tries + 1, now);
-        *tries == TRIES
+        self.lock().note(address, answered, now)
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, (u32, Instant)>> {
+    fn lock(&self) -> MutexGuard<'_, Silence<Instant>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

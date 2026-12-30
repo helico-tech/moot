@@ -6,25 +6,22 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use axum::http::{StatusCode, header::CONTENT_TYPE};
-use base64::{Engine, engine::general_purpose::STANDARD};
-use hmac::{Hmac, KeyInit, Mac};
-use moot_api::{ApiError, ChannelRef, Delivered, ErrorCode, May, Role, SendMessage, SentFrom, Time};
+use axum::http::StatusCode;
+use moot_api::{ApiError, ErrorCode, Time};
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
-use serde_json::{Value, json};
-use sha2::Sha256;
 use tokio::net::lookup_host;
 use tokio::sync::Semaphore;
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{sleep, timeout};
 
-use crate::auth::{self, Address, Asks, Browser, Caller, Key};
+use crate::auth::{self, Address, Asks, Browser};
 use crate::log::{Cause, Request, event, ms, no_answer, within};
 use crate::ops::{self, Cx, invalid};
 use crate::store::{self, Delivery, Due};
-use crate::{App, Server, VERSION, text};
+use crate::webhook_protocol::{self, KEPT};
+use crate::{App, Server};
 
 /// Says in the channel of an incoming webhook what was posted to it, as its bot.
 pub async fn take_in(
@@ -78,24 +75,8 @@ async fn post(app: &App, hook: store::Hook, body: Result<Vec<u8>, ApiError>, add
     if app.limits {
         app.buckets.check_hook(app.id, hook.id, address)?;
     }
-    let posted: Value = serde_json::from_slice(&body?).unwrap_or_default();
-    let said = posted.get("text").and_then(Value::as_str);
-    let said = said.ok_or_else(|| invalid(r#"Send JSON with a text: {"text": "Hello"}."#).at("text"))?;
-    if !hook.is_in {
-        // Without its name: the bot may know it no more.
-        return Err(ApiError::new(ErrorCode::Forbidden, "The bot of this webhook is not in its channel any more."));
-    }
-    let bot = Caller::new(hook.user_id, app.id, Role::Member, Key::Token(0), May::Write, None);
-    let caller = Caller { is_bot: true, ..bot };
+    let (caller, input) = webhook_protocol::incoming(app.id, hook, &body?)?;
     let cx = Cx { asks: Asks { account: None, caller: Some(caller) }, address, browser: Browser::default() };
-    let input = SendMessage {
-        channel: ChannelRef::Id(hook.channel_id),
-        text: text::cut(&markdown(said)),
-        thread_id: None,
-        // For a second try. The senders of Slack send what they like, so one that is no text is none.
-        nonce: posted.get("nonce").and_then(Value::as_str).map(str::to_string),
-        file_ids: Vec::new(),
-    };
     let request = Request::new("message.send", "hook", Some(app.id)).by(Some(hook.user_id), None);
     within(request, ops::send_message(app, &cx, input)).await.map(drop)
 }
@@ -123,33 +104,6 @@ fn record(app: &App, webhook: i64, way: &'static str, sent: bool) {
 /// The backlog of the whole workspace, for the line of the hour.
 pub(crate) async fn waiting(app: &App) -> store::Result<i64> {
     app.store.read(|tx| store::outgoing(tx)?.into_iter().map(|id| store::waiting_for(tx, id)).sum()).await
-}
-
-/// Slack's links and escapes as Markdown.
-fn markdown(text: &str) -> String {
-    let (mut made, mut rest) = (String::with_capacity(text.len()), text);
-    while let Some((before, behind)) = rest.split_once('<') {
-        made.push_str(before);
-        rest = behind;
-        match link(behind) {
-            Some((url, label, after)) => {
-                made.push_str(&format!("[{label}]({url})"));
-                rest = after;
-            }
-            None => made.push('<'),
-        }
-    }
-    made.push_str(rest);
-    made.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
-}
-
-/// The address and the name of a link that starts here, behind its `<`, and what stands after it.
-fn link(text: &str) -> Option<(&str, &str, &str)> {
-    let (inside, after) = text.split_once('>')?;
-    let (url, label) = inside.split_once('|')?;
-    let is_url = url.starts_with("https://") || url.starts_with("http://");
-    (is_url && !label.is_empty() && !inside.contains('<') && !url.contains(char::is_whitespace))
-        .then_some((url, label, after))
 }
 
 /// A task for each outgoing webhook, by the workspace and the webhook in it: a slow receiver delays nothing else.
@@ -212,9 +166,6 @@ impl Senders {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
-
-/// An event that fails and is older than this is left out, in milliseconds: 3 days.
-const KEPT: i64 = 3 * 86_400_000;
 
 /// After a long outage, thousands can expire together. Report a run as one loss, at least once a minute.
 struct Losses {
@@ -397,7 +348,6 @@ async fn send(
         Some(http) => http,
         None => http.insert(
             reqwest::Client::builder()
-                .user_agent(format!("moot/{VERSION}"))
                 .timeout(app.times.hook)
                 .redirect(Policy::none())
                 // A proxy would look the name up by itself, where nobody checks what it finds.
@@ -420,34 +370,15 @@ async fn send(
         look_up(app, &url).await.map_err(|e| NotSent { cause: Some((&e).into()), ..NotSent::from("no_host") })?;
     to.set(allowed(found, inside, |ip| from(app, ip)).map_err(|_| "not_allowed")?);
 
-    let (id, time, secret) = (format!("{webhook}-{}", event.seq), app.clock.now().0 / 1000, event.secret.clone());
-    let body = body(app, event);
-    let signature = signature(&secret, &format!("{id}.{time}.{body}"))?;
-    let request = http.post(url).header(CONTENT_TYPE, "application/json").header("webhook-id", id);
-    let request = request.header("webhook-timestamp", time).header("webhook-signature", signature);
-    let answer = request.body(body).send().await.map_err(|e| no_answer(&e))?;
+    let post = webhook_protocol::outgoing(webhook, event, &app.open_url(), app.clock.now())?;
+    let mut request = http.post(url);
+    for (name, value) in post.headers {
+        request = request.header(name, value);
+    }
+    let answer = request.body(post.body).send().await.map_err(|e| no_answer(&e))?;
     // Nobody reads what else it says.
     let status = answer.status();
     if status.is_success() { Ok(()) } else { Err(status.into()) }
-}
-
-/// The event as the stream has it, and with it where it is from and who it was.
-fn body(app: &App, event: Delivery) -> String {
-    let Delivery { event, workspace, missed, channel, user, .. } = event;
-    let url = format!("{}/{}", app.open_url(), workspace.address);
-    let workspace = SentFrom { id: workspace.id, address: workspace.address, name: workspace.name, url };
-    let beside = json!(Delivered { workspace, missed, channel, user }).to_string();
-    // Two objects become one. The event stays as it was stored.
-    format!("{},{}", event.strip_suffix('}').unwrap_or(&event), beside.strip_prefix('{').unwrap_or(&beside))
-}
-
-/// Shows whoever knows the secret that something is from moot: the form of Standard Webhooks.
-fn signature(secret: &str, signed: &str) -> Result<String, &'static str> {
-    let key = secret.strip_prefix(auth::SIGNING_KEY).and_then(|key| STANDARD.decode(key).ok());
-    let key = key.ok_or("broken_key")?;
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| "broken_key")?;
-    mac.update(signed.as_bytes());
-    Ok(format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes())))
 }
 
 /// Where names lead, in a test.
@@ -615,40 +546,6 @@ impl Resolve for Checked {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slack_becomes_markdown() {
-        for (slack, markdown) in [
-            ("Build 212 passed", "Build 212 passed"),
-            ("<https://x|label>", "[label](https://x)"),
-            (
-                "See <http://ci.example/212?a=1&amp;b=2|build 212>, by <https://x|Mia &amp; Tom>.",
-                "See [build 212](http://ci.example/212?a=1&b=2), by [Mia & Tom](https://x).",
-            ),
-            ("1 &lt; 2 &amp;&amp; 3 &gt; 2", "1 < 2 && 3 > 2"),
-            // Once, not twice.
-            ("&amp;lt;b&amp;gt;", "&lt;b&gt;"),
-            // Nothing else is changed.
-            ("<https://x> <!channel> <@U123> *bold* &quot;", "<https://x> <!channel> <@U123> *bold* &quot;"),
-            ("<javascript:alert(1)|x>", "<javascript:alert(1)|x>"),
-            ("<https://x|> <https://x y|z> < <https://x|a> >", "<https://x|> <https://x y|z> < [a](https://x) >"),
-            ("<https://x|<https://y|b>", "<https://x|[b](https://y)"),
-            ("<https://x|é🚲", "<https://x|é🚲"),
-        ] {
-            assert_eq!(super::markdown(slack), markdown, "{slack}");
-        }
-    }
-
-    /// Worked out with `openssl dgst -sha256 -mac HMAC -macopt hexkey:…`, so that it is what a receiver finds.
-    #[test]
-    fn a_signature() {
-        let secret = "whsec_not/a/real/key/not/a/real/key/not/a/real/00=";
-        let signed = signature(secret, r#"4-812.1773325800.{"seq":812}"#).unwrap();
-        assert_eq!(signed, "v1,MBLWbsi3xa5L/pnNwigTmdY8sIiRZ0XuOFVGu2WaNt8=");
-        for wrong in ["", "whsec_no key", "not/a/real/key/not/a/real/key/not/a/real/00="] {
-            assert!(signature(wrong, "x").is_err(), "{wrong}");
-        }
-    }
 
     /// The first and the last address of each block, and those beside it.
     #[test]

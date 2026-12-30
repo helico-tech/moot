@@ -621,7 +621,7 @@ async function checkStreams(config, resourcePersistencePath, check) {
     resourcePersistencePath, workers: [{ config }] });
   const fixture = async step => {
     const response = await mf.dispatchFetch(site + '/socket-fixture', { method: 'POST', body: step });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, response.ok ? step : await response.text());
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {

@@ -1,5 +1,6 @@
 // Only this module receives public requests. Server accepts WebSocket upgrades through its private binding.
 import { DurableObject } from 'cloudflare:workers';
+import { Pushes } from './push.mjs';
 import { MemoryLease } from './memory.mjs';
 import {
   StageRefused, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
@@ -231,6 +232,7 @@ function interrupted(creating) {
   // Collection can still recover an answer held by Server. A new request could repeat the write.
   if (creating === 'invite.create') return 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.';
   if (creating === 'user.set_role') return 'The role may have changed. If you have a question, send it again. Check the person’s role before asking again.';
+  if (creating === 'webhook.create') return 'The webhook may have been created. If you have a question, send it again. Check your webhooks and delete any unwanted one before asking for another.';
   if (creating === 'token.create') return 'The token may have been created. If you have a question, send it again. Check your tokens and revoke any unwanted token before asking for another.';
   return didNotWork;
 }
@@ -357,7 +359,7 @@ async function transfer(request, env, ctx, url, match) {
 
 // A rejected turn must not reset the object and cancel unrelated requests. No workspace calls
 // back into Server. The lock spans the remote handoff, never a SQLite transaction.
-async function turn(ctx, work) {
+export async function turn(ctx, work) {
   const result = await ctx.blockConcurrencyWhile(async () => {
     try { return { value: await work() }; } catch { return {}; }
   });
@@ -379,6 +381,7 @@ function handoffTime(deadline) {
 function ordered(command) {
   return command === 'Probe' || command === 'VerifyPurge' || command === 'Forget' ||
     !!(command.Initialize || command.Advance || command.Reconcile || command.Join || command.Directory ||
+      command.Refresh?.commit || command.Push?.Expire || command.Call?.op === 'push.unsubscribe' ||
       command.SameMember || command.TokenWorks || command.Commit?.op === 'token.revoke' ||
       command.Create || command.CheckRoleLoss || command.ConfirmToken || command.UndoToken ||
       command.HandleOfBot || command.MayJoin || command.Commit?.op === 'invite.revoke');
@@ -499,13 +502,28 @@ export class Server extends DurableObject {
     this.site = settings(env).site;
     const configured = new ServerSettings(env, sendProvider && providerHttp(sendProvider));
     this.db = open(ctx.storage, 'server');
+    this.pushes = new Pushes(this, turn);
     this.db.configure(configured, this.deployment);
     this.streams = new Streams(ctx, this.db, () => this.sequence());
     // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
     this.departure = ctx.storage.kv.get('departure');
-    if (this.departure) ctx.blockConcurrencyWhile(() => this.recoverDeparture());
+    const expiry = this.pushes.expiry(this.pushNow());
+    if (this.departure || expiry !== Infinity) ctx.blockConcurrencyWhile(async () => {
+      if (expiry !== Infinity) await this.pushes.arm(expiry);
+      if (this.departure) await this.recoverDeparture();
+    });
   }
+
+  pushNow = () => Date.now();
+  trackPushes = attempts => {
+    for (const attempt of attempts) this.ctx.waitUntil(attempt);
+  };
+
+  beforeSend = async address => {
+    const { key, looking } = await this.pushes.before(address);
+    return JSON.stringify([key, looking]);
+  };
 
   async recoverDeparture(send = this.sequence()) {
     const source = this.departure;
@@ -584,14 +602,19 @@ export class Server extends DurableObject {
     finally { this.memory.holdUntil(this.db.memory_until()); }
   }
 
+  webhookActive(key) { return this.db.webhook_active(key); }
+
   async arm(access = false) {
-    const next = Date.now() + minute;
+    const next = this.pushNow() + minute;
     return this.streams.wakeAt(next, access ? { armAccess: next } : { arm: next });
   }
 
   // Only replace the temporary access guard. Preserve a pre-existing heartbeat or repair.
   async #plan(wake) {
+    this.pushes.cancelStale();
     try {
+      await this.pushes.arm(this.pushes.expiry(this.pushNow()));
+      if (!wake) return; // A restore can start a scan even without an access change.
       const access = Math.min(wake.previous ?? Infinity, this.db.next_wake(false) ?? Infinity);
       const arm = this.#cold ? this.db.next_wake(true) : undefined;
       await this.streams.wakeAt(wake.earlier, { arm, access: access === Infinity ? null : access });
@@ -634,7 +657,7 @@ export class Server extends DurableObject {
       try { return await redirect.finish(() => this.arm(), https); }
       finally {
         this.memory.holdUntil(this.db.memory_until());
-        if (wake) await this.#plan(wake);
+        await this.#plan(wake);
         await this.streams.flush();
       }
     });
@@ -646,14 +669,13 @@ export class Server extends DurableObject {
   }
 
   async request(message, body) {
-    try { return await this.#request(message, body); }
+    try { return await this.dispatch(message, body); }
     finally { if (body && !body.locked) body.cancel().catch(() => {}); }
   }
 
   // The private diagnostic fixture changes the Rust sink, not admission, leases or cookies.
-  requestTurn = async (message, dispatch) => {
+  requestTurn = async (message, dispatch, prepare) => {
     // Even an input refusal or a bad credential can leave committed debt.
-    const request = this.#check(message);
     await this.armCleanup();
     const send = this.sequence();
     const active = room => {
@@ -679,8 +701,13 @@ export class Server extends DurableObject {
       else await this.arm();
     };
     try {
+      if (prepare) {
+        message = await prepare(send, arm);
+        if (!message) return '';
+      }
+      const request = this.#check(message);
       if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
-      const reply = await dispatch(send, active, withdraw, arm);
+      const reply = await dispatch(send, active, withdraw, arm, message);
       if (request.op !== 'server.info') return reply;
       // Receipt from the object that committed the configuration, not the ingress version.
       const fields = JSON.parse(reply);
@@ -688,19 +715,23 @@ export class Server extends DurableObject {
       return JSON.stringify(fields);
     } finally {
       try {
-        if (wake) await this.#plan(wake);
+        await this.#plan(wake);
         if (this.departure) await this.recoverDeparture(send);
         await this.streams.flush();
       } finally { this.memory.holdUntil(this.db.memory_until()); }
     }
   };
 
-  async #request(message, body) {
+  // Private MCP resolves the tool inside this same turn. Only file I/O leaves the gate.
+  dispatch = async (message, body, prepare) => {
     let uploadCookie;
-    const first = await turn(this.ctx, () => this.requestTurn(message, (send, active, withdraw, arm) =>
-      this.db.request(message, send, active, withdraw, arm, cookie => { uploadCookie = cookie; })));
+    const first = await turn(this.ctx, () => this.requestTurn(message, (send, active, withdraw, arm, resolved) => {
+      message = resolved;
+      const before = this.pushes.enabled ? this.beforeSend : undefined;
+      return this.db.request(message, send, active, before, withdraw, arm, cookie => { uploadCookie = cookie; });
+    }, prepare));
     return this.finishRequest(message, body, first, uploadCookie);
-  }
+  };
 
   finishRequest = async (message, body, first, uploadCookie) => {
     const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first);
@@ -845,9 +876,10 @@ export class Server extends DurableObject {
   }
 
   async alarm() {
-    const { purges } = await this.repair(false);
+    const { purges, pushes } = await this.repair(false);
     // Do not keep another alarm (including the heartbeat) waiting for R2.
     for (const work of purges) this.ctx.waitUntil(work);
+    return this.trackPushes(pushes.map(attempt => this.pushes.attempt(attempt)));
   }
 
   drain() { return this.db.server_expiry(true); }
@@ -857,15 +889,15 @@ export class Server extends DurableObject {
   repair = async (force = true) => {
     const plan = await turn(this.ctx, async () => {
       const storage = this.ctx.storage;
-      const now = Date.now();
+      const now = this.pushNow();
       // Each task keeps its own retry. Discover an older database on the first delivery.
       const { earlier, repair, due, clean, cleanup, accessDue, access } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
       let nextAccess = access;
       if (accessDue) {
-        try { nextAccess = this.db.expire_access(this.sequence()) ?? null; }
+        try { nextAccess = this.db.expire_access(this.sequence(), BigInt(now)) ?? null; }
         catch { nextAccess = now + minute; }
-        finally { this.memory.holdUntil(this.db.memory_until()); }
-        if (nextAccess !== null && nextAccess < now + 5000) await this.streams.wakeAt(nextAccess);
+        finally { this.pushes.cancelStale(); this.memory.holdUntil(this.db.memory_until()); }
+        if (nextAccess !== null && nextAccess < now + 5000) await this.streams.wakeAt(nextAccess, { armAccess: nextAccess });
       }
       let result = { failed: false, sealed: [] };
       let next = repair, local = cleanup;
@@ -875,7 +907,8 @@ export class Server extends DurableObject {
         // A clock correction or diagnostic batch can precede every remote retry.
         if (local != null && local < cleanup) await this.streams.wakeAt(local, { cleanup: local });
       }
-      const deadline = now + handoffBudget;
+      const expire = !force && await this.pushes.guard(now);
+      const deadline = Date.now() + handoffBudget;
       if (due) {
         try {
           result = JSON.parse(await this.repairDirectory(deadline));
@@ -888,11 +921,14 @@ export class Server extends DurableObject {
         if (after != null) local = Math.min(local ?? Infinity, after);
       }
       const live = await this.streams.flush(true);
-      await this.streams.wakeAt(Math.min(earlier, live), { finish: next, cleaned: local, access: nextAccess });
+      const pushes = force ? [] : await this.pushes.plan(expire);
+      const pending = await this.pushes.schedule(now);
+      await this.streams.wakeAt(Math.min(earlier, live), { finish: next, cleaned: local, access: nextAccess, push: pending });
       await storage.sync();
-      return { ...result, deadline };
+      for (const attempt of pushes) this.pushes.running.set(attempt, new AbortController());
+      return { ...result, deadline, pushes };
     });
-    return { failed: plan.failed, purges: plan.sealed.map(key => this.#purge(key, plan.deadline)) };
+    return { failed: plan.failed, pushes: plan.pushes, purges: plan.sealed.map(key => this.#purge(key, plan.deadline)) };
   };
 
   async #purge(key, deadline) {
@@ -903,7 +939,9 @@ export class Server extends DurableObject {
       // Leave the retry in place: a new earlier alarm may also have arrived during I/O.
       await turn(this.ctx, () => {
         // If R2 used the remaining budget, record the drain but leave Forget to the retry.
-        return this.db.files_removed(this.sequence(deadline), JSON.stringify(key));
+        return this.db.files_removed(this.sequence(deadline), JSON.stringify(key)).finally(async () => {
+          await this.pushes.arm(this.pushes.expiry(this.pushNow()));
+        });
       });
       return true;
     } catch { return false; } // The next alarm resumes from the last durable step.
@@ -911,10 +949,119 @@ export class Server extends DurableObject {
   }
 }
 
-async function pushKey() {
-  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const { d } = await crypto.subtle.exportKey('jwk', pair.privateKey);
-  return Uint8Array.from(atob(d.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+const hooks = 'webhooks';
+const counts = 'webhook-counts';
+
+// Only an alarm removes events. Re-read the oldest row after one committed batch, not after each delete.
+function eventWake(workspace, consuming, now) {
+  const db = workspace.db;
+  const [key, at] = JSON.parse(db.event_expiry() ?? '[]');
+  if (!key || !owns(workspace, key.id)) return undefined;
+  if (!consuming || at === null || at > now) return at;
+  const lost = JSON.parse(db.expire_events(JSON.stringify(key), BigInt(now)));
+  if (lost.length) workspace.eventsLost?.(key, lost);
+  return JSON.parse(db.event_expiry() ?? '[]')[1] ?? null;
+}
+
+function delivery(workspace, now, claim, rejected) {
+  const storage = workspace.ctx.storage;
+  const state = storage.kv.get(hooks) ?? {};
+  const events = eventWake(workspace, claim, now);
+  let next = null;
+  // Both expiry and the delivery scan can move cursors. Check ownership before either write.
+  if (events === undefined) {
+    if (state.schedule) storage.kv.delete(hooks);
+    return { events: null, delivery: null, claims: [] };
+  }
+  let claims = [];
+  // While another prefix is due, do not claim a delivery from it or search through
+  // the rest of the expired backlog for a public event.
+  const catchingUp = events !== null && events <= now;
+  if (workspace.sendWebhook && !catchingUp) {
+    const active = JSON.stringify([...workspace.sending.keys()]);
+    const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active, rejected));
+    for (const id of plan.cancel) workspace.sending.get(id)?.abort();
+    state.schedule = JSON.stringify(plan.schedule);
+    if (plan.wake !== null) next = Math.min(next ?? Infinity, plan.wake);
+    if (plan.more) next = Math.min(next ?? Infinity, storage.kv.get('deadlines')?.delivery ?? Infinity, now + 100);
+    claims = plan.claims;
+  }
+  if (state.schedule) storage.kv.put(hooks, state);
+  return { events, delivery: next, claims };
+}
+
+// The trusted binding receives only one post and a cancellation signal. Only the status comes back.
+async function sendPost(workspace, post, controller) {
+  if (!post) return 'broken_key';
+  let timer;
+  try {
+    const expired = new Promise(resolve => {
+      timer = setTimeout(() => { resolve(null); controller.abort(); }, 10_000);
+    });
+    const status = await Promise.race([workspace.sendWebhook(post, controller.signal), expired]);
+    if (controller.signal.aborted) return 'timeout';
+    return Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : 'other';
+  } catch { return 'other'; } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A close commits in Server before Advance reaches Workspace. Ask outside the
+// Workspace turn, never while Server might be waiting for that turn to finish.
+// Only false is definitive. Publication in progress, timeout and RPC failure all defer.
+async function directoryActive(workspace, key) {
+  let timer;
+  try {
+    const expired = new Promise(resolve => { timer = setTimeout(resolve, 10_000); });
+    const active = workspace.env.SERVER.getByName('server').webhookActive(key);
+    return await Promise.race([active, expired]);
+  } catch { return undefined; } finally { clearTimeout(timer); }
+}
+
+async function attempt(workspace, db, claim) {
+  const storage = workspace.ctx.storage;
+  const controller = workspace.sending.get(claim.id);
+  const handoff = workspace.handoff;
+  const lost = events => {
+    const key = JSON.parse(claim.key);
+    workspace.eventsLost?.(key, [[key.id, claim.id, events]]);
+  };
+  let outcome, active;
+  try {
+    const first = await directoryActive(workspace, claim.key);
+    active = first?.active ?? first;
+    if (active === true) {
+      const saved = storage.kv.get(hooks)?.schedule;
+      if (!saved || db !== workspace.db) return;
+      const site = settings(workspace.env).site;
+      // Re-read the lease, lifecycle and current head after the wait. No await
+      // between the final local decision and starting the synthetic receiver.
+      const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.now()), lost);
+      if (prepared && !controller.signal.aborted) {
+        const [tag, post] = JSON.parse(prepared);
+        const answer = await sendPost(workspace, post, controller);
+        const received = workspace.now();
+        const last = await directoryActive(workspace, claim.key);
+        active = last?.active ?? last;
+        const run = first?.run === last?.run ? first?.run : undefined;
+        if (active === true) outcome = JSON.stringify({ claim, tag, answer, received, run });
+      }
+    }
+  } finally {
+    workspace.sending.delete(claim.id);
+  }
+  await turn(workspace.ctx, async () => {
+    if (db !== workspace.db) return;
+    const state = storage.kv.get(hooks);
+    if (outcome && state?.schedule) {
+      // Lease validity is decided now, not at receipt.
+      const now = BigInt(workspace.now());
+      state.schedule = db.finish_webhook(state.schedule, outcome, settings(workspace.env).site, now, workspace.webhookCounts, lost);
+      storage.kv.put(hooks, state);
+    }
+    const rejected = active === false && handoff === workspace.handoff ? JSON.stringify(claim) : undefined;
+    await schedule(workspace, undefined, rejected);
+  });
 }
 
 function owns(workspace, id) {
@@ -932,17 +1079,18 @@ function membershipExpiry(workspace, now, cleanup) {
 
 // Keep absolute deadlines together with the alarm they select. A change can advance
 // the guard, never consume a due batch or discard a displaced, unrelated wake.
+const tasks = ['membership', 'uploads', 'expiry', 'events', 'delivery', 'other', 'guard'];
 function wake(storage, now, deadlines, { consuming, collected, admission, deadline } = {}) {
   return storage.transaction(async tx => {
     const current = await tx.getAlarm();
     const saved = await tx.get('deadlines');
     if (deadline !== undefined) handoffTime(deadline);
     const state = { ...saved };
-    if (current !== null && current !== state.membership && current !== state.uploads && current !== state.expiry && current !== state.guard) {
+    if (current !== null && !tasks.some(task => current === state[task])) {
       state.other = current;
     }
     if (consuming) {
-      for (const task of ['membership', 'uploads', 'expiry', 'other', 'guard']) {
+      for (const task of tasks) {
         if (state[task] <= now) delete state[task];
       }
     }
@@ -962,16 +1110,14 @@ function wake(storage, now, deadlines, { consuming, collected, admission, deadli
         else state[task] = Math.min(state[task] ?? Infinity, now + (task === 'membership' ? 1000 : 100));
       }
     }
-    const next = Math.min(state.membership ?? Infinity, state.uploads ?? Infinity,
-      state.expiry ?? Infinity, state.other ?? Infinity, state.guard ?? Infinity);
+    const next = Math.min(...tasks.map(task => state[task] ?? Infinity));
     if (next !== (current ?? Infinity)) {
       if (next === Infinity) await tx.deleteAlarm();
       else await tx.setAlarm(next);
     }
     if (next === Infinity) {
       if (saved) await tx.delete('deadlines');
-    } else if (saved?.membership !== state.membership || saved?.uploads !== state.uploads ||
-               saved?.expiry !== state.expiry || saved?.other !== state.other || saved?.guard !== state.guard) {
+    } else if (tasks.some(task => saved?.[task] !== state[task])) {
       await tx.put('deadlines', state);
     }
     if (deadline !== undefined) handoffTime(deadline); // Roll back a slow prearm.
@@ -988,21 +1134,34 @@ function wake(storage, now, deadlines, { consuming, collected, admission, deadli
   });
 }
 
-async function schedule(workspace, cleanup) {
+async function schedule(workspace, cleanup, rejected) {
   const now = workspace.now();
   const membership = membershipExpiry(workspace, now, cleanup?.membership);
   const plan = take => JSON.parse(workspace.db.upload_plan(BigInt(now), take));
   let batch = plan(false);
-  if (batch && (!owns(workspace, batch.key.id) || batch.key.id === 0)) throw new Error('Wrong object');
+  if (batch && (!owns(workspace, batch.key.id) || batch.key.id === 0)) batch = null;
   if (cleanup?.uploads && batch?.wake != null && batch.wake <= now) batch = plan(true);
+  const { events, delivery: at, claims } = delivery(workspace, now, !!cleanup, rejected);
   const expiry = workspace.db.workspace_expiry(BigInt(now), !!cleanup?.expiry) ?? null;
-  await wake(workspace.ctx.storage, now, { membership, expiry, uploads: batch?.wake ?? null }, { collected: cleanup?.expiry });
+  await wake(workspace.ctx.storage, now, { membership, expiry, events, delivery: at, uploads: batch?.wake ?? null }, { collected: cleanup?.expiry });
   await workspace.ctx.storage.sync();
   workspace.planned = true;
-  return batch;
+  return { batch, claims };
 }
 
 export class Workspace extends DurableObject {
+  webhookCounts = (value, totals = false) => {
+    const kv = this.ctx.storage.kv;
+    const key = totals ? 'webhook-totals' : counts;
+    if (value === undefined) return kv.get(key);
+    if (value === '') kv.delete(key);
+    else kv.put(key, value);
+  };
+  sending = new Map();
+  trackAttempts = attempts => {
+    for (const work of attempts) this.ctx.waitUntil(work);
+  };
+
   // An empty object has no durable high-water mark, including after deleteAll.
   // Only the very next dispatch after a negative probe may initialize it.
   #reservation;
@@ -1017,14 +1176,18 @@ export class Workspace extends DurableObject {
   };
 
   async alarm() {
-    const batch = await turn(this.ctx, async () => {
+    const plan = await turn(this.ctx, async () => {
       if (!this.db && isEmpty(this.ctx.storage)) return;
       const due = await wake(this.ctx.storage, this.now(), null, { consuming: true });
       this.db ??= open(this.ctx.storage, 'workspace');
-      return schedule(this, due);
+      const { batch, claims } = await schedule(this, due);
+      for (const claim of claims) this.sending.set(claim.id, new AbortController());
+      return { batch, claims, db: this.db };
     });
-    if (!batch?.removals.length) return;
-    const db = this.db;
+    if (!plan) return;
+    const { batch, claims, db } = plan;
+    const attempts = this.trackAttempts(claims.map(claim => attempt(this, db, claim)));
+    if (!batch?.removals.length) return attempts;
     try { await removeUploads(this.env.FILES, batch.key, batch.removals); }
     catch { return; } // The claim already armed its retry.
     await turn(this.ctx, async () => {
@@ -1032,6 +1195,7 @@ export class Workspace extends DurableObject {
       db.uploads_removed(JSON.stringify(batch.key), JSON.stringify(batch.removals), BigInt(this.now()));
       await schedule(this);
     });
+    return attempts;
   }
 
   receive(message, deadline, order) {
@@ -1069,41 +1233,67 @@ export class Workspace extends DurableObject {
         }
         throw new Error('Missing workspace');
       }
-      // Only a private confirmed command can introduce earlier cleanup. Merely sending a
-      // file removes a loose reference, so it only needs a replan after a successful write.
-      const change = command.Directory?.pending.change;
-      const member = change?.Member;
-      const changing = key.id !== 0 && (command.Advance || command.Create || command.UndoToken || command.Commit?.op === 'token.revoke' ||
-        command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account) ||
-        command.Stage || command.Discarded || command.Call?.staged || removesFiles(command.Commit?.op) ||
-        change?.Profile?.changes_avatar);
-      // A confirmation can also commit an action or a maker charge in this turn.
-      const writing = changing || command.Commit || command.Directory;
-      if (writing) await wake(storage, this.now(), null, { deadline, admission: !changing });
-      const push = creating ? await pushKey() : undefined;
-      // Ordered commands do not await after the fence. An initial Call can prearm after lookup;
-      // recheck the deadline before returning to Rust for the final admission and write.
-      handoffTime(deadline);
       this.db ??= open(storage, 'workspace');
+      // Only verified commands can introduce earlier cleanup. The gate spans the
+      // prearm; check the deadline and repeat admission in the synchronous write.
+      const profile = command.Directory?.pending.change.Profile;
+      const directory = profile ? profile.changes_avatar || profile.changes_profile : command.Directory;
+      const unsubscribe = command.Call?.op === 'push.unsubscribe';
+      const verified = key.id !== 0 && (command.Call || command.Join) && this.db.event_guard(message);
+      const changing = key.id !== 0 && (creating || command.Advance || command.Reconcile || command.Create || command.UndoToken || command.Commit ||
+        directory || command.Stage || command.Discarded || command.Call?.staged || command.Send ||
+        command.Push?.Message || command.Post?.looking || (verified && !unsubscribe));
+      // An ordered unsubscribe must not await after the fence. Other initial calls
+      // prearm after identifying the caller in Rust, without a second charge.
+      const writing = changing || command.Directory || (verified && unsubscribe);
+      if (writing) {
+        try { await wake(storage, this.now(), null, { deadline, admission: !changing }); }
+        catch (error) {
+          if (!command.Post) throw error;
+          // Record the failed prearm without permitting the post to commit.
+          command.Post.looking = null;
+          message = JSON.stringify([key, command]);
+        }
+      }
+      handoffTime(deadline);
       // Keep the fence outside the command's SQL transaction, even for rolled-back reads.
       if (sequenced) storage.kv.put('handoffOrder', order);
       let reply, signal, count, check, armed = false;
       const prearm = async () => {
+        if (changing) return;
         await wake(storage, this.now(), null, { deadline, admission: true });
         armed = true;
         handoffTime(deadline);
       };
       const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;
-      try { [reply, signal] = await this.db.receive(message, push, this.tokenCalls, prearm, measure, wait); }
+      try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait); }
       finally { [count, check] = this.db.take_changes(); }
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };
       const ok = Object.hasOwn(result, 'Ok');
-      const admitted = ok && result.Ok !== null && result.Ok !== false && result.Ok?.answer?.Ok !== 'NoMembership' &&
+      if (ok && command.Commit?.op === 'webhook.delete' && (result.Ok?.answer ?? result.Ok)?.Ok) {
+        this.sending.get(command.Commit.checked.input.webhook_id)?.abort();
+      }
+      if (ok && command.Advance?.closed) {
+        for (const controller of this.sending.values()) controller.abort();
+      }
+      const bootstrap = command.Push?.Expire?.Scan?.after === 0;
+      if (ok && (creating || command.Advance || command.Reconcile || bootstrap)) {
+        // Invalidate outstanding refusals even on a same-generation handoff.
+        // Clear a durable suspension before replanning so the guard can recover it.
+        this.handoff = Symbol();
+        const state = storage.kv.get(hooks);
+        if (state?.schedule && JSON.parse(state.schedule).suspended) {
+          delete state.schedule;
+          storage.kv.put(hooks, state);
+        }
+      }
+      const admitted = ok && result.Ok !== null && result.Ok !== false && (result.Ok?.answer ?? result.Ok)?.Ok !== 'NoMembership' &&
         (!command.Listen || result.Ok.some(answer => answer?.Admitted));
       const attached = command.Call?.op === 'message.send' && result.Ok?.answer?.Ok?.Answer?.files?.length;
-      if (!changing && !attached && this.planned && (writing || armed)) {
+      if (ok && bootstrap) await schedule(this);
+      else if (!changing && !attached && this.planned && (writing || armed)) {
         // A charge cannot cancel or advance an interrupted transfer's independent guard.
         try {
           const now = this.now();

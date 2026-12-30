@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Miniflare } from 'miniflare';
+import { browser as subscription } from './check-push-refresh.mjs';
 
 const site = 'https://moot.example', other = 'https://elsewhere.example';
 const late = '/login?provider=late', unreachable = site + '/login?provider=unreachable';
@@ -374,6 +375,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.ok(/^moot_[\w-]{43}$/.test(made.secret) && !JSON.stringify(await show(issue, proved)).includes(made.secret));
     await post('channel.show', { channel: 'general' }, '', 200, { authorization: 'Bearer ' + made.secret }, '/team');
     await post('invite.join', { url: result.url }, ben);
+    await post('webhook.create', { kind: 'incoming', name: 'Cal', channel: 'general' }, ben, 403, {}, '/team');
     const promote = await ask('promote', 'user.set_role', { user: '@ben', role: 'admin' });
     const confirming = cookie((await step(promote, proved, 'ok')).response, session, 7776000);
     await yes(promote, confirming, 409);
@@ -383,6 +385,102 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.deepEqual([admin.id, admin.role], [2, 'admin']);
     const program = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
     let browser = confirming;
+    const hook = 'webhook.create';
+    const into = { kind: 'incoming', name: 'Cal', channel: 'general' };
+    const outgoing = { kind: 'outgoing', url: 'https://hooks.example/receive' };
+    const list = async () => (await (await post('webhook.list', {}, browser, 200, {}, '/team')).json()).items;
+    const direct = (input, status = 200) => post(hook, input, browser, status, {}, '/team');
+    await post(hook, into, session + 'not-a-real-session-cal', 404, {}, '/team');
+    for (const url of ['http://hooks.example/receive', 'https://hooks.example.evil/receive', 'https://127.0.0.1/',
+      'https://hooks.example/other', outgoing.url + '?query', 'https://user@hooks.example/receive']) {
+      assert.equal((await (await direct({ ...outgoing, url }, 400)).json()).error.field, 'url');
+    }
+    assert.deepEqual(await list(), []);
+    await server.faultAt('after webhook request');
+    const lost = await (await direct(into, 503)).json();
+    await server.faultAt(null);
+    assert.match(lost.error.message, /webhook may have been created.*question.*Check your webhooks/);
+    assert.doesNotMatch(JSON.stringify(lost), /\/hooks\/|whsec_/);
+    const [unconfirmed] = await list();
+    assert.equal((await list()).length, 1);
+    await post('webhook.delete', { webhook_id: unconfirmed.id, sure: true }, browser, 200, {}, '/team');
+    const local = await (await direct(into)).json();
+    assert.ok(local.post_url.startsWith(site + '/team/hooks/') && local.secret === null);
+    const bot = await (await post('user.show', { user: local.webhook.user_id }, browser, 200, {}, '/team')).json();
+    assert.notEqual(bot.handle, 'cal', 'account handles outside the workspace are reserved');
+    const key = 'moot_not-a-real-hooks';
+    const requester = await team.token(key, 'manage');
+    const rpc = async (name, args, token = key) => {
+      const response = await mf.dispatchFetch(site + '/_admit/team/mcp', { method: 'POST', headers: {
+        authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name, arguments: args } }) });
+      assert.equal(response.status, 200);
+      return (await response.json()).result.structuredContent;
+    };
+    const question = async (name, args) => {
+      const { error } = await rpc(name, args);
+      assert.equal(error.code, 'needs_person');
+      const page = { secret: new URL(error.open_url).hash.slice(1) };
+      const again = { ...args, question: error.question };
+      const poll = () => rpc(name, again);
+      const q = { page, poll, again };
+      const shown = await show(q, browser);
+      assert.equal(shown.asked_how, 'mcp');
+      assert.equal(shown.asked_with.token_id, requester);
+      assert.doesNotMatch(JSON.stringify(shown), /\/receive|whsec_|\/hooks\//);
+      return q;
+    };
+    const push = await question('push_subscribe', {});
+    assert.equal((await yes(push, browser, 200)).outcome, 'go');
+    await post('push.keep', { ...subscription('from-mcp'), ...push.page }, browser, 200, {}, '/team');
+    assert.deepEqual(await push.poll(), {});
+    const approve = async (q, fault) => {
+      browser = cookie((await step(q, browser, 'ok')).response, session, 7776000);
+      assert.equal((await show(q, browser)).prove, null);
+      if (fault) await server.faultAt(fault);
+      const reply = await yes(q, browser, 200);
+      await server.faultAt(null);
+      assert.equal(reply.outcome, fault ? 'refused' : 'done');
+      assert.doesNotMatch(JSON.stringify([reply, await show(q, browser)]), /\/receive|whsec_|\/hooks\//);
+      await yes(q, browser, 410);
+    };
+    const incoming = await question('webhook_create', into);
+    assert.equal((await rpc('webhook_create', { ...incoming.again, name: 'Elsewhere' })).error.code, 'invalid');
+    await approve(incoming);
+    const posted = await incoming.poll();
+    assert.ok(posted.post_url.startsWith(site + '/team/hooks/') && posted.secret === null);
+    await server.enablePush(null, true); // Only the local synthetic receiver, with real presence.
+    const response = await mf.dispatchFetch(posted.post_url.replace(site, site + '/_incoming'), {
+      method: 'POST', body: JSON.stringify({ text: 'Synthetic delivery' }) });
+    assert.equal(response.status, 200);
+    const sent = await question('webhook_create', outgoing);
+    await approve(sent);
+    const debt = await team.primeAllowance('token', requester, 5_000);
+    const signed = await sent.poll();
+    assert.equal((await team.tokenAllowances(requester, false)).token - debt, 50, 'charge the completed MCP poll once');
+    assert.ok(signed.secret.startsWith('whsec_') && signed.post_url === null);
+    assert.equal(signed.webhook.host, 'hooks.example');
+    assert.doesNotMatch(JSON.stringify(await list()), /\/receive|whsec_|\/hooks\//);
+    assert.equal((await list()).length, 3);
+    const ambiguous = await question('webhook_create', into);
+    await approve(ambiguous, 'after CreateWebhook');
+    for (let i = 0; i < 2; i++) assert.equal((await ambiguous.poll()).error.code, 'internal');
+    assert.equal((await list()).length, 4);
+    const malformed = await question('webhook_create', outgoing);
+    await approve(malformed, 'malformed CreateWebhook');
+    assert.equal((await malformed.poll()).error.code, 'internal');
+    assert.equal((await list()).length, 5);
+    const another = 'moot_not-a-real-different';
+    await team.token(another, 'manage');
+    assert.equal((await rpc('webhook_create', sent.again, another)).error.code, 'gone');
+    const revokedHook = await question('webhook_create', outgoing);
+    await approve(revokedHook, 'revoke at commit');
+    assert.equal((await list()).length, 5);
+    assert.ok((await sent.poll()).secret === signed.secret);
+    assert.deepEqual(await push.poll(), {});
+    assert.equal((await rpc('webhook_create', { ...sent.again, url: outgoing.url + '?other' })).error.code, 'unauthorized');
+    assert.equal((await rpc('webhook_list', {})).error.code, 'unauthorized');
+    console.log('PASS: HTTP and real MCP approvals, browser-only push, synthetic webhook destinations, one-time secrets, grant loss and lost receipt');
     for (const fault of ['fail deletion arm', 'expire deletion requester']) {
       const remove = (question, status) => post('workspace.delete', { address: 'team', question }, '', status, program);
       const { error } = await (await remove(undefined, 403)).json();

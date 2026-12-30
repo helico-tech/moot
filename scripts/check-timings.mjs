@@ -45,6 +45,9 @@ export async function checkTimings(run) {
       await harbour.timingClock(1000, 1003, 11);
       await call('harbour/' + op, input, undefined, status);
     };
+    await server.enablePush(start);
+    await server.faultAt('after Send');
+    await change('message.send', { ...general, text: 'Lost reply' }, 503, 90);
     await server.faultAt('after Directory');
     await change('user.update', { status: 'Away' }, 503, 70);
     await server.faultAt('after Commit');
@@ -58,8 +61,12 @@ export async function checkTimings(run) {
     await change('message.edit', { message_id: 999, text: 'Missing' }, 404, 50);
     const { slots, writes } = await state(server);
     assert.deepEqual([writes, slots[0].op, slots[0].slowest_ms, slots[0].longest_wait_ms], [3, 'message.edit', 50, 11]);
+    await change('message.send', { ...general, text: 'Terminal reply' }, 200, 60);
+    const sent = await state(server);
+    assert.deepEqual([sent.writes, sent.slots[0].op, sent.slots[0].slowest_ms, sent.slots[0].longest_wait_ms],
+      [4, 'message.send', 60, 11]);
   }, 'timing-commit');
-  console.log('PASS: terminal Directory and Commit timings include refusals but not lost replies');
+  console.log('PASS: terminal Send, Directory and Commit timings include refusals but not lost replies');
   const peak = high('channel.show', 21, 14);
   await run(async mf => {
     const { server, call, measure, sample } = await installation(mf);

@@ -83,6 +83,14 @@ impl Update {
         Err(store::no_user().into())
     }
 
+    /// A replay or a repeated choice does not append an event or retire a file.
+    pub fn changes_profile(&self, before: &Me) -> bool {
+        self.name.as_ref().is_some_and(|name| *name != before.user.name)
+            || self.handle.as_ref().is_some_and(|handle| *handle != before.user.handle)
+            || self.status.as_ref().is_some_and(|status| *status != before.user.status)
+            || self.notify.is_some_and(|notify| notify != before.notify)
+    }
+
     /// Use the target checked in this transaction. A repeated choice keeps the current file.
     pub fn changes_avatar(&self, tx: &Transaction, id: i64) -> store::Result<bool> {
         if !self.remove_avatar && self.avatar_id.is_none() {

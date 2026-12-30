@@ -114,6 +114,44 @@ impl Store {
         )
     }
 
+    /// One committed prefix, at most one observation per affected webhook. Never accept a
+    /// report delayed across a workspace closure or replacement.
+    #[cfg(feature = "worker-checks")]
+    pub fn record_lost(
+        &self,
+        run: &super::LogRun,
+        base: log::Policy,
+        key: &super::lifecycle::Key,
+        rows: Vec<(i64, i64, Option<i64>)>,
+        now: Time,
+    ) -> Result<Vec<String>> {
+        if self.kind() != Kind::Server || rows.len() > crate::webhooks::MOST as usize {
+            return Err(Error::WrongSchema);
+        }
+        self.write(
+            |tx, _| {
+                if super::lifecycle::delivery_active(tx, key)? != Some(true) {
+                    return Err(Error::Value);
+                }
+                let levels = run.observed_levels(tx, base, now)?;
+                let mut lines = Vec::new();
+                for (workspace, webhook, events) in rows {
+                    if workspace != key.id {
+                        return Err(Error::Value);
+                    }
+                    let lost = log::event::hook::lost { workspace, webhook, events };
+                    let (saved, row, key, line) = lost.observation(now, levels).ok_or(Error::Value)?;
+                    let item = Observation { row, key: &key, saved: &saved, number: None, enabled: line.is_some() };
+                    if note(tx, item, now)? {
+                        lines.extend(line);
+                    }
+                }
+                Ok(lines)
+            },
+            |_| {},
+        )
+    }
+
     /// Drain a bounded batch before any remote repair. The returned deadline competes with the other Server work.
     pub fn due_reports(&self, now: Time, assets: &[&'static str]) -> Result<(Vec<String>, Option<Time>)> {
         if self.kind() != Kind::Server {

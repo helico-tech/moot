@@ -1,5 +1,8 @@
 //! `/<workspace>/mcp` and `/mcp`, as rmcp's own client sees them.
 
+mod wire;
+mod worker;
+
 use axum::http::Method;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;

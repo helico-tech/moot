@@ -10,9 +10,9 @@ use moot_api::{ApiError, ErrorCode, ServerWorkspace};
 use rustix::fs::OFlags;
 
 use crate::log::{self, Own, Request, event, within};
-use crate::ops::first_things;
+use crate::membership::first_things;
 use crate::store::{self, Error, Handles, Kind, Out, Result, Store, Transaction, Uid};
-use crate::{App, Server, Settings, Shared, auth, push};
+use crate::{App, Server, Settings, Shared, auth, push_protocol};
 
 /// The server's database.
 pub const SERVER_DB: &str = "server.db";
@@ -196,7 +196,7 @@ impl Server {
                     store::start_over(tx)?;
                 }
                 let handles_changed = settle(tx, out, &accounts, None)?;
-                push::make_key(tx)?;
+                push_protocol::make_key(tx)?;
                 Ok((store::people(tx)?, store::workspace(tx)?.name, place_changed, handles_changed))
             })
             .await?;

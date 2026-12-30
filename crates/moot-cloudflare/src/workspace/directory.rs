@@ -90,17 +90,20 @@ pub struct Profile {
     account: Option<Uid>,
     active: Option<Membership>,
     changes_avatar: bool,
+    changes_profile: bool,
 }
 
 impl Profile {
     fn look(tx: &store::Transaction, caller: &Caller, fields: Value) -> store::Result<Self> {
         let update = profile::Update::new(input::read(fields)?)?;
         let profile::Target { me, replay } = update.target(tx, caller)?;
+        let changes_profile = update.changes_profile(&me);
         let target = me.user;
         let active =
             target.deactivated_at.is_none().then(|| lifecycle::active_membership(tx, target.id)).transpose()?;
         Ok(Self {
             account: store::uid_of(tx, target.id)?,
+            changes_profile,
             changes_avatar: update.changes_avatar(tx, target.id)?,
             target,
             replay,
@@ -133,6 +136,7 @@ impl Profile {
             || before.me.user != self.target
             || store::uid_of(tx, id)? != self.account
             || self.active.is_some() && self.active != Some(lifecycle::active_membership(tx, id)?)
+            || self.changes_profile != self.update.changes_profile(&before.me)
             || self.changes_avatar != self.update.changes_avatar(tx, id)?
         {
             return Err(ApiError::new(ErrorCode::Conflict, "This changed since you looked. Look again.").into());

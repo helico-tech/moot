@@ -12,6 +12,7 @@ const privateText = /not-a-real|__Host|192\.0\.2|private-name|00000000-0000|diag
 async function installation(mf, seed = false) {
   const { server, list, send } = await fixture(mf);
   if (seed) await server.seed();
+  await server.faultAt('unavailable list');
   await server.reportMode('info', 'off', true);
   const team = (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
   async function call(op, status = 200, input = {}, settings = {}, who = admin) {
