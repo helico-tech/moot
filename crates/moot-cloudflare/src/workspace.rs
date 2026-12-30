@@ -305,7 +305,7 @@ impl Database {
                 lifecycle::gate(tx, &key, false)?;
                 Ok(membership::joining(tx, &hash, &person.uid, now)?.is_some())
             }),
-            Command::Call { principal, op, notify, .. }
+            Command::Call { principal, op, notify, content_type, body, .. }
                 if matches!(
                     op.as_str(),
                     "channel.create"
@@ -330,6 +330,12 @@ impl Database {
                     let row = row::find(&op).ok_or(store::Error::Value)?;
                     access::admit(&asks, row.who)?;
                     access::key_opens(&asks, &row, None)?;
+                    if row.on_top == Some(Limit::Destroys) {
+                        let body = body.ok_or_else(input::broke_off)?;
+                        let input = input::json(content_type.as_deref(), body.as_bytes())?;
+                        let fields = Value::Object(input::fields(&row, input)?);
+                        return Ok(!Checked::look(tx, &asks, &row, fields, now)?.handoff(row.id));
+                    }
                     Ok(true)
                 })
             }

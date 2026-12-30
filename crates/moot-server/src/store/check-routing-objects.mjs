@@ -697,7 +697,7 @@ export class CheckServer extends Server {
       return this.answer ?? 204;
     };
     this.pushRelease = [];
-    if (now != null) this.trackPushes = attempts => Promise.all(attempts);
+    if (live || now != null) this.trackPushes = attempts => Promise.all(attempts);
   }
   sayPush(address, user, at) {
     const { id, generation, incarnation: stamp } = this.info(address);
@@ -889,7 +889,15 @@ export class CheckServer extends Server {
   // Manual repair steps keep the production planner and durable alarms, but only the
   // dedicated alarm checks deliver a turn. Default back to manual even across a restart.
   async alarm() {
-    if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) return;
+    if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) {
+      // A suppressed push or heartbeat wake has consumed the physical alarm.
+      // Retire that deadline without losing a later directory recovery wake.
+      return turn(this.ctx, async () => {
+        const now = Date.now();
+        const repair = await this.ctx.storage.get('repairAt');
+        if (repair === null || repair > now) await this.streams.wakeAt(Infinity, { alarm: now });
+      });
+    }
     this.ctx.storage.kv.delete('deliver-repair');
     await super.alarm();
   }
@@ -1866,9 +1874,10 @@ export class CheckWorkspace extends Workspace {
       await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
   }
   seedAttachments() {
+    // These are fresh, unsent uploads. The real cleanup alarm can run before the send.
     this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES
-      (1, 'one.txt', 'text/plain', 1, 'one', 91), (1, 'two.txt', 'text/plain', 2, 'two', 92),
-      (2, 'three.txt', 'text/plain', 3, 'three', 93)`);
+      (1, 'one.txt', 'text/plain', 1, 'one', ?1), (1, 'two.txt', 'text/plain', 2, 'two', ?1),
+      (2, 'three.txt', 'text/plain', 3, 'three', ?1)`, Date.now());
   }
   managerDeadline() {
     return this.ctx.storage.sql.exec(`SELECT full_at FROM rate_buckets JOIN tokens ON owner = tokens.id

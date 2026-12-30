@@ -46,12 +46,13 @@ const worker = `
   import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   // One deadline for the entire body. Retain the extra byte for deferred oversize
   // errors and let Rust distinguish raw, malformed UTF-8 from an interrupted read.
+  const bodyCapacity = 256 * 1024 + 1;
   async function bounded(request) {
     if (!request.body) return new Uint8Array();
     const reader = request.body.getReader();
     let timer;
     const read = async () => {
-      const bytes = new Uint8Array(256 * 1024 + 1);
+      const bytes = new Uint8Array(bodyCapacity);
       let used = 0;
       while (used < bytes.length) {
         const { done, value } = await reader.read();
@@ -127,16 +128,18 @@ const worker = `
         // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
-        const bytes = await bounded(request).catch(() => undefined);
-        // Only the synthetic wire fixture uses a fixed request number.
-        if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
-        if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
-        const authorization = request.headers.get('authorization');
-        const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
-        try {
-          const response = await env.SERVER.getByName('server').mcp(head, bytes, number);
+        // The returned subarray retains the full buffer until the RPC finishes.
+        return withUploadBuffers(bodyCapacity, async () => {
+          const bytes = await bounded(request).catch(() => undefined);
+          // Only the synthetic wire fixture uses a fixed request number.
+          if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
+          if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
+          const authorization = request.headers.get('authorization');
+          const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
+          const response = await withUploadBuffers(2 * head.length + bytes.buffer.byteLength,
+            () => env.SERVER.getByName('server').mcp(head, bytes, number));
           return send(JSON.parse(response));
-        } catch { return send(JSON.parse(mcp_unavailable(number))); }
+        }).catch(() => send(JSON.parse(mcp_unavailable(number ?? '00000000'))));
       }
       if (env.TEST_SHELL && request.method === 'GET' && request.url === env.MOOT_URL + '/harbour/c/1') {
         return new Response(env.TEST_SHELL, { headers: { 'content-type': 'text/html' } });
@@ -204,6 +207,33 @@ const worker = `
         late.resolve(asset('late'));
         await new Promise(resolve => setTimeout(resolve, 0));
         return withUploadBuffers(50 * 1024 * 1024, () => Response.json([results, cancelled.sort()]));
+      }
+      if (request.headers.has('mcp-buffers')) {
+        const budget = 50 * 1024 * 1024, capacity = bodyCapacity;
+        let reads = 0, dispatches = 0, held = false;
+        const server = { getByName: name => ({
+          async mcp(...args) {
+            dispatches++;
+            held = await withUploadBuffers(budget - capacity, () => false).catch(() => true);
+            return env.SERVER.getByName(name).mcp(...args);
+          },
+        }) };
+        const call = async () => {
+          const body = new ReadableStream({ pull(controller) {
+            reads++;
+            controller.enqueue(new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', id: 1 })));
+            controller.close();
+          } }, { highWaterMark: 0 });
+          const input = new Request(env.MOOT_URL + '/_admit/mcp', { method: 'POST', body,
+            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } });
+          const reply = await entry.fetch(input, { ...env, SERVER: server }, ctx);
+          const error = (await reply.json()).error;
+          return [reply.status, error?.code, !!error && error.request === reply.headers.get('x-request-id')];
+        };
+        const noRead = await withUploadBuffers(budget - capacity + 1, call);
+        const noRpc = await withUploadBuffers(budget - capacity, call);
+        const normal = await call();
+        return withUploadBuffers(budget, () => Response.json({ noRead, noRpc, normal, reads, dispatches, held }));
       }
       if (request.headers.has('slow-json')) {
         const budget = 50 * 1024 * 1024;

@@ -114,7 +114,7 @@ async function liveDelivery(_, mf) {
   const now = Date.now();
   await seed(ws);
   await ws.seedIncoming(now);
-  await server.enablePush(now + 1000, true); // Keep the real presence reader.
+  await server.enablePush(null, true); // Use the live presence reader and its wall clock.
   const reader = { origin: site, cookie: '__Host-moot_session=not-a-real-session-ben' };
   const say = state => call('live/presence.set', { state }, reader);
   const { seq } = await call('live/client.boot', {}, reader);
@@ -151,7 +151,7 @@ async function liveDelivery(_, mf) {
   assert.deepEqual(replay.items, [hook, event]);
   const state = await inspect(ws);
   assert.deepEqual(state.queued.map(row => row.message_id), [sent.id]);
-  await server.pushRun(now + 2000, 204);
+  await server.pushRun(Date.now() + 100, 204);
   assert.equal((await push(server)).sent.length, 1);
   assert.deepEqual((await inspect(ws)).queued, []);
   socket.socket.close();

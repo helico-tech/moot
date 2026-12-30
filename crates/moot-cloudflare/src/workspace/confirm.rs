@@ -33,7 +33,7 @@ impl Checked {
         self.input["webhook_id"].as_i64()
     }
 
-    fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
+    pub(super) fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
         let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
         let membership = lifecycle::active_membership(tx, caller.id)?;
@@ -91,6 +91,16 @@ impl Checked {
             )
     }
 
+    /// A preview has already returned an error from `look`. A successful lookup can
+    /// still commit here without a second turn, including leaving a public channel.
+    pub(super) fn handoff(&self, op: &str) -> bool {
+        if self.token.is_some() {
+            self.bearer_commit(op)
+        } else {
+            op != "channel.add_member" && (self.seen.is_some() || op == "message.edit")
+        }
+    }
+
     pub(super) fn prepare(
         db: &Database,
         key: &Key,
@@ -102,16 +112,11 @@ impl Checked {
     ) -> Result<CallResult, ApiError> {
         let checked = db.0.read(|tx| Self::look(tx, asks, row, fields, now))?;
         // As in question::meant, no charge for a harmless change or a browser adding someone.
-        if checked.seen.is_some() || row.id == "message.edit" {
-            if checked.token.is_some() {
-                db.0.charge_destroys(asks, now)?;
-                // Hand off only confirmed changes. Never arm cleanup on an unverified Call.
-                if checked.bearer_commit(row.id) {
-                    return Ok(CallResult::Commit(checked));
-                }
-            } else if row.id != "channel.add_member" {
-                return Ok(CallResult::Commit(checked));
-            }
+        if checked.token.is_some() && (checked.seen.is_some() || row.id == "message.edit") {
+            db.0.charge_destroys(asks, now)?;
+        }
+        if checked.handoff(row.id) {
+            return Ok(CallResult::Commit(checked));
         }
         checked.commit(db, key, principal, row, now).map(CallResult::Answer)
     }

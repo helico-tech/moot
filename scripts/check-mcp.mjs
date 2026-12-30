@@ -15,6 +15,10 @@ const invoke = (name, args = {}) => ({ jsonrpc: '2.0', id: 1, method: 'tools/cal
 
 export async function admission(mf, exact, wire) {
   const { server, call, team } = await fixture(mf);
+  const buffers = await mf.dispatchFetch(site + '/', { headers: { 'mcp-buffers': 'yes' } });
+  const busy = [503, 'unavailable', true];
+  assert.deepEqual(await buffers.json(), { noRead: busy, noRpc: busy, normal: [200, null, false], reads: 2, dispatches: 1, held: true });
+  console.log('PASS: shared MCP buffer limit before reading and dispatch, held through RPC and fully released');
   const numbers = new Set();
   async function send(address, who, message, status = 200, method = 'POST') {
     const path = address ? `${address}/mcp` : 'mcp';

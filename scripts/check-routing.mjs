@@ -316,6 +316,32 @@ async function finishCounts(call, team, now) {
   console.log('PASS: public webhook delivery counts across restore, eviction, expiry, clock reversal, creator loss, replacement and KV failure');
 }
 
+async function channelGuards(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  await ws.seed();
+  await call('invite.join', link, member);
+  await call('harbour/channel.create', { name: 'boats', kind: 'public' });
+  const boats = { channel: 'boats' };
+  await call('harbour/channel.join', boats, member);
+  await ws.forgetWake();
+  await ws.alarmFault('fail');
+  const preview = await call('harbour/channel.archive', boats, admin, 400);
+  assert.equal(preview.error.field, 'sure');
+  assert.equal(await ws.alarmWriteCount(), 0);
+  const leave = status => call('harbour/channel.remove_member', { ...boats, user: 'ben' }, member, status);
+  await leave(503);
+  assert.equal(await ws.alarmWriteCount(), 1);
+  await ws.alarmFault(null);
+  assert.equal((await call('harbour/channel.show', boats)).member_count, 2);
+  await leave(200);
+  assert.equal((await call('harbour/channel.show', boats)).member_count, 1);
+  assert.ok(await ws.wake());
+  console.log('PASS: no prearm on channel previews, direct session self-removal needs the event guard');
+}
+
 export async function deliveryRouting(run) {
   let pushKey;
   const now = Math.floor(Date.now() / minute) * minute + 86_400_000;
@@ -2611,6 +2637,7 @@ async function upgradedAlarm(_, mf) {
 }
 
 export async function routing(run) {
+  await run(channelGuards, 'channel-guards');
   await run(rawCalls, 'raw-calls');
   await run(upgradedAlarm, 'upgraded-alarm');
   await run(handoffFence, 'handoff-fence');
