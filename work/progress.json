@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T01:01:54.662Z",
+  "updated": "2026-12-30T01:32:33.190Z",
   "phase": "build",
   "now": "M5.9-05–09: local Worker checks and reviews on the five implementation branches. M5.9-04 is the latest integrated story.",
   "milestones": [
@@ -944,14 +944,14 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "lane/M5.9-05 through 621c464c: reviewed stale provider callback rejection, late redirects and an in-memory deadline for browser steps. Real local sign-in now survives 17 seconds idle. Explicit revocation cleanup, Workspace approvals and trusted provider bindings remain.",
+          "note": "lane/M5.9-05 through 394b32c: reviewed retirement after explicit revocation, lost receipts and 51st-session eviction. A late touch no longer revives an expired server token. 41 local Worker groups, 27 SQLite and 12 PostgreSQL token cases passed. Workspace approvals and trusted provider bindings remain.",
           "ui": true
         },
         {
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "lane/M5.9-06 through 5f1a6041: reviewed channel confirmations, retained-session expiry, natural hibernation and listing and revoking invites. Workerd and 29 PostgreSQL invitation tests passed. Owner decision pending on protocol Ping. Token and member changes, remaining operations, reconnect and load checks remain.",
+          "note": "lane/M5.9-06 through fb039dea: reviewed token revocation, stable previews, late touches and withdrawal of the right presence after hibernation and lost replies. Workerd, 21 PostgreSQL token tests and the local proof passed on the revocation checkpoint. Protocol Ping decision, remaining operations, reconnect and load checks pending.",
           "ui": true
         },
         {
@@ -965,14 +965,14 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "lane/M5.9-08 through 85bf9873: reviewed bounded push queue, retry and fairness across workspaces, wake for both delivery types and linear-time incoming link conversion. Local receivers only. MCP, incoming hooks, registration and production transport still pending.",
+          "note": "lane/M5.9-08 through e8965e9d: reviewed shared MCP catalogue and results at both scopes. Wire checks at 81a2f4d6 need negotiation and malformed-input fixes. Real dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "lane/M5.9-09 through c59e1df8: reviewed Worker logging, rejected methods, redaction and random-number failure. Eighteen workerd groups and 135 focused native checks passed. Browser reports, temporary levels, durable problems, diagnostics and cross-story wiring remain.",
+          "note": "lane/M5.9-09 through fded01aa: reviewed private browser reports using the same public UI paths as native. 19 workerd groups and four PostgreSQL report tests passed. Retained expired-session fixture, durable problems, temporary levels, diagnostics and public activation pending.",
           "ui": true
         },
         {
@@ -1081,6 +1081,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T01:32:33.190Z",
+      "text": "M5.9-09 doing: lane/M5.9-09 through fded01aa: reviewed private browser reports using the same public UI paths as native. 19 workerd groups and four PostgreSQL report tests passed. Retained expired-session fixture, durable problems, temporary levels, diagnostics and public activation pending."
+    },
+    {
+      "at": "2026-12-30T01:32:33.166Z",
+      "text": "M5.9-08 doing: lane/M5.9-08 through e8965e9d: reviewed shared MCP catalogue and results at both scopes. Wire checks at 81a2f4d6 need negotiation and malformed-input fixes. Real dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees."
+    },
+    {
+      "at": "2026-12-30T01:32:33.142Z",
+      "text": "M5.9-06 doing: lane/M5.9-06 through fb039dea: reviewed token revocation, stable previews, late touches and withdrawal of the right presence after hibernation and lost replies. Workerd, 21 PostgreSQL token tests and the local proof passed on the revocation checkpoint. Protocol Ping decision, remaining operations, reconnect and load checks pending."
+    },
+    {
+      "at": "2026-12-30T01:32:33.117Z",
+      "text": "M5.9-05 doing: lane/M5.9-05 through 394b32c: reviewed retirement after explicit revocation, lost receipts and 51st-session eviction. A late touch no longer revives an expired server token. 41 local Worker groups, 27 SQLite and 12 PostgreSQL token cases passed. Workspace approvals and trusted provider bindings remain."
+    },
+    {
       "at": "2026-12-30T01:01:54.662Z",
       "text": "M5.9-09 doing: lane/M5.9-09 through c59e1df8: reviewed Worker logging, rejected methods, redaction and random-number failure. Eighteen workerd groups and 135 focused native checks passed. Browser reports, temporary levels, durable problems, diagnostics and cross-story wiring remain."
     },
@@ -1183,22 +1199,6 @@
     {
       "at": "2026-12-29T20:14:15.293Z",
       "text": "M5.9-02 done: Reviewed and integrated from 93b30763 at 4ac6dcce on lane/M5.9-all. Native CI passed; local workerd matched OpenAPI and 97 scopes, eight browser checks passed. Same native dependencies, binary 16 bytes smaller, message.send p95 4.9 ms. Existing browser latency miss tracked for M5.9-12."
-    },
-    {
-      "at": "2026-12-29T18:13:58.865Z",
-      "text": "M5.9-02 doing: Separate the native runtime from shared Rust operations on lane/M5.9-02, from 93b30763b0446196082738107ef82acd4dff9aee. Local checks only."
-    },
-    {
-      "at": "2026-12-29T18:13:58.546Z",
-      "text": "M5.9-01 done: Owner go on Workers Paid. Reviewed proof integrated on lane/M5.9-all at 1d6d3132. Eight local checks passed again there. Hosted HTTPS, restart, replay and teardown passed. Clock adaptation and limits recorded in proof/cloudflare/hosted.md."
-    },
-    {
-      "at": "2026-12-29T16:11:55.235Z",
-      "text": "M5.9-01 doing: Start the local Rust/Wasm proof on lane/M5.9-01. Hosted checks require separate owner approval."
-    },
-    {
-      "at": "2026-12-29T16:11:55.206Z",
-      "text": "M5.9 doing"
     }
   ]
 }
