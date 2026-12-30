@@ -6,7 +6,7 @@ import { httpProblems } from './check-http-problems.mjs';
 import { serverCheck } from './check-server-check.mjs';
 import { checkTimings } from './check-timings.mjs';
 import { temporary } from './check-temporary-log.mjs';
-import { bodyAdmission, admission, workspaceExpiry } from './check-routing.mjs';
+import { bodyAdmission, admission, fixtureLifetime, workspaceExpiry } from './check-routing.mjs';
 import { accessExpiry } from './check-access-expiry.mjs';
 import { login } from './check-login.mjs';
 import { providerBindings, providerBrowser } from './check-provider-browser.mjs';
@@ -69,8 +69,26 @@ function before(kind, migration) {
   return { type: 'text', value: JSON.stringify(history[kind].slice(0, count).map(sql)) };
 }
 const worker = `
-  export { Fixture } from './check-storage.mjs';
-  export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
+  import { Fixture as StorageFixture } from './check-storage.mjs';
+  import { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
+  export { CheckServer, CheckWorkspace };
+  // No route to this object. Node calls its built-in fetch directly through OBJECTS.
+  export class Fixture extends StorageFixture {
+    async fetch(request) {
+      const { id, method, args } = await request.json();
+      const server = id === null;
+      const prototype = server ? CheckServer.prototype : CheckWorkspace.prototype;
+      // intercept belongs to the isolated push subclass; recordWebhook is inherited.
+      const extra = server && ['intercept', 'recordWebhook'].includes(method);
+      if (typeof method !== 'string' || method === 'constructor' || !(Object.hasOwn(prototype, method) || extra)) {
+        return new Response(null, { status: 404 });
+      }
+      const stub = server ? this.env.SERVER.getByName('server') : this.env.WORKSPACES.getByName(id);
+      try {
+        return Response.json({ value: await stub[method](...args.map(arg => arg.value)) });
+      } catch { return new Response(null, { status: 500 }); }
+    }
+  }
   import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
   import { mcp_origin, mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
@@ -691,6 +709,7 @@ try {
   }
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   const controlled = (check, path, assets) => run(check, path, assets, true);
+  await controlled((_, mf) => fixtureLifetime(mf), join(dir, 'fixture-lifetime'));
   await controlled((_, mf) => mcpAdmission(mf, exact, wire), join(dir, 'mcp'));
   await incoming((check, group = 'incoming') => controlled(check, join(dir, group)));
   await webhookAlarms(check => controlled(check, join(dir, 'webhook-alarms')));
