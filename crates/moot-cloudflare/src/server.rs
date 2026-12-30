@@ -1640,10 +1640,10 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
     encode(result, None, None, None, None)
 }
 
-/// Refuse a known operation at the entry point, without calling an object.
+/// Refuse a wrong method or unknown address at the entry point, without calling an object.
 #[wasm_bindgen]
 pub fn wrong_method(id: &str, workspace: bool) -> std::result::Result<JsValue, JsValue> {
-    let Some(op) = row::find(id) else { return Ok(JsValue::NULL) };
+    let Some(op) = row::find(id) else { return response(Err(row::no_operation(id))) };
     let error = if (op.scope == Scope::Workspace) == workspace { row::not_with_post(&op) } else { row::elsewhere(&op) };
     response(Err(error))
 }

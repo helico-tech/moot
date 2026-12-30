@@ -63,23 +63,13 @@ async fn nothing() -> Fail {
     Fail(auth::nothing_here())
 }
 
-/// For an operation that this server does not have. What does not look like one is just a wrong address, and so is the
-/// document at a workspace.
-fn no_such(id: &str) -> Fail {
-    let is_word = |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    let is_one = id != "openapi.json"
-        && id.len() <= 64
-        && id.split_once('.').is_some_and(|(noun, verb)| is_word(noun) && is_word(verb));
-    Fail(if is_one { ops::no_operation(id) } else { auth::nothing_here() })
-}
-
 /// For a path that is there, but not with this method.
 async fn wrong_method(uri: Uri) -> Fail {
     let Some((workspace, id)) = uri.path().split_once("/api/v1/") else { return nothing().await };
     match ops::find(id) {
         Some(op) if (op.scope == Scope::Server) == workspace.is_empty() => Fail(ops::not_with_post(&op)),
         Some(op) => Fail(ops::elsewhere(&op)),
-        None => no_such(id),
+        None => Fail(ops::no_operation(id)),
     }
 }
 
@@ -141,7 +131,7 @@ async fn operation(
 ) -> Result<Response, Fail> {
     let (shared, app) = place.parts();
     let id = id.ok().and_then(|Path(mut path)| path.remove("op")).unwrap_or_default();
-    let row = ops::find(&id).ok_or_else(|| no_such(&id))?;
+    let row = ops::find(&id).ok_or_else(|| Fail(ops::no_operation(&id)))?;
     let browser = Browser::of(shared, &headers);
     let address = auth::address(shared, &headers, peer.ip());
     let request = log::Request::for_app(row.id, via(browser.how), app);

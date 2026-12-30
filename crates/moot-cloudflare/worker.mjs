@@ -23,7 +23,7 @@ function sessionCookie(headers, session) {
 }
 const didNotWork = 'That didn’t work. Try again.';
 function answer(number, status, body, session, deployment, tie) {
-  const headers = new Headers({ 'cache-control': 'no-store' });
+  const headers = new Headers({ ...pageHeaders, 'cache-control': 'no-store' });
   if (deployment) headers.set('moot-deployment', deployment);
   sessionCookie(headers, session);
   if (tie) headers.append('set-cookie', `__Host-moot_oidc=${tie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300; Secure`);
@@ -162,11 +162,8 @@ export function settings(env) {
 
 async function route(request, env, log, match, number, cli) {
   const site = log.site;
-  if (!match) return [404];
-  if (request.method !== 'POST') {
-    const refusal = wrong_method(match[2], !!match[1]);
-    return refusal ? unpack(refusal) : [404];
-  }
+  if (!match || match[2] === 'openapi.json') return unpack(nothing_here());
+  if (request.method !== 'POST') return unpack(wrong_method(match[2], !!match[1]));
   const began = Date.now();
   const body = await withUploadBuffers(limit, () => timedBody(() => request));
   log.apart(Date.now() - began);
@@ -303,6 +300,10 @@ export default {
   fetch(request, env, ctx) {
     const url = new URL(request.url);
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
+    // Native literal /api and /files routes win over workspace names, even for files, MCP and hooks.
+    if ((!match || match[1]) && /^\/(?:api|files)(?:\/|$)/.test(url.pathname)) {
+      return respond(request, env, url, null, ctx);
+    }
     if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
       return transfer(request, env, ctx, url, match).catch(() => url.pathname === '/oidc/callback'
         ? redirect('/login?provider=failed') : failure(503, 'unavailable', didNotWork));
@@ -343,7 +344,7 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
     if (!number) {
       error = { code: 'internal', message: didNotWork };
       response = answer(null, 500, { error });
-    } else if (url.protocol !== 'https:' || url.origin !== log.site || ['api', 'files'].includes((mcp || hook)?.[1])) {
+    } else if (url.protocol !== 'https:' || url.origin !== log.site) {
       response = answer(number, 404);
     } else if (url.pathname === '/api/v1/openapi.json' && ['GET', 'HEAD'].includes(request.method)) {
       response = new Response(request.method === 'HEAD' ? null : openapi(), { headers: {
@@ -358,6 +359,8 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
     } else if (env.ASSETS && !match && ['GET', 'HEAD'].includes(request.method) && pagePath(url.pathname)) {
       response = await finish(ctx, web(env, log.site, url.pathname, request.method === 'HEAD'));
       response.headers.set('x-request-id', number);
+    } else if (!match && !hook && !/^\/(?:files|(?:[^/]+\/)?api)(?:\/|$)/.test(url.pathname)) {
+      response = answer(number, 404);
     } else {
       const [status, body, session, deployment, tie, extra, trusted] = hook
         ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);
@@ -433,12 +436,6 @@ async function transfer(request, env, ctx, url, match) {
     const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
     if (!file) return new Response(null, { status: 404 });
     const head = request.method === 'HEAD';
-    // Native /api/* and /files/* win on the literal path, before authentication or key lookup.
-    if (file[1] === 'api' || file[1] === 'files') {
-      const response = answer(null, ...unpack(nothing_here()));
-      for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
-      return head ? new Response(null, response) : response;
-    }
     const key = url.searchParams.getAll('key').at(-1);
     let id;
     try { id = decodeURIComponent(file[2]); } catch { id = ''; }

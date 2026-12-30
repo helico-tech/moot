@@ -65,6 +65,14 @@ pub fn find(id: &str) -> Option<Row> {
 
 /// For one that this server does not have. The same in every workspace, also in one that is not there.
 pub fn no_operation(id: &str) -> ApiError {
+    // Never echo a wrong address. Only a short noun.verb can name a missing operation.
+    let is_word = |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if id == "openapi.json"
+        || id.len() > 64
+        || !id.split_once('.').is_some_and(|(noun, verb)| is_word(noun) && is_word(verb))
+    {
+        return crate::identity::nothing_here();
+    }
     let text = format!("This moot ({VERSION}) has no {id}. It may be older than your program.");
     ApiError::new(ErrorCode::NoOperation, text)
 }

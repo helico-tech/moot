@@ -2159,6 +2159,10 @@ export async function filePages(run, policy) {
     await team(1).attachFiles(1, [file.id], '', null, 2);
     const { download_url: keyed } = await call('harbour/file.download', { file_id: file.id });
     const get = (url, headers, method) => mf.dispatchFetch(url, { method, headers, redirect: 'manual' });
+    for (const id of ['nothing', 'openapi.json', '%3Cb%3E.x', `a.${'b'.repeat(70)}`]) {
+      const error = await original(await get(`${site}/harbour/api/v1/${id}`, opened[0], 'POST'), 404, 'POST');
+      assert.deepEqual([error.code, error.message], ['not_found', 'There is nothing here.']);
+    }
     const page = async (url, who, status, method) => {
       const before = calls;
       const response = await get(url, { range: 'bytes=1-2', 'if-none-match': '*', ...who,
@@ -2245,7 +2249,8 @@ export async function filePages(run, policy) {
       assert.match(api.headers.get('content-type'), /application\/json/);
       if (method === 'GET') assert.equal((await api.json()).error.code, 'no_operation');
       else assert.equal(await api.text(), '');
-      for (const url of [site + '/files/1/a', site + '/harbour/%66iles/1/a', site + '/harbour/files/1', site + '/harbour/files/1/a/b',
+      await original(await get(site + '/files/1/a', opened[0], method), 404, method);
+      for (const url of [site + '/harbour/%66iles/1/a', site + '/harbour/files/1', site + '/harbour/files/1/a/b',
         site + '/worker.mjs', site + '/moot_cloudflare_bg.wasm',
         site + '/assets/worker.mjs', site + '/assets/missing.js', 'https://other.example/harbour/files/1/a']) {
         const response = await get(url, opened[0], method);
@@ -4689,7 +4694,7 @@ async function requestLog(mf) {
     [200, 'debug', 'http.request', 'Answered.', 'channel.show', 'web', 'ok'],
     [400, 'debug', 'http.refused', 'Refused.', 'account.show', 'web', 'invalid'],
     [401, 'debug', 'http.refused', 'Refused.', 'account.show', 'web', 'unauthorized'],
-    [404, 'debug', 'http.refused', 'Refused.', '/{workspace}/api/v1/{op}', 'api', 'no_operation'],
+    [404, 'debug', 'http.refused', 'Refused.', '/{workspace}/api/v1/{op}', 'api', 'not_found'],
     [413, 'debug', 'http.refused', 'Refused.', 'server.info', 'web', 'too_large'],
     [404, 'debug', 'http.refused', 'Refused.', '/{*page}', 'web', 'not_found'],
     [400, 'warn', 'http.slow', 'Answered, but slowly.', 'account.show', 'web'],

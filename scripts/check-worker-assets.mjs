@@ -71,8 +71,32 @@ try {
     assert.equal(await head.text(), '');
   }
   assert.deepEqual(seen.splice(0), ['/index.html', '/theme.js.gz']);
+  // Reserved addresses never reach the shell or a Durable Object, even with no object bindings.
+  for (const method of ['POST', 'GET', 'HEAD', 'OPTIONS']) {
+    for (const path of ['/api/nothing', '/api', '/api/', '/files', '/files/1/a', '/harbour/api', '/harbour/api/unknown',
+      '/api/v1/server.info/', '/files/mcp', '/api/hooks/not-a-real-token', '/api/api/v1/files', '/files/files/1/a']) {
+      const reply = await get(path, method);
+      assert.equal(reply.status, 404, path);
+      assert.equal(reply.headers.get('content-type'), 'application/json', path);
+      assert.equal(reply.headers.get('cache-control'), 'no-store');
+      assert.equal(reply.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(reply.headers.get('referrer-policy'), 'same-origin');
+      if (method === 'HEAD') assert.equal(await reply.text(), '');
+      else {
+        const { error } = await reply.json();
+        assert.deepEqual([error.code, error.message, error.request],
+          ['not_found', 'There is nothing here.', reply.headers.get('x-request-id')]);
+      }
+    }
+  }
+  for (const [path, code] of [['/api/v1/nothing', 'not_found'], ['/nowhere/api/v1/openapi.json', 'not_found'],
+    ['/api/v1/message.sned', 'no_operation'], ['/harbour/api/v1/message.list', 'no_operation']]) {
+    const reply = await get(path);
+    assert.equal(reply.status, 404);
+    assert.equal((await reply.json()).error.code, code);
+  }
   for (const path of ['/assets/stale.js', '/assets/missing', '/theme.js.gz', '/worker.mjs', '/moot_cloudflare_bg.wasm',
-    '/files/1/a', '/harbour/hooks/not-a-real-token', '/api/unknown', '/harbour/api/unknown', '/123/mcp', '/_admit/mcp']) {
+    '/harbour/hooks/not-a-real-token', '/123/mcp', '/_admit/mcp']) {
     const reply = await get(path);
     assert.equal(reply.status, 404, path);
     assert.equal(await reply.text(), '');
