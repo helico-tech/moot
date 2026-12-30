@@ -1,4 +1,4 @@
-//! Build the UI before packaging Wasm. Only its public names go into the Worker, never its bytes.
+//! Build the UI before packaging Wasm. Only its catalogue goes into the Worker, never its bytes.
 
 use std::path::Path;
 use std::{env, fs};
@@ -20,7 +20,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assets::walk(dist, &mut files)?;
     }
     files.sort();
-    let names: Vec<_> = assets::paths(dist, &files)?.into_iter().map(|(path, _)| path).collect();
-    fs::write(Path::new(&env::var_os("OUT_DIR").ok_or("Missing OUT_DIR")?).join("assets.rs"), format!("&{names:?}"))?;
+    let (names, kinds): (Vec<_>, Vec<_>) =
+        assets::paths(dist, &files)?.into_iter().map(|(path, file)| (path, assets::content_type(file))).unzip();
+    let out = env::var_os("OUT_DIR").ok_or("Missing OUT_DIR")?;
+    fs::write(Path::new(&out).join("assets.rs"), format!("(&{names:?}, &{kinds:?})"))?;
     Ok(())
 }
