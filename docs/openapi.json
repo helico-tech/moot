@@ -15176,7 +15176,7 @@
             "type": "integer",
             "format": "uint32",
             "minimum": 0,
-            "description": "How many calls came with it in the last hour. After a start of the server it counts from there."
+            "description": "How many calls came with it in the last hour. A native server restart resets the count.\nOn Cloudflare, it survives eviction but not a workspace restore."
           },
           "current": {
             "type": "boolean",
@@ -15342,7 +15342,7 @@
             "type": "integer",
             "format": "uint32",
             "minimum": 0,
-            "description": "How many posts or events arrived in the last hour. After a start of the server it counts from there."
+            "description": "How many posts or events arrived in the last hour. A native server restart resets the count.\nOn Cloudflare, it survives eviction and a workspace restore."
           }
         },
         "required": [

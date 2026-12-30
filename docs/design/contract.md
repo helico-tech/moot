@@ -98,7 +98,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 | **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
 | **`member_count` counts people and bots, `people_count` only people** | |
-| **`last_hour` is how often in the last hour** | of a token how many calls, of a webhook how many posts or events arrived. It is kept in memory, so after a start it counts from there |
+| **`last_hour` is how often in the last hour** | Calls with a token or successful webhook deliveries. The native server starts both counts at zero. On Cloudflare, both survive eviction. Only webhook counts carry over to the new workspace generation after a restore |
 | **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
 | **The second half of an operation starts with a verb** | `channel.list_members`. Only `server.info` keeps its older name. `delete` is for good, `revoke` ends a key |
 | **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
@@ -2159,8 +2159,9 @@ its browser says it again. After that session it knows nothing of it any more: w
 secret, a `post_url` or a whole address: that is often a secret itself.
 A webhook on a private channel shows the channel's id only.
 
-- `arrived_at` is when a post last went through or the receiver last answered with 2xx. `last_hour` counts these, from the start
-  of the server when that was less than an hour ago.
+- `arrived_at` is when a post last went through or the receiver last answered with 2xx. [`last_hour`](#names) counts these
+  arrivals in the last hour. A native server restart resets the count. On Cloudflare, eviction and restoring the same workspace
+  leave it intact. A new workspace at the same address starts at zero.
 - `failed_at` and `reason` are the last failure and why, even after it worked again. Incoming: the error code of the post. An
   unknown address or a post stopped at the rate limit leaves no note here. Outgoing: [the reason in the log](log.md#why-something-did-not-go-out),
   never the reply. Each time and the reason are `null` until there is one to show. The times and the reason stay over a restart.

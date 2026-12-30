@@ -825,7 +825,8 @@ pub struct Token {
     pub created_at: Time,
     /// To the hour. `null`: never.
     pub last_used_at: Option<Time>,
-    /// How many calls came with it in the last hour. After a start of the server it counts from there.
+    /// How many calls came with it in the last hour. A native server restart resets the count.
+    /// On Cloudflare, it survives eviction but not a workspace restore.
     pub last_hour: u32,
     /// Whether it is the one that you ask with.
     pub current: bool,
@@ -912,7 +913,8 @@ pub struct Webhook {
     pub reason: Option<String>,
     /// How many events still have to go out. Zero for an incoming webhook.
     pub waiting: i64,
-    /// How many posts or events arrived in the last hour. After a start of the server it counts from there.
+    /// How many posts or events arrived in the last hour. A native server restart resets the count.
+    /// On Cloudflare, it survives eviction and a workspace restore.
     pub last_hour: u32,
 }
 

@@ -4694,7 +4694,8 @@ export interface components {
             last_used_at: number | null;
             /**
              * Format: uint32
-             * @description How many calls came with it in the last hour. After a start of the server it counts from there.
+             * @description How many calls came with it in the last hour. A native server restart resets the count.
+             *     On Cloudflare, it survives eviction but not a workspace restore.
              */
             last_hour: number;
             /** @description Whether it is the one that you ask with. */
@@ -4779,7 +4780,8 @@ export interface components {
             waiting: number;
             /**
              * Format: uint32
-             * @description How many posts or events arrived in the last hour. After a start of the server it counts from there.
+             * @description How many posts or events arrived in the last hour. A native server restart resets the count.
+             *     On Cloudflare, it survives eviction and a workspace restore.
              */
             last_hour: number;
         };
