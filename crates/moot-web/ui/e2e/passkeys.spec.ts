@@ -421,6 +421,7 @@ test("nothing on the page Account moves when the passkeys come after the session
 });
 
 test("E7-10 where passkeys cannot work", async ({ page, server, expectErrors }) => {
+  test.skip(!!server.worker, "The Worker only serves its configured HTTPS origin, never a LAN or alias address.");
   const setup = await server.setupLink, away = (url: string) => url.replace(server.url, server.lanUrl);
   const says = async (title: string, ...parts: string[]) => {
     await expect(heading(page, title)).toBeVisible();
@@ -503,6 +504,7 @@ test.describe("the demo", () => {
   test.use({ serve: { kind: "team" } });
 
   test("E7-11 the demo", async ({ page, server, expectErrors }) => {
+    test.skip(!!server.worker, "Only --demo allows signing in by picking a name.");
     expectErrors(/401/);
     // Nobody needs a passkey here, so the browser may be an old one.
     await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); });

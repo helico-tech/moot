@@ -121,6 +121,7 @@ test("E0-03 sign in and out", async ({ page, context, server, expectErrors }) =>
   await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
   expect(await page.evaluate(() => document.cookie)).toBe("");
 
+  if (server.worker) return; // A Worker never accepts a second origin.
   // It gets a name and HTTPS. On the machine itself one opens it as before, with the passkey from there.
   await page.goto("about:blank");
   await server.restart({ MOOT_URL: "https://chat.example.com" });
@@ -257,13 +258,14 @@ test.describe("with the limits on", () => {
 
     // The bucket gets one back each second, so somebody has to go on asking.
     let on = true;
-    const ask = async () => { while (on) await page.request.post(`${server.url}/api/v1/auth.start`, { data: {} }); };
+    const request = () => page.request.post(`${server.url}/api/v1/auth.start`, { data: {}, headers: { origin: server.url } });
+    const ask = async () => { while (on) await request(); };
     const flood = [ask(), ask()];
-    await expect.poll(async () => (await page.request.post(`${server.url}/api/v1/auth.start`, { data: {} })).status()).toBe(429);
-    await enter(page).click();
-    await expect(notice(page)).toHaveText(/^Too many tries\. Wait \d seconds? and try again\.$/);
-    on = false;
-    await Promise.all(flood);
+    try {
+      await expect.poll(async () => (await request()).status()).toBe(429);
+      await enter(page).click();
+      await expect(notice(page)).toHaveText(/^Too many tries\. Wait \d seconds? and try again\.$/);
+    } finally { on = false; await Promise.all(flood); }
     await expect(enter(page)).toBeDisabled();
     let sent = 0;
     page.on("request", () => { sent++; });

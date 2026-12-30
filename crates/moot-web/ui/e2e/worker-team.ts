@@ -36,6 +36,7 @@ export async function harbourBikes(server: TestServer, searchDate?: string) {
   for (const users of [["noor"], ["priya", "jonas"]]) {
     const { id } = await mia.api("dm.open", { users });
     await mia.api("message.send", { channel: id, text: "See you at the shop." });
+    if (users.includes("priya")) await priya.api("channel.mark_read", { channel: id });
   }
   await mia.api("user.deactivate", { user: "noor" });
   await priya.api("user.update", { status: "At the workshop" });
@@ -47,10 +48,11 @@ export async function harbourBikes(server: TestServer, searchDate?: string) {
     await server.restart();
   }
   await tom.api("message.send", { channel: 1, text: "New frame in the shop" });
-  for (let n = 1; n <= 105; n++) await mia.api("message.send", { channel: 1, text: n % 3 ? `Order ${n}` : `Frame ${n}\n\nReady to collect` });
+  for (let n = 1; n <= 105; n++) await mia.api("message.send", { channel: 1, text: `${n % 3 ? "Order" : "Frame"} ${n}\n\nReady to collect` });
   for (const channel of [1, "workshop"]) await mia.api("channel.mark_read", { channel });
   await mia.api("channel.set_notify", { channel: "random", notify: "none" });
   await priya.api("message.send", { channel: "random", text: "Lunch?" });
+  await mia.api("message.send", { channel: "money", text: "Invoice received" });
   await mia.api("message.send", { channel: "money", text: "Paid" });
   await mia.api("message.send", { channel: "deploys", text: "Ready" });
   await jonas.api("message.send", { channel: "deploys", text: "Published" });
@@ -58,6 +60,9 @@ export async function harbourBikes(server: TestServer, searchDate?: string) {
   await tom.api("message.send", { channel: dm.id, text: "Shall we open?" });
   await priya.api("message.send", { channel: "website", text: "@mia the prices are up" });
   await priya.api("channel.mark_read", { channel: "website" });
+  // Age the tokens and open invitations as in the demo; a recent call has a different label.
+  const now = Number(searchDate ?? Date.now());
+  await server.restart({ MOOT_TEST_NOW: String(now - 3 * 3600000) });
   for (const [name, may] of [["laptop", "write"], ["stock-count script", "read"], ["clean-up", "manage"]] as const) {
     const { secret } = await mia.api("token.create", { name, may, ...(may === "manage" && { manage_days: 7 }) });
     if (may === "read") continue;
@@ -67,6 +72,6 @@ export async function harbourBikes(server: TestServer, searchDate?: string) {
   }
   await tom.api("invite.create", { days: 6 });
   await priya.api("invite.create", { days: 1, max_uses: 1 });
-  await tom.api("webhook.create", { kind: "outgoing", url: "https://hooks.example/receive" });
-  for (const person of [tom, priya]) await person.api("presence.set", { state: "active" });
+  await server.restart();
+  await tom.api("webhook.create", { kind: "outgoing", url: "https://status.harbour-bikes.example/receive" });
 }

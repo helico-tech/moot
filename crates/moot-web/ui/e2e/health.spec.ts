@@ -70,10 +70,20 @@ test("older problems and finding one by request number", async ({ server }) => {
   await expect(problems).toContainText(numbers[0]!);
 });
 
-test("a server warning reaches an admin on the phone, not a member", async ({ server }) => {
+test("a server warning reaches an admin on the phone, not a member", async ({ server, page: login }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await server.crash();
-  await server.start();
+  if (server.worker) {
+    // There is no process that can end uncleanly. Three provider failures raise an admin warning.
+    await server.restart({ MOOT_OIDC_ISSUER: "http://localhost:1", MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: "not-a-real-secret", MOOT_OIDC_NAME: "Harbour ID" });
+    for (let n = 0; n < 3; n++) {
+      await login.goto("/login");
+      await login.getByRole("button", { name: "Sign in with Harbour ID" }).click();
+      await expect(login.getByText(/can’t reach Harbour ID/)).toBeVisible();
+    }
+  } else {
+    await server.crash();
+    await server.start();
+  }
   const page = await mia.open("/", { size: "phone" }), member = await ben.open("/", { size: "phone" });
   const workspace = page.getByRole("button", { name: "Test", exact: true });
   await expect(workspace).toHaveAccessibleDescription("The server needs attention.");
@@ -82,7 +92,7 @@ test("a server warning reaches an admin on the phone, not a member", async ({ se
   await expect(link).toHaveAccessibleDescription("The server needs attention.");
   await link.click();
   await page.getByRole("link", { name: /How it is.*needs attention/ }).click();
-  await expect(page.getByText(/The last run ended unexpectedly/)).toBeVisible();
+  await expect(page.getByText(server.worker ? /Sign-ins are failing/ : /The last run ended unexpectedly/)).toBeVisible();
   await expect(page.getByText("All is well.")).toHaveCount(0);
   await page.getByRole("button", { name: "Back to workspaces" }).click();
   await expect(page.getByRole("heading", { name: "Workspaces" })).toBeVisible();

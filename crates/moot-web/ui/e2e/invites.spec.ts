@@ -220,6 +220,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
 });
 
 test("a link shows the address that people open, and says when it is only here", async ({ server }) => {
+  test.skip(!!server.worker, "The Worker does not serve a second origin besides its configured address.");
   const mia = await server.setup();
   await server.restart({ MOOT_URL: "https://chat.example.com" });
   const page = await mia.open("/");

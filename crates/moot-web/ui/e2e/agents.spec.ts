@@ -498,6 +498,12 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await field.fill("status.example");
     await page.keyboard.press("Enter");
     await expect(field).toHaveAccessibleDescription("Enter an address that starts with https:// or http://.");
+    if (server.worker) {
+      // Even the server admin cannot send to a local destination on the Worker.
+      await field.fill("https://localhost/receive");
+      await page.keyboard.press("Enter");
+      await expect(field).toHaveAccessibleDescription("Use a public HTTPS address without a username or password.");
+    }
     await field.fill(url);
     await page.keyboard.press("Enter");
     await expect(shown(page, "Signing secret")).toHaveText(/^whsec_[\w+/]{43}=$/);
@@ -505,7 +511,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await expect(page.getByRole("link", { name: "What Standard Webhooks is" })).toHaveAttribute("href", "https://www.standardwebhooks.com");
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();
-    await expect(rows(page, "Outgoing")).toHaveText([new RegExp(`^${new URL(url).hostname}Made by you, \\d+\\s\\w+, .*Delete$`)]); // and not the whole address: that is often a secret
+    await expect(rows(page, "Outgoing")).toHaveText([new RegExp(`^${new URL(url).hostname.replaceAll(".", "\\.")}Made by you, \\d+\\s\\w+, .*Delete$`)]); // and not the whole address: that is often a secret
 
     await send(chat, "The build is done.");
     await expect.poll(texts).toContain("The build is done.");
@@ -558,7 +564,6 @@ test("two outgoing webhooks to one host are told apart, also when one is deleted
 });
 
 test("a long host stands there to its end, with who made it", async ({ server }) => {
-  if (server.worker) await server.restart({ MOOT_TEST_LIMITS: "on" });
   const mia = await server.setup(), url = `https://hooks.slack.com.${"services.".repeat(10)}x.evil-collector.example/a`;
   await mia.api("webhook.create", { kind: "outgoing", url, name: "Slack" });
   for (const size of ["desktop", "phone"] as const) {
@@ -570,18 +575,19 @@ test("a long host stands there to its end, with who made it", async ({ server })
 
 test.describe("the webhooks of the demo", () => {
   test.use({ serve: { kind: "team" } });
-  const HOST = process.env.MOOT_E2E_WORKER ? "hooks.example" : "status.harbour-bikes.example";
+  const HOST = "status.harbour-bikes.example";
 
   test("an admin who does not run the server cannot send into its network", async ({ browser, server }) => {
+    const publicOnly = "Use a public HTTPS address without a username or password.";
     const tom = new Person(browser, server, TOM), page = await tom.open("/settings/webhooks"), field = page.getByRole("textbox", { name: "Address" });
     tom.expectErrors(/400/);
     await newWebhook(page, "Outgoing");
     await field.fill("http://127.0.0.1:9/a");
     await page.keyboard.press("Enter");
-    await expect(field).toHaveAccessibleDescription("Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.");
+    await expect(field).toHaveAccessibleDescription(server.worker ? publicOnly : "Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.");
     await field.fill("http://169.254.169.254/a");
     await page.keyboard.press("Enter");
-    await expect(field).toHaveAccessibleDescription("moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
+    await expect(field).toHaveAccessibleDescription(server.worker ? publicOnly : "moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
     await button(page, "Cancel").click();
     await expect(rows(page, "Outgoing")).toHaveCount(1);
     await tom.close();

@@ -103,7 +103,7 @@ test("E7-20 an outgoing webhook with a name", async ({ server }) => {
   await button(page, "Create").click();
   await expect(page.getByRole("group", { name: "Signing secret" })).toBeVisible();
   await button(page, "Done").click();
-  await expect(page.getByRole("list", { name: "Outgoing" }).getByRole("listitem")).toHaveText([new RegExp(`^Build board${new URL(url).hostname} · Made by you`)]);
+  await expect(page.getByRole("list", { name: "Outgoing" }).getByRole("listitem")).toHaveText([new RegExp(`^Build board${new URL(url).hostname.replaceAll(".", "\\.")} · Made by you`)]);
 });
 
 test("E7-20 notes to oneself, from the own profile and from New message", async ({ server }) => {

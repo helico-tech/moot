@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { MIA, Person, PRIYA, signIn } from "./person";
+import { MIA, Person, PRIYA, TOM, signIn } from "./person";
 
 // Who is here (ui.md, 5.8), and the settings of the workspace (5.13).
 
@@ -15,7 +15,10 @@ test.use({ serve: { kind: "team" } });
 test.describe("the people of a channel", () => {
   test.beforeEach(({ context, server }) => signIn(context, server));
 
-  test("open beside it, who is there first and then by name, and are found by a name or a handle", async ({ page }) => {
+  test("open beside it, who is there first and then by name, and are found by a name or a handle", async ({ page, server, browser }) => {
+    // The native demo keeps these two online. On the Worker they need real connections.
+    const online = server.worker ? [new Person(browser, server, PRIYA), new Person(browser, server, TOM)] : [];
+    for (const person of online) await expect(chat(await person.open("/"))).toBeVisible();
     await page.goto("/");
     const people = button(page, "11 people"), find = pane(page).getByRole("textbox", { name: "Find someone" });
     await expect(people).toHaveAttribute("aria-expanded", "false");
@@ -41,6 +44,10 @@ test.describe("the people of a channel", () => {
     await pane(page).getByRole("button", { name: "Clear" }).click();
     await expect(find).toBeFocused();
     await expect(names(page)).toHaveCount(11);
+    for (const person of online) {
+      expect(person.watch.take()).toEqual([]);
+      await person.close();
+    }
   });
 
   test("close to where they were opened, in every way @webkit", async ({ page }) => {

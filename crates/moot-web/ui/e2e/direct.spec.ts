@@ -69,13 +69,17 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await keys.press("Escape");
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
+  await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
   await keys.type("ben");
   await expect(page.getByRole("option")).toBeVisible(); // Enter picks nobody who is not in sight
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(field(page, "Ben Okafor")).toBeFocused();
+  // Shell ignores shortcuts until even the closing dialog has left the DOM.
+  await expect(page.locator("[role=dialog]")).toHaveCount(0);
   // Again the same one: the focus is in the box, and nothing else has happened.
   await keys.press("ControlOrMeta+Shift+K");
+  await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
   await keys.type("ben");
   await expect(page.getByRole("option")).toBeVisible();
   await keys.press("Enter");

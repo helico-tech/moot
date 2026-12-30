@@ -20,6 +20,7 @@ const mayCopy = (page: Page) => page.context().grantPermissions(["clipboard-read
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 test("an operation that fails shows its number, a press copies it, and the log has it", async ({ server, browserName }) => {
+  test.skip(!!server.worker, "This fault renames a column in the native workspace file.");
   test.skip(browserName !== "chromium", "only Chromium lets a test read the clipboard");
   const mia = await server.setup();
   mia.expectErrors(/500/);

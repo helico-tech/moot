@@ -17,7 +17,7 @@ export type TestServer = Server & {
 type Fixtures = {
   /** Which server the test gets: `test.use({ serve: { env: { MOOT_TEST_NOW: "1773325800000" } } })`. */
   serve: Serve;
-  /** A `moot serve` of the test's own. */
+  /** A server of the test's own. */
   server: TestServer;
   watch: Watch;
   /** Allows the faults that match, in a test of failure. */
