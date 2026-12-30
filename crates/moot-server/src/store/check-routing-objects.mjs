@@ -39,6 +39,7 @@ export class CheckServer extends Server {
       },
       delete: async keys => {
         if (this.fault === 'hold delete' && keys[0].endsWith('/held')) await this.hold();
+        if (this.fault === 'hold discard') await this.hold();
         if (this.fault === 'before delete') throw new Error('Storage unavailable');
         await bucket.delete(keys);
         if (this.fault === 'after delete') throw new Error('Lost delete reply');
@@ -157,7 +158,7 @@ export class CheckServer extends Server {
       if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
         throw Error('Private provider data in workspace RPC');
       }
-      if (['PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'CreateRole', 'CheckRoleLoss', 'ConfirmToken', 'UndoToken'].includes(op) &&
+      if (['CheckScope', 'PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'CreateRole', 'CheckRoleLoss', 'ConfirmToken', 'UndoToken'].includes(op) &&
           (/not-a-real-|__Host-|"question":"|"credential"|"secret"|moot_[\w-]{43}/.test(message))) {
         throw Error('Private approval data in workspace RPC');
       }
@@ -704,7 +705,13 @@ export class CheckServer extends Server {
       throw Error('Lost reply');
     };
   }
-  faultAt(fault, at) { this.fault = fault; this.faultTime = at; }
+  faultAt(fault, at) {
+    this.fault = fault;
+    this.faultTime = at;
+    if (fault === 'expire deletion requester') {
+      this.ctx.storage.sql.exec('UPDATE tokens SET manage_until = ? WHERE account_id = 11 AND manage_until > ?', at, Date.now());
+    }
+  }
   swapApprovalTargets() {
     const sql = this.ctx.storage.sql;
     // Swap only the public names; keep both original identities intact.
@@ -775,11 +782,12 @@ export class CheckServer extends Server {
   armAttempts() { return this.arms; }
   async arm(access) {
     if (this.fault === 'before arm') throw Error('Interrupted');
-    if (this.fault === 'repair arm') {
+    if (this.fault === 'repair arm' || (!access && this.fault === 'fail deletion arm')) {
       this.arms++;
       throw new Error('Alarm unavailable');
     }
     const wake = await super.arm(access);
+    if (!access && this.fault === 'expire deletion requester') Date.now = () => this.faultTime;
     if (this.fault === 'expire on arm') {
       this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);
     }

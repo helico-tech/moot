@@ -2365,6 +2365,63 @@ async function accounts(server, call, team) {
   console.log('PASS: account pages, roles, token grants, handle conflicts and retention, armed repair before and after a lost copy');
 }
 
+async function renew(mf, who, link) {
+  const response = await mf.dispatchFetch(`${site}/api/v1/auth.use_link`, { method: 'POST',
+    headers: { ...who, 'content-type': 'application/json' },
+    body: JSON.stringify({ token: new URL(link.url).hash.slice(1) }) });
+  assert.equal(response.status, 200);
+  await response.json();
+  return { origin: site, cookie: response.headers.get('set-cookie').split(';')[0] };
+}
+
+async function fileCookies(_, mf) {
+  const { server, call, create } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  let browser = await renew(mf, admin, await call('account.sign_in_link', {}));
+  const age = () => server.providerSession(browser.cookie, true);
+  const send = async (path, body, refresh, status = 200) => {
+    const raw = path.startsWith('https:');
+    const url = raw ? path : `${site}/harbour/api/v1/${path}`;
+    const response = await mf.dispatchFetch(url, { method: 'POST', headers: { ...browser,
+      'content-type': raw ? 'text/plain' : 'application/json' }, body: raw ? body : JSON.stringify(body) });
+    assert.equal(response.status, status);
+    const set = response.headers.get('set-cookie');
+    if (refresh) assert.ok(set === `${browser.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000; Secure`, 'Missing file refresh');
+    else assert.ok(!set, 'Unexpected file cookie');
+    return response.json();
+  };
+  await age();
+  const address = await send('file.upload', { name: 'first.txt' }, true);
+  await send('file.upload', { name: 'second.txt' }, false);
+  await age();
+  const file = await send(address.upload_url, 'keyed', false);
+  const read = await mf.dispatchFetch(site + file.url, { headers: browser });
+  assert.equal(read.headers.has('set-cookie'), false);
+  assert.equal(await read.text(), 'keyed');
+  await send('file.download', { file_id: file.id, inline: true }, true);
+  await age();
+  await send('file.download', { file_id: file.id }, true);
+  await age();
+  await send('file.upload', { name: 'inline.txt', content: 'aGk=' }, true);
+  const direct = `${files}?name=direct.txt`;
+  await age();
+  await send(direct, 'raw', true);
+  await send(direct, 'raw', false);
+  await age();
+  await held(server, 'hold put', () => send(direct, 'pending', false),
+    () => send('file.upload', { name: 'first-refresh.txt' }, true));
+  for (const [fault, path, body] of [['hold put', 'file.upload', { name: 'held.txt', content: 'eA==' }],
+    ['hold get', 'file.download', { file_id: file.id, inline: true }], ['hold put', direct, 'held']]) {
+    const link = await call('account.sign_in_link', {}, browser);
+    await age();
+    await held(server, fault, () => send(path, body, false, 401), async () => { browser = await renew(mf, browser, link); });
+  }
+  await age();
+  await held(server, 'hold discard', () => send(direct, 'raw', false), () => call('auth.logout', {}, browser));
+  console.log('PASS: hourly file cookies on issuance and completion, no refresh for keys, direct reads or credentials lost during R2');
+}
+
 async function credentialChanges(_, mf) {
   const { server, call, create, team } = await fixture(mf);
   await server.seed();
@@ -2389,7 +2446,21 @@ async function credentialChanges(_, mf) {
   await wait(5);
   const open = await ask(manager);
   assert.ok(open.end > kept);
-  assert.equal((await call('harbour/token.list', {})).items.find(t => t.name === 'Approver').last_hour, 2);
+  const approver = async () => (await call('harbour/token.list', {})).items.find(t => t.name === 'Approver');
+  const { id, last_hour } = await approver();
+  assert.equal(last_hour, 2);
+  const poll = status => call('harbour/invite.create', { question: done.question }, manager, status);
+  const debt = await team(1).primeAllowance('token', id, 5000);
+  assert.equal((await poll(403)).error.code, 'forbidden');
+  assert.equal((await team(1).tokenAllowances(id, false)).token - debt, 50);
+  assert.equal((await approver()).last_hour, 3);
+  await team(1).primeAllowance('token', id, 30_000);
+  await poll(429);
+  assert.equal((await approver()).last_hour, 3);
+  await team(1).primeAllowance('token', id, 0);
+  await team(1).changeGrant(id, 'expire');
+  assert.equal((await poll(403)).error.code, 'forbidden');
+  assert.equal((await approver()).last_hour, 4);
   await server.faultAt('before Commit');
   await call('harbour/token.revoke', { sure: true }, manager, 503);
   assert.equal(await server.memoryUntil(), open.end);
@@ -2398,8 +2469,8 @@ async function credentialChanges(_, mf) {
   await server.faultAt(null);
   assert.equal(await server.memoryUntil(), kept);
   await call('allow.show', open.page, admin, 410);
-  const refused = await call('harbour/invite.create', { question: done.question }, manager, 403);
-  assert.equal(refused.error.code, 'forbidden');
+  assert.equal((await poll(403)).error.code, 'forbidden');
+  console.log('PASS: a completed poll counts once for a live token, obeys the ordinary limit and survives revocation');
 
   const other = await make(member);
   const leaving = await ask(other);
@@ -2422,12 +2493,7 @@ async function credentialChanges(_, mf) {
   assert.equal(await server.memoryUntil(), upload.expires_at);
   let fresh;
   await held(server, 'hold put', () => post(mf, upload.upload_url, 'old', {}, 410), async () => {
-    const response = await mf.dispatchFetch(`${site}/api/v1/auth.use_link`, { method: 'POST',
-      headers: { ...admin, 'content-type': 'application/json' },
-      body: JSON.stringify({ token: new URL(signed.url).hash.slice(1) }) });
-    assert.equal(response.status, 200);
-    await response.json();
-    fresh = { origin: site, cookie: response.headers.get('set-cookie').split(';')[0] };
+    fresh = await renew(mf, admin, signed);
   });
   await post(mf, upload.upload_url, 'old', fresh, 410);
   const next = await grant(fresh);
@@ -2442,6 +2508,7 @@ async function credentialChanges(_, mf) {
 }
 
 export async function routing(run) {
+  await run(fileCookies, 'file-cookies');
   await run(credentialChanges, 'credential-changes');
   // Keep the handle and active-member fixtures independent of the channel and bot histories.
   await run(async (_, mf) => {

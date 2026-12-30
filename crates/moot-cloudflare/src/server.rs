@@ -22,8 +22,14 @@ use moot_server::store::{
     lifecycle::{self, Entry, Key, Membership, Projection},
 };
 use moot_server::{
-    Clock, access, attachments, directory, input, membership::Person, passkeys, preview, row, secrets,
-    store::access_keys, tokens, workspace_tokens::Target,
+    Clock, access, approval, attachments, directory, input,
+    membership::Person,
+    passkeys, preview,
+    questions::{self, Question},
+    row, secrets,
+    store::access_keys,
+    tokens,
+    workspace_tokens::Target,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -153,6 +159,7 @@ struct Server {
     active: Option<Function>,
     withdraw: Option<Function>,
     arm: Option<Function>,
+    defer_file_cookie: Option<Function>,
 }
 
 /// Only a confirmed Workspace seal can authorize a prefix drain. Keep the prearmed retry
@@ -178,6 +185,7 @@ impl Server {
             active: None,
             withdraw: None,
             arm: None,
+            defer_file_cookie: None,
         })
     }
 
@@ -248,6 +256,15 @@ impl Server {
         if let Some(me) = &asks.account {
             let before = Time(now.0 - identity::HOUR);
             if me.used_at.is_none_or(|at| at.0 <= before.0) {
+                // A transfer can still be waiting for R2 when this turn ends. Only
+                // note browser use when the final response can carry its cookie.
+                let cookie = || request.session().ok().flatten().filter(|value| secrets::is_secret(value));
+                if matches!(request.op.as_str(), "file.upload" | "file.download") {
+                    if let (Some(defer), Some(value)) = (&self.defer_file_cookie, cookie()) {
+                        let _ = defer.call1(&JsValue::UNDEFINED, &value.into());
+                    }
+                    return;
+                }
                 let used = self.db.write(
                     |tx, _| match &me.with {
                         With::Session(session) => store::use_session(tx, session.id, now, before),
@@ -256,8 +273,7 @@ impl Server {
                     |_| {},
                 );
                 if matches!(used, Ok(true))
-                    && let Ok(Some(value)) = request.session()
-                    && secrets::is_secret(value)
+                    && let Some(value) = cookie()
                 {
                     let _ = self.cookie.set(value.into());
                 }
@@ -495,10 +511,23 @@ impl Server {
         Ok(joined)
     }
 
-    async fn delete(&self, address: &str, target_id: Option<i64>, me: &SignedIn, actor: store::Actor) -> Result<Value> {
+    async fn delete(
+        &self,
+        address: &str,
+        question: Option<&Question>,
+        me: &SignedIn,
+        actor: store::Actor,
+    ) -> Result<Value> {
         let now = Clock.now();
         let (one, _) = self.write_credentials(
             |tx, out| {
+                // The alarm prearm can outlast the grant even under the Server gate.
+                if let Some(one) = question
+                    && !approval::may_still_ask(tx, one.by, now)?
+                {
+                    return Err(questions::page_over().into());
+                }
+                let target_id = question.and_then(|one| one.target_id);
                 let floor = lifecycle::heartbeat(tx, now)?;
                 let (one, changed) = directory::delete(tx, out, me, actor, (address, target_id), now, floor)?;
                 let closed = changed.then(|| lifecycle::transition(tx, one.id)).transpose()?;
@@ -911,7 +940,7 @@ impl Server {
         op: row::Row,
         input: Value,
         request: &Request,
-        question: Option<&moot_server::questions::Question>,
+        question: Option<&Question>,
     ) -> Result<Value> {
         let asked_by = question.and_then(|one| one.asked_by());
         let target_id = question.and_then(|one| one.target_id);
@@ -942,7 +971,7 @@ impl Server {
             }
             "workspace.delete" => {
                 let which: moot_api::DeleteWorkspace = input::read(input)?;
-                self.delete(&which.address, target_id, asks.account()?, actor()?).await
+                self.delete(&which.address, question, asks.account()?, actor()?).await
             }
             "workspace.restore" => {
                 let RestoreWorkspace { address } = input::read(input)?;
@@ -1146,14 +1175,31 @@ impl Database {
         active: Function,
         withdraw: Function,
         arm: Function,
+        defer_file_cookie: Function,
     ) -> Promise {
         let server = Server::new(self, binding).map(|mut server| {
             server.active = Some(active);
             server.withdraw = Some(withdraw);
             server.arm = Some(arm);
+            server.defer_file_cookie = Some(defer_file_cookie);
             server
         });
         self.dispatch(message, server, None, None)
+    }
+
+    /// Only after a successful file operation, including any R2 cleanup. The browser
+    /// may have signed out or rotated this session while Server released its turn.
+    pub fn refresh_file(&self, cookie: &str) -> bool {
+        let now = Clock.now();
+        self.0
+            .write(
+                |tx, _| {
+                    let Some(me) = store::session(tx, &secrets::hash(cookie), now)? else { return Ok(false) };
+                    store::use_session(tx, me.session()?.id, now, Time(now.0 - identity::HOUR))
+                },
+                |_| {},
+            )
+            .unwrap_or(false)
     }
 
     pub fn finish_file(

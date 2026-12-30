@@ -65,7 +65,8 @@ impl Server {
         requester.workspace = Some(key.clone());
         // A completed answer outlives the grant, not the workspace incarnation that issued it.
         if key.id != 0 && requester.answered(&op, body.as_ref().ok()).is_some() {
-            self.call::<()>(&key, Command::CheckScope).await?;
+            let hash = requester.bearer.ok_or_else(unavailable)?;
+            self.call::<()>(&key, Command::CheckScope { hash }).await?;
             requester.now = Clock.now();
             return requester.answered(&op, body.as_ref().ok()).ok_or_else(questions::over)?;
         }

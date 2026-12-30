@@ -159,7 +159,9 @@ pub enum Command {
         hash: [u8; 32],
         handle: String,
     },
-    CheckScope,
+    CheckScope {
+        hash: [u8; 32],
+    },
     PrepareApproval {
         principal: Principal,
         op: String,
@@ -440,7 +442,16 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::CheckScope => json(db.read(|tx| lifecycle::gate(tx, &key, false))?),
+            Command::CheckScope { hash } => {
+                // A finished answer survives grant loss. Only a current token has a bucket and call history.
+                let caller = db.read(|tx| Principal::Bearer(hash).identify(tx, &key, None, now))?;
+                let asks = Asks { account: None, caller };
+                if let Some(caller) = &asks.caller {
+                    db.charge(&asks, Limit::Others, now)?;
+                    calls.record(db, caller.id, caller.token().ok_or_else(unavailable)?, now);
+                }
+                Ok(Value::Null)
+            }
             Command::PrepareApproval { principal, op, site, valid } => {
                 json(self.prepare_approval(&calls, principal, &op, &site, valid, now)?)
             }

@@ -272,6 +272,24 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal((await yes(promote, confirming, 200)).outcome, 'done');
     const admin = await (await promote.poll(200)).json();
     assert.deepEqual([admin.id, admin.role], [2, 'admin']);
+    const program = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
+    let browser = confirming;
+    for (const fault of ['fail deletion arm', 'expire deletion requester']) {
+      const remove = (question, status) => post('workspace.delete', { address: 'team', question }, '', status, program);
+      const { error } = await (await remove(undefined, 403)).json();
+      const q = { page: { secret: new URL(error.open_url).hash.slice(1) } };
+      browser = cookie((await step(q, browser, 'ok')).response, session, 7776000);
+      assert.equal((await show(q, browser)).prove, null);
+      await server.faultAt(fault, fault === 'expire deletion requester' ? Date.now() + 60_000 : undefined);
+      const result = await yes(q, browser, 200);
+      await server.faultAt(null);
+      assert.equal(result.outcome, 'refused');
+      assert.equal((await server.info('team')).deletions, 0);
+      assert.equal((await show(q, browser)).outcome, 'refused');
+      const poll = await remove(error.question, fault === 'fail deletion arm' ? 503 : 410);
+      assert.equal((await poll.json()).error.message, result.message);
+    }
+    console.log('PASS: failed deletion prearm and requester expiry during prearm leave the workspace intact and the answer collectible');
     await deploy('on', resourcePersistencePath + '-invite-approval');
     await promote.poll(410);
     await issue.poll(410);
