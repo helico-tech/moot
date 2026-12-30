@@ -419,6 +419,8 @@ test("people are chosen, leave the list, and can be taken out again", async ({ p
 test("a list that opened upwards goes below its field when the window has room for it again", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 400 });
   await page.goto("/kit/overlays");
+  // The open menu in the kit takes focus on its first frame.
+  await expect(page.getByRole("menuitemradio", { checked: true })).toBeFocused();
   const channel = page.locator("[data-slot=combobox] input").and(page.getByRole("combobox", { name: "Channel" })).first();
   await channel.evaluate((el) => el.scrollIntoView({ block: "end" }));
   await channel.fill("mon");
