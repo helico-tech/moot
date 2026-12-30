@@ -45,6 +45,14 @@ async function installation(mf, seed = false) {
 }
 
 export async function httpProblems(run) {
+  await run(async mf => {
+    const { call, lookup } = await installation(mf, true);
+    const approval = await call('harbour/invite.create', 200, {}, slow);
+    assert.deepEqual(approval.lines.map(line => [line.event, line.workspace, line.user]), [['http.slow', 1, 1]]);
+    assert.deepEqual(approval.observations.map(o => [o.http.op, o.http.workspace]), [['invite.create', 1]]);
+    assert.equal((await lookup(approval.number))[0].count, 1);
+  }, 'http-slow-approval');
+  console.log('PASS: slow approval has one trusted Workspace observation and caller only on the line');
   const versionA = '00000000-0000-4000-8000-000000000001';
   const versionB = '00000000-0000-4000-8000-000000000002';
   const defer = { 'x-check-observation': 'defer' };

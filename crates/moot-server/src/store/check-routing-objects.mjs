@@ -307,7 +307,9 @@ export class CheckServer extends Server {
         if (this.clock) Date.now = () => this.clock[3] ?? this.clock[2];
         if (this.fault === 'stale timing') this.ctx.storage.sql.exec('UPDATE temporary_log SET generation = generation + 1');
       }
-      if (this.clock && (op === 'Directory' || op === 'Commit' || op === 'Send')) Date.now = () => this.clock[2];
+      if (op === 'PrepareApproval') this.approvals++;
+      if (this.clock && (op === 'PrepareApproval' || op === 'CheckApproval')) Date.now = () => this.clock[3] ?? this.clock[2];
+      if (this.clock && (op === 'Directory' || op === 'Commit' || op === 'Send' || command.Create)) Date.now = () => this.clock[2];
       if (op === 'Call' && this.hopClock != null) {
         this.completed = true;
         const finish = Date.now() + this.hopClock;
@@ -559,10 +561,11 @@ export class CheckServer extends Server {
   }
   calls = 0;
   timingWrites = 0;
+  approvals = 0;
   timingClock(received, admitted, finished, preview) { this.clock = [received, admitted, finished, preview]; }
   timingState() {
     const slots = this.ctx.storage.sql.exec('SELECT * FROM workspace_timings ORDER BY workspace_id, slot').toArray();
-    return JSON.stringify({ slots, calls: this.calls, writes: this.timingWrites });
+    return JSON.stringify({ slots, calls: this.calls, approvals: this.approvals, writes: this.timingWrites });
   }
   corruptTiming(op) { this.ctx.storage.sql.exec('UPDATE workspace_timings SET op = ?', op); }
   healthMode(upload) { this.health = { upload }; }
@@ -2675,7 +2678,7 @@ export class CheckWorkspace extends Workspace {
     const cmd = JSON.parse(message)[1];
     this.bootstrap = cmd.Push?.Expire?.Scan?.after === 0;
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
-    if ((cmd.Commit || cmd.Directory || cmd.Send) && this.terminalWait != null) {
+    if ((cmd.Commit || cmd.Directory || cmd.Send || cmd.Create) && this.terminalWait != null) {
       this.times = [2000, 2000 + this.terminalWait];
       this.terminalWait = null;
     }

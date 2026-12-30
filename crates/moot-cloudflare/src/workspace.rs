@@ -321,6 +321,23 @@ pub struct CallReply {
     pub member: Option<(i64, Option<i64>, bool)>,
 }
 
+impl Command {
+    pub fn approval_turn(&self) -> bool {
+        matches!(
+            self,
+            Self::CheckApproval { .. } | Self::Create { .. } | Self::ConfirmToken { .. } | Self::UndoToken { .. }
+        )
+    }
+}
+
+/// Keep the existing Ok/Err receipt and the wait for this Workspace turn together.
+#[derive(Serialize, Deserialize)]
+pub struct ApprovalReply<T> {
+    #[serde(flatten)]
+    pub answer: Result<T, ApiError>,
+    pub waited_ms: Option<i64>,
+}
+
 /// Keep an explicit refusal distinct from a lost terminal reply. Only Server sees the diagnostics.
 #[derive(Serialize, Deserialize)]
 pub struct CommitReply {
@@ -479,12 +496,16 @@ impl Database {
     ) -> Result<js_sys::Array, JsError> {
         let mut turn =
             Turn { signal: None, counts, arrivals, webhook_now: Time(webhook_now), prearm, measure, waited_ms };
-        let result = match serde_json::from_str(&message) {
-            Ok((key, command)) => self.apply(key, command, &mut turn).await,
-            Err(_) => Err(unavailable()),
-        };
         let invalid = |_| JsError::new("Invalid workspace response");
-        let reply = serde_json::to_string(&result).map_err(invalid)?;
+        let reply = match serde_json::from_str::<(Key, Command)>(&message) {
+            Ok((key, command)) if command.approval_turn() => {
+                let answer = self.apply(key, command, &mut turn).await;
+                serde_json::to_string(&ApprovalReply { answer, waited_ms: waited_ms.map(|n| n as i64) })
+            }
+            Ok((key, command)) => serde_json::to_string(&self.apply(key, command, &mut turn).await),
+            Err(_) => serde_json::to_string(&Result::<(), _>::Err(unavailable())),
+        }
+        .map_err(invalid)?;
         let signal = turn.signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
         Ok(js_sys::Array::of2(&reply.into(), &signal.into()))
     }
@@ -689,10 +710,7 @@ impl Database {
                     calls.record(db, caller.id, token, now);
                 }
                 access::key_opens(&asks, &row, None)?;
-                if valid && let Some(caller) = &asks.caller {
-                    self.touch_token(caller, now);
-                }
-                Ok(Value::Null)
+                json(asks.caller.as_ref().map(|caller| (caller.id, valid && self.touch_token(caller, now))))
             }
             Command::MayJoin { hash, handle } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
@@ -742,7 +760,7 @@ impl Database {
                     asks.caller = Some(current);
                     now = checked;
                 }
-                json(self.prepare_approval(&calls, asks, &op, valid, now)?)
+                json((self.prepare_approval(&calls, asks, &op, valid, now)?, turn.waited_ms.map(|n| n as i64)))
             }
             Command::CheckApproval { authority, input } => json(db.read(|tx| {
                 let caller = authority.check(tx, &key, now)?;

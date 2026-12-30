@@ -179,6 +179,35 @@ export async function producers(run) {
     const { server, team, create, send, list } = await installation(mf);
     await create('harbour');
     const harbour = team(1);
+    const key = 'moot_not-a-real-approver';
+    await harbour.token(key, 'manage');
+    const who = { authorization: 'Bearer ' + key };
+    await server.producerMode('info');
+    await server.almostExpired();
+    await server.diagnosticFault('touch');
+    await harbour.expiryFault('touch');
+    const session = await send('harbour/invite.create');
+    const approval = await send('harbour/invite.create', 403, who);
+    assert.equal(approval.body.error.code, 'needs_person');
+    const registration = await send('harbour/invite.start', 404, who,
+      { name: 'Dia', handle: 'dia', token: 'not-a-real-wrong-invite' });
+    for (const [result, what] of [[session, 'session'], [approval, 'token']]) {
+      const warnings = result.lines.filter(line => line.event === 'db.not_noted');
+      assert.deepEqual(warnings.map(line => [line.what, line.workspace, line.user]), [[what, 1, 1]]);
+    }
+    await server.diagnosticFault(null);
+    // Registration is the second token warning. It counts without repeating the individual line.
+    assert.ok(!registration.lines.some(line => line.event === 'db.not_noted'));
+    const problems = (await list()).filter(p => p.event === 'db.not_noted');
+    assert.deepEqual(problems.map(p => p.count).sort(), [1, 2]);
+    assert.deepEqual(problems.flatMap(p => p.requests).sort(), [session.number, approval.number, registration.number].sort());
+  }, 'producer-approval');
+  console.log('PASS: failed approval and registration touches retain trusted member context once');
+
+  await run(async mf => {
+    const { server, team, create, send, list } = await installation(mf);
+    await create('harbour');
+    const harbour = team(1);
     await harbour.seed();
     await server.producerMode('info');
     const old = await server.almostExpired();

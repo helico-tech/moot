@@ -25,6 +25,7 @@ pub struct PreparedApproval {
     pub role: Role,
     pub workspace: String,
     pub asked_with: Option<AskedWith>,
+    pub not_noted: bool,
 }
 
 /// The person and, for an Allow question, the exact grant that asked.
@@ -171,7 +172,7 @@ impl Database {
         if let Some(token) = asks.caller()?.token() {
             calls.record(&self.0, asks.caller()?.id, token, now);
         }
-        let prepared = self.0.read(|tx| {
+        let mut prepared = self.0.read(|tx| {
             let caller = asks.caller()?;
             access::admit(&asks, op.who)?;
             access::key_opens(&asks, &op, None)?;
@@ -194,10 +195,11 @@ impl Database {
                 role: caller.person,
                 workspace,
                 asked_with,
+                not_noted: false,
             })
         })?;
         if valid {
-            self.touch_token(asks.caller()?, now);
+            prepared.not_noted = self.touch_token(asks.caller()?, now);
         }
         Ok(prepared)
     }

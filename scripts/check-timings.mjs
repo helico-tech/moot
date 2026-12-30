@@ -67,6 +67,20 @@ export async function checkTimings(run) {
       [4, 'message.send', 60, 11]);
   }, 'timing-commit');
   console.log('PASS: terminal Send, Directory and Commit timings include refusals but not lost replies');
+  await run(async mf => {
+    const { server, call, harbour, sample } = await installation(mf);
+    for (const fault of ['after CheckApproval', 'after CreateInvite', null]) {
+      await server.faultAt(fault);
+      await server.timingClock(start, start + 2, start + 50, start + 5);
+      await harbour.timingClock(1000, 1003, 11);
+      await call('harbour/invite.create', {}, undefined, fault === 'after CreateInvite' ? 500 : fault ? 503 : 200);
+      if (fault) assert.deepEqual((await state(server)).slots, []);
+    }
+    assert.deepEqual(await sample(start + 50), [high('invite.create', 50, 11), null]);
+    const { writes, approvals } = await state(server);
+    assert.deepEqual([writes, approvals], [1, 3], 'one admission per call, only one completed sample');
+  }, 'timing-approval');
+  console.log('PASS: only a terminal approval receipt supplies the timing, including the longest gate wait');
   const peak = high('channel.show', 21, 14);
   await run(async mf => {
     const { server, call, measure, sample } = await installation(mf);

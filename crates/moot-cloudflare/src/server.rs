@@ -40,7 +40,7 @@ use moot_server::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     net::{IpAddr, Ipv4Addr},
     rc::Rc,
 };
@@ -203,7 +203,20 @@ struct CheckLog {
     measure: Option<Function>,
     sources: Vec<moot_api::SettingSource>,
     pending_timing: Option<(row::Row, i64)>,
+    approval_wait: Cell<Option<i64>>,
     admission: Option<[Time; 2]>,
+}
+
+impl CheckLog {
+    fn member(&mut self, key: &Key, user: i64) {
+        if let Some(context) = &mut self.context {
+            context.workspace = Some(key.id);
+            context.user = Some(user);
+        }
+        if let Some(call) = &mut self.call {
+            call.member = Some((key.id, user));
+        }
+    }
 }
 
 mod check;
@@ -287,6 +300,10 @@ impl Server {
             Command::Create { creation, .. } => creation.unconfirmed(),
             _ => unavailable(),
         };
+        // Invalidate the sample before crossing the boundary. An unanswered turn can
+        // still commit; neither a preview nor a later readback is its receipt.
+        let approval = command.approval_turn();
+        let previous = self.log.as_ref().filter(|_| approval).and_then(|log| log.approval_wait.take());
         let body = serde_json::to_string(&(key, &command)).map_err(|_| unavailable())?;
         // Even a throw from the binding can hide a successful commit.
         if let Some(dispatched) = dispatched {
@@ -298,6 +315,13 @@ impl Server {
             .and_then(JsCast::dyn_into::<Promise>)
             .map_err(|_| lost())?;
         let reply = JsFuture::from(sent).await.map_err(|_| lost())?.as_string().ok_or_else(lost)?;
+        if approval {
+            let receipt = serde_json::from_str::<crate::workspace::ApprovalReply<T>>(&reply).map_err(|_| lost())?;
+            if let (Some(log), Some(ms), Some(wait)) = (&self.log, previous, receipt.waited_ms) {
+                log.approval_wait.set(Some(ms.max(wait)));
+            }
+            return receipt.answer;
+        }
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| lost())?
     }
 
@@ -1006,7 +1030,11 @@ impl Server {
                 return self.refresh(request, &asks, &key, principal).await.map(Admitted::Done);
             }
             if crate::workspace::Preview::handles(op.id) {
-                return self.ask_workspace(&asks, op, request, key, principal).await.map(Admitted::Done);
+                let answer = self.ask_workspace(&asks, op, request, key.clone(), principal).await;
+                if let Some(wait) = self.log.as_ref().and_then(|log| log.approval_wait.get()) {
+                    self.record_timing(&key, &op, wait);
+                }
+                return answer.map(Admitted::Done);
             }
             // Never forward the original credentials or body to a replacement workspace.
             let (staged, dispatched) = publication.unzip();
@@ -1045,13 +1073,7 @@ impl Server {
             if initial && let Some((user, wait, not_noted)) = reply.member {
                 // No workspace context on a failed lookup, failed handoff or missing membership.
                 if let Some(check) = self.log.as_mut() {
-                    if let Some(context) = check.context.as_mut() {
-                        context.workspace = Some(key.id);
-                        context.user = Some(user);
-                    }
-                    if let Some(call) = &mut check.call {
-                        call.member = Some((key.id, user));
-                    }
+                    check.member(&key, user);
                     // A preview cannot be sampled: its terminal handoff may never answer.
                     if matches!(
                         reply.answer,
@@ -1146,7 +1168,14 @@ impl Server {
                     op: request.op.clone(),
                     valid: fields.is_ok(),
                 };
-                self.call::<()>(&key, check).await?;
+                if let Some((user, not_noted)) = self.call::<Option<(i64, bool)>>(&key, check).await? {
+                    if let Some(log) = &mut self.log {
+                        log.member(&key, user);
+                    }
+                    if not_noted {
+                        self.credential(CredentialEvent::TokenNotNoted);
+                    }
+                }
             }
             self.registration(&asks, op, fields?, request, &key).await
         } else {
@@ -1663,6 +1692,7 @@ impl Database {
                 measure,
                 sources,
                 pending_timing: None,
+                approval_wait: Cell::default(),
                 admission,
                 producers,
                 call: None,

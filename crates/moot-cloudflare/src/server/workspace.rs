@@ -67,7 +67,7 @@ impl Authority {
 
 impl Server {
     pub(super) async fn ask_workspace(
-        &self,
+        &mut self,
         asks: &Asks,
         op: Row,
         request: &Request,
@@ -92,17 +92,26 @@ impl Server {
         let typed = body.and_then(|body| op.in_full(Value::Object(input::fields(&op, body)?)));
         let prepare =
             Command::PrepareApproval { principal, op: op.id.into(), site: request.site.clone(), valid: typed.is_ok() };
-        let reply = self.call::<PreparedApproval>(&key, prepare).await;
+        let reply = self.call::<(PreparedApproval, Option<i64>)>(&key, prepare).await;
         if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
             self.charge_address(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
         }
-        let prepared = reply?;
+        let (prepared, wait) = reply?;
         let typed = typed?;
+        let PreparedApproval { uid, membership, role, workspace, asked_with, not_noted } = prepared;
+        if let Some(log) = &mut self.log {
+            log.member(&key, membership.user);
+            log.approval_wait.set(wait);
+        }
+        if not_noted {
+            self.credential(super::CredentialEvent::TokenNotNoted);
+        }
         if let Some(me) = &asks.account {
             self.check_session(me)?;
             self.touch(asks, request);
         }
-        let PreparedApproval { uid, membership, role, workspace, asked_with } = prepared;
+        let mut requester = self.requester(asks, request);
+        requester.workspace = Some(key.clone());
         let user = membership.user;
         let grant = match (&asked_with, requester.bearer) {
             (Some(one), Some(hash)) => {
