@@ -67,6 +67,19 @@ Unlisted does not mean reachable. The documented blocks have no exception for a 
   includes server time.
   Aborting the whole request at three seconds can reject a timely connection with a slow response.
 
+## Whose HTTPS identity matters
+
+A native client authenticates the public hostname. For a [proxied name](https://developers.cloudflare.com/dns/proxy-status/),
+that means the [edge certificate](https://developers.cloudflare.com/ssl/concepts/#edge-certificate), not the separate
+connection between the proxy and its origin. Requiring strict validation behind that edge would ask more than the native client can check.
+
+For a [different zone](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/#security-evaluation-of-same-zone-subrequests),
+the destination zone's security rules apply. [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/#certificates)
+issue certificates and [routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) select Workers by URL.
+Within the same zone, require `global_fetch_strictly_public` to use the public route. These documents do not say whether
+internal dispatch checks for a valid public edge certificate before sending a request. Relying on Cloudflare to authenticate
+that destination is a separate [trust decision](../../work/issues/worker-outbound.md#https-identity).
+
 ## Other callers
 
 **Web Push.** The [browser allowlist](../design/contract.md#push) is moot's check, not Cloudflare's: HTTPS at

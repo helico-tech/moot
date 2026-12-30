@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T09:33:15.818Z",
+  "updated": "2026-12-30T10:04:01.439Z",
   "phase": "build",
-  "now": "M5.9: applying the approved Worker network boundary. Verifying default provider, MCP, incoming hooks and logging locally. Outgoing webhooks stay off pending destination checks.",
+  "now": "M5.9: combining default MCP and incoming hooks with 6a4ad4e1 and testing default diagnostics. Configured provider and senders remain off. Verify HTTPS identity and outgoing webhook restrictions separately.",
   "milestones": [
     {
       "id": "M0",
@@ -944,7 +944,7 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "Integrated 3ed40650 in 11006b75 on lane/M5.9-all. 165 Worker checks and eight proof checks passed. Corrected hourly file cookies, token accounting and approval checks after alarm setup. Provider transport stays off; checking the combined limits and diagnostics.",
+          "note": "Integrated 700df9d4. Both isolated Fetch groups, 20 synthetic provider groups and 33 native provider cases passed. Configured Worker sign-in remains closed pending the HTTPS identity decision.",
           "ui": true
         },
         {
@@ -972,7 +972,7 @@
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "Reviewed 4e503725 with delayed warning privacy and atomic temporary logging. 43 focused Worker checks. Combining with 99ee01a6 and verifying MCP, hooks, file and socket paths. Public diagnostic operations remain off.",
+          "note": "Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build.",
           "ui": true
         },
         {
@@ -1080,6 +1080,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T10:04:01.415Z",
+      "text": "M5.9-09 doing: Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build."
+    },
+    {
+      "at": "2026-12-30T10:04:01.389Z",
+      "text": "M5.9-05 doing: Integrated 700df9d4. Both isolated Fetch groups, 20 synthetic provider groups and 33 native provider cases passed. Configured Worker sign-in remains closed pending the HTTPS identity decision."
+    },
     {
       "at": "2026-12-30T09:33:15.791Z",
       "text": "M5.9-08 doing: Integrated private delivery in 99ee01a6. ADR 0021 accepts Cloudflare isolation, proxying, connection reuse and ten seconds total for push. Verify the default MCP and incoming paths, then push. Arbitrary outgoing webhook destinations still need evidence."
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-30T04:26:59.395Z",
       "text": "M5.9-09 doing: lane/M5.9-09: reviewed deployment and clock fixes, private database and timing measurements through 3af471a3. 39 Worker groups passed three times, 158 focused native and CLI cases passed. R2 measurement and other producers remain. Temporary logging needs a decision. Combined SQL smoke test passed 19 Server and 24 Workspace steps, not a merged build."
-    },
-    {
-      "at": "2026-12-30T04:26:59.372Z",
-      "text": "M5.9-08 doing: lane/M5.9-08: reviewed private incoming hooks and MCP timeout handling through 0b2cc9bb. 54 local Worker groups, both 530-probe comparisons and 14 native MCP cases passed. Browser refresh and ended subscription cleanup underway. Production delivery off pending outbound guarantees."
-    },
-    {
-      "at": "2026-12-30T04:26:59.348Z",
-      "text": "M5.9-07 doing: lane/M5.9-07: reviewed bot rename retries at 807a2a1d, 47 PostgreSQL cases passed. File pages f2bc0990 passed native CI, 489 UI tests, 62 Worker groups and eight R2 groups. Fix reserved server paths before integration. Full story review underway."
     }
   ]
 }

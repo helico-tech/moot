@@ -6,6 +6,10 @@ Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-
 
 [Documentation check, 30 December 2026](../../docs/references/worker-outbound.md): Cloudflare blocks several private and internal ranges, including link-local. This does not cover every restricted range or establish how a changed or mixed DNS answer is handled. Outgoing webhooks remain blocked.
 
+## HTTPS identity
+
+[M5.9-05](../epics/M5.9-cloudflare.md#m59-05-passkeys-sessions-setup-and-recovery) also depends on [authenticated public routing](../../docs/references/worker-outbound.md#whose-https-identity-matters). The login provider can name different hosts for discovery, signing keys and the token exchange. The last call carries the client secret. Checking the issuer after a reply cannot authenticate the connection that sent it. Keep configured sign-in and delivery off until the owner accepts Cloudflare's handling of HTTPS identity on internal routes or the guarantee is established. This question is separate from the webhook address checks below.
+
 ## Outgoing webhooks
 
 A workspace admin can choose the receiver. [Where it may send](../../docs/design/contract.md#where-it-may-send) requires checking the destination when creating the hook and again on every delivery, with the maker's current rights. Link-local addresses are never allowed. Native checks the addresses, including the network it would send from, then gives the HTTP client only the checked addresses. It does not follow redirects, use a proxy or keep a connection for the next event.
