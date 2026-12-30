@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T10:36:50.036Z",
+  "updated": "2026-12-30T11:31:09.911Z",
   "phase": "build",
-  "now": "M5.9: integrated through 0bc1d5a5 on lane/M5.9-all. Checking approval, MCP and file diagnostics. External sign-in and both senders remain off pending the HTTPS decision and, for webhooks, destination policy.",
+  "now": "M5.9: 01–04, 06, 07 and 09 integrated. Default MCP and incoming hooks work. Awaiting HTTPS identity and webhook destination decisions for 05 and 08. No hosted checks or publication authorized.",
   "milestones": [
     {
       "id": "M0",
@@ -971,8 +971,8 @@
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
-          "status": "doing",
-          "note": "Integrated the isolated request log regression in 0bc1d5a5 on lane/M5.9-all. Default-concurrency just ci passed: 738 integration and 495 web tests. Combining the diagnostic handlers with MCP, file and approval observations in lane/M5.9-09.",
+          "status": "done",
+          "note": "Reviewed and integrated at bf05f36b on lane/M5.9-all. 312 Worker, 12 standalone groups and eight R2 checks passed. Verified default diagnostic handlers, credential use, final receipts, logging, eviction and privacy. Native CI, 434 PostgreSQL and eight browser proof checks passed on 1d3cd2a5 before the final Worker-only receipt clock fix. Hosted metadata remains for 13.",
           "ui": true
         },
         {
@@ -1080,6 +1080,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T11:31:09.886Z",
+      "text": "M5.9-09 done: Reviewed and integrated at bf05f36b on lane/M5.9-all. 312 Worker, 12 standalone groups and eight R2 checks passed. Verified default diagnostic handlers, credential use, final receipts, logging, eviction and privacy. Native CI, 434 PostgreSQL and eight browser proof checks passed on 1d3cd2a5 before the final Worker-only receipt clock fix. Hosted metadata remains for 13."
+    },
     {
       "at": "2026-12-30T10:36:50.009Z",
       "text": "M5.9-08 doing: Integrated MCP and incoming hooks through 4c973c16 and the push deadline fixture f1c6fb0f. 18 focused groups passed. Intercepted Fetch timed out in about ten seconds, accepted 3.5-second replies, refused redirects and stopped on closure. No production senders yet."
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-30T04:53:31.755Z",
       "text": "M5.9-08 doing: lane/M5.9-08: private browser refresh and session cleanup at 705201ac passed 61 Worker groups and 58 PostgreSQL cases. Fix replacement before cleanup and recovery of a second due workspace. Delivery off pending outbound guarantees."
-    },
-    {
-      "at": "2026-12-30T04:53:31.730Z",
-      "text": "M5.9-06 doing: lane/M5.9-06: native CI and 494 UI tests at 18ab2ae6. Reviewed stream close reasons and 66 readers across two workspaces at af4d79ec, 29 Worker checks passed. Fix repair rotation when only part of the deadline remains. Protocol Ping decision pending."
     }
   ]
 }
