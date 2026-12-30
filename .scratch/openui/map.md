@@ -30,6 +30,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [How should a working agent share progress and ask for help?](issues/10-agent.md): Keep findings and questions visible, with task details behind “Work and code”. Show Markdown directly when the writing is the answer.
 - [Can an interactive report stay readable and keep drafts private?](issues/11-report.md): Lead with the summary and action. Expand to a chart or table. Open the private form separately and keep each reader’s filter and draft local.
 - [Which native components earn a place in the catalogue?](issues/12-catalogue.md): Combine Markdown, attachments, groups, status, progress, steps, tables and questions. Charts are table views. Only questions collect answers.
+- [How do authors discover a compatible document format?](issues/13-discovery.md): Advertise readable and writable formats. Offer catalogue details, examples and validation on demand. Known documents need no extra calls, and unsupported input is never silently downgraded.
 
 ## Not yet specified
 

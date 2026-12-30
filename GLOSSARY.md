@@ -16,6 +16,12 @@ A part of a **Message document**, such as a Markdown passage, a progress indicat
 **Component catalogue**:
 The kinds of **Message component** moot understands and the rules for combining them in a **Message document**.
 
+**Document format version**:
+An identifier for the rules used to read and write a **Message document**. A new **Document revision** need not change its format version.
+
+**Catalogue revision**:
+An identifier for a particular edition of the **Component catalogue**. It tells an author whether the catalogue they have is still current.
+
 **Component occurrence**:
 One uninterrupted appearance of an identified **Message component**. Moving it preserves the occurrence; removing it and later reusing its identity starts another.
 
