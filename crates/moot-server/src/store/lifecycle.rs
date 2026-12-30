@@ -77,7 +77,55 @@ pub fn delivery_active(tx: &Transaction, key: &Key) -> Result<Option<bool>> {
     })
 }
 
-/// Start after the last attempted object and wrap around once.
+/// Retained closed workspaces still occupy space. Refuse an incomplete snapshot rather than
+/// silently dropping workspaces beyond the private check's RPC budget.
+#[cfg(feature = "worker-checks")]
+pub fn check_keys(tx: &Transaction) -> Result<Vec<(Key, bool)>> {
+    const PAGE: usize = 8;
+    const MAX: usize = 32;
+    let mut statement = tx.prepare_cached(
+        "SELECT id, address, incarnation, generation, deleted_at IS NOT NULL,
+                ready AND NOT opening AND NOT purging AND (deleted_at IS NULL OR NOT dirty)
+         FROM workspaces ORDER BY id LIMIT ?1 OFFSET ?2",
+    )?;
+    let mut keys = Vec::new();
+    loop {
+        let before = keys.len();
+        let mut page = statement.query([PAGE as i64, before as i64])?;
+        while let Some(row) = page.next()? {
+            let id = row.get(0)?;
+            if id <= 0 || keys.len() == MAX || !row.get::<_, bool>(5)? {
+                return Err(Error::Value);
+            }
+            let key = Key { id, address: row.get(1)?, stamp: row.get(2)?, generation: row.get(3)? };
+            keys.push((key, row.get(4)?));
+        }
+        if keys.len() - before < PAGE {
+            return Ok(keys);
+        }
+    }
+}
+
+#[cfg(feature = "worker-checks")]
+pub fn check_current(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {
+    let sql = "SELECT 1 FROM workspaces WHERE id = ?1 AND address = ?2 AND incarnation = ?3 AND generation = ?4
+               AND (deleted_at IS NOT NULL) = ?5 AND ready AND NOT opening AND NOT purging
+               AND (deleted_at IS NULL OR NOT dirty)";
+    if !tx.prepare_cached(sql)?.exists(params![key.id, key.address, key.stamp, key.generation, closed])? {
+        return Err(Error::Value);
+    }
+    Ok(())
+}
+
+/// Commit local cleanup before any remote call, even if a workspace never answers.
+pub fn cleanup(tx: &Transaction, now: Time) -> Result<Option<Time>> {
+    const BATCH: i64 = 64;
+    let correction = store::worker_limits::remove_expired(tx, now, BATCH)?;
+    store::actions::remove_old_actions(tx, now, BATCH)?;
+    Ok(correction)
+}
+
+/// Start after the saved cursor and wrap around once.
 pub fn repair_batch(tx: &Transaction, now: Time, floor: Time) -> Result<Vec<Entry>> {
     let sql = format!(
         "{ENTRIES} WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2)
@@ -103,6 +151,15 @@ pub fn next_wake(tx: &Transaction, now: Time, floor: Option<Time>) -> Result<Opt
     }
     let retained = tx.prepare_cached("SELECT 1 FROM workspaces WHERE deleted_at IS NOT NULL LIMIT 1")?.exists([])?;
     Ok(retained.then_some(Time(now.0 + identity::HOUR)))
+}
+
+/// Each local contributor keeps its own deadline even when a remote repair is pending.
+pub fn next_cleanup(tx: &Transaction, now: Time) -> Result<Option<Time>> {
+    let soon = Time(now.0 + 60_000);
+    // Don't spin on an overdue batch or push a nearer deadline out to the next retry.
+    let limits = store::worker_limits::next_expiries(tx)?;
+    let next = limits.into_iter().chain([store::actions::next_expiry(tx)?]);
+    Ok(next.flatten().map(|at| if at <= now { soon } else { at }).min())
 }
 
 pub fn by_id(tx: &Transaction, id: i64) -> Result<Entry> {
@@ -315,6 +372,15 @@ pub fn seal(tx: &Transaction, key: &Key) -> Result<()> {
         return Err(Error::WrongSchema);
     }
     Ok(())
+}
+
+/// Server holds its turn during handoff, so its session cannot be revoked but the clock can advance.
+pub fn session_active(used_at: Option<Time>, now: Time) -> Result<()> {
+    if used_at.is_some_and(|at| at.0 > now.0 - super::accounts::SESSION) {
+        Ok(())
+    } else {
+        Err(identity::sign_in_first().into())
+    }
 }
 
 pub fn gate(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {

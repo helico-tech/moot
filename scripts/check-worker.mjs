@@ -1,4 +1,11 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { producers } from './check-producers.mjs';
+import { reports } from './check-report.mjs';
+import { httpProblems } from './check-http-problems.mjs';
+import { serverCheck } from './check-server-check.mjs';
+import { checkTimings } from './check-timings.mjs';
+import { temporary } from './check-temporary-log.mjs';
+import { bodyAdmission, admission, workspaceExpiry } from './check-routing.mjs';
 import { accessExpiry } from './check-access-expiry.mjs';
 import { login } from './check-login.mjs';
 import { providerBindings, providerBrowser } from './check-provider-browser.mjs';
@@ -7,7 +14,7 @@ import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushRefresh } from './check-push-refresh.mjs';
 import { pushQueue } from './check-push-queue.mjs';
 import { incoming } from './check-incoming.mjs';
-import { admission } from './check-mcp.mjs';
+import { admission as mcpAdmission } from './check-mcp.mjs';
 import { deliveryRouting, fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import { streams } from './check-streams.mjs';
 import { reconnect } from './check-reconnect.mjs';
@@ -21,34 +28,117 @@ import { Miniflare } from 'miniflare';
 const migrations = '../../crates/moot-server/migrations';
 const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
   .filter(name => name.endsWith('.sql')).length;
-// A stamp counts files in the exact order already integrated, not the numbers on the files.
-const common = (kind, count) => readdirSync(join(migrations, kind)).filter(name => name.endsWith('.sql'))
-  .sort().slice(0, count).map(name => `${kind}/${name}`);
+// Stamps count positions, not file numbers. Check historical prefixes independently of the
+// Rust registration and use the same positions for debt and log-run upgrades.
+const history = {
+  server: [
+    'server/0001_start.sql', 'server/0002_tokens.sql', 'server/0003_deleted.sql', 'server/0004_actions.sql',
+    'server/0005_uploads.sql', 'worker/server/0001_directory.sql', 'worker/server/0003_limits.sql',
+    'worker/server/0004_bucket_clock.sql', 'worker/server/0005_special_limits.sql',
+    'worker/server/0002_access.sql', 'worker/server/0013_access_expiry.sql',
+    'worker/server/0006_public_limits.sql', 'worker/server/0007_address_clock.sql',
+    'worker/server/0009_diagnostics.sql', 'worker/server/0010_temporary_log.sql', 'worker/server/0012_log_run.sql',
+    'worker/server/0014_timings.sql', 'worker/server/0016_rate_clock.sql',
+    'worker/server/0008_push.sql', 'worker/server/0011_webhook_limits.sql', 'worker/server/0015_push_expiry.sql',
+  ],
+  workspace: [
+    'workspace/0001_start.sql', 'workspace/0002_files.sql', 'workspace/0003_push.sql',
+    'workspace/0004_webhooks.sql', 'workspace/0005_place.sql', 'workspace/0006_deliveries.sql',
+    'workspace/0007_rights.sql', 'workspace/0008_pushes_off.sql', 'workspace/0009_token_ids.sql',
+    'workspace/0010_webhook_delivery.sql', 'workspace/0011_actions.sql', 'workspace/0012_uploads.sql',
+    'worker/workspace/0001_identity.sql', 'workspace/0013_upload_quota.sql',
+    'worker/workspace/0007_membership_epoch.sql', 'worker/workspace/0008_upload_cleanup.sql',
+    'worker/workspace/0002_limits.sql', 'worker/workspace/0003_bucket_clock.sql',
+    'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql', 'workspace/0015_bot_renames.sql',
+    'worker/workspace/0010_invite_index.sql', 'worker/workspace/0009_membership_expiry.sql',
+    'worker/workspace/0011_rate_clock.sql', 'worker/workspace/0004_webhook_retry.sql', 'worker/workspace/0006_push.sql',
+  ],
+};
 const sql = path => readFileSync(join(migrations, path), 'utf8');
-const server = [...common('server', 5), 'worker/server/0001_directory.sql'];
-const workspace = [...common('workspace', 12), 'worker/workspace/0001_identity.sql'];
-const limits = (kind, prefix) => [...prefix, `worker/${kind}/000${kind === 'server' ? 3 : 2}_limits.sql`,
-  `worker/${kind}/000${kind === 'server' ? 4 : 3}_bucket_clock.sql`];
-const serverLimits = limits('server', server);
-const workspaceLimits = limits('workspace', [...workspace, 'workspace/0013_upload_quota.sql',
-  'worker/workspace/0007_membership_epoch.sql', 'worker/workspace/0008_upload_cleanup.sql']);
-const server09 = [...serverLimits, 'worker/server/0005_special_limits.sql'];
-const server11 = [...server09, 'worker/server/0002_access.sql', 'worker/server/0013_access_expiry.sql'];
-const workspace21 = [...workspaceLimits, 'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql',
-  'workspace/0015_bot_renames.sql'];
-const workspace23 = [...workspace21, 'worker/workspace/0010_invite_index.sql', 'worker/workspace/0009_membership_expiry.sql'];
-function beforeLimits(kind, addresses) {
-  if (kind === 'workspace') return workspaceLimits.map(sql);
-  return (addresses ? [...server11, 'worker/server/0008_push.sql', 'worker/server/0006_public_limits.sql',
-    'worker/server/0007_address_clock.sql'] : serverLimits).map(sql);
+for (const [kind, paths] of Object.entries(history)) {
+  const source = readFileSync('../../crates/moot-server/src/store/migrations.rs', 'utf8');
+  const registered = [...source.matchAll(/include_str!\(".*?migrations\/([^"]+\.sql)"\)/g)].map(([, path]) => path);
+  assert.deepEqual(registered.filter(path => path.startsWith(`${kind}/`) || path.startsWith(`worker/${kind}/`)), paths);
+}
+function before(kind, migration) {
+  const count = history[kind].indexOf(`worker/${kind}/${migration}`);
+  assert.ok(count > 0);
+  return { type: 'text', value: JSON.stringify(history[kind].slice(0, count).map(sql)) };
 }
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
-  import worker from './worker.mjs';
   import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
   import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import worker, { settings } from './worker.mjs';
+  import { checkLog, capture as captureLog } from './check-log.mjs';
+  import { check_assets } from './moot_cloudflare.js';
+  async function fileReservations(site) {
+    const budget = 50 * 1024 * 1024;
+    for (const op of ['file.upload', 'file.download', 'file.delete', 'message.delete', 'user.update']) {
+      const entered = Promise.withResolvers(), held = Promise.withResolvers();
+      const SERVER = { getByName: () => ({ request(message) {
+        entered.resolve(message);
+        return held.promise;
+      } }) };
+      const body = JSON.stringify({ text: 'é'.repeat(1024) });
+      const controller = new AbortController();
+      const request = new Request(site + '/harbour/api/v1/' + op, { method: 'POST', body, signal: controller.signal });
+      let pending;
+      const reply = worker.fetch(request, { SERVER, MOOT_URL: site }, { waitUntil: p => { pending = p; } });
+      const message = await Promise.race([entered.promise, reply]);
+      controller.abort();
+      const free = budget - 2 * (body.length + message.length);
+      if (!pending || !await withUploadBuffers(free, () => true) ||
+          await withUploadBuffers(free + 1, () => true).catch(() => false)) throw Error('Wrong file RPC reservation');
+      held.reject(Error('Interrupted'));
+      await pending;
+      if ((await reply).status !== 503) throw Error('Lost interruption');
+      await withUploadBuffers(budget, () => true);
+    }
+  }
+  async function deployment() {
+    const site = 'https://moot.example:8443';
+    await fileReservations(site);
+    const other = 'https://other.example';
+    const sent = [];
+    const SERVER = { getByName: () => ({ request(message) {
+      sent.push(JSON.parse(message).site);
+      return JSON.stringify([200, '{"id":9007199254740993}']);
+    } }) };
+    const request = origin => new Request(origin + '/api/v1/server.info', { method: 'POST', headers: {
+      origin: site, host: 'moot.example:8443', 'x-forwarded-host': origin === site ? 'other.example' : 'moot.example:8443',
+      'x-forwarded-proto': 'https',
+    } });
+    const env = { SERVER, MOOT_URL: site };
+    const statuses = [];
+    for (const origin of [other, 'https://moot.example', 'http://moot.example:8443', site]) {
+      const response = await worker.fetch(request(origin), env);
+      if (response.ok && await response.text() !== '{"id":9007199254740993}') throw Error('Lost opaque integer');
+      statuses.push(response.status);
+    }
+    const secret = 'not-a-real-secret';
+    for (const bad of [
+      { MOOT_URL: undefined }, { MOOT_URL: 123 }, { MOOT_URL: site + '/' }, { MOOT_URL: site + '?' + secret },
+      { MOOT_LOG: secret }, { MOOT_LOG: 'http=trace' }, { MOOT_LOG_SLOW: '0ms' },
+      { MOOT_MAX_UPLOAD: null }, { MOOT_MAX_UPLOAD: 5 }, { MOOT_MAX_UPLOAD: '' }, { MOOT_MAX_UPLOAD: secret },
+      { get MOOT_MAX_UPLOAD() { throw Error(secret); } },
+    ]) {
+      const broken = Object.defineProperties({ ...env }, Object.getOwnPropertyDescriptors(bad));
+      let error;
+      try { settings(broken); } catch (e) { error = e.message; }
+      if (error !== 'Invalid Worker settings.') throw Error('Expected a redacted configuration error');
+      const response = await worker.fetch(request(site), broken);
+      if (response.status !== 503 || (await response.text()).includes(secret)) throw Error('Invalid settings accepted or disclosed');
+    }
+    const reads = [];
+    const extra = { ...env, MOOT_ADDR: secret, MOOT_DATA: secret, MOOT_DATABASE: secret, MOOT_LOG_FILE: secret,
+      MOOT_OIDC_CLIENT_SECRET_FILE: secret, MOOT_SETUP_KEY: secret, MOOT_RESCUE_KEY: secret };
+    const checked = settings(new Proxy(extra, { get(target, key) { reads.push(key); return target[key]; } }));
+    return { sent, statuses, reads, checked,
+      custom: settings({ ...env, MOOT_MAX_UPLOAD: '7 mb' }), capped: settings({ ...env, MOOT_MAX_UPLOAD: '2GB' }) };
+  }
   // One deadline for the entire body. Retain the extra byte for deferred oversize
   // errors and let Rust distinguish raw, malformed UTF-8 from an interrupted read.
   const bodyCapacity = 256 * 1024 + 1;
@@ -118,7 +208,7 @@ const worker = `
     async other(request, env, path, ctx) {
       const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
       if (match || path === '/_wire/server' || path === '/_wire/workspace') {
-        const site = env.MOOT_URL;
+        const { site } = settings(env);
         if (match && new URL(request.url).origin !== site) return new Response(null, { status: 404 });
         const [number, refusal] = match ? JSON.parse(mcp_begin(site, request.headers.get('origin'))) : [];
         const send = ({ status, kind, body }) => {
@@ -140,12 +230,16 @@ const worker = `
           if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
           if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
           const authorization = request.headers.get('authorization');
-          const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
+          const head = JSON.stringify({ workspace: match[1], address: '2001:db8::1', max_upload: settings(env).max_upload, method: request.method, authorization, headers });
           const response = await withUploadBuffers(2 * head.length + bytes.buffer.byteLength,
             () => env.SERVER.getByName('server').mcp(head, bytes, number));
           return send(JSON.parse(response));
         }).catch(() => send(JSON.parse(mcp_unavailable(number ?? '00000000'))));
       }
+
+      if (path === '/check-assets') return Response.json(check_assets());
+      if (path === '/check-log') return checkLog(env);
+      if (request.headers.has('x-check-log')) return captureLog(request, env);
       if (env.TEST_SHELL && request.method === 'GET' && request.url === env.MOOT_URL + '/harbour/c/1') {
         return new Response(env.TEST_SHELL, { headers: { 'content-type': 'text/html' } });
       }
@@ -268,7 +362,7 @@ const worker = `
       const origins = ['', 'null, https://moot.example', 'null,https://MOOT.EXAMPLE', 'https://moot.example, null',
         'https://moot.example:8443', 'http://MOOT.EXAMPLE', 'https://moot.example', null];
       const refused = origins.map(origin => JSON.parse(mcp_begin(env.MOOT_URL, origin))[1]?.status ?? null);
-      return Response.json({ provider: await provider(), file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
+      return Response.json({ deployment: await deployment(), provider: await provider(), file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
     }
   };
   // Drive the real entry with a stream that never finishes, even when cancelled. Only
@@ -333,12 +427,13 @@ const config = {
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
       'push.mjs': { type: 'esm', contents: readFileSync('push.mjs', 'utf8') },
-      'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
+      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
+      'check-log.mjs': { type: 'esm', contents: readFileSync('check-log.mjs', 'utf8') },
       'streams.mjs': { type: 'esm', contents: readFileSync('streams.mjs', 'utf8') },
       'presence.mjs': { type: 'esm', contents: readFileSync('presence.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
-      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
+      'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
       'check-provider.mjs': { type: 'esm', contents: readFileSync('check-provider.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
@@ -354,6 +449,9 @@ const config = {
     WORKSPACES: { type: 'durable-object', worker: 'check', exportName: 'CheckWorkspace' },
     FILES: { type: 'r2' },
     OBJECTS: { type: 'durable-object', worker: 'check', exportName: 'Fixture' },
+    BEFORE_SERVER: before('server', '0005_special_limits.sql'),
+    BEFORE_LOG_RUN: before('server', '0012_log_run.sql'),
+    BEFORE_WORKSPACE: before('workspace', '0005_special_limits.sql'),
     FIRST: { type: 'text', value: readFileSync(join(migrations, 'workspace/0001_start.sql'), 'utf8') + '\nSELECT 1;' },
   },
 };
@@ -363,19 +461,21 @@ const rows = Object.entries(paths)
   .filter(([path, item]) => item.post && path.endsWith('/api/v1/' + item.post.operationId));
 const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
-// Build each prior prefix independently of the current Rust list. The stamp
-// counts positions on each host, not the numbers on the files.
+// The directory, integrated upload and live-stream prefixes, including 0010 before 0009.
 async function upgrades(object) {
-  assert.deepEqual([server11.length, workspace23.length], [11, 23]);
-  for (const [kind, prefix] of [['server', server], ['server', server09], ['server', server11], ['workspace', workspace],
-    ['workspace', workspace21], ['workspace', workspace23]]) {
+  for (const [kind, count] of [['server', 6], ['server', 9], ['server', 11], ['server', 18],
+    ['workspace', 13], ['workspace', 21], ['workspace', 23], ['workspace', 24]]) {
+    const prefix = history[kind].slice(0, count);
     const db = object(`upgrade-${kind}-${prefix.length}`);
     await db.prefix(kind, prefix.map(sql));
     const before = await state(db);
     assert.equal(before.version, prefix.length);
     assert.equal(await db.migrate(kind, 'commit'), failed);
     assert.deepEqual(await state(db), before);
+    const saved = [4, count >= 9 && 50, count >= 11 && 1000, count >= 11 && 100];
+    if (kind === 'server') assert.deepEqual(await db.serverPrefix(count), saved);
     assert.equal(await db.migrate(kind), version(kind));
+    if (kind === 'server') assert.deepEqual(await db.serverPrefix(count), saved);
     assert.equal(await db.migrate(kind), version(kind));
     if (kind === 'workspace') {
       assert.deepEqual(await db.tokenKinds(), [0, 1]);
@@ -383,7 +483,7 @@ async function upgrades(object) {
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
     }
   }
-  console.log('PASS: M5.9-04, uploads, live event and access prefixes, transactional rollback, retained invites, token kinds and FTS');
+  console.log('PASS: M5.9-04, 07, 06, 05 and 09 (18/24) prefixes, transactional rollback, retained invites, token kinds and FTS');
 }
 
 async function bindings(mf) {
@@ -391,13 +491,20 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
-  const { document, scopes, file, refused, provider } = await response.json();
+  const { document, scopes, file, refused, provider, deployment } = await response.json();
   assert.deepEqual(refused, [403, 403, 403, 403, 403, null, null, null]);
   const { id, result } = exact(file);
   assert.equal(id, -9223372036854775808n);
   assert.equal(exact(result.content[0].text).file.id, 9223372036854775807n);
   assert.deepEqual(result.content[1], { type: 'image', data: 'AAECAw==', mimeType: 'image/png' });
   assert.equal(result.structuredContent, undefined);
+  const site = 'https://moot.example:8443';
+  assert.deepEqual(deployment, {
+    sent: [site], statuses: [404, 404, 404, 200], reads: ['MOOT_URL', 'MOOT_MAX_UPLOAD', 'MOOT_LOG', 'MOOT_LOG_SLOW'],
+    checked: { site, max_upload: 50_000_000 }, custom: { site, max_upload: 7_000_000 }, capped: { site, max_upload: 1_000_000_000 },
+  });
+  console.log('PASS: pending file RPCs keep both strings reserved through disconnect and release them on interruption');
+  console.log('PASS: trusted origin, direct bindings only, upload default and cap, invalid settings fail closed without disclosure');
   assert.equal(provider, true);
   console.log('PASS: local OIDC discovery, one-use state, PKCE, token exchange and signed ID token checks');
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
@@ -448,8 +555,9 @@ async function wire(mf, real = false) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check, root = dir, assets) {
-  const env = { ...config.env, MANUAL_REPAIR: { type: 'text', value: 'yes' } };
+async function run(check, root = dir, assets, manual = false) {
+  const env = { ...config.env };
+  if (manual) env.MANUAL_REPAIR = { type: 'text', value: 'yes' };
   if (typeof assets === 'function') env.ASSETS = { type: 'fetcher', handler: assets };
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
     resourcePersistencePath: root, workers: [assets?.config ? assets : { config: { ...config, env } }] });
@@ -513,6 +621,22 @@ try {
     await wire(mf);
     await upgrades(object);
     for (const kind of ['server', 'workspace']) {
+      const upgrade = object(`upgrade-${kind}`);
+      const debt = await upgrade.seedDebt(kind);
+      assert.equal(await upgrade.migrate(kind, 'commit'), failed);
+      assert.deepEqual(await upgrade.debt(), debt);
+      assert.equal(await upgrade.migrate(kind), version(kind));
+      assert.deepEqual(await upgrade.debt(), debt);
+      assert.equal(await upgrade.refill(kind), true);
+      const legacy = [null, 54000, 1], first = [100, 15099, 64], second = [1100, 16099, 64], last = [2100, 17099, 1];
+      assert.deepEqual(JSON.parse(await object(`rate-clock-${kind}`).rateClock(kind)), [
+        [1100, legacy, first, [120000, 134999, 65]],
+        [2100, legacy, first, second, [120000, 134999, 1]],
+        [kind === 'server' ? 15099 : 62100, legacy, first, second, last],
+        [kind === 'server' ? 122100 : 63100, legacy, second, last],
+        [kind === 'server' ? 182100 : 64100, legacy, last],
+        [null],
+      ], kind);
       const db = object(kind);
       assert.equal(await db.migrate(kind), version(kind));
       assert.equal((await state(db)).version, version(kind));
@@ -520,7 +644,7 @@ try {
     }
     for (const [kind, addresses] of [['workspace', false], ['server', false], ['server', true]]) {
       const db = object(addresses ? 'address-debt' : `${kind}-debt`);
-      const files = beforeLimits(kind, addresses);
+      const files = history[kind].slice(0, addresses ? 18 : kind === 'server' ? 8 : 18).map(sql);
       const debt = await db.seedDebt(kind, files, addresses);
       assert.equal(await db.migrate(kind, 'commit'), failed);
       assert.equal((await state(db)).version, files.length);
@@ -530,6 +654,17 @@ try {
       if (addresses) assert.equal(await db.addressRules(), true);
       assert.equal(await db.hookLimits(kind, false), true);
     }
+    console.log('PASS: both populated bucket upgrades preserve clocks, legacy debt, expiry index and exact refill');
+    console.log('PASS: idle clock correction, exact refill and repeated bounded alarm batches on Server and Workspace');
+    const previous = object('log-run-upgrade');
+    const active = await previous.seedLogRun();
+    assert.equal(await previous.migrate('server', 'commit'), failed);
+    assert.equal(await previous.logRun(), active);
+    assert.ok(!(await state(previous)).tables.includes('workspace_timings'));
+    assert.equal(await previous.migrate('server'), version('server'));
+    assert.ok((await state(previous)).tables.includes('workspace_timings'));
+    assert.deepEqual(JSON.parse(await previous.logRun()), { ...JSON.parse(active), generation: 1, started_at: null });
+    console.log('PASS: log run upgrade preserves an active override across rollback and retry');
     const old = object('before-cleanup');
     await old.seed('first');
     assert.equal(await old.migrate('workspace', 'backfill'), version('workspace'));
@@ -542,6 +677,7 @@ try {
     assert.ok(!(await state(team)).tables.includes('never_committed'));
     published = await writers(team, 0);
     assert.equal(await object('reentrant').ordered(), true);
+    assert.equal(await object('limits').limits(false), true);
     const uploads = object('upload-metadata');
     assert.equal(await uploads.uploadMetadata('seed'), 'ok');
     const copies = await Promise.all([uploads.uploadMetadata('copy'), uploads.uploadMetadata('copy')]);
@@ -570,6 +706,8 @@ try {
     for (const kind of ['workspace', 'server']) assert.equal(await object(`${kind}-debt`).hookLimits(kind, true), true);
     assert.equal(await object('address-debt').hookLimits('server', true), true);
     console.log('PASS: populated bucket upgrades and rollback, address constraints and indexes, isolated webhook limits and exact refill after eviction');
+    assert.equal(await object('limits').limits(true), true);
+    console.log('PASS: bucket debt and exact refill across a backwards clock jump, eviction and legacy rows');
     const uploads = object('upload-metadata');
     for (const step of ['restart', 'attach', 'expire', 'delete', 'last', 'reupload']) {
       assert.equal(await uploads.uploadMetadata(step), 'ok', step);
@@ -633,28 +771,38 @@ try {
     });
   }
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
-  await run((_, mf) => admission(mf, exact, wire), join(dir, 'mcp'));
-  await incoming(check => run(check, join(dir, 'incoming')));
-  await webhookAlarms(check => run(check, join(dir, 'webhook-alarms')));
-  await deliveryRouting(check => run(check, join(dir, 'delivery-routing')));
-  await cliLogin(run, config, dir);
-  await pushRefresh((check, name = 'default') => run(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } :
+  const controlled = (check, path, assets) => run(check, path, assets, true);
+  await controlled((_, mf) => mcpAdmission(mf, exact, wire), join(dir, 'mcp'));
+  await incoming(check => controlled(check, join(dir, 'incoming')));
+  await webhookAlarms(check => controlled(check, join(dir, 'webhook-alarms')));
+  await deliveryRouting(check => controlled(check, join(dir, 'delivery-routing')));
+  await cliLogin(controlled, config, dir);
+  await pushRefresh((check, name = 'default') => controlled(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } :
     name === 'provider.disconnect' ? { config: { ...config, env: { ...config.env, ...providerBindings() } } } : undefined));
   await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
-  await accessExpiry(config, join(dir, 'expiry'), migrations);
+  await accessExpiry(config, join(dir, 'expiry'), history.server.slice(0, 10).map(sql));
   await providerBrowser(config, join(dir, 'provider'));
   await login(config, join(dir, 'login'));
-  await workspacePurge(check => run(check, join(dir, 'purge')));
-  await uploadCleanup(check => run(check, join(dir, 'cleanup')));
-  await uploadLimits(check => run(check, join(dir, 'upload-limits')));
-  await fileDelete(check => run(check, join(dir, 'file-delete')));
-  await messageDelete(check => run(check, join(dir, 'message-delete')));
-  await profileRetry(check => run(check, join(dir, 'profile-retry')));
-  await profileUpdate(check => run(check, join(dir, 'profile-update')));
+  await admission(check => run(check, join(dir, 'admission')));
+  await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
+  await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
+  await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
+  await producers((check, group) => run((_, mf) => check(mf), join(dir, group)));
+  await checkTimings((check, group) => run((_, mf) => check(mf), join(dir, group)));
+  await serverCheck((check, group) => run((_, mf) => check(mf), join(dir, group)));
+  await httpProblems((check, group) => run((_, mf) => check(mf), join(dir, group)));
+  await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
+  await workspacePurge(check => controlled(check, join(dir, 'purge')));
+  await uploadCleanup(check => controlled(check, join(dir, 'cleanup')));
+  await uploadLimits(check => controlled(check, join(dir, 'upload-limits')));
+  await fileDelete(check => controlled(check, join(dir, 'file-delete')));
+  await messageDelete(check => controlled(check, join(dir, 'message-delete')));
+  await profileRetry(check => controlled(check, join(dir, 'profile-retry')));
+  await profileUpdate(check => controlled(check, join(dir, 'profile-update')));
   // Same contract value that the native pages_have_the_policy test checks against the built shell.
   const page = readFileSync('../../docs/design/contract.md', 'utf8').split('| `Content-Security-Policy` | `')[1].split('`')[0];
-  await filePages((check, assets) => run(check, join(dir, 'file-pages'), assets), page);
-  await routing((check, folder = '') => run(check, join(dir, folder)));
+  await filePages((check, assets) => controlled(check, join(dir, 'file-pages'), assets), page);
+  await routing((check, folder = '') => controlled(check, join(dir, folder)));
   await streams(config, join(dir, 'sockets'));
   await reconnect(config, join(dir, 'reconnect'));
 } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -5,12 +5,13 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use moot_api::{ApiError, ErrorCode, Limit};
+use moot_api::{ApiError, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
 pub use crate::attachments::{DOWNLOADS, UPLOADS};
-use crate::auth::{self, Address, Asks, Caller, SignedIn};
+use crate::auth::Address;
+use crate::bucket::{self, too_many};
 use crate::log::{Who, event};
 use crate::ops::Cx;
 
@@ -18,29 +19,7 @@ use crate::ops::Cx;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
     Link(IpAddr),
-    /// The workspace, and the user in it.
-    Writer(i64, i64),
-    /// The same.
-    Uploader(i64, i64),
-    /// The same.
-    Searcher(i64, i64),
-    /// The workspace, and the webhook in it.
-    Hook(i64, i64),
-    Session(i64),
-    /// The workspace, and the token in it.
-    Token(i64, i64),
-    /// One of the server.
-    AccountToken(i64),
-    /// What this session destroys.
-    SessionDestroys(i64),
-    /// The same for a token.
-    TokenDestroys(i64, i64),
-    /// The same for one of the server.
-    AccountTokenDestroys(i64),
-    /// The workspace, and the user in it who makes something.
-    Maker(i64, i64),
-    /// The account that makes a workspace.
-    WorkspaceMaker(i64),
+    Request(bucket::Key),
     Nobody(IpAddr),
     /// Keys from there that do not work, of one kind. Not `Nobody`: whoever has no key yet needs that to sign in. And one for each kind:
     /// a browser whose session has ended needs its 401 to get to the page for signing in, whatever a script with an old token does.
@@ -96,26 +75,14 @@ impl Guessed {
 impl Limits {
     /// Takes one from this bucket of whoever calls, or says how long to wait.
     pub fn check(&self, cx: &Cx, limit: Limit) -> Result<(), ApiError> {
-        let from = cx.address.ip;
-        let Asks { account, caller } = &cx.asks;
-        let own = match (limit, account, caller) {
-            (Limit::Links, ..) => Some(Key::Link(from)),
-            (Limit::Workspaces, Some(me), _) => Some(Key::WorkspaceMaker(me.id)),
-            (Limit::Messages, _, Some(caller)) => Some(Key::Writer(caller.workspace, caller.id)),
-            (Limit::Searches, _, Some(caller)) => Some(Key::Searcher(caller.workspace, caller.id)),
-            (Limit::Uploads, _, Some(caller)) => Some(Key::Uploader(caller.workspace, caller.id)),
-            _ => None,
+        let (key, limit) = if limit == Limit::Links {
+            (Key::Link(cx.address.ip), limit)
+        } else if let Some(key) = bucket::Key::of(&cx.asks, limit) {
+            (Key::Request(key), key.limit())
+        } else {
+            (Key::Nobody(cx.address.ip), Limit::Others)
         };
-        if let Some(key) = own {
-            return self.take(key, limit, who(cx), cx.address);
-        }
-        // Also for who is not in the workspace: they hear that next.
-        let whose = match (account, caller) {
-            (Some(me), _) => key_of(me, Key::Session, Key::AccountToken),
-            (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
-            _ => Key::Nobody(from),
-        };
-        self.take(whose, Limit::Others, who(cx), cx.address)
+        self.take(key, limit, who(cx), cx.address)
     }
 
     /// A strict rolling hour, not a bucket that starts refilling at once. Only accepted reports take a place.
@@ -143,23 +110,20 @@ impl Limits {
 
     /// The same for what comes in through a webhook.
     pub fn check_hook(&self, workspace: i64, webhook: i64, from: Address) -> Result<(), ApiError> {
-        self.take(Key::Hook(workspace, webhook), Limit::Hook, Who::Webhook(webhook), from)
+        let key = bucket::Key::Hook(workspace, webhook);
+        self.take(Key::Request(key), key.limit(), Who::Webhook(webhook), from)
     }
 
     /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
     /// keep the owner from revoking the stolen token.
     pub fn check_destroys(&self, cx: &Cx) -> Result<(), ApiError> {
-        let key = match (&cx.asks.account, &cx.asks.caller) {
-            (Some(me), _) => key_of(me, Key::SessionDestroys, Key::AccountTokenDestroys),
-            (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::TokenDestroys(*workspace, *id),
-            _ => Key::Nobody(cx.address.ip),
-        };
+        let key = bucket::Key::of(&cx.asks, Limit::Destroys).map_or(Key::Nobody(cx.address.ip), Key::Request);
         self.take(key, Limit::Destroys, who(cx), cx.address)
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
     pub(crate) fn check_makes(self: &Arc<Self>, workspace: i64, user: i64) -> Result<Maker, ApiError> {
-        let key = Key::Maker(workspace, user);
+        let key = Key::Request(bucket::Key::Maker(workspace, user));
         self.take(key.clone(), Limit::Makes, Who::User(user), Address::here())?;
         Ok(Maker(self.clone(), key))
     }
@@ -182,14 +146,6 @@ pub fn who(cx: &Cx) -> Who {
         (_, Some(caller)) => caller.token().map_or(Who::User(caller.id), Who::Token),
         (Some(me), None) => me.token().map_or(Who::Account(me.id), |key| Who::Token(key.id)),
         (None, None) => Who::Ip(cx.address.ip),
-    }
-}
-
-/// The bucket of somebody with an account, by what they came with.
-fn key_of(me: &SignedIn, session: fn(i64) -> Key, token: fn(i64) -> Key) -> Key {
-    match &me.with {
-        auth::With::Session(open) => session(open.id),
-        auth::With::Token(key) => token(key.id),
     }
 }
 
@@ -221,20 +177,6 @@ fn too_many_at_once(user: i64, most: usize) -> ApiError {
     crate::attachments::too_many_at_once(most)
 }
 
-/// `retry_after` is rounded up, so whoever waits that long gets through. The sentence is rounded up further: nobody counts
-/// 47 seconds.
-fn too_many(wait: Duration) -> ApiError {
-    let seconds = u32::try_from(wait.as_secs()).unwrap_or(u32::MAX).saturating_add(u32::from(wait.subsec_nanos() > 0));
-    let (count, unit) = match seconds {
-        0..=10 => (seconds, "second"),
-        11..=50 => (seconds.next_multiple_of(10), "second"),
-        _ => (seconds.div_ceil(60), "minute"),
-    };
-    let s = if count == 1 { "" } else { "s" };
-    let message = format!("Too many tries. Wait {count} {unit}{s} and try again.");
-    ApiError { retry_after: Some(seconds), ..ApiError::new(ErrorCode::RateLimited, message) }
-}
-
 /// At most 1,000 accounts, each with at most 20 reports from the last hour.
 #[derive(Debug, Default)]
 struct Reports {
@@ -246,7 +188,7 @@ struct Reports {
 impl Reports {
     /// Or says when there is room again, without evicting an active account.
     fn take(&mut self, account: i64, now: i64) -> Result<(), i64> {
-        if self.ends.len() >= 1000
+        if self.ends.len() >= bucket::REPORT_ACCOUNTS
             && !self.ends.contains_key(&account)
             && let Some(&(end, first)) = self.expires.first()
         {
@@ -257,15 +199,11 @@ impl Reports {
             self.ends.remove(&first);
         }
         let ends = self.ends.entry(account).or_default();
-        if let Some(&last) = ends.last() {
-            if ends.len() >= 20 && ends[0] > now {
-                return Err(ends[0]);
-            }
+        let previous = ends.last().copied();
+        let end = bucket::report(ends, now)?;
+        if let Some(last) = previous {
             self.expires.remove(&(last, account));
-            ends.retain(|&end| end > now);
         }
-        let end = now + 3_600_000;
-        ends.push(end);
         self.expires.insert((end, account));
         Ok(())
     }
@@ -282,13 +220,8 @@ struct Buckets {
 impl Buckets {
     /// Or says how long until there is one. A refused try takes nothing.
     fn take(&mut self, key: Key, limit: Limit, now: Instant) -> Result<(), Duration> {
-        let full_at = self.full_at.get(&key).map_or(now, |at| now.max(*at)) + limit.every();
-        // An empty bucket is full again after `size` times `every`. This one would need longer.
-        let wait = (full_at - now).saturating_sub(limit.every() * limit.size());
-        if !wait.is_zero() {
-            return Err(wait);
-        }
-        self.full_at.insert(key, full_at);
+        let remaining = self.full_at.get(&key).map_or(Duration::ZERO, |at| at.saturating_duration_since(now));
+        self.full_at.insert(key, now + bucket::take(limit, remaining)?);
         if self.full_at.len() > self.many {
             self.full_at.retain(|_, at| *at > now);
             // Looking through all of them each time would take longer the more there are.
@@ -301,13 +234,14 @@ impl Buckets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moot_api::ErrorCode;
 
     const SECOND: Duration = Duration::from_secs(1);
 
     #[test]
     fn a_bucket_fills_up_again() {
         let (mut buckets, start) = (Buckets::default(), Instant::now());
-        let mut take = |at| buckets.take(Key::Writer(1, 2), Limit::Messages, at);
+        let mut take = |at| buckets.take(Key::Request(bucket::Key::Writer(1, 2)), Limit::Messages, at);
         for _ in 0..30 {
             assert_eq!(take(start), Ok(()));
         }
@@ -325,7 +259,7 @@ mod tests {
         }
         assert_eq!(take(later), Err(SECOND));
         // Somebody else has another one.
-        assert_eq!(buckets.take(Key::Writer(2, 2), Limit::Messages, later), Ok(()));
+        assert_eq!(buckets.take(Key::Request(bucket::Key::Writer(2, 2)), Limit::Messages, later), Ok(()));
     }
 
     #[test]

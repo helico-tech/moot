@@ -24,6 +24,7 @@ export class Fixture extends DurableObject {
   }
 
   values() { return this.workspace().values(); }
+  limits(resumed) { return this.workspace().limits(resumed); }
   ordered() { return this.workspace().ordered(); }
   searchPages() { return this.workspace().search_pages(); }
   pushProtocol() { return this.workspace().push_protocol(); }
@@ -77,12 +78,29 @@ export class Fixture extends DurableObject {
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
 
+  stamp(kind, source) {
+    const sql = this.ctx.storage.sql, files = JSON.parse(source);
+    for (const file of files) sql.exec(`${file}\n;\nSELECT 1;`);
+    sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+    sql.exec('INSERT INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+  }
+
+  seedLogRun() {
+    this.ctx.storage.transactionSync(() => {
+      this.stamp('server', this.env.BEFORE_LOG_RUN);
+      this.ctx.storage.sql.exec(`INSERT INTO temporary_log VALUES (1, zeroblob(32), 11, 100, 60100, 'debug', 'off')`);
+    });
+    return this.logRun();
+  }
+  logRun() {
+    const { version, ...row } = this.ctx.storage.sql.exec('SELECT * FROM temporary_log').one();
+    return JSON.stringify({ ...row, version: Array.from(new Uint8Array(version)) });
+  }
+
   seedDebt(kind, files, addresses) {
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
-      for (const file of files) sql.exec(`${file}\n;\nSELECT 1;`);
-      sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
-      sql.exec('INSERT INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+      this.stamp(kind, files ? JSON.stringify(files) : kind === 'server' ? this.env.BEFORE_SERVER : this.env.BEFORE_WORKSPACE);
       for (const key of kind === 'server' ? ['session', 'token', 'creator'] : ['token']) {
         sql.exec(`INSERT INTO rate_buckets (kind, owner, full_at, charged_at) VALUES
           (?, 1, 15100, 100), (?, 2, 15100, NULL)`, key, key);
@@ -123,7 +141,32 @@ export class Fixture extends DurableObject {
   hookLimits(kind, resumed) {
     const db = open(this.ctx.storage, kind);
     try { return (resumed || db.upgraded_limits()) && db.webhook_limits(resumed); } finally { db.free(); }
-    }
+  }
+
+  refill(kind) {
+    const db = open(this.ctx.storage, kind);
+    try { return db.upgraded_limits(); } finally { db.free(); }
+  }
+
+  async rateClock(kind) {
+    const storage = this.ctx.storage, sql = storage.sql, db = open(storage, kind);
+    const original = Date.now, passes = [];
+    try {
+      // More than two full correction batches. The partial token debt must stay exact.
+      sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 129)
+        INSERT INTO rate_buckets SELECT 'token', i, 134999, 120000 FROM n`);
+      sql.exec(`INSERT INTO rate_buckets VALUES ('token', 130, 54000, NULL)`);
+      const retry = kind === 'server' ? 60_000 : 1000;
+      for (const at of [100, 1100, 2100, 62100, 62100 + retry, 62100 + 2 * retry]) {
+        Date.now = () => at;
+        const wake = kind === 'server' ? db.server_expiry(true) : db.workspace_expiry(BigInt(at), true);
+        const groups = sql.exec(`SELECT charged_at, full_at, count(*) FROM rate_buckets
+          INDEXED BY rate_buckets_charged GROUP BY charged_at, full_at ORDER BY charged_at`).raw();
+        passes.push([wake ?? null, ...groups]);
+      }
+      return JSON.stringify(passes);
+    } finally { Date.now = original; db.free(); }
+  }
 
   prefix(kind, files) {
     const { storage } = this.ctx;
@@ -131,8 +174,25 @@ export class Fixture extends DurableObject {
       if (kind === 'workspace') this.seed('first');
       else storage.sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
       for (const sql of files.slice(kind === 'workspace' ? 1 : 0)) storage.sql.exec(`${sql}\n;\nSELECT 1;`);
+      if (kind === 'server') {
+        storage.sql.exec(`INSERT INTO accounts (uid, handle, name, server_admin, created_at)
+          VALUES (zeroblob(16), 'ana', 'Ana', 1, 1);
+          INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at)
+          VALUES (1, zeroblob(32), 2, 3, 4)`);
+        if (files.length >= 9) storage.sql.exec(`INSERT INTO rate_buckets(kind, owner, full_at, charged_at) VALUES ('session',1,500,450)`);
+        if (files.length >= 11) storage.sql.exec(`INSERT INTO link_limits VALUES (zeroblob(32), 1234, 234);
+          INSERT INTO access_keys VALUES (zeroblob(32), 'rescue', zeroblob(32), 1, 0, 100)`);
+      }
       storage.sql.exec('INSERT OR REPLACE INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
     });
+  }
+
+  serverPrefix(count) {
+    const sql = this.ctx.storage.sql;
+    return [sql.exec('SELECT last_used_at FROM sessions JOIN accounts ON accounts.id = sessions.account_id WHERE server_admin').one().last_used_at,
+      count >= 9 && sql.exec("SELECT full_at - charged_at AS debt FROM rate_buckets WHERE kind = 'session' AND owner = 1").one().debt,
+      count >= 11 && sql.exec('SELECT full_at - charged_at AS debt FROM link_limits').one().debt,
+      count >= 11 && sql.exec('SELECT used_at FROM access_keys WHERE NOT active').one().used_at];
   }
 
   migrate(kind, fault) {

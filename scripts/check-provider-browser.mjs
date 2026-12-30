@@ -96,6 +96,113 @@ export async function providerBrowser(config, resourcePersistencePath) {
     for (let i = 0; i < 100 && !(await providerState()).paused; ++i) await wait(10);
     assert.ok((await providerState()).paused);
   }
+  // A completed answer survives grant loss. The retry now belongs to the address, not a bad-key bucket.
+  async function collectRevoked(poll, expected) {
+    const from = { 'cf-connecting-ip': '192.0.2.9' };
+    await post('server.info', {}, '', 200, from);
+    assert.equal(await server.addressBucket('anonymous', from['cf-connecting-ip']), 1);
+    const limited = await poll(429, from);
+    const { error } = await limited.json();
+    assert.equal(error.code, 'rate_limited');
+    assert.equal(limited.headers.get('retry-after'), String(error.retry_after));
+    assert.ok(JSON.stringify(await (await poll(200, {})).json()) === JSON.stringify(expected), 'Lost the completed answer');
+  }
+  async function rejectedDestination() {
+    await deploy('http-authorize', resourcePersistencePath + '-refused-destination');
+    await server.seed();
+    await server.healthMode();
+    for (let i = 0; i < 3; i++) {
+      const { start, browser } = await begin();
+      await follow(start, browser, unreachable);
+    }
+    const check = await (await post('server.check', {}, ana)).json();
+    assert.deepEqual(check.provider, { begun: 0, returned: 0, done: 0, failed: 3, last_done_at: null });
+    assert.deepEqual(check.wrong.map(w => w.what), ['provider_fails']);
+    const history = await (await post('server.list_problems', {}, ana)).json();
+    assert.deepEqual(history.items.map(p => [p.event, p.count, p.requests]), [['auth.provider_failed', 3, []]]);
+    assert.match(history.items[0].line, /discovery/);
+    assert.doesNotMatch(JSON.stringify(history), /id\.example|http:|not-a-real|authorize\?/);
+    console.log('PASS: rejected provider destinations count as redacted discovery failures, not successful starts');
+  }
+  async function diagnostics() {
+    const storage = resourcePersistencePath + '-diagnostics';
+    const deployment = '00000000-0000-4000-8000-000000000001';
+    const start = async () => {
+      await deploy('on', storage, { ...providerBindings(), VERSION: { type: 'json', value: { id: deployment } } });
+      await server.healthMode();
+      await server.producerMode('info');
+    };
+    await start();
+    await server.seed();
+    await server.connectProvider();
+    const check = async () => (await post('server.check', {}, ana)).json();
+    const problems = async () => (await (await post('server.list_problems', {}, ana)).json()).items;
+    const take = async () => JSON.parse(await server.takeReports());
+    const privateText = /not-a-real|__Host|private-subject|id\.example|Harbour ID|moot\.example|MOOT_RESCUE|MOOT_SETUP|test browser/;
+    const initial = await check();
+    assert.equal((await post('server.info')).headers.get('moot-deployment'), deployment);
+    assert.deepEqual(initial.provider, { begun: 0, returned: 0, done: 0, failed: 0, last_done_at: null });
+    assert.deepEqual(initial.settings.settings.filter(s => s.name.startsWith('oidc_')),
+      ['oidc_issuer', 'oidc_client_id', 'oidc_client_secret', 'oidc_name'].map(name => ({ name, source: `MOOT_${name.toUpperCase()}` })));
+    const denied = await post('auth.finish', { attempt: 'not-a-real-attempt', credential: {} }, '', 400);
+    const refusal = (await take()).find(line => line.event === 'auth.not_signed_in');
+    assert.deepEqual([refusal.with, refusal.reason, refusal.request], ['passkey', 'late', denied.headers.get('x-request-id')]);
+    const made = await (await post('account.sign_in_link', { account: 'ben' }, ana)).json();
+    const link = new URL(made.url).hash.slice(1);
+    const accepted = await post('auth.use_link', { token: link });
+    cookie(accepted, session, 7776000);
+    const lines = await take();
+    const signed = lines.find(line => line.event === 'auth.signed_in');
+    assert.deepEqual([signed.with, signed.account, signed.request], ['link', 12, accepted.headers.get('x-request-id')]);
+    for (let i = 0; i < 3; i++) {
+      const attempt = await authorize('', 'signature', undefined, 'private-subject');
+      await follow(attempt.callback, attempt.browser, site + '/login?provider=failed');
+      await follow(attempt.callback, attempt.browser, late);
+    }
+    const down = await check();
+    assert.deepEqual(down.provider, { begun: 3, returned: 3, done: 0, failed: 3, last_done_at: null });
+    assert.deepEqual(down.wrong.map(w => w.what), ['provider_fails']);
+    assert.match(down.report, /Login provider: 3 begun, 3 returned, 0 signed in, 3 failed/);
+    const history = await problems();
+    assert.deepEqual(history.map(p => [p.event, p.count, p.requests]), [['auth.provider_failed', 3, []]]);
+    const failures = await take();
+    assert.deepEqual(failures.filter(l => l.event === 'auth.provider_failed').map(l => [l.step, l.reason]), [['id_token', 'bad_signature']]);
+    await start();
+    assert.deepEqual((await check()).provider, down.provider);
+    const good = await authorize();
+    assert.ok(await server.memoryUntil() > Date.now());
+    const browser = await finish(good);
+    await post('account.show', {}, browser);
+    const up = await check();
+    assert.deepEqual(up.wrong, []);
+    assert.ok(up.provider.last_done_at > 0);
+    assert.deepEqual(up.provider, { begun: 4, returned: 4, done: 1, failed: 3, last_done_at: up.provider.last_done_at });
+    const recovered = await take();
+    assert.equal(recovered.find(l => l.event === 'auth.provider_works_again').failed, 3);
+    assert.equal(recovered.find(l => l.event === 'auth.signed_in').with, 'provider');
+    const saved = JSON.stringify([initial, refusal, lines, down, history, failures, up, recovered, await server.reportFields(), await server.savedProviderCounts()]);
+    assert.doesNotMatch(saved, privateText);
+    for (const secret of [link, browser.split('=')[1], good.browser.split('=')[1], ...new URL(site + good.callback).searchParams.values()]) {
+      assert.ok(!saved.includes(secret), 'Private sign-in data reached diagnostics');
+    }
+    await server.diagnosticFault('provider counts');
+    await finish(await authorize());
+    await post('server.check', {}, ana, 503);
+    await server.diagnosticFault(null);
+    assert.deepEqual((await check()).provider, up.provider);
+    const delayed = await authorize('', 'pause');
+    const pending = finish(delayed);
+    await waitForExchange();
+    await server.serverVersion('00000000-0000-4000-8000-000000000002');
+    assert.deepEqual((await check()).provider, initial.provider);
+    await server.serverVersion(deployment);
+    assert.deepEqual((await check()).provider, initial.provider);
+    await server.resumeProvider();
+    await pending;
+    assert.deepEqual((await check()).provider, initial.provider);
+    assert.deepEqual(await problems(), []);
+    console.log('PASS: real passkey, link and provider diagnostics, private counters, redaction, recovery, eviction, failed storage and stale callback');
+  }
   async function duringDiscovery() {
     for (const change of ['revoke', 'logout', 'disconnect', 'rollback', 'lost', 'unknown']) {
       await deploy('pause-discovery', resourcePersistencePath + '-discovery-' + change);
@@ -212,10 +319,10 @@ export async function providerBrowser(config, resourcePersistencePath) {
       const token = 'moot_not-a-real-' + label;
       const id = await team.token(token, 'manage');
       const program = { authorization: 'Bearer ' + token };
-      const create = (input, status) => post(op, input, '', status, program, '/team');
+      const create = (input, status, from) => post(op, input, '', status, { ...program, ...from }, '/team');
       const { error } = await (await create(input, 403)).json();
       const page = { secret: new URL(error.open_url).hash.slice(1) };
-      return { id, page, poll: status => create({ ...input, question: error.question }, status) };
+      return { id, page, poll: (status, from) => create({ ...input, question: error.question }, status, from) };
     };
     const step = async (q, current, test) => {
       const path = '/account/allow';
@@ -238,6 +345,8 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal((await yes(one, current, 200)).outcome, 'done');
     const result = await (await one.poll(200)).json();
     assert.ok(result.url.startsWith(site + '/team/invite#'));
+    await team.changeGrant(one.id, 'revoke');
+    await collectRevoked(one.poll, result);
     const revoked = step(two, current, 'pause');
     await waitForExchange();
     await team.changeGrant(two.id, 'revoke');
@@ -391,7 +500,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await deploy('on', resourcePersistencePath + '-invite-approval');
     await promote.poll(410);
     await issue.poll(410);
-    await one.poll(410);
+    await one.poll(401); // No grant and, after eviction, no completed answer.
     await third.poll(410);
     console.log('PASS: provider Workspace approval binds proof to the question and browser, rechecks revoked grant and logout after Fetch, loses questions and answers on restart');
   }
@@ -528,6 +637,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await back(waitingProof, late);
     assert.equal((await providerState()).calls.length, beforeReplay);
     await post('allow.show', { secret: second.secret }, approved, 410);
+    await collectRevoked((status, from) => post(link, { question: first.question }, '', status, { ...program, ...from }), made);
     console.log('PASS: provider Allow proof is for one question and session, requires a new preview and fails closed on requester revocation');
 
     await post(disconnect, {}, approved, 409);
@@ -755,6 +865,8 @@ export async function providerBrowser(config, resourcePersistencePath) {
     console.log('PASS: constructor-only provider bindings, malformed values and getter failure leave operator keys intact; no files or production transport');
   }
   try {
+    await rejectedDestination();
+    await diagnostics();
     await settings();
     await deploy('');
     await server.seed();

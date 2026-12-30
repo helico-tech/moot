@@ -30,7 +30,7 @@ impl Database {
     }
 }
 
-pub(super) async fn prepare(server: &Server, request: Request, addresses: Rc<Addresses<Grant>>) -> Reply {
+pub(super) async fn prepare(server: &mut Server, request: Request, addresses: Rc<Addresses<Grant>>) -> Reply {
     let login = request.login();
     let site = request.site.clone();
     let prepared = server
@@ -96,7 +96,7 @@ pub struct Incoming {
 }
 
 pub(super) async fn start(
-    server: Server,
+    mut server: Server,
     mut request: Request,
     headers: Headers,
     addresses: Rc<Addresses<Grant>>,
@@ -139,7 +139,7 @@ impl Incoming {
             Ok(coming) => coming,
             Err(error) => return response(Err(error.clone())),
         };
-        let limit = upload::DEFAULT_LIMIT;
+        let limit = self.request.max_upload.ok_or(JsValue::UNDEFINED)?;
         if self.length.is_some_and(|n| n > limit) {
             return response(Err(upload::too_big(&coming.name, limit)));
         }
@@ -158,7 +158,9 @@ impl Incoming {
         response(Err(match (cause, &self.coming) {
             ("empty", _) => upload::empty(),
             ("interrupted", _) => input::broke_off(),
-            ("too_large", Ok(coming)) => upload::too_big(&coming.name, upload::DEFAULT_LIMIT),
+            ("too_large", Ok(coming)) => {
+                upload::too_big(&coming.name, self.request.max_upload.ok_or(JsValue::UNDEFINED)?)
+            }
             _ => unavailable(),
         }))
     }
@@ -168,7 +170,7 @@ impl Incoming {
     pub async fn inspect(&mut self, metadata: String, binding: js_sys::Function) -> Reply {
         self.server.binding = binding;
         let file: Stored = serde_json::from_str(&metadata).map_err(|_| JsValue::UNDEFINED)?;
-        if !(1..=upload::DEFAULT_LIMIT).contains(&file.size)
+        if !(1..=self.request.max_upload.ok_or(JsValue::UNDEFINED)?).contains(&file.size)
             || self.length.is_some_and(|n| n != file.size)
             || file.head.len() != upload::HEAD.min(file.size as usize)
             || !download::valid_digest(&file.name)
@@ -198,14 +200,14 @@ impl Incoming {
         let name = if shared { plan.checked.clone().ok_or(JsValue::UNDEFINED)? } else { file.name };
         let staged = Box::new(Staged { plan, name, intent: (!shared).then_some(file.intent) });
         let used = self.claim.as_mut().map(|one| &mut one.used);
-        publish(&self.server, self.request.clone(), staged, self.grant.clone(), used).await
+        publish(&mut self.server, self.request.clone(), staged, self.grant.clone(), used).await
     }
 }
 
 /// Local admission failures cannot have committed. After dispatch, only an explicit
 /// refusal or a stale mapping (null) can release the claim and discard the fresh object.
 pub(super) async fn publish(
-    server: &Server,
+    server: &mut Server,
     request: Request,
     staged: Box<Staged>,
     grant: Option<Grant>,

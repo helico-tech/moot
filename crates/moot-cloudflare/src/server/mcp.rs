@@ -48,6 +48,8 @@ pub fn mcp_unavailable(number: &str) -> std::result::Result<String, JsError> {
 #[serde(deny_unknown_fields)]
 struct Head {
     workspace: Option<String>,
+    address: String,
+    max_upload: u64,
     method: String,
     authorization: Option<String>,
     headers: Value,
@@ -85,7 +87,7 @@ impl Server {
     }
 
     async fn mcp_reply(
-        &self,
+        &mut self,
         site: &str,
         head: Head,
         bytes: &[u8],
@@ -113,13 +115,13 @@ impl Server {
                 // The enclosing Server turn passes this directly to the ordinary dispatcher.
                 // No raw route, cookie, grant or approval may come from the RPC envelope.
                 let request = serde_json::json!({"site": site, "workspace": head.workspace, "op": row.id,
-                    "authorization": head.authorization, "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
+                    "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
                 let pending = PendingTool { call, number };
                 return Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into());
             }
         } else {
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
-                "authorization": head.authorization, "mcp": true, "content_type": "application/json"}))
+                "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json"}))
             .map_err(|_| JsValue::UNDEFINED)?;
             let now = Clock.now();
             let result = if let Err(error) = self.db.charge(&access.asks, row.limit, now) {
@@ -167,7 +169,7 @@ pub struct PendingTool {
 #[wasm_bindgen]
 impl PendingTool {
     pub fn finish(self, response: &str) -> std::result::Result<JsValue, JsValue> {
-        let (status, body, _, _, _): (u16, String, (), (), ()) =
+        let (status, body, _, _, _, _, _): (u16, String, (), (), (), Option<Value>, Option<String>) =
             serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
         let result = if status == 200 {
             serde_json::from_str(&body).map_err(|_| unavailable())

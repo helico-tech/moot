@@ -1,5 +1,5 @@
 //! The workspace checks its own grants. It never sees the browser's proof, cookie or question.
-use super::{Key, Principal};
+use super::Key;
 use crate::Database;
 use crate::server::unavailable;
 use moot_api::{ApiError, AskedWith, CreateInvite, CreateToken, ErrorCode, May, Role, SetRole, Time, User, UserRef};
@@ -172,16 +172,13 @@ impl Database {
     pub(super) fn prepare_approval(
         &self,
         calls: &super::calls::Calls<'_>,
-        principal: Principal,
+        asks: Asks,
         op: &str,
-        site: &str,
         valid: bool,
         now: Time,
     ) -> store::Result<PreparedApproval> {
         let op = row::find(op).filter(|row| Preview::handles(row.id)).ok_or_else(unavailable)?;
         let key = calls.key;
-        let page = matches!(principal, Principal::Bearer(_)).then(|| format!("{site}/{}/settings/tokens", key.address));
-        let asks = self.0.read(|tx| principal.recheck(tx, key, page.as_deref(), now))?;
         self.0.charge(&asks, op.limit, now)?;
         if let Some(token) = asks.caller()?.token() {
             calls.record(&self.0, asks.caller()?.id, token, now);

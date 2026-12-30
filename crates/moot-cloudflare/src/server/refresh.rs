@@ -22,9 +22,8 @@ impl Server {
         principal: Principal,
     ) -> Result<Value> {
         let row = row::find("push.keep").ok_or_else(unavailable)?;
-        let body = request.body.as_deref().ok_or_else(input::broke_off)?;
         let mut secret = None;
-        let fields = input::json(request.content_type.as_deref(), body.as_bytes()).and_then(|body| {
+        let fields = request.input().and_then(|body| {
             let mut fields = input::fields(&row, body)?;
             secret = fields.remove("secret");
             Ok(Value::Object(fields))
@@ -32,7 +31,11 @@ impl Server {
         let command =
             |commit| Command::Refresh { principal, site: request.site.clone(), fields: fields.clone(), commit };
         // Authenticate in Workspace before any alarm write can disclose its existence.
-        let checked: Result<(i64, Option<push_expiry::Off>)> = self.call(key, command(None)).await?;
+        let reply = self.call::<Result<(i64, Option<push_expiry::Off>)>>(key, command(None)).await;
+        if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
+            self.wrong_key(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
+        }
+        let checked = reply?;
         let result = async {
             let (user, off) = checked?;
             let me = asks.account()?;

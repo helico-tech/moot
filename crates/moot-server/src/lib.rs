@@ -9,12 +9,14 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+#[path = "ops/actions.rs"]
+mod actions;
+pub use actions::ActionPage;
 pub mod addresses;
 #[path = "ops/approval.rs"]
 pub mod approval;
 #[path = "ops/attachments.rs"]
 pub mod attachments;
-#[cfg(target_arch = "wasm32")]
 mod bucket;
 #[path = "ops/chat.rs"]
 pub mod chat;
@@ -25,9 +27,20 @@ pub mod credentials;
 pub mod directory;
 #[path = "ops/download.rs"]
 pub mod download;
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+#[path = "health/report.rs"]
+mod health_report;
 #[path = "ops/history.rs"]
 pub mod history;
+#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+pub use health_report::text as check_text;
 pub mod identity;
+#[path = "ops/log_change.rs"]
+mod log_change;
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+#[path = "health/timings.rs"]
+mod timings;
+pub use log_change::LogChange;
 #[path = "ops/membership.rs"]
 pub mod membership;
 #[cfg(target_arch = "wasm32")]
@@ -41,12 +54,17 @@ pub mod mentions;
 pub mod oidc;
 #[path = "ops/preview.rs"]
 pub mod preview;
+#[path = "ops/problems.rs"]
+mod problems;
 #[path = "ops/profile.rs"]
 pub mod profile;
 pub mod push_protocol;
 pub mod push_turns;
 #[path = "ops/removal.rs"]
 pub mod removal;
+pub use problems::ProblemPage;
+#[path = "ops/report.rs"]
+pub mod report;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;
@@ -64,6 +82,9 @@ pub mod webhooks;
 pub mod workspace_tokens;
 pub use text::{OURS, unseen};
 
+#[cfg(target_arch = "wasm32")]
+#[path = "log/worker.rs"]
+pub mod log;
 #[cfg(target_arch = "wasm32")]
 extern crate worker_webauthn as webauthn_rs;
 #[cfg(target_arch = "wasm32")]

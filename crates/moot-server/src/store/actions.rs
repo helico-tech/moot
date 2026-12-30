@@ -2,8 +2,8 @@
 
 use moot_api::{Action, ApiError, ErrorCode, LinkMade, Noting, Time, UserRef};
 
-use super::{Out, QueryResult, Result, Row, Transaction, bind::params};
-#[cfg(not(target_arch = "wasm32"))]
+use super::{OptionalExtension, Out, QueryResult, Result, Row, Transaction, bind::params};
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 use crate::log::event;
 use crate::{text, time};
 
@@ -30,7 +30,6 @@ pub struct Change {
 }
 
 impl Actor {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn on_server(self) -> Change {
         Change { actor: Some(self), op: self.op, on: "server", id: None, owner: None, channel: None, role: None }
     }
@@ -80,12 +79,21 @@ impl Change {
         self.actor.is_none_or(|a| a.server)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn committed(self) {
-        if self.actor.is_some() && self.is_server() {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+    pub(super) fn server_action(self) -> Option<event::action::done> {
+        self.is_server().then(|| {
             let by = self.actor.map(|a| a.by);
             let token = self.actor.and_then(|a| a.token.or(a.asked_by));
-            event::action::done { op: self.op, by, token, on: self.on, id: self.id }.log();
+            event::action::done { op: self.op, by, token, on: self.on, id: self.id }
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn committed(self) {
+        if self.actor.is_some()
+            && let Some(action) = self.server_action()
+        {
+            action.log();
         }
     }
 }
@@ -167,9 +175,27 @@ impl Out {
     }
 }
 
+const KEPT: i64 = 365 * time::DAY;
+
 /// Also checked on reads: after a restart the first clean-up may still be an hour away.
 fn oldest(now: Time) -> i64 {
-    now.0 - 365 * time::DAY
+    now.0 - KEPT
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn remove_old_actions(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM actions WHERE seq IN (SELECT seq FROM actions WHERE time < ?1 ORDER BY time LIMIT ?2)",
+        [oldest(now), batch],
+    )?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn next_expiry(tx: &Transaction) -> Result<Option<Time>> {
+    let first: Option<i64> = tx.query_row("SELECT min(time) FROM actions", [], |r| r.get(0))?;
+    // The exact anniversary is still visible.
+    Ok(first.map(|at| Time(at + KEPT + 1)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -194,6 +220,18 @@ pub fn links_made(tx: &Transaction, account: i64, now: Time) -> Result<Vec<LinkM
     Ok(list.query_map([account, oldest(now)], link)?.collect::<QueryResult<_>>()?)
 }
 
+// A caller can supply a cursor or numeric reference larger than a safe JavaScript number.
+// Bind its validated decimal form on the Worker and cast the parameter, not the indexed column.
+#[cfg(target_arch = "wasm32")]
+fn bound_id(id: Option<i64>) -> Option<String> {
+    id.map(|n| n.to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn bound_id(id: Option<i64>) -> Option<i64> {
+    id
+}
+
 /// `viewer` is a workspace user. None means the server, where there are no channels.
 pub fn actions(
     tx: &Transaction,
@@ -203,23 +241,6 @@ pub fn actions(
     most: u32,
     now: Time,
 ) -> Result<Vec<Action>> {
-    let by = match user {
-        None => None,
-        Some(user) if viewer.is_some() => Some(super::user(tx, &user)?.id),
-        Some(user) => {
-            let account = match user {
-                UserRef::Id(id) => Some(id),
-                UserRef::Handle(ref s) => super::id_in(s),
-            };
-            let handle = match user {
-                UserRef::Handle(s) => text::handle(&s).ok(),
-                _ => None,
-            };
-            let mut find = tx.prepare_cached("SELECT id FROM accounts WHERE id = ?1 OR handle = ?2")?;
-            let id = find.query_map(params![account, handle], |r| r.get(0))?.next().transpose()?;
-            Some(id.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").at("user"))?)
-        }
-    };
     let (people, names, joins) = if viewer.is_some() {
         (
             "users",
@@ -234,6 +255,20 @@ pub fn actions(
             "LEFT JOIN workspaces w ON w.id = a.target_id AND a.\"on\" = 'workspace' AND CAST(?4 AS BIGINT) IS NULL",
         )
     };
+    let by: Option<i64> = if let Some(user) = user {
+        let (id, handle) = match user {
+            UserRef::Id(id) => (Some(id), None),
+            UserRef::Handle(s) => (super::id_in(&s), text::handle(&s).ok()),
+        };
+        let sql = format!("SELECT id FROM {people} WHERE id = CAST(?1 AS BIGINT) OR handle = ?2");
+        let id = tx.query_row(&sql, params![bound_id(id), handle], |r| r.get(0)).optional()?;
+        Some(id.ok_or_else(|| {
+            let missing = ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.");
+            if viewer.is_some() { missing } else { missing.at("user") }
+        })?)
+    } else {
+        None
+    };
     let filter = if by.is_some() { "a.by_id = ?3" } else { "CAST(?3 AS BIGINT) IS NULL" };
     let sql = format!(
         "SELECT a.seq, a.time, a.op, a.by_id, a.key, a.token_id, a.asked_by, a.\"on\", a.target_id, a.channel_id, a.role,
@@ -241,10 +276,11 @@ pub fn actions(
          FROM actions a LEFT JOIN {people} p ON p.id = a.by_id
          LEFT JOIN {people} target ON target.id = a.owner_id
          LEFT JOIN tokens t ON t.id = coalesce(a.token_id, a.asked_by) {joins}
-         WHERE a.seq < coalesce(?1, 9223372036854775807) AND a.time >= ?5 AND {filter} ORDER BY a.seq DESC LIMIT ?2"
+         WHERE a.seq < coalesce(CAST(?1 AS BIGINT), 9223372036854775807) AND a.time >= ?5 AND {filter}
+         ORDER BY a.seq DESC LIMIT ?2"
     );
     let mut list = tx.prepare_cached(&sql)?;
-    let before = (before != 0).then_some(before);
+    let before = bound_id((before != 0).then_some(before));
     Ok(list.query_map(params![before, most, by, viewer, oldest(now)], read)?.collect::<QueryResult<_>>()?)
 }
 

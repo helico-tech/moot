@@ -26,6 +26,8 @@ cargo build --locked -p moot --bin moot
 cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools mcp::wire::responses
 cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
 cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
+# Compile the shared store fixtures and portable unit tests. Workerd below runs the host checks.
+cargo test --locked -p moot-server --features worker-checks --target "$target" --lib --no-run
 # Keep test-only exports away from distribution builds, and target_features for wasm-bindgen.
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks
@@ -34,6 +36,7 @@ cp scripts/check-access-expiry.mjs scripts/check-login.mjs scripts/check-provide
   scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
   scripts/check-push-queue.mjs scripts/check-push-refresh.mjs \
   crates/moot-cloudflare/push.mjs \
+  scripts/check-log.mjs scripts/check-http-problems.mjs scripts/check-server-check.mjs scripts/check-timings.mjs scripts/check-producers.mjs scripts/check-report.mjs scripts/check-temporary-log.mjs \
   scripts/check-hibernation.mjs scripts/check-streams.mjs scripts/check-reconnect.mjs \
   crates/moot-cloudflare/presence.mjs crates/moot-cloudflare/streams.mjs \
   crates/moot-cloudflare/memory.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/r2.mjs crates/moot-cloudflare/worker.mjs \

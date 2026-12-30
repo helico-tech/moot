@@ -325,7 +325,7 @@ impl Server {
             return questions.cancel(&question, now);
         }
         let (me, seen, cookie) = match self.proof(me, site, &question)? {
-            Proof::Passkey => {
+            Proof::Passkey => self.passkey(|| {
                 let approval::Assertion { seen, state, credential } =
                     approval::take(&self.access.attempts, site, &question, me, input, now)?;
                 let lookup = session::lookup_passkey(site.clone(), credential, Some(question.uid))?;
@@ -334,8 +334,8 @@ impl Server {
                 let signed = self
                     .write_credentials(|tx, out| shown.open(tx, out, &opening, now), |_| None)?
                     .ok_or_else(passkeys::unknown)?;
-                (signed, seen, Some(cookie))
-            }
+                Ok((signed, seen, Some(cookie)))
+            })?,
             Proof::MakePasskey => return Err(approval::make_passkey()),
             Proof::None => (me.clone(), question.seen_by(me)?, None),
             Proof::Provider => return Err(credentials::provider_first(&self.provider()?.name)),

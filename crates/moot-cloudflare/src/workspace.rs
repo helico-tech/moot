@@ -1,4 +1,5 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+use js_sys::futures as wasm_bindgen_futures;
 mod allow;
 #[cfg(feature = "worker-checks")]
 pub use allow::Delivery;
@@ -13,7 +14,7 @@ mod directory;
 mod incoming;
 pub use confirm::Checked;
 pub use directory::{Change, Pending};
-use js_sys::{Function, Uint8Array};
+use js_sys::{Function, Promise, Uint8Array, futures::JsFuture};
 use moot_api::{ApiError, DownloadFile, File, Limit, ListEvents, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -23,7 +24,7 @@ use moot_server::store::{
     upload_cleanup, uploads,
 };
 use moot_server::{
-    Clock, access, addresses, attachments, chat, download, history, input, invitations, row, upload,
+    ActionPage, Clock, access, addresses, attachments, chat, download, history, input, invitations, row, upload,
     workspace_tokens::Target,
 };
 use serde::{Deserialize, Serialize};
@@ -31,7 +32,7 @@ use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 use crate::Database;
-use crate::server::{json, stream, unavailable};
+use crate::server::{json, operation_input, stream, unavailable};
 use crate::webhooks::{arrivals, incarnation};
 #[cfg(feature = "worker-checks")]
 use moot_api::Done;
@@ -44,6 +45,30 @@ pub enum Principal {
 }
 
 impl Principal {
+    /// Charge only the verified caller, after the alarm write and its handoff deadline check.
+    async fn after_guard(
+        &self,
+        db: &Store,
+        key: &Key,
+        page: Option<&str>,
+        caller: Caller,
+        turn: &Turn,
+    ) -> Result<(Caller, Time), ApiError> {
+        turn.arm().await?;
+        let now = Clock.now();
+        let current = db.read(|tx| self.identify(tx, key, page, now))?.ok_or_else(identity::sign_in_first)?;
+        if current.key != caller.key
+            || current.id != caller.id
+            || current.person != caller.person
+            || current.is_bot != caller.is_bot
+        {
+            return Err(identity::sign_in_first());
+        }
+        // Management expiry leaves a working write token. Never gain rights if the
+        // clock moves back. Keep the matching effective role as well as the grant.
+        Ok((if current.may <= caller.may { current } else { caller }, now))
+    }
+
     fn recheck(&self, tx: &store::Transaction, key: &Key, page: Option<&str>, now: Time) -> store::Result<Asks> {
         let caller = self.identify(tx, key, page, now)?.ok_or_else(|| match self {
             Self::Session { .. } => identity::no_workspace(),
@@ -61,9 +86,12 @@ impl Principal {
     ) -> store::Result<Option<Caller>> {
         lifecycle::gate(tx, key, false)?;
         match self {
-            Self::Session { uid, id, used_at } => Ok(store::user_of_account(tx, uid)?.map(|(user, role)| {
-                Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
-            })),
+            Self::Session { uid, id, used_at } => {
+                lifecycle::session_active(*used_at, now)?;
+                Ok(store::user_of_account(tx, uid)?.map(|(user, role)| {
+                    Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
+                }))
+            }
             Self::Bearer(hash) => store::token_caller(tx, key.id, page, hash, now),
         }
     }
@@ -166,6 +194,10 @@ pub enum Command {
         touch: bool,
     },
     Probe,
+    #[cfg(feature = "worker-checks")]
+    CheckDatabase {
+        closed: bool,
+    },
     Initialize {
         owner: Person,
         name: String,
@@ -245,6 +277,7 @@ pub enum Command {
         content_type: Option<String>,
         body: Option<String>,
         oversized: bool,
+        max_upload: u64,
         bytes: Option<ByteAccess>,
         granted: Option<Membership>,
         initial: bool,
@@ -285,6 +318,45 @@ pub enum CallResult {
     NoMembership,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct CallReply {
+    pub answer: Result<CallResult, ApiError>,
+    #[cfg(feature = "worker-checks")]
+    pub member: Option<(i64, Option<i64>, bool)>,
+}
+
+/// Keep an explicit handler refusal distinct from a lost terminal reply. Diagnostics
+/// travel only in private checks; the normal wire result stays unchanged.
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(not(feature = "worker-checks"), serde(transparent))]
+pub struct CommitReply {
+    pub answer: Result<Value, ApiError>,
+    #[cfg(feature = "worker-checks")]
+    pub not_noted: bool,
+    #[cfg(feature = "worker-checks")]
+    pub waited_ms: Option<i64>,
+}
+
+impl CommitReply {
+    fn new(answer: Result<Value, ApiError>, _not_noted: bool, _waited_ms: Option<f64>) -> Self {
+        Self {
+            answer,
+            #[cfg(feature = "worker-checks")]
+            not_noted: _not_noted,
+            #[cfg(feature = "worker-checks")]
+            waited_ms: _waited_ms.map(|n| n as i64),
+        }
+    }
+}
+
+fn no_membership() -> Result<Value, ApiError> {
+    json(CallReply {
+        answer: Ok(CallResult::NoMembership),
+        #[cfg(feature = "worker-checks")]
+        member: None,
+    })
+}
+
 /// A private instruction for connected sockets, never part of the HTTP result or event log.
 #[derive(Serialize)]
 enum Signal {
@@ -294,6 +366,14 @@ enum Signal {
 
 #[wasm_bindgen]
 impl Database {
+    /// One contributor to the Workspace alarm. Return an absolute UTC deadline or no work.
+    pub fn workspace_expiry(&self, now: i64, cleanup: bool) -> Result<Option<f64>, JsValue> {
+        self.0
+            .workspace_expiry(Time(now), cleanup)
+            .map(|next| next.map(|at| at.0 as f64))
+            .map_err(|_| JsValue::UNDEFINED)
+    }
+
     /// The alarm has no request key. Have the host verify the object name before any deletion.
     pub fn membership_expiry(&self) -> Result<Option<String>, JsError> {
         if self.0.kind() != Kind::Workspace {
@@ -399,43 +479,60 @@ impl Database {
     }
 
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(
+    #[expect(clippy::too_many_arguments, reason = "Private Wasm binding with separately typed callbacks")]
+    pub async fn receive(
         &self,
-        message: &str,
-        tokens: &Function,
-        counts: &Function,
+        message: String,
+        counts: Function,
+        arrivals: Function,
         webhook_now: i64,
+        prearm: Function,
+        measure: Option<Function>,
+        waited_ms: Option<f64>,
     ) -> Result<js_sys::Array, JsError> {
-        let mut signal = None;
-        let result = serde_json::from_str(message)
-            .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, tokens, &mut signal, counts, Time(webhook_now)));
+        let mut turn =
+            Turn { signal: None, counts, arrivals, webhook_now: Time(webhook_now), prearm, measure, waited_ms };
+        let result = match serde_json::from_str(&message) {
+            Ok((key, command)) => self.apply(key, command, &mut turn).await,
+            Err(_) => Err(unavailable()),
+        };
         let invalid = |_| JsError::new("Invalid workspace response");
         let reply = serde_json::to_string(&result).map_err(invalid)?;
-        let signal = signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
+        let signal = turn.signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
         Ok(js_sys::Array::of2(&reply.into(), &signal.into()))
     }
 }
 
+struct Turn {
+    signal: Option<Signal>,
+    counts: Function,
+    arrivals: Function,
+    webhook_now: Time,
+    prearm: Function,
+    #[cfg_attr(not(feature = "worker-checks"), allow(dead_code))]
+    measure: Option<Function>,
+    waited_ms: Option<f64>,
+}
+
+impl Turn {
+    async fn arm(&self) -> Result<(), ApiError> {
+        let armed =
+            self.prearm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
+        JsFuture::from(armed).await.map_err(|_| unavailable())?;
+        Ok(())
+    }
+}
+
 impl Database {
-    fn touch_token(&self, caller: &Caller, now: Time) {
+    fn touch_token(&self, caller: &Caller, now: Time) -> bool {
         let before = Time(now.0 - identity::HOUR);
-        if let Some(id) = caller.token()
-            && caller.used_at.is_none_or(|at| at.0 <= before.0)
-        {
-            let _ = self.0.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
-        }
+        caller.token().is_some_and(|id| {
+            caller.used_at.is_none_or(|at| at.0 <= before.0)
+                && self.0.write(|tx, _| store::use_token(tx, id, now, before), |_| {}).is_err()
+        })
     }
 
-    fn apply(
-        &self,
-        key: Key,
-        command: Command,
-        tokens: &Function,
-        signal: &mut Option<Signal>,
-        counts: &Function,
-        webhook_now: Time,
-    ) -> Result<Value, ApiError> {
+    async fn apply(&self, key: Key, command: Command, turn: &mut Turn) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -452,7 +549,7 @@ impl Database {
                     }
                     Command::Call { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
-                        Ok(json(Ok::<_, ApiError>(CallResult::NoMembership))?)
+                        Ok(no_membership()?)
                     }
                     #[cfg(feature = "worker-checks")]
                     Command::Incoming { hash, .. } => {
@@ -485,12 +582,14 @@ impl Database {
                 })
                 .map_err(Into::into);
         }
-        let calls = calls::Calls { kv: tokens, key: &key };
+        let calls = calls::Calls { kv: &turn.counts, key: &key };
+        let counts = &turn.arrivals;
+        let webhook_now = turn.webhook_now;
         #[cfg(feature = "worker-checks")]
         let incoming = incoming::Incoming { db: self, key: &key, counts, now: webhook_now };
         match command {
             #[cfg(feature = "worker-checks")]
-            Command::Incoming { hash, body } => incoming.admit(hash, body),
+            Command::Incoming { hash, body } => incoming.admit(hash, body, turn).await,
             #[cfg(feature = "worker-checks")]
             Command::Post { hash, id, body, looking } => incoming.post(hash, id, body, looking),
             #[cfg(feature = "worker-checks")]
@@ -498,9 +597,11 @@ impl Database {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
                 let page = format!("{site}/{}/settings/tokens", key.address);
                 let asks = db.read(|tx| principal.recheck(tx, &key, Some(&page), now))?;
-                if commit.is_none()
-                    && let Some(token) = asks.caller()?.token()
-                {
+                if commit.is_none() && asks.caller()?.token().is_some() {
+                    let (current, now) =
+                        principal.after_guard(db, &key, Some(&page), asks.caller()?.clone(), turn).await?;
+                    let token = current.token().ok_or_else(unavailable)?;
+                    let asks = Asks { account: None, caller: Some(current) };
                     db.charge(&asks, row.limit, now)?;
                     calls.record(db, asks.caller()?.id, token, now);
                 }
@@ -539,6 +640,11 @@ impl Database {
                     self.touch_token(caller, now);
                 }
                 Ok(Value::Bool(caller.is_some()))
+            }
+            #[cfg(feature = "worker-checks")]
+            Command::CheckDatabase { closed } => {
+                db.read(|tx| lifecycle::gate(tx, &key, closed)).map_err(|_| unavailable())?;
+                json(crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?)
             }
             Command::Listen(readers) => json(stream::pages(db, &key, readers, |user, token| {
                 calls.record(db, user, token, now);
@@ -584,7 +690,7 @@ impl Database {
                 })?;
                 // A foreign token is anonymous here. A local token must have the right to write.
                 let asks = Asks { account: None, caller };
-                db.charge(&asks, row.limit, now)?;
+                // Server already charged the address for this registration step.
                 if let Some(caller) = &asks.caller
                     && let Some(token) = caller.token()
                 {
@@ -617,21 +723,34 @@ impl Database {
                 access::key_opens(&asks, &row, Some(&fields))?;
                 let caller = asks.caller()?;
                 let result = send_message(db, &key, caller, fields, now, Some(&looking));
-                self.touch_token(caller, now);
-                json(result)
+                let not_noted = self.touch_token(caller, now);
+                json(CommitReply::new(result, not_noted, turn.waited_ms))
             }
             Command::CheckScope { hash } => {
                 // A finished answer survives grant loss. Only a current token has a bucket and call history.
-                let caller = db.read(|tx| Principal::Bearer(hash).identify(tx, &key, None, now))?;
-                let asks = Asks { account: None, caller };
-                if let Some(caller) = &asks.caller {
+                let principal = Principal::Bearer(hash);
+                if let Some(caller) = db.read(|tx| principal.identify(tx, &key, None, now))? {
+                    let (caller, now) = principal.after_guard(db, &key, None, caller, turn).await?;
+                    let asks = Asks { account: None, caller: Some(caller) };
+                    let caller = asks.caller()?;
                     db.charge(&asks, Limit::Others, now)?;
                     calls.record(db, caller.id, caller.token().ok_or_else(unavailable)?, now);
+                    return Ok(Value::Bool(true));
                 }
-                Ok(Value::Null)
+                Ok(Value::Bool(false))
             }
             Command::PrepareApproval { principal, op, site, valid } => {
-                json(self.prepare_approval(&calls, principal, &op, &site, valid, now)?)
+                let page = matches!(principal, Principal::Bearer(_))
+                    .then(|| format!("{site}/{}/settings/tokens", key.address));
+                let mut asks = db.read(|tx| principal.recheck(tx, &key, page.as_deref(), now))?;
+                let mut now = now;
+                if matches!(principal, Principal::Bearer(_)) {
+                    let caller = asks.caller.take().ok_or_else(identity::sign_in_first)?;
+                    let (current, checked) = principal.after_guard(db, &key, page.as_deref(), caller, turn).await?;
+                    asks.caller = Some(current);
+                    now = checked;
+                }
+                json(self.prepare_approval(&calls, asks, &op, valid, now)?)
             }
             Command::CheckApproval { authority, input } => json(db.read(|tx| {
                 let caller = authority.check(tx, &key, now)?;
@@ -671,6 +790,7 @@ impl Database {
                 body,
                 notify,
                 oversized,
+                max_upload,
                 staged,
                 bytes,
                 granted,
@@ -690,7 +810,23 @@ impl Database {
                     if matches!(principal, Principal::Bearer(_)) {
                         return Err(identity::sign_in_first());
                     }
-                    return json(Ok::<_, ApiError>(CallResult::NoMembership));
+                    return no_membership();
+                };
+                // Only a verified caller can arm cleanup. No SQL transaction spans this wait.
+                let (caller, now) = if initial
+                    && bytes.is_none()
+                    // Ordered unsubscribe prearms before the handoff fence.
+                    && row.id != "push.unsubscribe"
+                    && (caller.token().is_some()
+                        || row.limit != Limit::Others
+                        // Leaving a public channel via remove_member is noted without a Commit turn.
+                        || row.id == "channel.remove_member"
+                        || (row.on_top != Some(Limit::Destroys) && (row.on_top.is_some() || row.noting().is_some()))
+                        || stream.is_some())
+                {
+                    principal.after_guard(db, &key, page.as_deref(), caller, turn).await?
+                } else {
+                    (caller, now)
                 };
                 let asks = Asks { account: None, caller: Some(caller) };
                 let caller = asks.caller()?;
@@ -711,6 +847,13 @@ impl Database {
                 {
                     return Err(addresses::ended());
                 }
+                let reply = |answer, _not_noted| {
+                    json(CallReply {
+                        answer,
+                        #[cfg(feature = "worker-checks")]
+                        member: Some((caller.id, turn.waited_ms.map(|n| n as i64), _not_noted)),
+                    })
+                };
                 if let Some(step) = stream {
                     // As on native, count a raw attempt before token rights and header checks.
                     if matches!(*step, Stream::Start { .. }) {
@@ -720,18 +863,13 @@ impl Database {
                         }
                     }
                     access::key_opens(&asks, &row, None)?;
-                    let answer = streamed_upload(db, key, caller.id, *step, staged.map(|s| *s));
-                    if initial && granted.is_none() {
-                        self.touch_token(caller, now);
-                    }
-                    return json(answer.map(CallResult::Answer));
+                    let answer = streamed_upload(db, key, caller.id, *step, staged.map(|s| *s), max_upload);
+                    let failed = initial && granted.is_none() && self.touch_token(caller, now);
+                    return reply(answer.map(CallResult::Answer), failed);
                 }
                 let input = match bytes {
                     Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
-                    None if oversized => Err(input::too_large()),
-                    None => body
-                        .ok_or_else(input::broke_off)
-                        .and_then(|b| input::json(content_type.as_deref(), b.as_bytes())),
+                    None => operation_input(content_type.as_deref(), body.as_deref(), oversized),
                 };
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
@@ -740,25 +878,25 @@ impl Database {
                     "user.update" | "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate"
                 ) {
                     let pending = Pending::prepare(self, &asks, &row, fields, now);
-                    if pending.is_err() {
-                        self.touch_token(caller, now);
-                    }
-                    return json(pending);
+                    let failed = pending.is_err() && self.touch_token(caller, now);
+                    return reply(pending, failed);
                 }
                 if row.on_top == Some(Limit::Destroys) {
                     let answer = Checked::prepare(self, &key, &principal, &asks, &row, fields, now);
                     // A self-revoke must compare the same last-used line on both turns.
-                    if !matches!(answer, Ok(CallResult::Commit(_))) {
-                        self.touch_token(caller, now);
-                    }
-                    return json(answer);
+                    let failed = !matches!(answer, Ok(CallResult::Commit(_))) && self.touch_token(caller, now);
+                    return reply(answer, failed);
                 }
                 if notify && row.id == "message.send" {
-                    return json(Ok::<_, ApiError>(CallResult::Notify(fields)));
+                    return reply(Ok(CallResult::Notify(fields)), false);
                 }
                 let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "workspace.list_actions" => {
+                        let page = ActionPage::of(input::read(fields)?)?;
+                        json(db.read(|tx| page.workspace(tx, caller, now))?)
+                    }
                     "token.list" => {
                         let input = input::read(fields)?;
                         let (user, mut list) =
@@ -802,14 +940,13 @@ impl Database {
                     }
                     "client.boot" => {
                         let _: moot_api::Nothing = input::read(fields)?;
-                        // shortcut: the upload default, until the Worker reads max_upload in M5.9-09.
-                        json(db.read(|tx| membership::boot(tx, caller.id, Vec::new(), upload::DEFAULT_LIMIT))?)
+                        json(db.read(|tx| membership::boot(tx, caller.id, Vec::new(), max_upload))?)
                     }
                     "typing.start" => {
                         let chat = input::read(fields)?;
                         let (body, users) = db.read(|tx| chat::typing(tx, caller.id, chat))?;
                         let frame = store::Frame::passing(now, body, None)?.text;
-                        *signal = Some(Signal::Typing { users, frame });
+                        turn.signal = Some(Signal::Typing { users, frame });
                         json(moot_api::Done {})
                     }
                     "presence.set" => {
@@ -819,7 +956,7 @@ impl Database {
                             identity::Key::Session(id) => Some(id),
                             identity::Key::Token(_) => None,
                         };
-                        *signal = Some(Signal::Presence {
+                        turn.signal = Some(Signal::Presence {
                             key: key.clone(),
                             user: caller.id,
                             session,
@@ -891,29 +1028,29 @@ impl Database {
                         json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
                     }
                     "file.download" => source(db, key.clone(), caller.id, input::read(fields)?),
-                    "file.upload" => inline_upload(db, key.clone(), caller, input::read(fields)?, staged.map(|s| *s)),
+                    "file.upload" => {
+                        inline_upload(db, key.clone(), caller, input::read(fields)?, staged.map(|s| *s), max_upload)
+                    }
                     _ => Err(unavailable()),
                 })();
-                if initial && granted.is_none() {
-                    self.touch_token(caller, now);
-                }
-                json(answer.map(CallResult::Answer))
+                let failed = initial && granted.is_none() && self.touch_token(caller, now);
+                reply(answer.map(CallResult::Answer), failed)
             }
             Command::Directory { principal, pending, of_an_account } => {
-                json(pending.commit(self, &key, principal, of_an_account, now))
+                json(pending.commit(self, &key, principal, of_an_account, now, turn.waited_ms))
             }
             Command::Commit { principal, op, checked } => {
                 let row = row::find(&op).ok_or_else(unavailable)?;
                 // Keep an explicit refusal distinct from transport loss.
                 let target = checked.revoking;
                 let hook = (op == "webhook.delete").then(|| checked.webhook()).flatten();
-                let result = checked.commit(self, &key, &principal, &row, now);
-                if result.is_ok()
+                let result = checked.commit(self, &key, &principal, &row, now, turn.waited_ms);
+                if result.answer.is_ok()
                     && let Some(target) = target
                 {
                     calls.remove(target);
                 }
-                if result.is_ok()
+                if result.answer.is_ok()
                     && let Some(id) = hook
                 {
                     arrivals(counts, incarnation(&key), |hooks| {
@@ -997,6 +1134,7 @@ fn inline_upload(
     caller: &Caller,
     input: UploadFile,
     staged: Option<Staged>,
+    max_upload: u64,
 ) -> Result<Value, ApiError> {
     let me = caller.id;
     let (coming, content) = upload::split(input);
@@ -1008,6 +1146,9 @@ fn inline_upload(
         db.charge_upload(caller, Clock.now())?;
     }
     let bytes = upload::decoded(&content)?;
+    if bytes.len() as u64 > max_upload {
+        return Err(upload::too_big(&coming.name, max_upload));
+    }
     let file = coming.inline(&bytes);
     let Some(staged) = staged else {
         let plan = plan(db, key, me, file.size, file.sha256)?;
@@ -1018,7 +1159,14 @@ fn inline_upload(
     json(publish(db, key, me, file, staged)?.map(upload::uploaded))
 }
 
-fn streamed_upload(db: &Store, key: Key, me: i64, step: Stream, staged: Option<Staged>) -> Result<Value, ApiError> {
+fn streamed_upload(
+    db: &Store,
+    key: Key,
+    me: i64,
+    step: Stream,
+    staged: Option<Staged>,
+    max_upload: u64,
+) -> Result<Value, ApiError> {
     match step {
         Stream::Start { length } => {
             // For a known length, avoid a doomed write. Report the refusal only after
@@ -1026,7 +1174,7 @@ fn streamed_upload(db: &Store, key: Key, me: i64, step: Stream, staged: Option<S
             let (membership, quota) = db.read(|tx| {
                 let membership = lifecycle::active_membership(tx, me)?;
                 let quota = length
-                    .filter(|n| (1..=upload::DEFAULT_LIMIT).contains(n))
+                    .filter(|n| (1..=max_upload).contains(n))
                     .map_or(Ok(()), |size| store::check_upload_size(tx, me, size))
                     .map_err(ApiError::from);
                 Ok((membership, quota))

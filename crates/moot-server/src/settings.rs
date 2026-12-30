@@ -8,12 +8,10 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use http::Uri;
 use toml::de::{DeTable, DeValue};
 
-use crate::log::Levels;
 use crate::provider::{self, Provider};
 use crate::unseen;
 
@@ -196,7 +194,7 @@ macro_rules! login_rules {
 mod table;
 pub use table::*;
 #[cfg(test)]
-use worker::{BindingIssuer, InvalidBinding};
+use worker::{BindingIssuer, InvalidBinding, Origin};
 
 /// Not checked to its end: a name can lead somewhere only while moot binds it.
 #[derive(PartialEq)]
@@ -204,9 +202,6 @@ pub struct Addr(pub String);
 /// `https://chat.example.com`, without a slash at the end.
 #[derive(PartialEq)]
 pub struct Url(pub String);
-/// In bytes.
-#[derive(PartialEq)]
-pub struct Size(pub u64);
 /// In bytes, for all five files together.
 #[derive(PartialEq)]
 pub struct LogSize(pub u64);
@@ -217,9 +212,6 @@ pub enum Format {
     Text,
     Json,
 }
-/// `None`: nothing is slow.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Slow(pub Option<Duration>);
 
 impl Value for String {
     fn read(text: &str) -> Result<Self, String> {
@@ -267,22 +259,6 @@ impl Value for Url {
     }
 }
 
-impl Value for Size {
-    fn read(text: &str) -> Result<Self, String> {
-        let text = text.trim();
-        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-        let times = match text[digits.len()..].to_ascii_uppercase().as_str() {
-            "" => 1,
-            "KB" => 1_000,
-            "MB" => 1_000_000,
-            "GB" => 1_000_000_000,
-            _ => 0,
-        };
-        let size = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|n| *n > 0);
-        size.map(Self).ok_or_else(|| "write it like 50MB, 2GB, or as a number of bytes".into())
-    }
-}
-
 impl Value for LogSize {
     fn read(text: &str) -> Result<Self, String> {
         match Size::read(text) {
@@ -298,12 +274,6 @@ impl Value for Issuer {
     }
 }
 
-impl Value for Levels {
-    fn read(text: &str) -> Result<Self, String> {
-        Self::read(text)
-    }
-}
-
 impl Value for Format {
     fn read(text: &str) -> Result<Self, String> {
         match text.trim().to_ascii_lowercase().as_str() {
@@ -311,24 +281,6 @@ impl Value for Format {
             "json" => Ok(Self::Json),
             _ => Err("write text or json".into()),
         }
-    }
-}
-
-impl Value for Slow {
-    fn read(text: &str) -> Result<Self, String> {
-        let text = text.trim().to_ascii_lowercase();
-        if text == "off" {
-            return Ok(Self(None));
-        }
-        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-        let times = match &text[digits.len()..] {
-            "ms" => 1,
-            "s" => 1000,
-            _ => 0,
-        };
-        let ms = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|ms| *ms > 0);
-        let ms = ms.ok_or("write it like 200ms or 2s, or off")?;
-        Ok(Self(Some(Duration::from_millis(ms))))
     }
 }
 
@@ -736,8 +688,10 @@ pub fn print(shown: &Shown, data: &Path) -> String {
 mod tests {
     use std::fs;
     use std::os::unix::ffi::OsStringExt;
+    use std::time::Duration;
 
     use super::*;
+    use crate::log::Levels;
 
     const SECRET: &str = "not-a-real-secret";
 

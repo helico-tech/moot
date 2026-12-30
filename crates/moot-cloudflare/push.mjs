@@ -119,7 +119,7 @@ export class Pushes {
         try {
           const workspaces = this.session(attempt) ?? null;
           const looking = server.looking(key, this.now(), target.user).includes(target.user);
-          return await this.call(key, { Take: { target, workspaces, looking, site: server.env.MOOT_URL } });
+          return await this.call(key, { Take: { target, workspaces, looking, site: server.site } });
         } catch {
           const now = this.now();
           server.db.push_recover(JSON.stringify(key), BigInt(now));

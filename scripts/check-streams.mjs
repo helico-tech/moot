@@ -189,7 +189,9 @@ async function membershipChanges(mf, fixture, post) {
   const refused = await reactivate(2, manager, 403);
   await fixture('reset fault');
   assert.equal(refused.error.open_url, `${site}/harbour/settings/tokens`);
-  assert.deepEqual(refused, await reactivate(2, manager, 403));
+  const again = await reactivate(2, manager, 403);
+  assert.notEqual(refused.error.request, again.error.request);
+  assert.deepEqual(refused.error, { ...again.error, request: refused.error.request });
   await fixture('lose member');
   await reactivate(2, owner, 503);
   assert.deepEqual(await mine(), []);

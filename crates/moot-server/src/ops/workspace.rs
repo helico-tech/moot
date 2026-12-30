@@ -1,5 +1,5 @@
 use moot_api::{
-    Action, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, List, ListActions, Nothing, RestoreWorkspace, Role,
+    Action, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, List, ListActions, Nothing, RestoreWorkspace,
     ServerWorkspace, UpdateWorkspace, Workspace,
 };
 
@@ -158,17 +158,6 @@ pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace, actor: store::Act
 
 pub async fn list_actions(app: &App, cx: &Cx, input: ListActions) -> Result<List<Action>, ApiError> {
     let (caller, clock) = (cx.caller()?.clone(), app.clock.clone());
-    let page = super::Page::of(input.limit, input.cursor.as_deref())?;
-    let items = app
-        .store
-        .read(move |tx| {
-            let now = clock.now();
-            let viewer = store::rights(tx, &caller, now)?;
-            if viewer.role == Role::Member {
-                return Err(viewer.refusal(super::ADMINS).into());
-            }
-            store::actions(tx, Some(viewer.id), input.user, page.after, page.most(), now)
-        })
-        .await?;
-    Ok(page.list(items, |one| one.id))
+    let page = crate::ActionPage::of(input)?;
+    Ok(app.store.read(move |tx| page.workspace(tx, &caller, clock.now())).await?)
 }

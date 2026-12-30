@@ -1,6 +1,10 @@
-//! One row per setting. The native process reads all rows; `as` marks direct Server-only login bindings.
+//! One row per setting. The native process reads all rows; `=>` gives the type for a Worker binding.
+//! `as` marks direct Server-only login bindings.
+
+use std::time::Duration;
 
 use super::*;
+use crate::log::Levels;
 
 pub(super) fn variable_name(key: &str) -> String {
     format!("MOOT_{}", key.to_uppercase())
@@ -11,6 +15,54 @@ pub(crate) trait Value: Sized + PartialEq {
     #[cfg(not(target_arch = "wasm32"))]
     const SECRET: bool = false;
     fn read(text: &str) -> Result<Self, String>;
+}
+
+/// In bytes.
+#[derive(PartialEq)]
+pub struct Size(pub u64);
+
+impl Value for Size {
+    fn read(text: &str) -> Result<Self, String> {
+        let text = text.trim();
+        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let times = match text[digits.len()..].to_ascii_uppercase().as_str() {
+            "" => 1,
+            "KB" => 1_000,
+            "MB" => 1_000_000,
+            "GB" => 1_000_000_000,
+            _ => 0,
+        };
+        let size = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|n| *n > 0);
+        size.map(Self).ok_or_else(|| "write it like 50MB, 2GB, or as a number of bytes".into())
+    }
+}
+
+/// `None`: nothing is slow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slow(pub Option<Duration>);
+
+impl Value for Levels {
+    fn read(text: &str) -> Result<Self, String> {
+        Self::read(text)
+    }
+}
+
+impl Value for Slow {
+    fn read(text: &str) -> Result<Self, String> {
+        let text = text.trim().to_ascii_lowercase();
+        if text == "off" {
+            return Ok(Self(None));
+        }
+        let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let times = match &text[digits.len()..] {
+            "ms" => 1,
+            "s" => 1000,
+            _ => 0,
+        };
+        let ms = digits.trim_end().parse::<u64>().ok().and_then(|n| n.checked_mul(times)).filter(|ms| *ms > 0);
+        let ms = ms.ok_or("write it like 200ms or 2s, or off")?;
+        Ok(Self(Some(Duration::from_millis(ms))))
+    }
 }
 
 #[derive(PartialEq)]
@@ -57,7 +109,7 @@ macro_rules! settings {
     (@alias $alias:literal) => { Some($alias) };
     ($(
         $(#[doc = $help:literal])+
-        $name:ident: $type:ty $(as $login:ty)?, $scope:ident, $form:literal, $default:literal, $example:literal,
+        $name:ident: $type:ty $(=> $binding:ty)? $(as $login:ty)?, $scope:ident, $form:literal, $default:literal, $example:literal,
         $values:expr, $rules:expr $(, $alias:literal)?;
     )+
     @environment $(
@@ -103,12 +155,44 @@ macro_rules! settings {
             }
         }
 
+        // Only rows with a binding type are available on the Worker. Always read direct values, never files.
+        #[cfg(any(target_arch = "wasm32", test))]
+        pub(super) struct Bindings { $($(pub $name: $binding,)?)+ }
+
+        #[cfg(any(target_arch = "wasm32", test))]
+        impl Bindings {
+            pub(super) fn read(
+                mut get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>,
+                mut supplied: impl FnMut(&'static str, String),
+            ) -> Result<Self, InvalidBinding> {
+                Ok(Self { $($(
+                    $name: {
+                        let key = stringify!($name);
+                        let source = variable_name(key);
+                        let text = get(&source)?;
+                        if text.is_some() {
+                            supplied(key, source);
+                        }
+                        <$binding as Value>::read(text.as_deref().unwrap_or($default)).map_err(|_| InvalidBinding)?
+                    },
+                )?)+ })
+            }
+        }
+
         // These direct bindings belong only to Server. Absence and a supplied blank differ.
         #[cfg(any(target_arch = "wasm32", test))]
         pub(super) struct LoginBindings { $($(pub $name: Option<$login>,)?)+ }
 
         #[cfg(any(target_arch = "wasm32", test))]
         impl LoginBindings {
+            #[cfg(all(target_arch = "wasm32",feature = "worker-checks"))]
+            pub(super) fn sources() -> Vec<moot_api::SettingSource> {
+                vec![$($({
+                    let _: Option<$login> = None;
+                    let name = stringify!($name);
+                    moot_api::SettingSource { name: name.into(), source: variable_name(name) }
+                },)?)+]
+            }
             pub(super) fn read(
                 mut get: impl FnMut(&str) -> Result<Option<String>, InvalidBinding>,
             ) -> Result<Self, InvalidBinding> {
@@ -130,11 +214,11 @@ settings! {
         "Folder path.", path_rules!("Without --config, --data skips file discovery and MOOT_CONFIG. MOOT_DATA does not. \
             Neither cancels inherited Postgres settings. Keep this folder for SQLite or local uploads. The demo uses memory.");
     /// The address that people open, when HTTPS is in front
-    url: Option<Url>, Address, "url", "", "https://chat.example.com",
+    url: Option<Url> => Origin, Address, "url", "", "https://chat.example.com",
         "HTTP or HTTPS origin with optional port and trailing slash. No credentials, subpath or query.",
         "Overrides addr for links. Use HTTPS and a host name for passkeys, or http://localhost for local use.";
     /// The most that one file can have
-    max_upload: Size, Server, "size", "50MB", "100MB",
+    max_upload: Size => Size, Server, "size", "50MB", "100MB",
         "Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.",
         "Units ignore case and may follow a space. Values above 1 GB still allow at most 1 GB per file. \
          Each user can have up to 1 GB of unsent files per workspace. Allow enough local space for uploads in progress, even with remote storage.";
@@ -154,7 +238,7 @@ settings! {
         "Text, 1–40 characters after trimming, without control characters.",
         login_rules!("The name is public on the sign-in page.");
     /// How much the log says: error, warn, info or debug, for all of it or for a part
-    log: Levels, Logging, "level", "info", "info,push=debug",
+    log: Levels => Levels, Logging, "level", "info", "info,push=debug",
         "Comma-separated levels or part=level pairs, ignoring case. Levels: error, warn, info, debug.",
         "The last level for a part wins. Other parts use the last bare level or info. server.set_log can temporarily increase detail without restarting.";
     /// How a line of the log looks: text for people, json for a program that reads it
@@ -168,7 +252,7 @@ settings! {
         "Whole bytes or a whole number with decimal KB, MB or GB, from 5MB to 100GB inclusive. Units ignore case and may follow a space.",
         "Applies only with log_file. Each of the five files gets one fifth of the budget.";
     /// From how long an answer takes the log says that it was slow: a time, or off
-    log_slow: Slow, Logging, "time", "1s", "200ms",
+    log_slow: Slow => Slow, Logging, "time", "1s", "200ms",
         "off or a positive whole number with ms or s, up to 18446744073709551615 milliseconds. Case and a space before the unit do not matter.",
         "Off disables slow request reporting, not request timeouts.";
     /// Where Prometheus can read /metrics, on a separate port. Off unless set

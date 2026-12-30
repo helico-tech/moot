@@ -41,6 +41,19 @@ impl Request {
 }
 
 impl Server {
+    pub(super) fn passkey<T>(&self, check: impl FnOnce() -> Result<T>) -> Result<T> {
+        #[cfg(not(feature = "worker-checks"))]
+        return check();
+        #[cfg(feature = "worker-checks")]
+        {
+            let (result, refusal) = passkeys::observed(check);
+            if let Some(reason) = refusal {
+                self.refused_passkey(reason);
+            }
+            result
+        }
+    }
+
     pub(super) fn provider(&self) -> Result<&super::provider::Provider> {
         self.access.provider.as_ref().ok_or_else(credentials::no_provider)
     }
@@ -109,19 +122,24 @@ impl Server {
             "auth.finish" => {
                 let Finish { attempt, credential } = input::read(input)?;
                 passkeys::check_size(&credential)?;
-                let What::SignIn(state) = self.access.attempts.take(&attempt, &site, now)? else {
-                    return Err(passkeys::too_late());
-                };
-                let shown = self.db.read(session::lookup_passkey(site, credential, None)?)?.verify(state)?;
-                let (secret, opening) = request.opening(asks)?;
-                let account = self.write_credentials(
-                    |tx, out| {
-                        let me = shown.open(tx, out, &opening, now)?.ok_or_else(passkeys::unknown)?;
-                        store::account(tx, me.id)
-                    },
-                    |_| None,
-                )?;
-                let _ = self.cookie.set(secret);
+                let account = self.passkey(|| {
+                    let What::SignIn(state) = self.access.attempts.take(&attempt, &site, now)? else {
+                        return Err(passkeys::too_late());
+                    };
+                    let shown = self.db.read(session::lookup_passkey(site, credential, None)?)?.verify(state)?;
+                    let (secret, opening) = request.opening(asks)?;
+                    let account = self.write_credentials(
+                        |tx, out| {
+                            let me = shown.open(tx, out, &opening, now)?.ok_or_else(passkeys::unknown)?;
+                            store::account(tx, me.id)
+                        },
+                        |_| None,
+                    )?;
+                    let _ = self.cookie.set(secret);
+                    Ok(account)
+                })?;
+                #[cfg(feature = "worker-checks")]
+                self.signed_in(account.id, "passkey");
                 json(account)
             }
             "auth.use_provider" => {
@@ -170,6 +188,8 @@ impl Server {
                     },
                     |_| None,
                 )?;
+                #[cfg(feature = "worker-checks")]
+                self.signed_in(account.id, "link");
                 let _ = self.cookie.set(secret);
                 json(account)
             }
@@ -227,11 +247,13 @@ impl Server {
                     input.secret.as_deref().map(|secret| self.going(me, secret, "passkey.create")).transpose()?;
                 let name = credentials::passkey_name(question.as_ref(), &input.name)?;
                 passkeys::check_size(&input.credential)?;
-                let made = match self.access.attempts.take(&input.attempt, &site, now)? {
-                    What::Another { session, made } if Some(session) == me.session_id() => made,
-                    _ => return Err(passkeys::too_late()),
-                };
-                let new = passkeys::new_one(&site, &made, input.credential, name)?;
+                let new = self.passkey(|| {
+                    let made = match self.access.attempts.take(&input.attempt, &site, now)? {
+                        What::Another { session, made } if Some(session) == me.session_id() => made,
+                        _ => return Err(passkeys::too_late()),
+                    };
+                    passkeys::new_one(&site, &made, input.credential, name)
+                })?;
                 let (secret, opening) = request.opening(asks)?;
                 let key =
                     self.write_credentials(|tx, out| credentials::add(tx, out, me, &new, &opening, now), |_| None)?;
@@ -305,9 +327,13 @@ impl Server {
                 json(invited.start(&self.access.attempts, request.whose(asks), key.id, &site, Clock.now())?)
             }
             "invite.finish" => {
-                let (invited, uid, way) =
-                    Invited::finish(&self.access.attempts, key.id, &site, input::read(input)?, Clock.now())?;
-                json(self.register(key, invited, uid, way, request.opening(asks)?, None).await?)
+                let (invited, uid, way) = self.passkey(|| {
+                    Invited::finish(&self.access.attempts, key.id, &site, input::read(input)?, Clock.now())
+                })?;
+                let account = self.register(key, invited, uid, way, request.opening(asks)?, None).await?;
+                #[cfg(feature = "worker-checks")]
+                self.signed_in(account.id, "passkey");
+                json(account)
             }
             _ => Err(unavailable()),
         }
@@ -354,13 +380,16 @@ impl Server {
         let now = Clock.now();
         let called = text::name(&input.name).map_err(|e| e.at("name"))?;
         passkeys::check_size(&input.credential)?;
-        let What::Setup { workspace_name, address, token, person } =
-            self.access.attempts.take(&input.attempt, site, now)?
-        else {
-            return Err(passkeys::too_late());
-        };
-        let Person { uid, handle, name, made } = person;
-        let new = passkeys::new_one(site, &made, input.credential, called)?;
+        let (workspace_name, address, token, uid, handle, name, new) = self.passkey(|| {
+            let What::Setup { workspace_name, address, token, person } =
+                self.access.attempts.take(&input.attempt, site, now)?
+            else {
+                return Err(passkeys::too_late());
+            };
+            let Person { uid, handle, name, made } = person;
+            let new = passkeys::new_one(site, &made, input.credential, called)?;
+            Ok((workspace_name, address, token, uid, handle, name, new))
+        })?;
         let (secret, opening) = request.opening(asks)?;
         self.arm(false).await?;
         let (account, pending) = self.write_credentials(
@@ -376,6 +405,8 @@ impl Server {
         )?;
         // If a remote reply is lost, the account and reservation stand. The alarm can finish it.
         let _ = self.cookie.set(secret);
+        #[cfg(feature = "worker-checks")]
+        self.signed_in(account.id, "passkey");
         self.sync(&pending).await?;
         let workspace =
             self.call::<Option<MyWorkspace>>(&pending.key, Command::Mine(uid)).await?.ok_or_else(unavailable)?;

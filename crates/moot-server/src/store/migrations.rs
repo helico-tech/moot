@@ -32,11 +32,21 @@ impl Kind {
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0013_access_expiry.sql"),
                 #[cfg(target_arch = "wasm32")]
-                include_str!("../../migrations/worker/server/0008_push.sql"),
-                #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0006_public_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0007_address_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0009_diagnostics.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0010_temporary_log.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0012_log_run.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0014_timings.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0016_rate_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0008_push.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0011_webhook_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
@@ -76,6 +86,8 @@ impl Kind {
                 include_str!("../../migrations/worker/workspace/0010_invite_index.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0009_membership_expiry.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0011_rate_clock.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0004_webhook_retry.sql"),
                 #[cfg(target_arch = "wasm32")]

@@ -13,7 +13,7 @@ Checked with local workerd 1.20261217.1. The [synchronous storage API](https://d
 
 `transactionSync` must see a throw on refusal. The Rust [scoped callback](https://docs.rs/wasm-bindgen/0.2.130/wasm_bindgen/closure/struct.ScopedClosure.html) cannot suspend or escape. Roll back reads even on success. Publish a write's frames only after the runner returns successfully, in the same turn. This tests local commit order, not a remote durability failure. Never wait for another object or R2 in the callback.
 
-workerd denies both forms of `PRAGMA user_version` with `SQLITE_AUTH`. Open each object with the numbered files from `store/migrations.rs` and a single `moot_schema` row for kind and version. Apply all pending files and the stamp together. Run each file whole so triggers keep their semicolons. Do not initialise over unknown tables or use a newer schema. Native SQLite keeps its own version and backup procedure.
+workerd denies both forms of `PRAGMA user_version` with `SQLITE_AUTH`. Open each object with the numbered files from `store/migrations.rs` and a single `moot_schema` row for kind and version. The stamp counts files in registration order, not filename order. Keep the first 11 Server and 23 Workspace entries, including Server access and expiry in that order and Workspace `0010_invite_index` before `0009_membership_expiry`. Apply all pending files and the stamp together. Run each file whole so triggers keep their semicolons. Do not initialise over unknown tables or use a newer schema. Native SQLite keeps its own version and backup procedure.
 
 ## Browser credentials
 
@@ -34,6 +34,8 @@ Pass the same absolute deadline to Workspace. Check it under its lock, then agai
 The two clocks can disagree. Before sending a join, directory change, token revocation, departure check or workspace lifecycle command, Server saves the next number in its private storage. This includes the probes and repairs that can clear a pending change. Under its lock, Workspace rejects a missing, repeated or older number. It saves the new number before applying the command, outside the SQL transaction so a rollback cannot let an older call through. Neither number depends on the lifetime of an object instance. Stop rather than wrap at the largest safe integer. Ordinary calls and stream reads do not write either number.
 
 Do not leave a record in an empty or purged object. A negative probe reserves the exact workspace key and the next number in memory for one initialization. An older probe cannot replace that reservation. After eviction, probe again. Forgetting the workspace removes the number with the rest of the data. A delayed initialization alone cannot recreate it.
+
+Server keeps `cleanupAt` separate from `repairAt` and uses the earliest wake across both and the live readers. Before a directory handoff, commit the local cleanup batch and arm any earlier clock correction. A lost handoff must not delay that correction. A local cleanup wake alone does not retry the handoff early.
 
 Save a rotating cursor before each repair attempt, at most four workspaces per alarm. If a later workspace runs out of time, put the cursor back one place so it gets the full budget next time. A crash or a timeout on the first workspace leaves the cursor advanced. Keep an hourly wakeup while retaining deleted workspaces. Ordinary eviction is not a restart. A missed heartbeat of over two hours or a backward clock jump starts a new day of grace.
 
@@ -172,7 +174,7 @@ Keep the Server turn across both Workspace calls. The first call checks the hash
 
 Incoming webhooks use the same `history::send`, live event publisher and presence snapshot as `message.send`. The hook supplies a channel id, no files and no thread. Its `make` callback refuses unexpected DM creation. A local check compares live delivery with replay after a lost reply. All receivers are synthetic.
 
-Migration order is the list in `store/migrations.rs`, not filename order. Preserve the first eleven Server and 23 Workspace entries, including Server `0002` and `0013` after `0005`, and Workspace `0010` before `0009`. Server appends push, public limits, address clock, webhook limits and push expiry. Workspace appends webhook retry then push. `0011_webhook_limits.sql` widens the allowed address kinds and restores both expiry and clock indexes.
+Migration order is the list in `store/migrations.rs`, not filename order. Preserve the first 18 Server and 24 Workspace entries, including Server `0002` and `0013` after `0005`, and Workspace `0010` before `0009`. Server appends push, webhook limits and push expiry. Workspace appends webhook retry then push. `0011_webhook_limits.sql` widens the allowed address kinds and restores both expiry and clock indexes.
 
 ## Event expiry
 
@@ -240,6 +242,62 @@ Before enabling either public URL, join these paths:
 
 - **09, limits.** Use the trusted address for wrong site, wrong token and public anonymous calls. A limit refusal is 429, not a bearer challenge. Charge a resolved operation once, after identifying who asks and before checking role or input. Charge a workspace bearer in Workspace, not again on Server or during the preliminary lookup. Use the same message, search and extra limits as HTTP.
 - **09, log.** Replace the local number generator with one entry-owned `RequestLog` for the whole request. Keep `AskedHow::Mcp`, the route pattern and the trusted resolved row. Pass its number separately across turns. Use that number in the header and both representations of an operation error, then finish the log once. Do not log request content, credentials or arbitrary tool names.
+## JSON operation bodies
+
+Read at most 256 KiB into one buffer, with one 30-second deadline for the whole body. Keep the same operation promise alive with `waitUntil` if the client disconnects. Never dispatch a second time. A complete empty body is an empty string. On overflow send only the `oversized` flag in place of the body. On interruption omit both. Neither headers nor JSON fields can supply these signals. Apply the normal identity, allowance and rights checks before reporting the input error. A failed read cannot run a handler.
+
+The Server returns a status and a JSON string, followed only in the private logging checks by optional temporary settings and request context. Forward successful JSON without parsing it in JavaScript: old event payloads may contain integers that do not fit in a `Number`. Parse errors to attach the request number and set `Retry-After`. The Workspace binding reports authorization separately from its opaque reply. An empty membership lookup is a successful RPC, not permission to schedule cleanup.
+
+## Workspace alarm
+
+Keep one alarm per workspace. `wake` saves the separate deadlines and sets the alarm to the earliest one in the same transaction. `Database.workspace_expiry` contributes the next bucket or action deadline in UTC milliseconds, or no work. A call that charges a bucket must not cancel an interrupted transfer’s guard. Bucket and action cleanup continues while the workspace is closed. An alarm after removal must not create another database.
+
+For a call that can leave a bucket or action, check the generation and caller before arming a retry. End the read transaction first. After the wait, recheck the caller and any time limits before charging once. Opening the database is not proof that cleanup was scheduled. Discover old rows on the first successful lookup and retry discovery if both alarm writes failed.
+
+Bucket refill uses the exact stored time. When an alarm sees a backwards clock jump, both Server and Workspace restart refill from the observed time with the exact debt at the last charge. Do not spend a unit or change a legacy deadline without a charge time. Check again in one second if any future charges remain, including address charges.
+
+Drain at most 64 rows from each index per wake. For an overdue cleanup batch the Server checks again in a minute and the Workspace in one second. Only collection of a Workspace bucket that is not full yet may wait up to one extra minute. Keep any earlier alarm, including the exact action deadline, and stop when no work remains.
+
+## Private logging checks
+
+`server.set_log` is not ready for public use. Two gaps with the [contract](../design/contract.md) need investigation before activation:
+
+- Native can log more on a full disk after checking the admin again, even if it cannot record the action. The Worker cannot reliably distinguish a full store from other failures or keep a change in process memory across eviction. Never guess from exception text. For now, refuse the change if the Server cannot commit it and its action together.
+- Requests that end before a Server reply (including wrong methods and an unavailable object) use the entry Worker’s configured levels. A returned override can only add to those levels. Check the cost and availability of covering these early outcomes before activation.
+
+Only the Server’s trusted version metadata (`VERSION.id`) identifies the run. Entry Workers from either side of a rollout may call the same Server. Never take a deployment id from them or from a browser. Reopening on the same version keeps the override and recent problems. A committed change of Server version, including a rollback, starts fresh. A failed check uses the configured levels and retries; a deployment never observed in durable storage cannot mark a restart. Missing metadata disables temporary logging. Do not publish counts from an unverified run.
+
+The Server keeps a generation and start time with that version. A committed change advances the generation and clears the previous run in the same transaction. An upgrade from a version without a start time uses the first trusted observation after the upgrade. A missing binding cannot reset the generation. Check both the version and the generation when recording a delayed observation: a rollback to the same version is still a new run.
+
+The private checks record `http.failed`, `http.unavailable` and `http.slow` alongside `app.failed`. The entry measures the request without the body read. It gets an account from the Server or a user and workspace from an admitted Workspace call. Only individual warning and error lines may name the caller. The Server gets no caller, path, exception or log line in the observation. It keeps problems even when the level filters the line. An ordinary request or refusal needs no extra call.
+
+Only the entry prints the individual HTTP line. It uses `waitUntil` to ask the Server for a decision without delaying the response. A committed repeat belongs to the Server’s count. If no call was made or the Server confirms no commit, print the filtered line once. If the reply is lost or takes more than two seconds, do not print or retry: the Server may already have counted it. An individual line can be lost. There is no durable HTTP history without a numbered request and a trusted Server reply. These checks do not expose the diagnostic operations publicly.
+
+The private Server also logs `action.done` once a Server action commits, including when repair finishes a creation. Repair has no request number. The sink shares the store’s guard against nested writes. A failed sink never retries the action.
+
+A rejected session or token lookup gives `auth.bad_key`, not a missing key, a wrong site or a denied operation. A failed write of the last use gives `db.not_noted`. The private Workspace reply carries only a flag for that failure, not the storage error. Count repeats by key kind or by what could not be noted. Only the warning goes into problem history. Neither stored observations nor counts contain a caller or address. These checks do not aggregate guesses by address.
+
+## Private server check
+
+Only the local fixture enables `server.check`. Use the shared report text, the Server’s recorded start time, its effective log levels and the names of supplied bindings, never their values. The Worker has no local log, backups, upgrade copies or separate write-ahead log. Free space is unknown. The fixture counts live readers on Server, not a value supplied by a request. It does not probe writes. Before public activation, connect delivery totals and their current problems. Do not use the empty fixture values for those services.
+
+The local provider fixture uses real sign-in attempts, not injected totals. The Server keeps one private `storage.kv` value with its run version and generation, counts and the last successful verification time. Eviction keeps it. A new run starts at zero. A delayed answer cannot update a later run, even after rollback. Three provider failures in a row give `provider_fails`; browser answers and invalid grants do not count toward the three. A valid ID token clears the warning even when the account is unknown. A failed diagnostic write never repeats or refuses sign-in. Redirects have no request number. Store only fixed step and reason words and an optional status in problem history, never an identity, URL or provider reply.
+
+Read `storage.sql.databaseSize` on the owning object, after authorization. Local workerd reports a positive integer in bytes; reject missing, fractional or unsafe values. This is not a storage quota. Read the directory eight rows at a time in id order, including retained closed workspaces. Refuse an incomplete transition or more than 32 entries before contacting any workspace. Check the key and closed state at the Workspace and check the directory and admin again after each reply.
+
+### Uploaded bytes
+
+Only an explicit, admitted check lists R2. After each Workspace has verified its identity, release both object gates. The private continuation keeps the credential and directory in Wasm and gives JavaScript just the verified ids and stamps. List the current objects under each `workspaces/<id>/<stamp>/` prefix. Count completed objects once, not file references. This includes bytes awaiting cleanup, but not incomplete multipart uploads. As with the native folder walk, this is a point-in-time scan, not an atomic snapshot. Concurrent uploads and deletions can change the contents between pages. No names, cursors, stamps or provider errors go into a report or log.
+
+Use at most 40 pages of 500 objects across **all** workspaces. Check strict key order across page boundaries. Share a five-second deadline across the first Workspace pass, [R2 lists](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#list) and second Workspace pass. A timer from a previous serialized turn cannot interrupt the next turn in local workerd. Race each read against the time left. A timed-out read may finish, but starts no further calls. A missing page, invalid size, overflow or timeout means `unavailable`, never a partial total.
+
+Re-enter the Server gate and recheck the run, original credential, administrator rights and whole directory, including additions. Verify each Workspace again and take fresh database sizes and timings. There is only one operation admission. No alarm lists uploads for this check.
+
+### Last-hour timings
+
+For an admitted Workspace operation the Server measures from receipt in JavaScript through the Workspace reply, not the client body read or the later diagnostic work. A handler’s refusal counts. A missing identity, failed admission or lost reply does not. Each object measures its own wait from JavaScript receipt to entry into its serialized turn. The longer of the two is the visible admission wait. It does not measure a platform queue before dispatch, network time or the alarm write. Never subtract clocks on different objects. A clock that does not advance can give a real zero with an operation name. Discard invalid or reversed intervals and waits longer than the whole call.
+
+Keep one slot per UTC minute for each workspace, using the Server’s completion time. Write only for a new minute or a higher duration or wait. The two maxima are independent. Read at most 60 slots, excluding future minutes. After a clock reversal an older minute cannot replace a newer one in the same slot. A Server run change hides old slots immediately without sweeping the table. New samples overwrite those slots, and permanent deletion removes them. There is no added RPC. Losing a measurement cannot change an operation’s answer.
 
 ## Local check
 

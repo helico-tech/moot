@@ -64,10 +64,7 @@ impl Server {
         key: Key,
         principal: Principal,
     ) -> Result<Value> {
-        let body = input::json(
-            request.content_type.as_deref(),
-            request.body.as_deref().ok_or_else(input::broke_off)?.as_bytes(),
-        );
+        let body = request.input();
         let mut requester = self.requester(asks, request);
         requester.workspace = Some(key.clone());
         // A completed answer outlives the grant, not the workspace incarnation that issued it.
@@ -76,14 +73,20 @@ impl Server {
         {
             // Server already charged a session. Only a bearer needs its Workspace bucket.
             let Some(hash) = requester.bearer else { return answer };
-            self.call::<()>(&key, Command::CheckScope { hash }).await?;
+            if !self.call::<bool>(&key, Command::CheckScope { hash }).await? {
+                self.db.charge_address(super::AddressLimit::Anonymous, request.address(), Clock.now())?;
+            }
             requester.now = Clock.now();
             return requester.answered(&op, body.as_ref().ok()).ok_or_else(questions::over)?;
         }
         let typed = body.and_then(|body| op.in_full(Value::Object(input::fields(&op, body)?)));
         let prepare =
             Command::PrepareApproval { principal, op: op.id.into(), site: request.site.clone(), valid: typed.is_ok() };
-        let prepared: PreparedApproval = self.call(&key, prepare).await?;
+        let reply = self.call::<PreparedApproval>(&key, prepare).await;
+        if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
+            self.wrong_key(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
+        }
+        let prepared = reply?;
         let typed = typed?;
         if let Some(me) = &asks.account {
             self.check_session(me)?;

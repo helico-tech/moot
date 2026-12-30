@@ -87,6 +87,11 @@ async function accountTokens(server, call, check, browser) {
 
 // Failure diagnostics must never include a question, link, credential or returned secret.
 function samePrivate(actual, expected) {
+  // Repeated answers have distinct request numbers, not distinct operation results.
+  if (actual?.request && expected?.request) actual = { ...actual, request: expected.request };
+  if (actual?.error?.request && expected?.error?.request) {
+    actual = { ...actual, error: { ...actual.error, request: expected.error.request } };
+  }
   assert.ok(isDeepStrictEqual(actual, expected), 'The private response did not match');
 }
 
@@ -1626,8 +1631,10 @@ export async function login(config, resourcePersistencePath) {
     const missing = await check(404, 'auth.nothing', demo, {});
     assert.equal(missing.error.code, 'no_operation');
     missing.error.message = missing.error.message.replace('auth.nothing', 'auth.demo');
-    assert.deepEqual(await check(404, 'auth.demo', demo, {}), missing);
-    assert.deepEqual(await call('auth.demo', demo, 404), missing);
+    for (const result of [await check(404, 'auth.demo', demo, {}), await call('auth.demo', demo, 404)]) {
+      assert.ok(result.error.request);
+      assert.deepEqual(result, { error: { ...missing.error, request: result.error.request } });
+    }
     const team = async () => (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
     const step = async (op, body, expected = 200, address = '/one', headers) => {
       const response = await post(`invite.${op}`, body, headers, address);
@@ -1651,7 +1658,7 @@ export async function login(config, resourcePersistencePath) {
     }
     const invalid = { ...request, token: 'wrong', handle: 'ana' };
     const denied = await step('start', invalid, 404);
-    assert.deepEqual(await step('start', invalid, 404, '/nowhere'), denied);
+    samePrivate((await step('start', invalid, 404, '/nowhere')).error, denied.error);
     assert.equal((await step('start', { ...request, handle: 'ana' }, 409)).error.field, 'handle');
     const early = await step('start', request);
     await deploy();

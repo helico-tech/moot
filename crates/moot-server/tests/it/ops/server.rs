@@ -72,6 +72,8 @@ mod list_actions {
         owner.call("account.set_admin", json!({"account":"ada", "server_admin":true})).await;
         ada.call("account.sign_in_link", json!({"account":"olga"})).await;
         let page = program.call("server.list_actions", json!({"limit":1, "user":"@olga"})).await;
+        let from_top = json!({"limit":1, "user":"@olga", "cursor":i64::MAX.to_string()});
+        assert_eq!(program.call("server.list_actions", from_top).await, page);
         assert_eq!(page["items"][0]["role"], "server_admin");
         assert_eq!(page["count"], 1);
         let next = owner.call("server.list_actions", json!({"user":owner.account, "cursor":page["next_cursor"]})).await;

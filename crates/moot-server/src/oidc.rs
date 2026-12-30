@@ -427,7 +427,7 @@ pub(crate) fn no_answer(e: &io::Error) -> &'static str {
 }
 
 /// The errors of RFC 6749 and of OpenID Connect that a provider can answer with.
-const CODES: [&str; 17] = [
+pub(crate) const CODES: [&str; 17] = [
     "invalid_request",
     "invalid_client",
     "invalid_grant",

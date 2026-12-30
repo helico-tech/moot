@@ -53,10 +53,17 @@ pub(super) struct Incoming<'a> {
 }
 
 impl Incoming<'_> {
-    pub fn admit(&self, hash: [u8; 32], body: Result<String, ApiError>) -> Result<Value, ApiError> {
+    pub async fn admit(
+        &self,
+        hash: [u8; 32],
+        body: Result<String, ApiError>,
+        turn: &super::Turn,
+    ) -> Result<Value, ApiError> {
         let db = &self.db.0;
         let hook = db.read(|tx| lookup(tx, self.key, &hash))?;
         let Some(hook) = hook else { return json(Admission::Missing) };
+        turn.arm().await?;
+        let hook = db.read(|tx| current(tx, self.key, &hash, hook.id))?;
         // Commit independently of all input and handler errors. A rate refusal does not
         // count as a delivery failure and must not reach the statistics writer.
         db.charge_hook(self.key.id, hook.id, self.now)?;

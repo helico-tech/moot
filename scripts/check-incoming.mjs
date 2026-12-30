@@ -269,7 +269,8 @@ export async function incoming(run) {
     for (const body of [built, plain, 'x', large]) await post(key, body, 429);
     await stream(mf, key, 'error', 429);
     assert.deepEqual(await inspect(boats), exhausted);
-    assert.deepEqual(await buckets(server), addresses);
+    // The push alarm also collects the second address, which refilled after 50 ms.
+    assert.deepEqual(await buckets(server), addresses.filter(row => row.full_at > now + 200));
     await boats.staleCounts(true); // the inverse when the second incoming hook first succeeds
     await post(second, built);
     await boats.changeIncoming('archive');

@@ -24,7 +24,7 @@ pub(super) struct Bytes {
 
 impl Server {
     pub(super) async fn download(
-        &self,
+        &mut self,
         mut request: Request,
         addresses: Rc<Addresses<Grant>>,
         checked: Option<String>,

@@ -2,13 +2,13 @@
 
 use moot_api::{ServerCheck, Time};
 
-use crate::{files::size, time};
+use crate::{time, upload::size};
 
 fn last(at: Option<Time>) -> String {
     at.map_or_else(|| "never".into(), |at| time::show(at.0))
 }
 
-pub(super) fn text(check: &ServerCheck) -> String {
+pub fn text(check: &ServerCheck) -> String {
     let mut lines = vec![format!(
         "moot {}, started {}. Connected: {}.",
         check.version,

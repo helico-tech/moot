@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use moot_api::{AskedHow, ErrorCode, Number};
+use moot_api::{ErrorCode, Number};
 use tokio::task::{JoinHandle, spawn_blocking};
 
 use super::{Cause, LOG, event, ms, ms_of};
@@ -124,16 +124,6 @@ impl Request {
     }
 }
 
-/// The word for how somebody asked.
-pub fn via(how: AskedHow) -> &'static str {
-    match how {
-        AskedHow::Cli => "cli",
-        AskedHow::Mcp => "mcp",
-        AskedHow::Http => "api",
-        AskedHow::Web => "web",
-    }
-}
-
 tokio::task_local! {
     static REQUEST: Option<Arc<Request>>;
 }
@@ -218,12 +208,12 @@ impl Drop for End {
             (Some((_, code, cause)), _) => {
                 write_failed(code, cause, (Some(ms), Some(db_ms), Some(waited_ms), held_by));
             }
-            _ if is_slow => event::http::slow { ms, db_ms, waited_ms, held_by }.log(),
+            _ if is_slow => event::http::slow { ms, db_ms: Some(db_ms), waited_ms: Some(waited_ms), held_by }.log(),
             // What went wrong has a line of its own, such as `files.not_read`.
             (None, Some((code, field))) if !["internal", "unavailable"].contains(&code) => {
                 event::http::refused { code, field }.log();
             }
-            (None, _) => event::http::request { code, ms, db_ms, waited_ms, seq }.log(),
+            (None, _) => event::http::request { code, ms, db_ms: Some(db_ms), waited_ms: Some(waited_ms), seq }.log(),
         };
         inside(Request { what, run: self.run.clone(), is_behind: false }, line);
     }

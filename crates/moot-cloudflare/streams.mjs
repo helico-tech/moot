@@ -69,7 +69,7 @@ export class Streams {
 
   // One alarm for access expiry, directory repair, push work and all readers. Only a completed alarm turn can
   // remove the fallback. Preserve an earlier wake even on a manual or interrupted turn.
-  wakeAt(at, { arm, armAccess, access, alarm, force, finish, push } = {}) {
+  wakeAt(at, { arm, armAccess, access, alarm, force, finish, push, cleanup, cleaned } = {}) {
     return this.ctx.storage.transaction(async tx => {
       const current = await tx.getAlarm();
       const saved = await tx.get('repairAt');
@@ -79,7 +79,7 @@ export class Streams {
       const savedLive = await tx.get('liveAt');
       let live = savedLive ?? Infinity;
       if (alarm !== undefined && live <= alarm) live = Infinity;
-      if (alarm === undefined && arm === undefined && armAccess === undefined && (access === undefined || finish !== undefined)) {
+      if (cleanup === undefined && alarm === undefined && arm === undefined && armAccess === undefined && (access === undefined || finish !== undefined)) {
         live = Math.min(live, at);
       }
       if (live !== (savedLive ?? Infinity)) {
@@ -92,6 +92,9 @@ export class Streams {
         if (pending === Infinity) await tx.delete('pushAt');
         else await tx.put('pushAt', pending);
       }
+      const previousCleanup = await tx.get('cleanupAt');
+      let local = previousCleanup ?? null;
+      if (cleanup !== undefined) local = Math.min(local ?? Infinity, cleanup);
       const previous = await tx.get('accessAt');
       const accessDue = alarm !== undefined && (force || previous === undefined || (previous !== null && previous <= alarm));
       let expiry = previous;
@@ -105,16 +108,20 @@ export class Streams {
       let repair = saved === undefined ? current : saved;
       if (arm !== undefined) repair = Math.min(arm, repair ?? Infinity);
       if (due) repair = alarm + 60_000;
+      const clean = alarm !== undefined && (due || (local !== null && local <= alarm));
+      if (clean) local = alarm + 60_000;
+      if (cleaned !== undefined) local = cleaned;
       if (finish !== undefined) repair = finish;
-      const next = Math.min(at, live, pending, repair ?? Infinity, expiry ?? Infinity,
+      const next = Math.min(at, live, pending, local ?? Infinity, repair ?? Infinity, expiry ?? Infinity,
         finish === undefined && access === undefined ? earlier : Infinity);
       if (next !== (current ?? Infinity)) {
         if (next === Infinity) await tx.deleteAlarm();
         else await tx.setAlarm(next);
       }
       if (repair !== saved) await tx.put('repairAt', repair);
+      if (local !== (previousCleanup ?? null)) await tx.put('cleanupAt', local);
       if (expiry !== previous) await tx.put('accessAt', expiry);
-      return { earlier, repair, due, previous, accessDue, access: expiry };
+      return { earlier, repair, due, clean, cleanup: local, previous, accessDue, access: expiry };
     });
   }
 

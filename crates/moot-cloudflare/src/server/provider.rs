@@ -15,12 +15,12 @@ use moot_server::{
     secrets,
     session::{self, Opening},
     settings::{InvalidBinding, Login},
-    store::{self, Kind, Store, lifecycle},
+    store::{self, Kind, lifecycle},
 };
 use wasm_bindgen::prelude::*;
 
 use super::{Request, Server, json, login::same_session};
-use crate::{Access, Database};
+use crate::Database;
 
 pub(crate) struct Provider {
     pub(super) name: String,
@@ -87,29 +87,35 @@ impl Database {
             let request = request.map_err(|_| JsValue::UNDEFINED)?;
             let site = passkeys::sites(Some(&request.site), None).pop().ok_or(JsValue::UNDEFINED)?;
             let mut page = "/login".to_string();
-            let next = provider.visit(&server.db, &server.access, &site, request, &mut page).await;
+            let next = provider.visit(&server, &site, request, &mut page).await;
             Ok(ProviderRedirect { server, site, page, next }.into())
         })
     }
 }
 
-fn failure(error: Error) -> Why {
-    match error {
-        Error::Cancelled => Why::Cancelled,
-        Error::Unreachable(..) => Why::Unreachable,
-        Error::Attempt(_) | Error::Failed(..) => Why::Failed,
+impl Server {
+    fn provider_failure(&self, error: Error) -> Why {
+        #[cfg(feature = "worker-checks")]
+        if let Error::Unreachable(step, reason, _) | Error::Failed(step, reason) = &error {
+            let status = if let Error::Unreachable(_, _, status) = error { status } else { None };
+            let _ = self.visit.failure.set(moot_server::log::event::auth::provider_failed {
+                step,
+                reason,
+                status,
+                cause: None,
+            });
+        }
+        match error {
+            Error::Cancelled => Why::Cancelled,
+            Error::Unreachable(..) => Why::Unreachable,
+            Error::Attempt(_) | Error::Failed(..) => Why::Failed,
+        }
     }
 }
 
 impl Provider {
-    async fn visit(
-        &self,
-        db: &Store,
-        access: &Access,
-        site: &Site,
-        request: Request,
-        page: &mut String,
-    ) -> Result<Next, Why> {
+    async fn visit(&self, server: &Server, site: &Site, request: Request, page: &mut String) -> Result<Next, Why> {
+        let (db, access) = (&server.db, &server.access);
         let now = Clock.now();
         let account = match request.cookie("__Host-moot_session=") {
             Some(secret) => db.read(|tx| store::session(tx, &secrets::hash(secret), now)).map_err(|_| Why::Failed)?,
@@ -126,7 +132,7 @@ impl Provider {
                     return Err(Why::Late);
                 };
                 *page = aim.page();
-                let ready = self.protocol.discover(site, now).await.map_err(failure)?;
+                let ready = self.protocol.discover(site, now).await.map_err(|error| server.provider_failure(error))?;
                 let whose = request.whose(&asks);
                 Ok(Next::Authorize(Box::new(Discovered { ready, aim, browser, whose, me: asks.account })))
             }
@@ -135,8 +141,15 @@ impl Provider {
                     return Err(Why::Late);
                 };
                 *page = aim.page();
-                let (who, asked_at) =
-                    self.protocol.check(site, &mut said, &nonce, verifier, || Clock.now()).await.map_err(failure)?;
+                #[cfg(feature = "worker-checks")]
+                server.visit.returned.set(true);
+                let (who, asked_at) = self
+                    .protocol
+                    .check(site, &mut said, &nonce, verifier, || Clock.now())
+                    .await
+                    .map_err(|error| server.provider_failure(error))?;
+                #[cfg(feature = "worker-checks")]
+                server.visit.verified.set(Some(Clock.now()));
                 let agent = request.agent();
                 Ok(Next::Verified(Box::new(Verified { aim, asks, agent, who, asked_at })))
             }
@@ -166,7 +179,9 @@ impl Discovered {
         if !self.aim.current() || !server.db.read(|tx| same_session(tx, me, Clock.now())).map_err(|_| Why::Failed)? {
             return Err(Why::Late);
         }
-        self.ready.authorize(self.aim, self.browser, &server.access.attempts, self.whose, &Clock).map_err(failure)
+        self.ready
+            .authorize(self.aim, self.browser, &server.access.attempts, self.whose, &Clock)
+            .map_err(|error| server.provider_failure(error))
     }
 }
 
@@ -267,6 +282,8 @@ impl Verified {
         if let Some(link) = link {
             server.access.questions.change(&link, now, |one| one.proved = Some(session));
         }
+        #[cfg(feature = "worker-checks")]
+        server.visit.signed_in.set(Some(me.id));
         let _ = server.cookie.set(cookie);
         Ok(())
     }
@@ -293,13 +310,14 @@ impl Verified {
                     if !same_session(tx, bound, now)? {
                         return Ok(Err(Why::Late));
                     }
-                    Ok(Ok(opening
-                        .open_connected(tx, out, &self.who, std::slice::from_ref(site), self.asked_at)?
-                        .is_some()))
+                    Ok(Ok(opening.open_connected(tx, out, &self.who, std::slice::from_ref(site), self.asked_at)?))
                 },
                 |_| None,
             )
             .map_err(|_| Why::Failed)??;
+        #[cfg(feature = "worker-checks")]
+        server.visit.signed_in.set(connected);
+        let connected = connected.is_some();
         if connected {
             let _ = server.cookie.set(cookie.clone());
         }
@@ -312,7 +330,10 @@ impl Verified {
                     .read(|tx| lifecycle::route(tx, &workspace))?
                     .filter(|key| key.id == id)
                     .ok_or_else(identity::no_workspace)?;
-                server.register(&key, invited, uid, way, (cookie, opening), bound).await
+                let account = server.register(&key, invited, uid, way, (cookie, opening), bound).await?;
+                #[cfg(feature = "worker-checks")]
+                server.visit.signed_in.set(Some(account.id));
+                Ok(account)
             })
             .await
             .map_err(|_| Why::Failed)?,
@@ -333,29 +354,43 @@ pub struct ProviderRedirect {
 
 #[wasm_bindgen]
 impl ProviderRedirect {
-    /// The Worker also rejects unsafe authorization destinations, before redirecting the browser.
-    pub fn unreachable(&self) -> String {
-        Why::Unreachable.back(&format!("{}{}", self.site.address(), self.page))
-    }
-
     /// Consume the verified answer without opening a session when repair cannot be armed.
     pub fn failed(self) -> String {
         Why::Failed.back(&format!("{}{}", self.site.address(), self.page))
     }
 
-    pub fn finish(mut self, arm: Function) -> Promise {
+    pub fn finish(mut self, arm: Function, allowed: Function) -> Promise {
         self.server.arm = Some(arm);
         future_to_promise(async move {
+            #[cfg(feature = "worker-checks")]
+            let start = matches!(self.next, Ok(Next::Authorize(_)));
             let result = match self.next {
-                Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await,
+                Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await.and_then(|url| {
+                    // Validate the final destination before observing a successful start.
+                    if allowed.call1(&JsValue::UNDEFINED, &JsValue::from_str(&url)).is_ok_and(|v| v.is_truthy()) {
+                        Ok(url)
+                    } else {
+                        Err(self.server.provider_failure(Error::Unreachable("discovery", "no_answer_of_one", None)))
+                    }
+                }),
                 Ok(Next::Verified(answer)) => answer.finish(&self.server, &self.site).await,
                 Err(why) => Err(why),
             };
+            #[cfg(feature = "worker-checks")]
+            self.server.visit.finish(&self.server.db, start && result.is_ok(), result.as_ref().err().copied());
             let reply = match result {
                 Ok(url) => (url, self.server.cookie.into_inner()),
                 Err(why) => (why.back(&format!("{}{}", self.site.address(), self.page)), None),
             };
             serde_json::to_string(&reply).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
         })
+    }
+}
+
+#[cfg(feature = "worker-checks")]
+#[wasm_bindgen]
+impl ProviderRedirect {
+    pub fn observe(&mut self, snapshot: super::provider_log::Snapshot) {
+        self.server.visit.snapshot = Some(snapshot);
     }
 }

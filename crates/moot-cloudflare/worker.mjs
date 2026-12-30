@@ -8,43 +8,44 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { address_setting, ServerSettings, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
+import { RequestLog, ServerSettings, worker_settings, wrong_method, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
 const removesFiles = op => op === 'file.delete' || op === 'message.delete';
-const address = address_setting();
 function sessionCookie(headers, session) {
   if (session == null) return;
   headers.append('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
   if (!session) headers.set('clear-site-data', '"cache"');
 }
-function answer(status, body, session, deployment, tie) {
+const didNotWork = 'That didn’t work. Try again.';
+function answer(number, status, body, session, deployment, tie) {
   const headers = new Headers({ 'cache-control': 'no-store' });
   if (deployment) headers.set('moot-deployment', deployment);
   sessionCookie(headers, session);
   if (tie) headers.append('set-cookie', `__Host-moot_oidc=${tie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300; Secure`);
-  const retry = status >= 400 ? JSON.parse(body).error?.retry_after : null;
-  if (retry != null) headers.set('retry-after', String(retry));
+  const error = status >= 400 ? body?.error : null;
+  if (error?.retry_after != null) headers.set('retry-after', String(error.retry_after));
+  if (number) {
+    headers.set('x-request-id', number);
+    if (error) error.request = number;
+  }
+  if (body === undefined) return new Response(null, { status, headers });
+  if (error) return Response.json(body, { status, headers });
   headers.set('content-type', 'application/json');
   return new Response(body, { status, headers });
 }
-const failure = (status, code, message) => answer(status, JSON.stringify({ error: { code, message } }));
 
-async function text(request) {
-  const bytes = [];
-  let length = 0;
-  if (request.body) {
-    for await (const chunk of request.body) {
-      length += chunk.byteLength;
-      if (length > limit) return null;
-      bytes.push(chunk);
-    }
-  }
-  return decode(await new Blob(bytes).arrayBuffer());
+// Rust owns successful JSON all the way to the wire. Only errors need a request number added.
+function unpack(result) {
+  const [status, body, session, deployment, tie, extra, context] = JSON.parse(result);
+  if (typeof body !== 'string') throw Error('Invalid operation response');
+  return [status, status >= 400 ? JSON.parse(body) : body, session, deployment, tie, extra, context];
 }
+
+const failure = (status, code, message) => answer(null, status, { error: { code, message } });
 
 function decode(buffer) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
@@ -87,8 +88,8 @@ async function timedText(source) {
 }
 
 // The assets binding sees only the configured root, never the file URL or credentials.
-async function appShell(env) {
-  const root = env[address] + '/';
+async function appShell(env, site) {
+  const root = site + '/';
   const asset = await env.ASSETS.fetch(new Request(root, { redirect: 'manual' }));
   if (asset.status === 200 && !asset.redirected && (!asset.url || asset.url === root) &&
       !asset.headers.has('location') && !asset.headers.has('content-range') &&
@@ -97,10 +98,10 @@ async function appShell(env) {
 }
 
 const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
-async function filePage(env, policy, status, head) {
+async function filePage(env, site, policy, status, head) {
   try {
     if (!env.ASSETS) return;
-    const html = await withUploadBuffers(limit, () => timedText(() => appShell(env)));
+    const html = await withUploadBuffers(limit, () => timedText(() => appShell(env, site)));
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
@@ -113,6 +114,34 @@ async function filePage(env, policy, status, head) {
 function finish(ctx, pending) {
   ctx.waitUntil(pending.catch(() => {}));
   return pending;
+}
+
+export function settings(env) {
+  const [site, max_upload] = worker_settings(env);
+  return { site, max_upload };
+}
+
+async function route(request, env, log, url, match, number, cli) {
+  const site = log.site;
+  if (!site) throw Error('Invalid Worker settings');
+  if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
+  if (request.method !== 'POST') {
+    const refusal = wrong_method(match[2], !!match[1]);
+    return refusal ? unpack(refusal) : [404];
+  }
+  const began = Date.now();
+  const body = await withUploadBuffers(limit, () => timedText(() => request));
+  log.apart(Date.now() - began);
+  const get = name => request.headers.get(name);
+  const message = JSON.stringify({ site, max_upload: log.max_upload, workspace: match[1], op: match[2],
+    ...(body === null ? { oversized: true } : { body }),
+    user_agent: get('user-agent')?.slice(0, 600), address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
+    fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+  // The trusted request number travels separately from anything supplied by the browser.
+  // Reserve both UTF-16 strings until the one pending RPC settles, even after disconnect.
+  const result = await withUploadBuffers(2 * ((body?.length ?? 0) + message.length),
+    () => env.SERVER.getByName('server').request(message, undefined, number, cli));
+  return unpack(result);
 }
 
 // Only the protocol builds these requests. Neither browser headers nor a public RPC can supply a destination.
@@ -180,103 +209,156 @@ async function providerRedirect(env, url, browser) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.protocol !== 'https:' || url.origin !== env[address]) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-    const get = name => request.headers.get(name);
-    if (match?.[1] && match[2] === 'events' && request.method === 'GET') {
-      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-        return failure(400, 'invalid', 'Open this address as a WebSocket.');
-      }
-      if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
-          (get('origin') !== env[address] || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
-        return failure(403, 'forbidden', 'This request came from another site.');
-      }
-      // Do not forward identity, lookup or routing headers supplied by the caller.
-      const headers = new Headers({ upgrade: 'websocket' });
-      for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
-        if (get(key) !== null) headers.set(key, get(key));
-      }
-      return env.SERVER.getByName('server').fetch(url.href, { headers });
+    if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
+      return transfer(request, env, ctx, url, match).catch(() => url.pathname === '/oidc/callback'
+        ? redirect('/login?provider=failed') : failure(503, 'unavailable', didNotWork));
     }
-    let creating;
-    try {
-      const browser = { site: env[address], cookie: get('cookie'), address: get('cf-connecting-ip'),
-        user_agent: get('user-agent')?.slice(0, 600) };
-      if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
-        return await providerRedirect(env, url, browser);
-      }
-      if (request.method === 'GET' || request.method === 'HEAD') {
-        const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
-        if (!file) return new Response(null, { status: 404 });
-        const head = request.method === 'HEAD';
-        // Native /api/* and /files/* win on the literal path, before authentication or key lookup.
-        if (file[1] === 'api' || file[1] === 'files') {
-          const response = answer(...JSON.parse(nothing_here()));
-          for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
-          return head ? new Response(null, response) : response;
-        }
-        const key = url.searchParams.getAll('key').at(-1);
-        let id;
-        try { id = decodeURIComponent(file[2]); } catch { id = ''; }
-        const bytes = { id, key, head, range: get('range'), if_range: get('if-range'), if_none_match: get('if-none-match') };
-        const message = JSON.stringify({ site: env[address], workspace: file[1], op: 'file.download', bytes,
-          authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
-        const result = await env.SERVER.getByName('server').request(message);
-        const response = typeof result === 'string' ? answer(...JSON.parse(result)) : result;
-        if (response.status === 401 || response.status === 404) {
-          const policy = page_policy(get('sec-fetch-mode'), get('accept'));
-          // The native web app returns an empty 404 for a missing asset, never the shell.
-          if (policy && file[1] === 'assets') {
-            return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
-          }
-          const page = policy && await finish(ctx, filePage(env, policy, response.status, head));
-          if (page) return page;
-        }
-        return head ? new Response(null, response) : response;
-      }
-      if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
-      if (match[1] && match[2] === 'files') {
-        const last = name => url.searchParams.getAll(name).at(-1);
-        const key = last('key');
-        const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
-        const message = JSON.stringify({ site: env[address], workspace: match[1], op: 'file.upload', raw,
-          authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
-          origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
-        const send = () => env.SERVER.getByName('server').request(message, request.body);
-        return answer(...JSON.parse(await finish(ctx, withUploadBuffers(2 * message.length, send))));
-      }
-      const fileWrite = match[2] === 'file.upload' || match[2] === 'user.update' || removesFiles(match[2]);
-      const fileCall = fileWrite || match[2] === 'file.download';
-      const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(() => request))) : await text(request);
-      // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
-      if (body === null && !fileWrite) return failure(413, 'too_large', 'The request is too large.');
-      if (match[1]) creating = match[2];
-      const message = JSON.stringify({ ...browser, workspace: match[1], op: match[2],
-        ...(body === null ? { oversized: true } : { body }),
-        authorization: get('authorization'), origin: get('origin'),
-        fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
-      const send = () => env.SERVER.getByName('server').request(message);
-      if (!fileCall) return answer(...JSON.parse(await send()));
-      // The public isolate can differ from Server's. Charge both strings as UTF-16 while
-      // awaiting RPC.
-      const pending = withUploadBuffers(2 * ((body?.length ?? 0) + message.length), send);
-      return answer(...JSON.parse(await finish(ctx, pending)));
-    } catch {
-      if (request.method === 'GET' && url.pathname === '/oidc/callback') return redirect('/login?provider=failed');
-      // Collection can still recover an answer held by Server. A new request could repeat the write.
-      if (creating === 'invite.create') return failure(503, 'unavailable', 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.');
-      if (creating === 'user.set_role') return failure(503, 'unavailable', 'The role may have changed. If you have a question, send it again. Check the person’s role before asking again.');
-      if (creating === 'webhook.create') return failure(503, 'unavailable', 'The webhook may have been created. If you have a question, send it again. Check your webhooks and delete any unwanted one before asking for another.');
-      if (creating === 'token.create') return failure(503, 'unavailable', 'The token may have been created. If you have a question, send it again. Check your tokens and revoke any unwanted token before asking for another.');
-      return failure(503, 'unavailable', 'That didn’t work. Try again.');
+    if ((match?.[1] && ((match[2] === 'events' && request.method === 'GET') ||
+        (match[2] === 'files' && request.method === 'POST'))) ||
+        (!match && (request.method === 'GET' || request.method === 'HEAD') && /^\/[^/]+\/files\//.test(url.pathname))) {
+      return transfer(request, env, ctx, url, match).catch(() => failure(503, 'unavailable', didNotWork));
     }
+    const response = respond(request, env, url, match, ctx);
+    // Keep this one bounded read and its admission alive across a client disconnect. Never redispatch.
+    if (match && request.method === 'POST') ctx?.waitUntil(response);
+    return response;
   },
 };
 
-// A rejected turn must not reset the object and cancel unrelated requests. No Workspace turn
-// calls back into Server. The lock spans the remote handoff, never a SQLite transaction.
+function interrupted(creating) {
+  // Collection can still recover an answer held by Server. A new request could repeat the write.
+  if (creating === 'invite.create') return 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.';
+  if (creating === 'user.set_role') return 'The role may have changed. If you have a question, send it again. Check the person’s role before asking again.';
+  if (creating === 'webhook.create') return 'The webhook may have been created. If you have a question, send it again. Check your webhooks and delete any unwanted one before asking for another.';
+  if (creating === 'token.create') return 'The token may have been created. If you have a question, send it again. Check your tokens and revoke any unwanted token before asking for another.';
+  return didNotWork;
+}
+
+async function respond(request, env, url, match, ctx) {
+  let log, number, response, error, temporary, context;
+  try {
+    const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
+    const cli = request.headers.get('user-agent')?.startsWith('moot/');
+    log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
+    number = log.number;
+    const [status, body, session, deployment, tie, extra, trusted] = number ? await route(request, env, log, url, match, number, cli)
+      : [500, { error: { code: 'internal', message: didNotWork } }];
+    response = answer(number, status, body, session, deployment, tie);
+    temporary = extra;
+    context = trusted;
+    if (status >= 400) error = body?.error;
+  } catch {
+    error = { code: 'unavailable', message: interrupted(match?.[1] && match[2]) };
+    response = answer(number, 503, { error });
+  }
+  // A private Server reply may raise this request's levels. Never forward it to the browser.
+  try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
+  try {
+    const args = [response.status, error?.code, error?.field];
+    const [line, observation] = context && log?.check_finish
+      ? log.check_finish(...args, context) : [log?.finish(...args)];
+    if (observation && ctx) ctx.waitUntil(observe(env, observation, line));
+    else publish(line);
+  } catch {
+    // A broken log must not turn a committed operation into a retry.
+  }
+  return response;
+}
+
+function publish(line) {
+  if (!line) return;
+  try {
+    const record = JSON.parse(line);
+    console[record.level](record);
+  } catch { /* Never replay a sink failure. */ }
+}
+
+// Only the private Server supplies an observation context. It counts but never prints the
+// individual line. An ambiguous reply might have counted us: do not retry or print twice.
+async function observe(env, observation, line) {
+  let server, timer;
+  try { server = env.SERVER.getByName('server'); }
+  catch { publish(line); return; }
+  try {
+    const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); });
+    const emit = await Promise.race([server.httpProblem(observation), deadline]);
+    if (emit === true) publish(line);
+  } catch { /* Unknown commit. The operation has already returned. */ }
+  finally { clearTimeout(timer); }
+}
+
+async function transfer(request, env, ctx, url, match) {
+  const { site, max_upload } = settings(env);
+  if (url.protocol !== 'https:' || url.origin !== site) return new Response(null, { status: 404 });
+  const get = name => request.headers.get(name);
+  if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
+    return providerRedirect(env, url, { site, cookie: get('cookie'), address: get('cf-connecting-ip'),
+      user_agent: get('user-agent')?.slice(0, 600) });
+  }
+  if (match?.[1] && match[2] === 'events' && request.method === 'GET') {
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return failure(400, 'invalid', 'Open this address as a WebSocket.');
+    }
+    if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
+        (get('origin') !== site || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
+      return failure(403, 'forbidden', 'This request came from another site.');
+    }
+    // Do not forward identity, lookup or routing headers supplied by the caller.
+    const headers = new Headers({ upgrade: 'websocket' });
+    for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
+      if (get(key) !== null) headers.set(key, get(key));
+    }
+    return env.SERVER.getByName('server').fetch(url.href, { headers });
+  }
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
+    if (!file) return new Response(null, { status: 404 });
+    const head = request.method === 'HEAD';
+    // Native /api/* and /files/* win on the literal path, before authentication or key lookup.
+    if (file[1] === 'api' || file[1] === 'files') {
+      const response = answer(null, ...unpack(nothing_here()));
+      for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
+      return head ? new Response(null, response) : response;
+    }
+    const key = url.searchParams.getAll('key').at(-1);
+    let id;
+    try { id = decodeURIComponent(file[2]); } catch { id = ''; }
+    const bytes = { id, key, head, range: get('range'), if_range: get('if-range'), if_none_match: get('if-none-match') };
+    const message = JSON.stringify({ site, max_upload, address: get('cf-connecting-ip'), workspace: file[1], op: 'file.download', bytes,
+      authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
+    const result = await finish(ctx, withUploadBuffers(2 * message.length,
+      () => env.SERVER.getByName('server').request(message)));
+    const response = typeof result === 'string' ? answer(null, ...unpack(result)) : result;
+    if (response.status === 401 || response.status === 404) {
+      const policy = page_policy(get('sec-fetch-mode'), get('accept'));
+      // The native web app returns an empty 404 for a missing asset, never the shell.
+      if (policy && file[1] === 'assets') {
+        return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
+      }
+      const page = policy && await finish(ctx, filePage(env, site, policy, response.status, head));
+      if (page) return page;
+    }
+    return head ? new Response(null, response) : response;
+  }
+  if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
+  if (match[1] && match[2] === 'files') {
+    const last = name => url.searchParams.getAll(name).at(-1);
+    const key = last('key');
+    const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
+    const message = JSON.stringify({ site, max_upload, address: get('cf-connecting-ip'), workspace: match[1], op: 'file.upload', raw,
+      authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
+      origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+    const send = () => env.SERVER.getByName('server').request(message, request.body);
+    return answer(null, ...unpack(await finish(ctx, withUploadBuffers(2 * message.length, send))));
+  }
+  return new Response(null, { status: 404 });
+}
+
+// A rejected turn must not reset the object and cancel unrelated requests. No workspace calls
+// back into Server. The lock spans the remote handoff, never a SQLite transaction.
 export async function turn(ctx, work) {
   const result = await ctx.blockConcurrencyWhile(async () => {
     try { return { value: await work() }; } catch { return {}; }
@@ -417,10 +499,11 @@ export class Server extends DurableObject {
   constructor(ctx, env, sendProvider) {
     super(ctx, env);
     this.deployment = env.VERSION?.id ?? '';
-    const settings = new ServerSettings(env, sendProvider && providerHttp(sendProvider));
+    this.site = settings(env).site;
+    const configured = new ServerSettings(env, sendProvider && providerHttp(sendProvider));
     this.db = open(ctx.storage, 'server');
     this.pushes = new Pushes(this, turn);
-    this.db.configure(settings, this.deployment);
+    this.db.configure(configured, this.deployment);
     this.streams = new Streams(ctx, this.db, () => this.sequence());
     // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
@@ -493,7 +576,7 @@ export class Server extends DurableObject {
   fetch(request) {
     const url = new URL(request.url);
     const match = /^\/([^/]+)\/api\/v1\/events$/.exec(url.pathname);
-    if (!match || url.origin !== this.env[address] || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+    if (!match || url.origin !== this.site || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response(null, { status: 404 });
     }
     return turn(this.ctx, () => this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since')));
@@ -541,7 +624,7 @@ export class Server extends DurableObject {
 
   #check(message) {
     const request = JSON.parse(message);
-    if (request.site !== this.env[address] || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
+    if (request.site !== this.site || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
       throw Error('Wrong server');
     }
     return request;
@@ -552,6 +635,7 @@ export class Server extends DurableObject {
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
     let send;
+    const observation = this.providerObservation && await this.providerObservation();
     const redirect = await this.#remember(this.db.provider_redirect(message, (...args) => send(...args)));
     if (redirect === null && !this.#cold) return null;
     return turn(this.ctx, async () => {
@@ -564,21 +648,24 @@ export class Server extends DurableObject {
       if (this.#cold || op === '/oidc/callback') {
         try { wake = await this.arm(true); } catch { return JSON.stringify([redirect.failed(), null]); }
       }
-      const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
-      let reply;
+      if (observation) {
+        // Discovery may have outlasted the earlier wake. No diagnostic failure can cancel the redirect.
+        try { await this.armCleanup(); redirect.observe(observation); }
+        catch { observation.free(); }
+      }
       send = this.sequence(); // The handoff budget starts after the provider wait.
-      try { reply = await redirect.finish(() => this.arm()); }
+      try { return await redirect.finish(() => this.arm(), https); }
       finally {
         this.memory.holdUntil(this.db.memory_until());
-        if (wake) await this.#plan(wake);
+        await this.#plan(wake);
         await this.streams.flush();
       }
-      const [to] = JSON.parse(reply);
-      if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
-        return JSON.stringify([unreachable, null]);
-      }
-      return reply;
     });
+  }
+
+  armCleanup() {
+    const next = Date.now() + minute;
+    return this.streams.wakeAt(next, { cleanup: next });
   }
 
   async request(message, body) {
@@ -586,56 +673,67 @@ export class Server extends DurableObject {
     finally { if (body && !body.locked) body.cancel().catch(() => {}); }
   }
 
-  // An isolate-local function, not an RPC method. Local MCP can resolve a tool inside
-  // the same admission turn; only the ordinary file continuation may leave the gate.
+  // The private diagnostic fixture changes the Rust sink, not admission, leases or cookies.
+  requestTurn = async (message, dispatch, prepare) => {
+    // Even an input refusal or a bad credential can leave committed debt.
+    await this.armCleanup();
+    const send = this.sequence();
+    const active = room => {
+      const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
+      return JSON.stringify(snapshot.active(JSON.parse(room)));
+    };
+    if (this.departure) await this.recoverDeparture(send);
+    const withdraw = (source, phase) => {
+      if (phase === 'inactive') {
+        const [key, user] = JSON.parse(source);
+        return this.streams.withdraw(key, { user }, true);
+      }
+      if (phase === 'begin') {
+        this.ctx.storage.kv.put('departure', source);
+        this.departure = source;
+        return;
+      }
+      this.finishDeparture(source, phase);
+    };
+    let wake;
+    const arm = async access => {
+      if (access) wake ??= await this.arm(true);
+      else await this.arm();
+    };
+    try {
+      if (prepare) {
+        message = await prepare(send, arm);
+        if (!message) return '';
+      }
+      const request = this.#check(message);
+      if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
+      const reply = await dispatch(send, active, withdraw, arm, message);
+      if (request.op !== 'server.info') return reply;
+      // Receipt from the object that committed the configuration, not the ingress version.
+      const fields = JSON.parse(reply);
+      if (fields[0] === 200) fields[3] = this.deployment;
+      return JSON.stringify(fields);
+    } finally {
+      try {
+        await this.#plan(wake);
+        if (this.departure) await this.recoverDeparture(send);
+        await this.streams.flush();
+      } finally { this.memory.holdUntil(this.db.memory_until()); }
+    }
+  };
+
+  // Private MCP resolves the tool inside this same turn. Only file I/O leaves the gate.
   dispatch = async (message, body, prepare) => {
     let uploadCookie;
-    const first = await turn(this.ctx, async () => {
-      const send = this.sequence();
-      const active = room => {
-        const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
-        return JSON.stringify(snapshot.active(JSON.parse(room)));
-      };
-      if (this.departure) await this.recoverDeparture(send);
-      const withdraw = (source, phase) => {
-        if (phase === 'inactive') {
-          const [key, user] = JSON.parse(source);
-          return this.streams.withdraw(key, { user }, true);
-        }
-        if (phase === 'begin') {
-          this.ctx.storage.kv.put('departure', source);
-          this.departure = source;
-          return;
-        }
-        this.finishDeparture(source, phase);
-      };
+    const first = await turn(this.ctx, () => this.requestTurn(message, (send, active, withdraw, arm, resolved) => {
+      message = resolved;
       const before = this.pushes.enabled ? this.beforeSend : undefined;
-      let wake;
-      const arm = async access => {
-        if (access) wake ??= await this.arm(true);
-        else await this.arm();
-      };
-      try {
-        if (prepare) {
-          message = await prepare(send, arm);
-          if (!message) return '';
-        }
-        const request = this.#check(message);
-        if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
-        const reply = await this.db.request(message, send, active, before, withdraw, arm, cookie => { uploadCookie = cookie; });
-        if (request.op !== 'server.info') return reply;
-        // Receipt from the object that committed the configuration, not the ingress version.
-        const fields = JSON.parse(reply);
-        if (fields[0] === 200) fields[3] = this.deployment;
-        return JSON.stringify(fields);
-      } finally {
-        try {
-          await this.#plan(wake);
-          if (this.departure) await this.recoverDeparture(send);
-          await this.streams.flush();
-        } finally { this.memory.holdUntil(this.db.memory_until()); }
-      }
-    });
+      return this.db.request(message, send, active, before, withdraw, arm, cookie => { uploadCookie = cookie; });
+    }, prepare));
+    return this.finishRequest(message, body, first, uploadCookie);
+  };
+
+  finishRequest = async (message, body, first, uploadCookie) => {
     const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first);
     if (!uploadCookie) return reply;
     const wire = JSON.parse(reply);
@@ -784,12 +882,16 @@ export class Server extends DurableObject {
     return this.trackPushes(pushes.map(attempt => this.pushes.attempt(attempt)));
   }
 
+  drain() { return this.db.server_expiry(true); }
+
+  repairDirectory(deadline) { return this.db.repair(this.sequence(deadline), deadline); }
+
   repair = async (force = true) => {
     const plan = await turn(this.ctx, async () => {
       const storage = this.ctx.storage;
       const now = this.pushNow();
       // Each task keeps its own retry. Discover an older database on the first delivery.
-      const { earlier, repair, due, accessDue, access } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
+      const { earlier, repair, due, clean, cleanup, accessDue, access } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
       let nextAccess = access;
       if (accessDue) {
         try { nextAccess = this.db.expire_access(this.sequence(), BigInt(now)) ?? null; }
@@ -798,19 +900,30 @@ export class Server extends DurableObject {
         if (nextAccess !== null && nextAccess < now + 5000) await this.streams.wakeAt(nextAccess, { armAccess: nextAccess });
       }
       let result = { failed: false, sealed: [] };
-      let next = repair;
+      let next = repair, local = cleanup;
+      if (clean) {
+        try { local = this.drain() ?? null; }
+        catch { local = now + minute; }
+        // A clock correction or diagnostic batch can precede every remote retry.
+        if (local != null && local < cleanup) await this.streams.wakeAt(local, { cleanup: local });
+      }
       const expire = !force && await this.pushes.guard(now);
       const deadline = Date.now() + handoffBudget;
       if (due) {
         try {
-          result = JSON.parse(await this.db.repair(this.sequence(deadline), deadline));
+          result = JSON.parse(await this.repairDirectory(deadline));
           if (!result.failed && !result.sealed.length) next = result.next;
         } catch { result.failed = true; }
+      }
+      if (due) {
+        // A repaired creation can have added the first action since the local batch.
+        const after = this.db.server_expiry(false);
+        if (after != null) local = Math.min(local ?? Infinity, after);
       }
       const live = await this.streams.flush(true);
       const pushes = force ? [] : await this.pushes.plan(expire);
       const pending = await this.pushes.schedule(now);
-      await this.streams.wakeAt(Math.min(earlier, live), { finish: next, access: nextAccess, push: pending });
+      await this.streams.wakeAt(Math.min(earlier, live), { finish: next, cleaned: local, access: nextAccess, push: pending });
       await storage.sync();
       for (const attempt of pushes) this.pushes.running.set(attempt, new AbortController());
       return { ...result, deadline, pushes };
@@ -915,7 +1028,7 @@ async function attempt(workspace, db, claim) {
     if (active === true) {
       const saved = storage.kv.get(hooks)?.schedule;
       if (!saved || db !== workspace.db) return;
-      const site = workspace.env.MOOT_URL;
+      const site = settings(workspace.env).site;
       // Re-read the lease, lifecycle and current head after the wait. No await
       // between the final local decision and starting the synthetic receiver.
       const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.now()));
@@ -936,7 +1049,7 @@ async function attempt(workspace, db, claim) {
     if (outcome && state?.schedule) {
       // Lease validity is decided now, not at receipt.
       const now = BigInt(workspace.now());
-      state.schedule = db.finish_webhook(state.schedule, outcome, workspace.env.MOOT_URL, now, workspace.webhookCounts);
+      state.schedule = db.finish_webhook(state.schedule, outcome, settings(workspace.env).site, now, workspace.webhookCounts);
       storage.kv.put(hooks, state);
     }
     const rejected = active === false && handoff === workspace.handoff ? JSON.stringify(claim) : undefined;
@@ -959,8 +1072,8 @@ function membershipExpiry(workspace, now, cleanup) {
 
 // Keep absolute deadlines together with the alarm they select. A change can advance
 // the guard, never consume a due batch or discard a displaced, unrelated wake.
-const tasks = ['membership', 'uploads', 'events', 'delivery', 'other', 'guard'];
-function wake(storage, now, deadlines, { consuming, deadline } = {}) {
+const tasks = ['membership', 'uploads', 'expiry', 'events', 'delivery', 'other', 'guard'];
+function wake(storage, now, deadlines, { consuming, collected, admission, deadline } = {}) {
   return storage.transaction(async tx => {
     const current = await tx.getAlarm();
     const saved = await tx.get('deadlines');
@@ -976,11 +1089,16 @@ function wake(storage, now, deadlines, { consuming, deadline } = {}) {
     }
     // A fallback after a failed turn is not a paced continuation. An earlier retry
     // must still discover the batch that rolled back.
-    if (!deadlines) state.guard = Math.min(state.guard ?? Infinity, now + minute);
+    if (admission && !deadlines) state.expiry = Math.min(state.expiry ?? Infinity, now + minute);
+    else if (!deadlines) state.guard = Math.min(state.guard ?? Infinity, now + minute);
     else {
-      delete state.guard;
+      if (!admission) delete state.guard;
       for (const [task, at] of Object.entries(deadlines)) {
         if (at === null) delete state[task];
+        else if (task === 'expiry' && !collected) {
+          // Garbage collection can wait a minute, but later traffic cannot keep pushing it out.
+          state.expiry = Math.min(state.expiry ?? Infinity, at);
+        }
         else if (at > now) state[task] = at;
         else state[task] = Math.min(state[task] ?? Infinity, now + (task === 'membership' ? 1000 : 100));
       }
@@ -1001,6 +1119,7 @@ function wake(storage, now, deadlines, { consuming, deadline } = {}) {
     if (consuming) {
       const retry = saved?.guard <= now;
       return {
+        expiry: retry || saved?.expiry == null || saved.expiry <= now,
         membership: retry || saved?.membership == null || saved.membership <= now,
         uploads: retry || saved?.uploads == null || saved.uploads <= now,
       };
@@ -1016,7 +1135,8 @@ async function schedule(workspace, cleanup, rejected) {
   if (batch && (!owns(workspace, batch.key.id) || batch.key.id === 0)) batch = null;
   if (cleanup?.uploads && batch?.wake != null && batch.wake <= now) batch = plan(true);
   const { events, delivery: at, claims } = delivery(workspace, now, !!cleanup, rejected);
-  await wake(workspace.ctx.storage, now, { membership, uploads: batch?.wake ?? null, events, delivery: at });
+  const expiry = workspace.db.workspace_expiry(BigInt(now), !!cleanup?.expiry) ?? null;
+  await wake(workspace.ctx.storage, now, { membership, expiry, events, delivery: at, uploads: batch?.wake ?? null }, { collected: cleanup?.expiry });
   await workspace.ctx.storage.sync();
   workspace.planned = true;
   return { batch, claims };
@@ -1071,7 +1191,11 @@ export class Workspace extends DurableObject {
   }
 
   receive(message, deadline, order) {
+    const received = Date.now();
     return turn(this.ctx, async () => {
+      const admittedAt = Date.now();
+      const wait = Number.isSafeInteger(received) && received >= 0 && Number.isSafeInteger(admittedAt)
+        && admittedAt >= received ? admittedAt - received : undefined;
       // A newer projection may have cleared Server's repair mark while this RPC waited.
       handoffTime(deadline);
       const [key, command] = JSON.parse(message);
@@ -1109,8 +1233,11 @@ export class Workspace extends DurableObject {
       const changing = key.id !== 0 && (creating || command.Advance || command.Reconcile || command.Create || command.UndoToken || command.Commit ||
         directory || command.Stage || command.Discarded || command.Call?.staged || command.Send ||
         command.Push?.Message || command.Post?.looking || ((command.Call || command.Join) && this.db.event_guard(message)));
-      if (changing) {
-        try { await wake(storage, this.now(), null, { deadline }); }
+      // An ordered unsubscribe must not await after the fence. Other initial calls
+      // prearm after identifying the caller in Rust, without a second charge.
+      const writing = changing || command.Directory || command.Call?.op === 'push.unsubscribe';
+      if (writing) {
+        try { await wake(storage, this.now(), null, { deadline, admission: !changing }); }
         catch (error) {
           if (!command.Post) throw error;
           // Record the failed prearm without permitting the post to commit.
@@ -1121,14 +1248,21 @@ export class Workspace extends DurableObject {
       handoffTime(deadline);
       // Keep the fence outside the command's SQL transaction, even for rolled-back reads.
       if (sequenced) storage.kv.put('handoffOrder', order);
-      let reply, signal, count, check;
-      try { [reply, signal] = this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now())); }
+      let reply, signal, count, check, armed = false;
+      const prearm = async () => {
+        if (changing) return;
+        await wake(storage, this.now(), null, { deadline, admission: true });
+        armed = true;
+        handoffTime(deadline);
+      };
+      const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;
+      try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait); }
       finally { [count, check] = this.db.take_changes(); }
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };
       const ok = Object.hasOwn(result, 'Ok');
-      if (ok && command.Commit?.op === 'webhook.delete' && result.Ok?.Ok) {
+      if (ok && command.Commit?.op === 'webhook.delete' && (result.Ok?.answer ?? result.Ok)?.Ok) {
         this.sending.get(command.Commit.checked.input.webhook_id)?.abort();
       }
       if (ok && command.Advance?.closed) {
@@ -1145,15 +1279,23 @@ export class Workspace extends DurableObject {
           storage.kv.put(hooks, state);
         }
       }
-      const admitted = ok && result.Ok?.Ok !== 'NoMembership' && !result.Ok?.Err &&
+      const admitted = ok && result.Ok !== null && result.Ok !== false && (result.Ok?.answer ?? result.Ok)?.Ok !== 'NoMembership' &&
         (!command.Listen || result.Ok.some(answer => answer?.Admitted));
+      const attached = command.Call?.op === 'message.send' && result.Ok?.answer?.Ok?.Answer?.files?.length;
       if (ok && bootstrap) await schedule(this);
-      else if (changing || (!this.planned && admitted && key.id !== 0 && !forgetting)) {
+      else if (!changing && !attached && this.planned && (writing || armed)) {
+        // A charge cannot cancel or advance an interrupted transfer's independent guard.
+        try {
+          const now = this.now();
+          const expiry = this.db.workspace_expiry(BigInt(now), false) ?? null;
+          await wake(storage, now, { expiry }, { admission: true });
+        } catch { this.planned = false; } // The admission guard is durable.
+      } else if (writing || armed || attached || (!this.planned && admitted && key.id !== 0 && !forgetting)) {
         try { await schedule(this); }
         catch {
           this.planned = false;
           // Never turn a committed result into a retry. Writes already armed recovery.
-          if (!changing) {
+          if (!writing && !armed) {
             try { await wake(storage, this.now()); } catch { /* Retry after the next admission. */ }
           }
         }

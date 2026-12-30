@@ -8,6 +8,7 @@ mod bind;
 mod channels;
 #[cfg(feature = "worker-checks")]
 pub mod checks;
+mod diagnostics;
 mod events;
 mod files;
 mod invites;
@@ -20,6 +21,9 @@ mod push;
 pub mod push_expiry;
 pub mod push_queue;
 mod reactions;
+mod temporary_log;
+#[cfg(feature = "worker-checks")]
+mod timings;
 mod tokens;
 pub mod upload_cleanup;
 pub mod uploads;
@@ -30,6 +34,7 @@ mod worker_row;
 mod workspaces;
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use crate::Clock;
 pub use account_tokens::*;
@@ -41,7 +46,9 @@ pub use channels::{
     door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
     remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
+pub use diagnostics::problems;
 pub use events::{Frame, Live, Out, Page, Sent, event_expiry, events_after, expire_events, list_events, newest_seq};
+pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
     loose_file, remove_file, remove_loose_files, set_avatar,
@@ -70,6 +77,9 @@ pub use people::{
 pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
 pub use reactions::{add_reaction, remove_reaction};
+pub use temporary_log::LogRun;
+#[cfg(feature = "worker-checks")]
+pub use timings::Timing;
 pub use tokens::*;
 pub use webhooks::{
     Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over,
@@ -148,6 +158,18 @@ impl From<serde_json::Error> for Error {
 }
 
 pub struct Store {
+    owner: Rc<Owner>,
+    #[cfg(feature = "worker-checks")]
+    action: Option<ActionSink>,
+}
+
+#[cfg(feature = "worker-checks")]
+struct ActionSink {
+    repair: Option<([u8; 32], i64)>,
+    publish: Box<dyn Fn(crate::log::event::action::done) -> Option<moot_api::Time>>,
+}
+
+struct Owner {
     kind: Kind,
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
@@ -159,27 +181,43 @@ pub struct Store {
 impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
-        let store = Self { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec };
+        let store = Self {
+            owner: Rc::new(Owner { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec }),
+            #[cfg(feature = "worker-checks")]
+            action: None,
+        };
         store.transaction(false, |tx| migrate(tx, kind))?;
         Ok(store)
     }
 
+    /// Only this turn's writes have this sink. The SQL runner and reentry guard stay with the owner.
+    /// During a repair the sink returns its observed time, or None once the override is invalid.
+    #[cfg(feature = "worker-checks")]
+    pub fn with_actions(
+        &self,
+        repair: Option<&LogRun>,
+        publish: impl Fn(crate::log::event::action::done) -> Option<moot_api::Time> + 'static,
+    ) -> Self {
+        let repair = repair.map(|run| (run.version, run.generation));
+        Self { owner: self.owner.clone(), action: Some(ActionSink { repair, publish: Box::new(publish) }) }
+    }
+
     /// Count live publications, not transactions. Credential changes also require an immediate check.
     pub fn take_changes(&self) -> (u32, bool) {
-        self.changes.take()
+        self.owner.changes.take()
     }
 
     pub fn kind(&self) -> Kind {
-        self.kind
+        self.owner.kind
     }
 
     /// Opening succeeds only at this exact version.
     pub fn version(&self) -> usize {
-        self.kind.migrations().len()
+        self.kind().migrations().len()
     }
 
     pub fn read<T>(&self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
-        let _turn = self.turn.try_borrow_mut().map_err(|_| Error::Storage)?;
+        let _turn = self.owner.turn.try_borrow_mut().map_err(|_| Error::Storage)?;
         self.transaction(true, work)
     }
 
@@ -189,11 +227,11 @@ impl Store {
         work: impl FnOnce(&Transaction, &mut Out) -> Result<T>,
         mut publish: impl FnMut(Live),
     ) -> Result<T> {
-        let _turn = self.turn.try_borrow_mut().map_err(|_| Error::Storage)?;
+        let _turn = self.owner.turn.try_borrow_mut().map_err(|_| Error::Storage)?;
         let mut out = Out::default();
         let written = self.transaction(false, |tx| {
             let value = work(tx, &mut out)?;
-            let server = self.kind == Kind::Server;
+            let server = self.kind() == Kind::Server;
             if (server && !out.events.is_empty()) || out.action.as_ref().is_some_and(|a| a.is_server() != server) {
                 return Err(Error::WrongSchema);
             }
@@ -205,15 +243,27 @@ impl Store {
             // The runner may have lost a commit receipt. Revalidate readers against storage;
             // never publish speculative events or treat uncertainty as a revocation.
             Err(Error::Storage) if !out.check.is_empty() => {
-                self.changes.set((self.changes.get().0, true));
+                self.owner.changes.set((self.owner.changes.get().0, true));
                 return Err(Error::Storage);
             }
             other => other?,
         };
+        #[cfg(feature = "worker-checks")]
+        let observation = self.action.as_ref().and_then(|sink| {
+            let action = out.action.and_then(actions::Change::server_action)?;
+            let seen = (sink.publish)(action);
+            Some((sink.repair?, seen))
+        });
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
-            let (count, check) = self.changes.get();
-            self.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
+            let (count, check) = self.owner.changes.get();
+            self.owner.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
             publish(item);
+        }
+        #[cfg(feature = "worker-checks")]
+        if let Some(((version, generation), seen)) = observation {
+            // Commit the observation before the next await, never inside the publication guard.
+            drop(_turn);
+            let _ = temporary_log::observe_repair(self, version, generation, seen);
         }
         Ok(value)
     }
@@ -229,13 +279,14 @@ impl Store {
                     result = Some(Err(Error::Storage));
                     return false;
                 };
-                let outcome = work(&Transaction { exec: &self.exec, writable: (!read_only).then_some(self.kind) });
+                let outcome =
+                    work(&Transaction { exec: &self.owner.exec, writable: (!read_only).then_some(self.kind()) });
                 let ok = outcome.is_ok();
                 result = Some(outcome);
                 ok
             };
             let callback = ScopedClosure::<dyn FnMut() -> bool>::borrow_mut_aborting(&mut once);
-            self.run.call2(&JsValue::UNDEFINED, callback.as_ref(), &read_only.into())
+            self.owner.run.call2(&JsValue::UNDEFINED, callback.as_ref(), &read_only.into())
         };
         match (result, returned) {
             (Some(Ok(value)), Ok(committed)) if committed.as_bool() == Some(true) => Ok(value),
