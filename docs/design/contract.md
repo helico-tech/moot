@@ -2911,7 +2911,8 @@ tried again after 5 seconds, 30 seconds, 2 minutes, 10 minutes, then every 30 mi
 or the server was away. A restart goes on from `cursor_seq`. On native each webhook has its own task. On Cloudflare a workspace
 sends to up to four receivers at once. If all four are busy, other deliveries wait for a place. A slow receiver does not hold up chat
 or put another webhook on its retry schedule.
-The first delivery that goes through again says in the log how many tries failed and how many events still wait. More than 200
+The first delivery that goes through again says in the log how many tries failed and how many events still wait.
+To bound the cost of counting, the Worker omits the waiting count when more than 128 sequence numbers remain. More than 200
 arrivals in ten minutes, in either direction, is a warning: the tool may be posting back what it hears.
 
 **Its maker must still be an admin.** Before each delivery the server looks up `created_by`. When that person is
