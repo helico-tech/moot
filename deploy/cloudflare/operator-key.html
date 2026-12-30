@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worker key · moot</title>
+<style>
+  :root { color-scheme: light dark; font: 1.05rem/1.5 system-ui, sans-serif }
+  body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem }
+  h1 { font-size: 1.6rem } h2 { font-size: 1.15rem; margin-bottom: .3rem }
+  button, input { font: inherit; padding: .4rem; margin-block: .25rem; max-width: 100%; box-sizing: border-box }
+  label, input { display: block }
+</style>
+<main>
+  <h1>Make a key for your moot Worker</h1>
+  <p>Use a private window on a trusted device. Turn off clipboard history and sync first. Check your clock. This file works offline. Keep it open until you have pasted the key in moot.</p>
+  <section id="choose" hidden>
+    <h2>First installation</h2>
+    <button id="setup">Make setup key</button>
+    <h2>Recover an existing installation</h2>
+    <label>Server administrator’s handle, without @
+      <input id="handle" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" required pattern="(?!(channel|here|everyone|all)$)[a-z]([a-z0-9._\x2d]*[a-z0-9])?">
+    </label>
+    <button id="rescue">Make rescue key</button>
+  </section>
+  <section id="use" hidden>
+    <h2>1. Paste in Cloudflare</h2>
+    <p>Set the Worker secret <strong id="binding"></strong> and deploy. Never put it in a build variable or an address.</p>
+    <button id="worker">Copy Worker secret</button>
+    <h2>2. Paste in moot</h2>
+    <p id="where"></p>
+    <button id="moot">Copy key for moot</button>
+    <p>After use, clear your clipboard, close this tab and remove the Worker secret. Deploy again and check the new deployment.</p>
+  </section>
+  <p role="status">Download this file from the moot release and open it directly in a browser that can copy text.</p>
+</main>
+<script type="module">
+  const get = id => document.getElementById(id);
+  const status = document.querySelector('[role=status]');
+  if (location.protocol === 'file:' && self === top && navigator.clipboard?.writeText) {
+    const handle = get('handle');
+    let key = '', prefix = '', until = 0;
+    function forget() {
+      key = prefix = handle.value = '';
+      get('choose').hidden = get('use').hidden = true;
+      status.textContent = 'This tab no longer holds a key. Clear your clipboard. Reload to start again.';
+    }
+    function make(rescue) {
+      if (key || (rescue && !handle.reportValidity())) return;
+      const now = Date.now();
+      key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+        .replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
+      if (rescue) {
+        prefix = `${handle.value}:${now}:`;
+        until = now + 600_000;
+        setTimeout(forget, 600_000);
+      }
+      handle.value = '';
+      get('binding').textContent = rescue ? 'MOOT_RESCUE_KEY' : 'MOOT_SETUP_KEY';
+      get('where').textContent = rescue ? 'Open /link. Check the Worker version ID before pasting in Rescue key. Finish signing in within ten minutes of making the key.' : 'Open /setup and choose Use a setup key.';
+      get('choose').hidden = true;
+      get('use').hidden = false;
+      get('worker').focus();
+    }
+    async function copy(worker) {
+      if (!key || (until && Date.now() >= until)) return forget();
+      try {
+        await navigator.clipboard.writeText(worker ? prefix + key : key);
+        if (key) status.textContent = worker ? 'Worker secret copied.' : 'Key for moot copied.';
+      } catch {
+        if (key) status.textContent = 'Not copied. Allow copying in your browser and try again.';
+      }
+    }
+    get('setup').onclick = () => make(false);
+    get('rescue').onclick = () => make(true);
+    get('worker').onclick = () => copy(true);
+    get('moot').onclick = () => copy(false);
+    addEventListener('pagehide', forget);
+    status.textContent = '';
+    get('choose').hidden = false;
+  }
+</script>
+</html>

@@ -197,6 +197,14 @@ across eviction and redeployment. Never reactivate an old key. Audit recovery wi
 adds a standing password. Rate-limit attempts, compare secrets in constant time and keep them out of source, logs, query
 strings and browser history. The binary keeps its existing commands.
 
+**Make a key without a terminal.** From the chosen release tag in the moot source repository, open
+[`deploy/cloudflare/operator-key.html`](../../deploy/cloudflare/operator-key.html) and select **Download raw file**.
+Open the downloaded file directly in a private browser window on a trusted device. It is not served by moot. It needs no
+network access. Disable clipboard history and sync first and check the clock. Choose **Make setup key**, or enter the
+server administrator’s handle and choose **Make rescue key**. Use **Copy Worker secret** for the Cloudflare dashboard,
+then **Copy key for moot** for the masked field. Keep the tab open between copies. Clear the clipboard and close the tab
+when done. Closing the tab does not revoke a key or clear the clipboard. Remove the secret as described below.
+
 For both keys generate 32 random bytes and use unpadded base64url (43 characters). Never reuse the random part.
 For rescue set the dashboard secret to `handle:activation:random`. The handle is that of an existing server admin.
 Activation is the UTC Unix millisecond at which the operator generates the key, **before** editing the deployment.
