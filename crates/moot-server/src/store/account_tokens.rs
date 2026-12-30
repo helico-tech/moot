@@ -71,10 +71,11 @@ pub fn remove_account_tokens(tx: &Transaction, account_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Notes that the token with this hash is used now, unless it was after `before`.
+/// Note use at most once an hour, and never revive a token that expired during the request.
 pub fn use_account_token(tx: &Transaction, hash: &[u8; 32], now: Time, before: Time) -> Result<()> {
-    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE hash = ?1 AND coalesce(last_used_at, 0) <= ?3";
-    tx.execute(sql, params![hash, now.0, before.0])?;
+    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE hash = ?1 AND coalesce(last_used_at, 0) <= ?3
+               AND coalesce(last_used_at, created_at) > ?4";
+    tx.execute(sql, params![hash, now.0, before.0, now.0 - UNUSED])?;
     Ok(())
 }
 
