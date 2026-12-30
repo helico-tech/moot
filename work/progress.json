@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T11:49:26.274Z",
+  "updated": "2026-12-30T12:19:39.727Z",
   "phase": "build",
-  "now": "M5.9: applying ADR 0022 to provider login, Web Push and outgoing webhooks. All three are in local implementation. Hosted testing, spending and publication remain separate decisions.",
+  "now": "M5.9: 01–07 and 09 integrated on lane/M5.9-all. Completing default Web Push and outgoing webhook accounting on 08. Local intercepted Fetch only.",
   "milestones": [
     {
       "id": "M0",
@@ -943,8 +943,8 @@
         {
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
-          "status": "doing",
-          "note": "ADR 0022: owner accepts Cloudflare authentication of public HTTPS destinations including internal routes. Enabling the configured provider on bf05f36b with intercepted local tests.",
+          "status": "done",
+          "note": "Reviewed 1bee394f integrated at 42447137 on lane/M5.9-all. Default OIDC with local intercepted Fetch, current admin warnings, desktop and phone setup and recovery, credentials, approvals and eviction passed. 80 focused Worker groups plus three default provider, four default diagnostics and three native CLI link checks. Verify public routing in 11 and 13.",
           "ui": true
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T12:19:39.698Z",
+      "text": "M5.9-05 done: Reviewed 1bee394f integrated at 42447137 on lane/M5.9-all. Default OIDC with local intercepted Fetch, current admin warnings, desktop and phone setup and recovery, credentials, approvals and eviction passed. 80 focused Worker groups plus three default provider, four default diagnostics and three native CLI link checks. Verify public routing in 11 and 13."
+    },
+    {
       "at": "2026-12-30T11:49:26.248Z",
       "text": "M5.9-08 doing: ADR 0022: owner accepts Cloudflare public HTTPS identity and documented isolation instead of native IP controls. Enabling Web Push and outgoing webhooks on bf05f36b in separate lanes. Local intercepted Fetch only."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-30T05:44:34.763Z",
       "text": "M5.9-06 doing: lane/M5.9-06 through 5a75e965 includes integrated uploads. Native CI, 430 PostgreSQL cases, 91 Worker checks and eight browser proof checks passed. Review found stalled handoffs, raw token counts and competing alarm issues. Fix before integration. Protocol Ping decision pending."
-    },
-    {
-      "at": "2026-12-30T05:44:34.735Z",
-      "text": "M5.9-05 doing: lane/M5.9-05 reviewed through f8deb30d. Login error parity and 65 Worker groups passed, including Chromium. Provider transport stays off. Combine with live revocation, grants, limits and alarms before sign-off."
     }
   ]
 }
