@@ -96,6 +96,7 @@ pub use people::{
     is_handle_taken, is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of,
     user, user_of_account, users,
 };
+pub(crate) use push::push_message;
 pub use push::{
     Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription,
     remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of, turn_pushes_off,

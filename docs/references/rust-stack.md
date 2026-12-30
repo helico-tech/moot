@@ -485,79 +485,37 @@ sees that a `switch` over `MootEvent.type` is complete. `redocly lint` calls the
 
 ## MCP
 
+`moot-server/src/mcp_tools.rs` builds both lists from `OPS`. `catalogue(scope)` and `resolve(scope, name)` use the
+same rows: those of that scope, plus `server.info` at a workspace. A step is never a tool. `answer(row, result)`
+formats the operation result, including the second block for an inline file. See [For agents](../design/contract.md#for-agents)
+for the instructions, hints and cache lifetime.
+
+`moot-server/src/mcp.rs` adapts these to rmcp's `ListToolsResult`, `ErrorData` (unknown tool) and `CallToolResult`
+(including failed operations). The native transport is `StreamableHttpService<Mcp, NeverSessionManager>`:
+
 ```rust
-// moot-server/src/mcp.rs
-#[derive(Clone)]
-pub struct Mcp {
-    app: App,
-    tools: Arc<Vec<Tool>>,
-}
-
-pub fn service(app: App) -> StreamableHttpService<Mcp, NeverSessionManager> {
-    let tools = OPS.iter().filter(|op| op.mcp).map(|op| {
-        let hints = ToolAnnotations::new()
-            .read_only(op.kind == Kind::Query)
-            .destructive(op.kind == Kind::Destructive)
-            .open_world(true); // The text in the answers comes from others.
-        Tool::new(op.tool, op.summary(), op.input_schema()).with_annotations(hints)
-    });
-    let server = Mcp { app, tools: Arc::new(tools.collect()) };
-    let config = StreamableHttpServerConfig::default()
-        // Old clients get no session either: every POST stands alone, and the answer is plain JSON.
-        .with_legacy_session_mode(false)
-        .with_json_response(true)
-        .with_max_request_body_bytes(256 * 1024)
-        // The default is localhost only, 403 for any other name. It is there against DNS rebinding,
-        // which cannot work here: the page would need the token.
-        .disable_allowed_hosts();
-    StreamableHttpService::new(move || Ok(server.clone()), Arc::new(NeverSessionManager::default()), config)
-}
-
-impl ServerHandler for Mcp {
-    fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("moot", env!("CARGO_PKG_VERSION")))
-            .with_instructions(INSTRUCTIONS)
-    }
-
-    async fn list_tools(
-        &self,
-        _: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
-    ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(self.tools.as_ref().clone()))
-    }
-
-    async fn call_tool(
-        &self,
-        req: CallToolRequestParams,
-        ctx: RequestContext<RoleServer>,
-    ) -> Result<CallToolResponse, ErrorData> {
-        let op = OPS
-            .iter()
-            .find(|op| op.mcp && op.tool == req.name)
-            .ok_or_else(|| ErrorData::invalid_params(format!("There is no tool called {}.", req.name), None))?;
-        // `mcp_auth` put the user on the HTTP request.
-        let user = ctx.extensions.get::<http::request::Parts>().and_then(|p| p.extensions.get::<User>()).cloned();
-        let cx = Cx::new(user, "");
-        let input = Value::Object(req.arguments.unwrap_or_default());
-        let done = match admit(&cx, op.id) {
-            Ok(i) => run(&self.app, &cx, i, input).await,
-            Err(e) => Err(e),
-        };
-        // A failed operation is a tool error and not a protocol error, so that the agent can read it.
-        Ok(match done {
-            Ok(output) => CallToolResult::structured(output),
-            Err(error) => CallToolResult::structured_error(json!(ErrorBody { error })),
-        }
-        .into())
-    }
-}
+let config = StreamableHttpServerConfig::default()
+    .with_legacy_session_mode(false)
+    .with_json_response(true)
+    .with_max_request_body_bytes(MAX_BODY) // 256 KiB
+    .disable_allowed_hosts();
 ```
 
-The route is `any_service(mcp::service(app)).layer(middleware::from_fn_with_state(app, mcp_auth))`. `mcp_auth` looks
-at `Authorization` only and never at the cookie, puts the user on the request with
-`req.extensions_mut().insert(user)`, or answers 401 with `WWW-Authenticate: Bearer`.
+`mcp::admit` checks the origin and looks at `Authorization`, never at the cookie. Without a token one can begin.
+A wrong token gets 401 with `WWW-Authenticate: Bearer`. The handler gets the caller from the request extensions
+and runs `ops::call`, as HTTP does.
+
+rmcp 3.17 needs Tokio even with default features off. Keep it native. `just test-cloudflare` compares the shared
+Rust in local workerd with the native client's two lists, instructions and unknown-tool errors, and with rmcp's
+result models for synthetic operation answers. It also sends HTTP probes to native rmcp over loopback, then checks
+both scopes in workerd. Only `worker-checks` builds the stateless adapter in `moot-cloudflare/src/mcp.rs`.
+One isolated wire fixture uses synthetic answers. A second check sends the same probes through the
+[Server and Workspace objects](worker.md#local-mcp). Neither MCP address is public on the Worker.
+A version in request `_meta` selects negotiated HTTP errors even when the version still uses the older result format.
+
+Keep the JSON-RPC request as bytes and the reply as a string through JavaScript. An id or operation argument
+can be a 64-bit integer. Fetch joins repeated header fields with commas. Reject a joined singleton as a duplicate;
+for one malformed field containing a comma, the error wording can differ from native.
 
 The revision of 2026-07-28 drops the `initialize` handshake and sessions. For this code:
 
@@ -565,11 +523,14 @@ The revision of 2026-07-28 drops the `initialize` handshake and sessions. For th
 |---|---|---|
 | Start | `server/discover`, or straight to a call | `initialize`, then calls |
 | Session | none | none either: `NeverSessionManager` and `with_legacy_session_mode(false)` |
-| Each POST | headers `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for a call; `_meta` with the version, client and capabilities. rmcp checks them: without `Mcp-Name` it answers error -32020 | nothing extra |
+| Each POST | headers `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for a call; `params._meta` with the version and client capabilities. Client information is optional. A missing `Mcp-Name` on a named call gives -32020 | nothing extra |
 | `GET /mcp` | 405 | 405: the server never speaks first |
 | Handler | the same | the same |
 
-So a restart breaks no client, and nothing is kept between two calls.
+`initialize` offers at most 2025-11-25. For the newer protocol `server/discover` lists all supported versions.
+A modern version header makes rmcp check the method and name before dispatch. Legacy calls ignore those two
+headers; a version in request metadata still needs a matching header. Legacy tool results omit `resultType` and
+list cache hints. No client needs a session to survive a restart.
 
 | Client | Result |
 |---|---|
@@ -1156,7 +1117,7 @@ There are no passwords: [passkeys.md](passkeys.md).
 ## Web Push
 
 ```rust
-// moot-server/src/push.rs
+// moot-server/src/push_protocol.rs
 use web_push_native::{
     Auth, WebPushBuilder,
     jwt_simple::algorithms::{ECDSAP256PublicKeyLike, ES256KeyPair},
@@ -1183,8 +1144,8 @@ pub fn request(private: &str, contact: &str, sub: &Subscription, body: &str) -> 
 }
 ```
 
-The time to live is the crate's default, 12 hours. The private key is `ES256KeyPair::generate().to_bytes()`, 32 bytes, made
-once per workspace. `contact` was
+The time to live is 12 hours. Both hosts use `p256::ecdsa::SigningKey::try_generate()` for the 32-byte private key, once per workspace.
+`ES256KeyPair::from_bytes` reads the same bytes as before. `contact` was
 an `https://` URL in the test; `mailto:` was not tried. The test decrypts the body with the browser's key and checks the
 signature.
 

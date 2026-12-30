@@ -1,6 +1,8 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 use js_sys::futures as wasm_bindgen_futures;
 mod allow;
+#[cfg(feature = "worker-checks")]
+pub use allow::Delivery;
 pub use allow::{
     Authority, Grant, Mutation, MutationOutcome, PreparedApproval, Preview, Reviewed, RoleReceipt, RoleTarget,
     target_changed,
@@ -8,6 +10,8 @@ pub use allow::{
 mod calls;
 mod confirm;
 mod directory;
+#[cfg(feature = "worker-checks")]
+mod incoming;
 pub use confirm::Checked;
 pub use directory::{Change, Pending};
 use js_sys::{Function, Promise, Uint8Array, futures::JsFuture};
@@ -29,6 +33,10 @@ use wasm_bindgen::prelude::*;
 
 use crate::Database;
 use crate::server::{json, operation_input, stream, unavailable};
+use crate::webhooks::{arrivals, incarnation};
+#[cfg(feature = "worker-checks")]
+use moot_api::Done;
+use moot_server::{push_protocol, webhooks};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Principal {
@@ -46,9 +54,7 @@ impl Principal {
         caller: Caller,
         turn: &Turn,
     ) -> Result<(Caller, Time), ApiError> {
-        let armed =
-            turn.prearm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
-        JsFuture::from(armed).await.map_err(|_| unavailable())?;
+        turn.arm().await?;
         let now = Clock.now();
         let current = db.read(|tx| self.identify(tx, key, page, now))?.ok_or_else(identity::sign_in_first)?;
         if current.key != caller.key
@@ -162,9 +168,37 @@ pub struct Source {
 
 #[derive(Serialize, Deserialize)]
 pub enum Command {
+    Push(crate::push::Push),
+    #[cfg(feature = "worker-checks")]
+    Refresh {
+        principal: Principal,
+        site: String,
+        fields: Result<Value, ApiError>,
+        commit: Option<crate::push::Refresh>,
+    },
+    #[cfg(feature = "worker-checks")]
+    Incoming {
+        run: Option<i64>,
+        hash: [u8; 32],
+        body: Result<String, ApiError>,
+    },
+    #[cfg(feature = "worker-checks")]
+    Post {
+        run: Option<i64>,
+        hash: [u8; 32],
+        id: i64,
+        body: String,
+        looking: Option<Vec<i64>>,
+    },
+    #[cfg(feature = "worker-checks")]
+    McpBearer {
+        hash: [u8; 32],
+        touch: bool,
+    },
     Probe,
     #[cfg(feature = "worker-checks")]
     CheckDatabase {
+        run: Option<i64>,
         closed: bool,
     },
     Initialize {
@@ -232,7 +266,14 @@ pub enum Command {
         person: Person,
         names: Names,
     },
+    Send {
+        principal: Principal,
+        fields: Value,
+        looking: Vec<i64>,
+    },
     Call {
+        #[serde(default)]
+        notify: bool,
         principal: Principal,
         site: String,
         op: String,
@@ -274,6 +315,7 @@ pub enum Command {
 #[derive(Serialize, Deserialize)]
 pub enum CallResult {
     Answer(Value),
+    Notify(Value),
     Commit(Checked),
     Directory(Pending),
     NoMembership,
@@ -386,19 +428,80 @@ impl Database {
             .map_err(|_| JsError::new("Upload cleanup unavailable"))
     }
 
+    /// Preflight only. The synchronous command below repeats the lookup after the alarm wait.
+    pub fn event_guard(&self, message: &str) -> Result<bool, JsError> {
+        let (key, command): (Key, Command) = serde_json::from_str(message)?;
+        let now = Clock.now();
+        let guard = match command {
+            // This ordered call must establish identity before prearming, and may not
+            // await between its handoff fence and the repeated synchronous lookup.
+            Command::Call { principal, op, .. } if op == "push.unsubscribe" => {
+                self.0.read(|tx| Ok(principal.identify(tx, &key, None, now)?.is_some()))
+            }
+            Command::Join { hash, person, names } => self.0.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(membership::joining(tx, &hash, &person.uid, now)?.is_some()
+                    || !store::handle_changes(tx, &names.into(), None)?.is_empty())
+            }),
+            Command::Call { principal, op, notify, content_type, body, .. }
+                if matches!(
+                    op.as_str(),
+                    "channel.create"
+                        | "channel.join"
+                        | "channel.update"
+                        | "channel.unarchive"
+                        | "channel.mark_read"
+                        | "channel.set_notify"
+                        // Checked::prepare can commit these directly without a Server handoff.
+                        | "channel.archive"
+                        | "channel.leave"
+                        | "channel.add_member"
+                        | "channel.remove_member"
+                        | "message.edit"
+                        | "dm.open"
+                        | "message.react"
+                        | "message.unreact"
+                ) || (op == "message.send" && !notify) =>
+            {
+                self.0.read(|tx| {
+                    let asks = principal.recheck(tx, &key, None, now)?;
+                    let row = row::find(&op).ok_or(store::Error::Value)?;
+                    access::admit(&asks, row.who)?;
+                    access::key_opens(&asks, &row, None)?;
+                    if row.on_top == Some(Limit::Destroys) {
+                        let body = body.ok_or_else(input::broke_off)?;
+                        let input = input::json(content_type.as_deref(), body.as_bytes())?;
+                        let fields = Value::Object(input::fields(&row, input)?);
+                        return Ok(!Checked::look(tx, &asks, &row, fields, now)?.handoff(row.id));
+                    }
+                    Ok(true)
+                })
+            }
+            _ => return Ok(false),
+        };
+        match guard {
+            Ok(value) => Ok(value),
+            Err(store::Error::Api(_)) => Ok(false),
+            Err(_) => Err(JsError::new("Could not check the workspace")),
+        }
+    }
+
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
+    #[expect(clippy::too_many_arguments, reason = "Private Wasm binding with separately typed callbacks")]
     pub async fn receive(
         &self,
         message: String,
-        push: Option<Vec<u8>>,
         counts: Function,
+        arrivals: Function,
+        webhook_now: i64,
         prearm: Function,
         measure: Option<Function>,
         waited_ms: Option<f64>,
     ) -> Result<js_sys::Array, JsError> {
-        let mut turn = Turn { signal: None, counts, prearm, measure, waited_ms };
+        let mut turn =
+            Turn { signal: None, counts, arrivals, webhook_now: Time(webhook_now), prearm, measure, waited_ms };
         let result = match serde_json::from_str(&message) {
-            Ok((key, command)) => self.apply(key, command, push, &mut turn).await,
+            Ok((key, command)) => self.apply(key, command, &mut turn).await,
             Err(_) => Err(unavailable()),
         };
         let invalid = |_| JsError::new("Invalid workspace response");
@@ -411,10 +514,21 @@ impl Database {
 struct Turn {
     signal: Option<Signal>,
     counts: Function,
+    arrivals: Function,
+    webhook_now: Time,
     prearm: Function,
     #[cfg_attr(not(feature = "worker-checks"), allow(dead_code))]
     measure: Option<Function>,
     waited_ms: Option<f64>,
+}
+
+impl Turn {
+    async fn arm(&self) -> Result<(), ApiError> {
+        let armed =
+            self.prearm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
+        JsFuture::from(armed).await.map_err(|_| unavailable())?;
+        Ok(())
+    }
 }
 
 impl Database {
@@ -426,13 +540,7 @@ impl Database {
         })
     }
 
-    async fn apply(
-        &self,
-        key: Key,
-        command: Command,
-        push: Option<Vec<u8>>,
-        turn: &mut Turn,
-    ) -> Result<Value, ApiError> {
+    async fn apply(&self, key: Key, command: Command, turn: &mut Turn) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -442,9 +550,24 @@ impl Database {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
+                    #[cfg(feature = "worker-checks")]
+                    Command::Refresh { principal, .. } => {
+                        principal.recheck(tx, &key, None, now)?;
+                        Err(identity::no_workspace().into())
+                    }
                     Command::Call { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
                         Ok(no_membership()?)
+                    }
+                    #[cfg(feature = "worker-checks")]
+                    Command::Incoming { hash, .. } => {
+                        store::webhook_behind(tx, &hash)?;
+                        Ok(json(crate::server::incoming::Admission::Missing)?)
+                    }
+                    #[cfg(feature = "worker-checks")]
+                    Command::McpBearer { hash, .. } => {
+                        store::token_caller(tx, 0, None, &hash, now)?;
+                        Ok(Value::Bool(false))
                     }
                     Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
@@ -468,19 +591,81 @@ impl Database {
                 .map_err(Into::into);
         }
         let calls = calls::Calls { kv: &turn.counts, key: &key };
+        let counts = &turn.arrivals;
+        let webhook_now = turn.webhook_now;
+        #[cfg(feature = "worker-checks")]
+        let incoming = |run| incoming::Incoming { db: self, key: &key, counts, now: webhook_now, run };
         match command {
             #[cfg(feature = "worker-checks")]
-            Command::CheckDatabase { closed } => {
-                db.read(|tx| lifecycle::gate(tx, &key, closed)).map_err(|_| unavailable())?;
-                json(crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?)
+            Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
+            #[cfg(feature = "worker-checks")]
+            Command::Post { hash, id, body, looking, run } => incoming(run).post(hash, id, body, looking),
+            #[cfg(feature = "worker-checks")]
+            Command::Refresh { principal, site, fields, commit } => {
+                let row = row::find("push.keep").ok_or_else(unavailable)?;
+                let page = format!("{site}/{}/settings/tokens", key.address);
+                let asks = db.read(|tx| principal.recheck(tx, &key, Some(&page), now))?;
+                if commit.is_none() && asks.caller()?.token().is_some() {
+                    let (current, now) =
+                        principal.after_guard(db, &key, Some(&page), asks.caller()?.clone(), turn).await?;
+                    let token = current.token().ok_or_else(unavailable)?;
+                    let asks = Asks { account: None, caller: Some(current) };
+                    db.charge(&asks, row.limit, now)?;
+                    calls.record(db, asks.caller()?.id, token, now);
+                }
+                access::admit(&asks, row.who)?;
+                access::key_opens(&asks, &row, None)?;
+                let fields = fields?;
+                let Principal::Session { uid, id: session_id, .. } = principal else {
+                    return Err(identity::browsers_only());
+                };
+                let user_id = asks.caller()?.id;
+                // As for Call, return handler errors separately from refusals before admission.
+                let answer = (|| {
+                    let moot_api::KeepPush { endpoint, p256dh, auth, secret } = input::read(fields)?;
+                    if secret.is_some() {
+                        return Err(unavailable());
+                    }
+                    let new = store::Subscription { user_id, session_id, endpoint, p256dh, auth };
+                    let Some(commit) = commit else {
+                        push_protocol::check(&new)?;
+                        let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
+                        return json((user_id, off));
+                    };
+                    crate::push::keep(db, &key, &uid, &new, commit)?;
+                    json(Done {})
+                })();
+                json(answer)
+            }
+            Command::Push(push) => crate::push::workspace(db, &key, push),
+            #[cfg(feature = "worker-checks")]
+            Command::McpBearer { hash, touch } => {
+                let caller = db.read(|tx| {
+                    lifecycle::gate(tx, &key, false)?;
+                    store::token_caller(tx, key.id, None, &hash, now)
+                })?;
+                if touch && let Some(caller) = &caller {
+                    self.touch_token(caller, now);
+                }
+                Ok(Value::Bool(caller.is_some()))
+            }
+            #[cfg(feature = "worker-checks")]
+            Command::CheckDatabase { closed, run } => {
+                let size = crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?;
+                let snapshot = db
+                    .read(|tx| {
+                        lifecycle::gate(tx, &key, closed)?;
+                        crate::delivery::sample(tx, &key, size, counts, run.filter(|_| !closed), now)
+                    })
+                    .map_err(|_| unavailable())?;
+                json(snapshot)
             }
             Command::Listen(readers) => json(stream::pages(db, &key, readers, |user, token| {
                 calls.record(db, user, token, now);
             })?),
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
-                let push: [u8; 32] = push.and_then(|bytes| bytes.try_into().ok()).ok_or_else(unavailable)?;
-                db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now, &push), |_| {})?;
+                db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now), |_| {})?;
                 Ok(Value::Null)
             }
             Command::Advance { closed } => json(db.write(
@@ -545,6 +730,16 @@ impl Database {
                 },
                 |_| {},
             )?),
+            Command::Send { principal, fields, looking } => {
+                let asks = db.read(|tx| principal.recheck(tx, &key, None, now))?;
+                let row = row::find("message.send").ok_or_else(unavailable)?;
+                access::admit(&asks, row.who)?;
+                access::key_opens(&asks, &row, Some(&fields))?;
+                let caller = asks.caller()?;
+                let result = send_message(db, &key, caller, fields, now, Some(&looking));
+                let not_noted = self.touch_token(caller, now);
+                json(CommitReply::new(result, not_noted, turn.waited_ms))
+            }
             Command::CheckScope { hash } => {
                 // A finished answer survives grant loss. Only a current token has a bucket and call history.
                 let principal = Principal::Bearer(hash);
@@ -607,6 +802,7 @@ impl Database {
                 op,
                 content_type,
                 body,
+                notify,
                 oversized,
                 max_upload,
                 staged,
@@ -633,6 +829,8 @@ impl Database {
                 // Only a verified caller can arm cleanup. No SQL transaction spans this wait.
                 let (caller, now) = if initial
                     && bytes.is_none()
+                    // Ordered unsubscribe prearms before the handoff fence.
+                    && row.id != "push.unsubscribe"
                     && (caller.token().is_some()
                         || row.limit != Limit::Others
                         // Leaving a public channel via remove_member is noted without a Commit turn.
@@ -703,6 +901,9 @@ impl Database {
                     let failed = !matches!(answer, Ok(CallResult::Commit(_))) && self.touch_token(caller, now);
                     return reply(answer, failed);
                 }
+                if notify && row.id == "message.send" {
+                    return reply(Ok(CallResult::Notify(fields)), false);
+                }
                 let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
@@ -729,11 +930,7 @@ impl Database {
                         let open = chat::open_dm(caller.id, input::read(fields)?, now, make)?;
                         json(db.write(open, |_| {})?)
                     }
-                    "message.send" => {
-                        let send = history::send(caller.id, input::read(fields)?, now, make)?;
-                        let (message, _created) = db.write(send, |_| {})?;
-                        json(message)
-                    }
+                    "message.send" => send_message(db, &key, caller, fields, now, None),
                     "message.react" | "message.unreact" => {
                         let change = if row.id == "message.react" {
                             history::Reaction::Add(now)
@@ -818,6 +1015,27 @@ impl Database {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
                     }
+                    "push.key" => {
+                        let private = db.read(store::push_key)?;
+                        json(push_protocol::public_key(private.as_deref()).map_err(|_| store::Error::Value)?)
+                    }
+                    "push.unsubscribe" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, _| push_protocol::unsubscribe(tx, caller.id, input), |_| {})?)
+                    }
+                    "webhook.list" => {
+                        let mut list = db.read(|tx| webhooks::list(tx, caller, now))?;
+                        arrivals(counts, incarnation(&key), |hooks| {
+                            hooks.retain(|id, minutes| {
+                                let Some(item) = list.items.iter_mut().find(|hook| hook.id == *id) else {
+                                    return false;
+                                };
+                                item.last_hour = minutes.last_hour(webhook_now);
+                                true
+                            });
+                        });
+                        json(list)
+                    }
                     "file.show" => {
                         let file: OneFile = input::read(fields)?;
                         let id = exact_id(file.file_id, attachments::gone)?;
@@ -839,11 +1057,19 @@ impl Database {
                 let row = row::find(&op).ok_or_else(unavailable)?;
                 // Keep an explicit refusal distinct from transport loss.
                 let target = checked.revoking;
+                let hook = (op == "webhook.delete").then(|| checked.webhook()).flatten();
                 let result = checked.commit(self, &key, &principal, &row, now, turn.waited_ms);
                 if result.answer.is_ok()
                     && let Some(target) = target
                 {
                     calls.remove(target);
+                }
+                if result.answer.is_ok()
+                    && let Some(id) = hook
+                {
+                    arrivals(counts, incarnation(&key), |hooks| {
+                        hooks.remove(&id);
+                    });
                 }
                 json(result)
             }
@@ -868,6 +1094,27 @@ impl Database {
             }
         }
     }
+}
+
+fn send_message(
+    db: &Store,
+    key: &Key,
+    caller: &Caller,
+    fields: Value,
+    now: Time,
+    looking: Option<&[i64]>,
+) -> Result<Value, ApiError> {
+    let send = history::send(caller.id, input::read(fields)?, now, |tx, _| tx.charge_makes(caller, now))?;
+    json(db.write(
+        |tx, out| {
+            let (message, created) = send(tx, out)?;
+            if created && let Some(looking) = looking {
+                store::push_queue::enqueue(tx, key, message.id, looking)?;
+            }
+            Ok(message)
+        },
+        |_| {},
+    )?)
 }
 
 // An out-of-range id cannot name a Worker row. Never round it to a neighbour in SQL.

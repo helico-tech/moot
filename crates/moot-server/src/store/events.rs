@@ -30,7 +30,6 @@ pub struct Out {
     #[cfg(target_arch = "wasm32")]
     pub trimmed: Vec<i64>,
     /// Events lost in the clean-up, to report after commit: workspace, webhook, count.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) lost: Vec<(i64, i64, Option<i64>)>,
 }
 
@@ -145,18 +144,40 @@ pub fn list_events(tx: &Transaction, user_id: i64, input: moot_api::ListEvents) 
 }
 
 /// How long an event stays: 30 days.
-#[cfg(not(target_arch = "wasm32"))]
 const KEPT: i64 = 30 * 86_400_000;
 
 /// Up to the first one that is young enough, so that no event is missing between two others. The newest one always stays: its
 /// `seq` is where the next one goes on.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_events(tx: &Transaction, out: &mut Out, now: Time) -> Result<i64> {
-    let sql = "SELECT coalesce((SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1),
-                               (SELECT max(seq) FROM events), 0)";
-    let first: i64 = tx.query_row(sql, [now.0 - KEPT], |r| r.get(0))?;
+    // Apply the age test *after* taking the prefix, even when timestamps are out of
+    // sequence. Keep its last row so a Worker turn can remove at most 128 events.
+    let prefix = if cfg!(target_arch = "wasm32") {
+        "(SELECT seq, at FROM events ORDER BY seq LIMIT 129) AS prefix"
+    } else {
+        "events"
+    };
+    let sql = format!(
+        "SELECT coalesce((SELECT seq FROM {prefix} WHERE at > ?1 ORDER BY seq LIMIT 1),
+                               (SELECT max(seq) FROM {prefix}), 0)"
+    );
+    let first: i64 = tx.query_row(&sql, [now.0.saturating_sub(KEPT)], |r| r.get(0))?;
     super::webhooks::leave_behind(tx, out, first)?;
     Ok(tx.execute("DELETE FROM events WHERE seq < ?1", [first])? as i64)
+}
+
+/// Only the oldest event can start a removal. A lone event needs no wake.
+#[cfg(target_arch = "wasm32")]
+pub fn event_expiry(tx: &Transaction) -> Result<Option<Time>> {
+    let sql = "SELECT (SELECT at FROM events WHERE seq < (SELECT max(seq) FROM events) ORDER BY seq LIMIT 1)";
+    let oldest: Option<i64> = tx.query_row(sql, [], |r| r.get(0))?;
+    Ok(oldest.map(|at| Time(at.saturating_add(KEPT))))
+}
+
+/// Return the hook.lost fields only to the owner of the committing transaction.
+#[cfg(target_arch = "wasm32")]
+pub fn expire_events(tx: &Transaction, out: &mut Out, now: Time) -> Result<Vec<(i64, i64, Option<i64>)>> {
+    remove_old_events(tx, out, now)?;
+    Ok(std::mem::take(&mut out.lost))
 }
 
 /// One event far above the newest, and no other: whoever comes with a place from before gets a `reset`.

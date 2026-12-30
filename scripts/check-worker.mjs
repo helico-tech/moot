@@ -8,11 +8,18 @@ import { temporary } from './check-temporary-log.mjs';
 import { bodyAdmission, admission, workspaceExpiry } from './check-routing.mjs';
 import { accessExpiry } from './check-access-expiry.mjs';
 import { login } from './check-login.mjs';
-import { providerBrowser } from './check-provider-browser.mjs';
-import { fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
+import { providerBindings, providerBrowser } from './check-provider-browser.mjs';
+import { cliLogin } from './check-cli-login.mjs';
+import { webhookAlarms } from './check-webhook-alarms.mjs';
+import { pushRefresh } from './check-push-refresh.mjs';
+import { pushQueue } from './check-push-queue.mjs';
+import { incoming } from './check-incoming.mjs';
+import { admission as mcpAdmission } from './check-mcp.mjs';
+import { deliveryRouting, fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import { streams } from './check-streams.mjs';
 import { reconnect } from './check-reconnect.mjs';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,7 +38,9 @@ const history = {
     'worker/server/0002_access.sql', 'worker/server/0013_access_expiry.sql',
     'worker/server/0006_public_limits.sql', 'worker/server/0007_address_clock.sql',
     'worker/server/0009_diagnostics.sql', 'worker/server/0010_temporary_log.sql', 'worker/server/0012_log_run.sql',
-    'worker/server/0014_timings.sql', 'worker/server/0016_rate_clock.sql', 'worker/server/0017_guessing.sql',
+    'worker/server/0014_timings.sql', 'worker/server/0016_rate_clock.sql',
+    'worker/server/0008_push.sql', 'worker/server/0011_webhook_limits.sql', 'worker/server/0015_push_expiry.sql',
+    'worker/server/0017_guessing.sql',
   ],
   workspace: [
     'workspace/0001_start.sql', 'workspace/0002_files.sql', 'workspace/0003_push.sql',
@@ -43,14 +52,14 @@ const history = {
     'worker/workspace/0002_limits.sql', 'worker/workspace/0003_bucket_clock.sql',
     'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql', 'workspace/0015_bot_renames.sql',
     'worker/workspace/0010_invite_index.sql', 'worker/workspace/0009_membership_expiry.sql',
-    'worker/workspace/0011_rate_clock.sql',
+    'worker/workspace/0011_rate_clock.sql', 'worker/workspace/0004_webhook_retry.sql', 'worker/workspace/0006_push.sql',
   ],
 };
 const sql = path => readFileSync(join(migrations, path), 'utf8');
 for (const [kind, paths] of Object.entries(history)) {
   const source = readFileSync('../../crates/moot-server/src/store/migrations.rs', 'utf8');
   const registered = [...source.matchAll(/include_str!\(".*?migrations\/([^"]+\.sql)"\)/g)].map(([, path]) => path);
-  assert.deepEqual(registered.filter(path => path.startsWith(`${kind}/`) || path.startsWith(`worker/${kind}/`)).slice(0, paths.length), paths);
+  assert.deepEqual(registered.filter(path => path.startsWith(`${kind}/`) || path.startsWith(`worker/${kind}/`)), paths);
 }
 function before(kind, migration) {
   const count = history[kind].indexOf(`worker/${kind}/${migration}`);
@@ -62,9 +71,10 @@ const worker = `
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
+  import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   import worker, { settings } from './worker.mjs';
-  import { checkLog, capture } from './check-log.mjs';
-  import { check_assets, openapi, scope } from './moot_cloudflare.js';
+  import { checkLog, capture as captureLog } from './check-log.mjs';
+  import { check_assets } from './moot_cloudflare.js';
   async function fileReservations(site) {
     const budget = 50 * 1024 * 1024;
     for (const op of ['file.upload', 'file.download', 'file.delete', 'message.delete', 'user.update']) {
@@ -130,12 +140,113 @@ const worker = `
     return { sent, statuses, reads, checked,
       custom: settings({ ...env, MOOT_MAX_UPLOAD: '7 mb' }), capped: settings({ ...env, MOOT_MAX_UPLOAD: '2GB' }) };
   }
-  export default {
-    async fetch(request, env, ctx) {
-      const path = new URL(request.url).pathname;
+  // One deadline for the entire body. Retain the extra byte for deferred oversize
+  // errors and let Rust distinguish raw, malformed UTF-8 from an interrupted read.
+  const bodyCapacity = 256 * 1024 + 1;
+  async function bounded(request) {
+    if (!request.body) return new Uint8Array();
+    const reader = request.body.getReader();
+    let timer;
+    const read = async () => {
+      const bytes = new Uint8Array(bodyCapacity);
+      let used = 0;
+      while (used < bytes.length) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const take = value.subarray(0, bytes.length - used);
+        bytes.set(take, used);
+        used += take.length;
+        if (!take.length) await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      return bytes.subarray(0, used);
+    };
+    try {
+      const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+      return await Promise.race([read(), deadline]);
+    } finally {
+      clearTimeout(timer);
+      // A stalled peer may never finish cancellation. Do not lose the read outcome.
+      reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  // Axum leaves malformed percent escapes literal, but rejects invalid UTF-8.
+  const capturePart = part => decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, '%25'));
+  async function post(request, env, hook) {
+    let token;
+    try {
+      capturePart(hook[1]); // Validate both captures. Route by the original spelling below.
+      token = capturePart(hook[2]);
+    } catch { token = undefined; }
+    const [number, hash] = JSON.parse(incoming_begin(token));
+    const headers = new Headers({ 'cache-control': 'no-store', 'x-request-id': number });
+    const bytes = await bounded(request).catch(() => undefined);
+    let status, result;
+    try {
+      const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes);
+      [status, result] = JSON.parse(reply);
+    } catch { [status, result] = JSON.parse(incoming_unavailable()); }
+    if (status === 200) {
+      headers.set('content-type', 'text/plain');
+      return new Response('ok', { headers });
+    }
+    result = JSON.parse(result);
+    result.error.request = number;
+    if (result.error.retry_after) headers.set('retry-after', String(result.error.retry_after));
+    return Response.json(result, { status, headers });
+  }
+  const entry = {
+    fetch(request, env, ctx) {
+      const url = new URL(request.url);
+      const hook = /^[/]_incoming[/]([^/]+)[/]hooks[/]([^/]+)$/.exec(url.pathname);
+      if (!hook) return this.other(request, env, url.pathname, ctx);
+      if (url.origin !== env.MOOT_URL || request.method !== 'POST') return new Response(null, { status: 404 });
+      // One bounded read and admission, even when the client goes away before the reply.
+      const response = post(request, env, hook);
+      ctx.waitUntil(response);
+      return response;
+    },
+    async other(request, env, path, ctx) {
+      const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
+      if (match || path === '/_wire/server' || path === '/_wire/workspace') {
+        const { site } = settings(env);
+        if (match && new URL(request.url).origin !== site) return new Response(null, { status: 404 });
+        const [number, refusal] = match ? JSON.parse(mcp_begin(site, request.headers.get('origin'))) : [];
+        const send = ({ status, kind, body }) => {
+          const out = new Headers({ 'cache-control': 'no-store' });
+          if (number) out.set('x-request-id', number);
+          if (kind) out.set('content-type', kind);
+          if (status === 405) out.set('allow', 'POST');
+          if (status === 401) out.set('www-authenticate', 'Bearer');
+          if (status === 429) out.set('retry-after', String(JSON.parse(body).error.retry_after));
+          return new Response(new TextEncoder().encode(body), { status, headers: out });
+        };
+        if (refusal) {
+          try {
+            const limited = await env.SERVER.getByName('server').mcpSite(number);
+            return send(limited ? JSON.parse(limited) : refusal);
+          } catch { return send(JSON.parse(mcp_unavailable(number))); }
+        }
+        // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
+        const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
+        const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
+        // The returned subarray retains the full buffer until the RPC finishes.
+        return withUploadBuffers(bodyCapacity, async () => {
+          const bytes = await bounded(request).catch(() => undefined);
+          // Only the synthetic wire fixture uses a fixed request number.
+          if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
+          if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
+          const authorization = request.headers.get('authorization');
+          const head = JSON.stringify({ workspace: match[1], max_upload: settings(env).max_upload, method: request.method, authorization, headers });
+          const response = await withUploadBuffers(2 * head.length + bytes.buffer.byteLength,
+            () => env.SERVER.getByName('server').mcp(head, bytes, number));
+          return send(JSON.parse(response));
+        }).catch(() => send(JSON.parse(mcp_unavailable(number ?? '00000000'))));
+      }
+
       if (path === '/check-assets') return Response.json(check_assets());
       if (path === '/check-log') return checkLog(env);
-      if (request.headers.has('x-check-log')) return capture(request, env);
+      if (request.headers.has('x-check-log')) return captureLog(request, env);
       if (env.TEST_SHELL && request.method === 'GET' && request.url === env.MOOT_URL + '/harbour/c/1') {
         return new Response(env.TEST_SHELL, { headers: { 'content-type': 'text/html' } });
       }
@@ -203,6 +314,33 @@ const worker = `
         await new Promise(resolve => setTimeout(resolve, 0));
         return withUploadBuffers(50 * 1024 * 1024, () => Response.json([results, cancelled.sort()]));
       }
+      if (request.headers.has('mcp-buffers')) {
+        const budget = 50 * 1024 * 1024, capacity = bodyCapacity;
+        let reads = 0, dispatches = 0, held = false;
+        const server = { getByName: name => ({
+          async mcp(...args) {
+            dispatches++;
+            held = await withUploadBuffers(budget - capacity, () => false).catch(() => true);
+            return env.SERVER.getByName(name).mcp(...args);
+          },
+        }) };
+        const call = async () => {
+          const body = new ReadableStream({ pull(controller) {
+            reads++;
+            controller.enqueue(new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', id: 1 })));
+            controller.close();
+          } }, { highWaterMark: 0 });
+          const input = new Request(env.MOOT_URL + '/_admit/mcp', { method: 'POST', body,
+            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } });
+          const reply = await entry.fetch(input, { ...env, SERVER: server }, ctx);
+          const error = (await reply.json()).error;
+          return [reply.status, error?.code, !!error && error.request === reply.headers.get('x-request-id')];
+        };
+        const noRead = await withUploadBuffers(budget - capacity + 1, call);
+        const noRpc = await withUploadBuffers(budget - capacity, call);
+        const normal = await call();
+        return withUploadBuffers(budget, () => Response.json({ noRead, noRpc, normal, reads, dispatches, held }));
+      }
       if (request.headers.has('slow-json')) {
         const budget = 50 * 1024 * 1024;
         let cancelled = 0;
@@ -224,8 +362,69 @@ const worker = `
         });
         return withUploadBuffers(budget, () => Response.json(results));
       }
-      const ids = await request.json();
-      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), provider: await provider(), deployment: await deployment() });
+
+      const { ids, workspace, calls } = await request.json();
+      if (calls) return new Response(mcp_tools(workspace, JSON.stringify(calls)));
+      // Miniflare drops an empty header on its HTTP hop. Check a present, empty Origin directly.
+      const origins = ['', 'null, https://moot.example', 'null,https://MOOT.EXAMPLE', 'https://moot.example, null',
+        'https://moot.example:8443', 'http://MOOT.EXAMPLE', 'https://moot.example', null];
+      const refused = origins.map(origin => JSON.parse(mcp_begin(env.MOOT_URL, origin))[1]?.status ?? null);
+      return Response.json({ deployment: await deployment(), provider: await provider(), file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
+    }
+  };
+  // Drive the real entry with a stream that never finishes, even when cancelled. Only
+  // the local test clock is accelerated. Keep the actual request deadline observable.
+  async function capture(request, env, mode) {
+    const tasks = [], deadlines = [];
+    let cancelled = false, first = true, dispatches = 0, sent;
+    const bytes = await bounded(request);
+    const body = new ReadableStream({
+      pull(controller) {
+        if (first) { first = false; controller.enqueue(bytes); }
+        else if (mode === 'error') controller.error(Error('private body failure'));
+        else if (mode === 'complete') controller.close();
+        else return new Promise(() => {});
+      },
+      cancel() { cancelled = true; return new Promise(() => {}); },
+    });
+    const input = new Request(request.url, { method: 'POST', headers: request.headers, body });
+    const server = { getByName: name => ({
+      incoming(...args) {
+        dispatches++;
+        sent = args[2]?.byteLength ?? null;
+        return env.SERVER.getByName(name).incoming(...args);
+      },
+      mcpSite(number) { return env.SERVER.getByName(name).mcpSite(number); },
+      mcp(...args) {
+        dispatches++;
+        return env.SERVER.getByName(name).mcp(...args);
+      },
+    }) };
+    let pending;
+    const timer = globalThis.setTimeout;
+    try {
+      globalThis.setTimeout = (fn, ms, ...args) => {
+        deadlines.push(ms);
+        return timer(fn, ms === 30_000 ? 10 : ms, ...args);
+      };
+      pending = entry.fetch(input, { ...env, SERVER: server }, { waitUntil(task) { tasks.push(task); } });
+    } finally { globalThis.setTimeout = timer; }
+    let guard;
+    try {
+      // Stop waiting on the caller's handle. Only the retained task should be needed.
+      const limit = new Promise(resolve => { guard = timer(() => resolve(null), 1500); });
+      const reply = await Promise.race([tasks[0] ?? pending, limit]);
+      if (!reply) return Response.json({ timedOut: true });
+      return Response.json({ status: reply.status, result: await reply.text(), number: reply.headers.get('x-request-id'),
+        kind: reply.headers.get('content-type'), cache: reply.headers.get('cache-control'), challenge: reply.headers.get('www-authenticate'),
+        locked: input.body.locked, cancelled, dispatches, sent, deadlines, retained: tasks.length === 1 && tasks[0] === pending });
+    } finally { clearTimeout(guard); }
+  }
+  export default {
+    fetch(request, env, ctx) {
+      const mode = request.headers.get('x-check-stream');
+      return mode && request.method === 'POST' && /^[/]_(incoming|admit)[/]/.test(new URL(request.url).pathname)
+        ? capture(request, env, mode) : entry.fetch(request, env, ctx);
     }
   };
 `;
@@ -235,6 +434,7 @@ const config = {
     mainModule: 'check.mjs',
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
+      'push.mjs': { type: 'esm', contents: readFileSync('push.mjs', 'utf8') },
       'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'check-log.mjs': { type: 'esm', contents: readFileSync('check-log.mjs', 'utf8') },
@@ -264,20 +464,20 @@ const config = {
   },
 };
 const expected = readFileSync('../../docs/openapi.json', 'utf8');
-const rows = Object.entries(JSON.parse(expected).paths)
+const { paths, info } = JSON.parse(expected);
+const rows = Object.entries(paths)
   .filter(([path, item]) => item.post && path.endsWith('/api/v1/' + item.post.operationId));
 const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
 // The directory, integrated upload and live-stream prefixes, including 0010 before 0009.
 async function upgrades(object) {
-  for (const [kind, count] of [
-    ['server', 6], ['server', 9], ['server', 11], ['server', 18], ['workspace', 13], ['workspace', 21], ['workspace', 23],
-  ]) {
+  for (const [kind, count] of [['server', 6], ['server', 9], ['server', 11], ['server', 18], ['server', 21],
+    ['workspace', 13], ['workspace', 21], ['workspace', 23], ['workspace', 24], ['workspace', 26]]) {
     const prefix = history[kind].slice(0, count);
     const db = object(`upgrade-${kind}-${prefix.length}`);
     await db.prefix(kind, prefix.map(sql));
     const before = await state(db);
-    assert.equal(before.version, prefix.length);
+    assert.equal(before.version, count);
     assert.equal(await db.migrate(kind, 'commit'), failed);
     assert.deepEqual(await state(db), before);
     const saved = [4, count >= 9 && 50, count >= 11 && 1000, count >= 11 && 100];
@@ -291,15 +491,21 @@ async function upgrades(object) {
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
     }
   }
-  console.log('PASS: M5.9-04, 07, 06 and 05 prefixes, transactional rollback, retained invites, token kinds and FTS');
+  console.log('PASS: M5.9-04, 07, 06, 05, 09 (18/24) and 08 (21/26) prefixes, transactional rollback, retained invites, token kinds and FTS');
 }
 
 async function bindings(mf) {
   const response = await mf.dispatchFetch('http://127.0.0.1/', {
-    method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
+    method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
-  const { document, scopes, provider, deployment } = await response.json();
+  const { document, scopes, file, refused, provider, deployment } = await response.json();
+  assert.deepEqual(refused, [403, 403, 403, 403, 403, null, null, null]);
+  const { id, result } = exact(file);
+  assert.equal(id, -9223372036854775808n);
+  assert.equal(exact(result.content[0].text).file.id, 9223372036854775807n);
+  assert.deepEqual(result.content[1], { type: 'image', data: 'AAECAw==', mimeType: 'image/png' });
+  assert.equal(result.structuredContent, undefined);
   const site = 'https://moot.example:8443';
   assert.deepEqual(deployment, {
     sent: [site], statuses: [404, 404, 404, 200], reads: ['MOOT_URL', 'MOOT_MAX_UPLOAD', 'MOOT_LOG', 'MOOT_LOG_SLOW'],
@@ -312,6 +518,48 @@ async function bindings(mf) {
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
+  const fixtures = JSON.parse(readFileSync('mcp.json', 'utf8'));
+  assert.deepEqual(fixtures.map(f => f.workspace), [false, true]);
+  for (const { workspace, calls, expected } of fixtures) {
+    const result = await mf.dispatchFetch('http://127.0.0.1/', {
+      method: 'POST', body: JSON.stringify({ workspace, calls }),
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), expected);
+  }
+  console.log('PASS: workerd matches native rmcp instructions, catalogues, scope, tool results, errors and inline files');
+}
+
+// Only the test assertion parses an RPC body. Use the original number token, not a rounded double.
+const exact = body => JSON.parse(body, (_, value, context) =>
+  typeof value === 'number' && Number.isInteger(value) ? BigInt(context.source) : value);
+async function wire(mf, real = false) {
+  const probes = JSON.parse(readFileSync('mcp-wire.json', 'utf8'));
+  for (const path of ['/mcp', '/test/mcp']) {
+    const response = await mf.dispatchFetch('https://moot.example' + path, { method: 'POST', body: '{}' });
+    assert.equal(response.status, 404, 'MCP is not public on the Worker');
+  }
+  for (const { label, request: { workspace, method, headers, body }, expected } of probes) {
+    const path = workspace ? 'workspace' : 'server';
+    const url = real ? 'https://moot.example/_admit/' + (workspace ? 'test/' : '') + 'mcp' : 'http://127.0.0.1/_wire/' + path;
+    const response = await mf.dispatchFetch(url, {
+      method, headers, body: body ? new TextEncoder().encode(body) : undefined,
+    });
+    const get = name => response.headers.get(name);
+    const actual = { status: response.status, kind: get('content-type'), allow: get('allow'), body: await response.text() };
+    assert.equal(get('mcp-session-id'), null);
+    if (expected.kind === 'application/json' && actual.kind === expected.kind) {
+      if (real) {
+        const number = get('x-request-id');
+        assert.match(number, /^[0-9a-hjkmnp-tv-z]{8}$/);
+        actual.body = actual.body.replaceAll(number, '00000000');
+      }
+      expected.body = exact(expected.body);
+      actual.body = exact(actual.body);
+    }
+    assert.deepEqual(actual, expected, path + ': ' + label);
+  }
+  console.log(`PASS: ${probes.length} native MCP HTTP probes matched in workerd (${real ? 'real dispatch' : 'wire fixture'})`);
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
@@ -319,9 +567,9 @@ async function run(check, root = dir, assets, manual = false, deployment) {
   const env = { ...config.env };
   if (deployment) env.VERSION = { type: 'json', value: { id: deployment } };
   if (manual) env.MANUAL_REPAIR = { type: 'text', value: 'yes' };
-  if (assets) env.ASSETS = { type: 'fetcher', handler: assets };
+  if (typeof assets === 'function') env.ASSETS = { type: 'fetcher', handler: assets };
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: root, workers: [{ config: { ...config, env } }] });
+    resourcePersistencePath: root, workers: [assets?.config ? assets : { config: { ...config, env } }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -344,6 +592,34 @@ async function writers(team, offset) {
   return published;
 }
 
+async function checkPost(team, seq, now, missed) {
+  const [headers, body] = JSON.parse(await team.signedPost(now));
+  const id = `2-${seq}`, time = String(Math.floor(now / 1000));
+  const key = Buffer.from('not/a/real/key/not/a/real/key/not/a/real/00=', 'base64');
+  const signature = createHmac('sha256', key).update(`${id}.${time}.${body}`).digest('base64');
+  assert.equal(headers.length, 5);
+  assert.deepEqual(Object.fromEntries(headers), {
+    'content-type': 'application/json', 'user-agent': `moot/${info.version}`,
+    'webhook-id': id, 'webhook-timestamp': time, 'webhook-signature': `v1,${signature}`,
+  });
+  const [, , [frame]] = JSON.parse(await team.replay(seq - 1));
+  assert.ok(body.startsWith(frame.slice(0, -1) + ','), 'the stored frame changed');
+  const { workspace, missed: gap, channel, user, ...event } = JSON.parse(body);
+  assert.deepEqual(event, JSON.parse(frame));
+  assert.equal(event.seq, seq);
+  assert.equal(gap, missed);
+  assert.deepEqual(workspace, { id: 42, address: 'team', name: 'Team', url: 'https://moot.example/team' });
+  if (event.type === 'message.created') {
+    assert.equal(event.data.message.text, 'Public 🚲');
+    assert.equal(channel.name, 'general');
+    assert.equal(user.handle, 'ada');
+  } else {
+    assert.equal(channel, null);
+    assert.equal(user, null);
+  }
+  return body;
+}
+
 const state = async obj => JSON.parse(await obj.state());
 const failed = 'Could not open the database.';
 try {
@@ -351,6 +627,7 @@ try {
   let published;
   await run(async (object, mf) => {
     await bindings(mf);
+    await wire(mf);
     await upgrades(object);
     for (const kind of ['server', 'workspace']) {
       const upgrade = object(`upgrade-${kind}`);
@@ -373,6 +650,18 @@ try {
       assert.equal(await db.migrate(kind), version(kind));
       assert.equal((await state(db)).version, version(kind));
       assert.equal(await db.migrate(kind), version(kind));
+    }
+    for (const [kind, addresses] of [['workspace', false], ['server', false], ['server', true]]) {
+      const db = object(addresses ? 'address-debt' : `${kind}-debt`);
+      const files = history[kind].slice(0, addresses ? 18 : kind === 'server' ? 8 : 18).map(sql);
+      const debt = await db.seedDebt(kind, files, addresses);
+      assert.equal(await db.migrate(kind, 'commit'), failed);
+      assert.equal((await state(db)).version, files.length);
+      assert.equal(await db.debt(addresses), debt);
+      assert.equal(await db.migrate(kind), version(kind));
+      assert.equal(await db.debt(addresses), debt);
+      if (addresses) assert.equal(await db.addressRules(), true);
+      assert.equal(await db.hookLimits(kind, false), true);
     }
     console.log('PASS: both populated bucket upgrades preserve clocks, legacy debt, expiry index and exact refill');
     console.log('PASS: idle clock correction, exact refill and repeated bounded alarm batches on Server and Workspace');
@@ -423,6 +712,9 @@ try {
     }
   });
   await run(async object => {
+    for (const kind of ['workspace', 'server']) assert.equal(await object(`${kind}-debt`).hookLimits(kind, true), true);
+    assert.equal(await object('address-debt').hookLimits('server', true), true);
+    console.log('PASS: populated bucket upgrades and rollback, address constraints and indexes, isolated webhook limits and exact refill after eviction');
     assert.equal(await object('limits').limits(true), true);
     console.log('PASS: bucket debt and exact refill across a backwards clock jump, eviction and legacy rows');
     const uploads = object('upload-metadata');
@@ -460,6 +752,43 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await run(async object => assert.equal(await object('push').pushProtocol(), true));
+  console.log('PASS: shared push service and key checks, recipient and payload refresh, VAPID verification and browser decryption');
+  await run(async object => {
+    const db = object('webhook-create');
+    assert.equal(await db.webhookStep('create'), true);
+    assert.equal(await db.webhookStep('preview'), true);
+    assert.equal(await db.webhookStep('incoming-create', true), false, 'rollback after event and action inserts');
+    assert.equal(await db.webhookStep('incoming-create'), true);
+  });
+  await run(async object => {
+    const db = object('webhook-create');
+    assert.equal(await db.webhookStep('incoming-saved'), true);
+    assert.equal(await db.webhookStep('full'), true);
+  });
+  console.log('PASS: shared incoming webhook preview and transaction, channel and role rechecks, bot handles, rollback, private events, audit and capacity');
+  let firstPost;
+  for (const steps of [['create', 'rights', 'protocol', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
+    await run(async object => {
+      const team = object('webhooks');
+      for (const step of steps) {
+        if (step === 'fail') firstPost = await checkPost(team, 5, 1773325800123, false);
+        if (step === 'retry') assert.equal(await checkPost(team, 5, 1773325805123, false), firstPost);
+        if (step === 'gaps') await checkPost(team, 8, 1773325810999, true);
+        assert.equal(await team.webhookStep(step), true, step);
+      }
+    });
+  }
+  console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
+  const controlled = (check, path, assets) => run(check, path, assets, true);
+  await controlled((_, mf) => mcpAdmission(mf, exact, wire), join(dir, 'mcp'));
+  await incoming((check, group = 'incoming') => controlled(check, join(dir, group)));
+  await webhookAlarms(check => controlled(check, join(dir, 'webhook-alarms')));
+  await deliveryRouting(check => controlled(check, join(dir, 'delivery-routing')));
+  await cliLogin(controlled, config, dir);
+  await pushRefresh((check, name = 'default') => controlled(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } :
+    name === 'provider.disconnect' ? { config: { ...config, env: { ...config.env, ...providerBindings() } } } : undefined));
+  await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
   await accessExpiry(config, join(dir, 'expiry'), history.server.slice(0, 10).map(sql));
   await providerBrowser(config, join(dir, 'provider'));
   await login(config, join(dir, 'login'));
@@ -472,7 +801,6 @@ try {
   await serverCheck((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await httpProblems((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
-  const controlled = (check, path, assets) => run(check, path, assets, true);
   await workspacePurge(check => controlled(check, join(dir, 'purge')));
   await uploadCleanup(check => controlled(check, join(dir, 'cleanup')));
   await uploadLimits(check => controlled(check, join(dir, 'upload-limits')));

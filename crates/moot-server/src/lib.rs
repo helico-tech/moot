@@ -49,6 +49,7 @@ pub use identity as auth;
 pub mod input;
 #[path = "ops/invitations.rs"]
 pub mod invitations;
+pub mod mcp_tools;
 pub mod mentions;
 pub mod oidc;
 #[path = "ops/preview.rs"]
@@ -57,6 +58,8 @@ pub mod preview;
 mod problems;
 #[path = "ops/profile.rs"]
 pub mod profile;
+pub mod push_protocol;
+pub mod push_turns;
 #[path = "ops/removal.rs"]
 pub mod removal;
 pub use problems::ProblemPage;
@@ -72,6 +75,9 @@ pub mod time;
 pub mod tokens;
 #[path = "ops/upload.rs"]
 pub mod upload;
+pub mod webhook_protocol;
+#[path = "ops/webhooks.rs"]
+pub mod webhooks;
 #[path = "ops/workspace_tokens.rs"]
 pub mod workspace_tokens;
 pub use text::{OURS, unseen};

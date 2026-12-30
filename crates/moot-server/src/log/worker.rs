@@ -325,6 +325,12 @@ pub(crate) enum Saved {
     Provider(credential::ProviderFailure),
     #[cfg(feature = "worker-checks")]
     Refusal(credential::Refusal),
+    #[cfg(feature = "worker-checks")]
+    Lost {
+        workspace: i64,
+        webhook: i64,
+        events: Option<i64>,
+    },
 }
 
 impl Saved {
@@ -340,6 +346,8 @@ impl Saved {
             Self::Provider(saved) => saved.record()?,
             #[cfg(feature = "worker-checks")]
             Self::Refusal(saved) => saved.record()?,
+            #[cfg(feature = "worker-checks")]
+            Self::Lost { workspace, webhook, events } => lost(workspace, webhook, events)?,
         };
         (record.row.event == row.event).then_some(record)
     }
@@ -347,6 +355,27 @@ impl Saved {
     pub(crate) fn problem(self, row: &Row) -> Option<String> {
         let record = self.record(row, &[])?;
         Some(format!("{}{}", record.row.says, line::problem(&record.fields)))
+    }
+}
+
+#[cfg(feature = "worker-checks")]
+fn lost(workspace: i64, webhook: i64, events: Option<i64>) -> Option<Record> {
+    let valid = |id| (1..=9_007_199_254_740_991).contains(&id);
+    (valid(workspace) && valid(webhook) && events.is_none_or(valid))
+        .then(|| Record::from(event::hook::lost { workspace, webhook, events }))
+}
+
+#[cfg(feature = "worker-checks")]
+impl event::hook::lost {
+    pub(crate) fn observation(
+        self,
+        now: Time,
+        levels: Levels,
+    ) -> Option<(Saved, &'static Row, String, Option<String>)> {
+        let Self { workspace, webhook, events } = self;
+        let record = lost(workspace, webhook, events)?;
+        let key = record.row.key(&record.fields);
+        Some((Saved::Lost { workspace, webhook, events }, record.row, key, record.json(now, levels, |_| {})))
     }
 }
 
@@ -365,6 +394,8 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::auth::guessing::ROW,
     #[cfg(feature = "worker-checks")]
     &event::http::limited::ROW,
+    #[cfg(feature = "worker-checks")]
+    &event::hook::lost::ROW,
 ];
 
 pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {

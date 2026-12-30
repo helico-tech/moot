@@ -239,7 +239,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   assert.equal((await check(404, 'provider.connect', {}, program.headers)).error.message, 'This server has no login provider.');
   await check(410, 'token.create', q.again, await here(), '/first');
   await check(401, 'token.create', q.again, program.headers, '/first');
-  await check(503, 'webhook.create', { kind: 'incoming', name: 'Posts', channel: 'general' }, await here(), '/first');
+  await check(410, 'webhook.create', { kind: 'incoming', name: 'Posts', channel: 'general', question: q.again.question }, await here(), '/first');
   const yes = { ...q.page, allow: true };
   assert.equal((await call(answer, yes, 403)).error.prove, 'passkey');
   const there = await another();

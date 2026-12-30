@@ -15,6 +15,7 @@ pub enum AddressLimit {
     WrongToken,
     WrongSession,
     WrongSite,
+    WrongWebhook,
 }
 
 impl Store {
@@ -41,6 +42,7 @@ impl Store {
             AddressLimit::WrongToken => "token",
             AddressLimit::WrongSession => "session",
             AddressLimit::WrongSite => "site",
+            AddressLimit::WrongWebhook => "webhook",
         };
         let digest = crate::secrets::hash(&address.to_string());
         let wait = self.write(|tx, _| charge_address(tx, kind, &digest, now), |_| {})?;
@@ -95,8 +97,8 @@ fn admitted(wait: Option<Duration>) -> Result<()> {
 }
 
 impl Transaction<'_> {
-    /// Inside the workspace write, only for a new channel, bot or DM and after all other
-    /// checks, including any first message. Propagate refusal to Store::write.
+    /// Inside the workspace write, after checking names and existing DMs and immediately
+    /// before inserting a new channel, bot or DM. Propagate refusal to Store::write.
     pub fn charge_makes(&self, caller: &Caller, now: Time) -> Result<()> {
         if self.writable != Some(Kind::Workspace) {
             return Err(Error::WrongSchema);

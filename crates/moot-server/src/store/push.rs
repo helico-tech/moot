@@ -2,7 +2,7 @@
 
 use moot_api::{ApiError, ErrorCode, Time};
 
-use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params, channels::NOTIFIED};
 
 /// How many one person has.
 const MOST: u32 = 20;
@@ -46,6 +46,45 @@ impl Subscription {
     }
 }
 
+/// Only what the lock screen uses. The full message includes the entire audience, twice for @channel.
+pub(crate) struct PushMessage {
+    pub author: String,
+    pub channel: Option<String>,
+    pub channel_id: i64,
+    pub thread_id: Option<i64>,
+    pub text: String,
+    pub files: Vec<String>,
+}
+
+/// Recheck just this recipient with the same predicate as the initial selection.
+pub(crate) fn push_message(tx: &Transaction, id: i64, user: i64) -> Result<Option<PushMessage>> {
+    let sql = format!(
+        "SELECT author.name, c.name, c.id, msg.thread_id, msg.text FROM messages msg
+        JOIN users author ON author.id = msg.user_id JOIN channels c ON c.id = msg.channel_id
+        WHERE msg.id = ?1 AND msg.deleted_at IS NULL AND EXISTS ({NOTIFIED} AND u.id = ?2)"
+    );
+    let mut message = tx
+        .prepare_cached(&sql)?
+        .query_row([id, user], |r| {
+            Ok(PushMessage {
+                author: r.get(0)?,
+                channel: r.get(1)?,
+                channel_id: r.get(2)?,
+                thread_id: r.get(3)?,
+                text: r.get(4)?,
+                files: Vec::new(),
+            })
+        })
+        .optional()?;
+    if let Some(message) = &mut message
+        && message.text.is_empty()
+    {
+        let sql = "SELECT name FROM files WHERE message_id = ?1 ORDER BY position";
+        message.files = tx.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<QueryResult<_>>()?;
+    }
+    Ok(message)
+}
+
 /// The private key of the workspace. `None`: it is made at the next start.
 pub fn push_key(tx: &Transaction) -> Result<Option<Vec<u8>>> {
     Ok(tx.query_row("SELECT push_key FROM workspace", [], |r| r.get(0))?)
@@ -56,6 +95,10 @@ pub fn set_push_key(tx: &Transaction, key: &[u8]) -> Result<()> {
     Ok(())
 }
 
+pub fn pushes_off() -> ApiError {
+    ApiError::new(ErrorCode::Gone, "Notifications were turned off on all your devices.")
+}
+
 /// One that is known already goes to whoever has it now. When somebody has too many, the oldest go.
 /// Gives how many of their active subscriptions ended for that.
 pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Result<usize> {
@@ -64,8 +107,7 @@ pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Resu
     let off = "SELECT EXISTS (SELECT 1 FROM push_subscriptions
                               WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off)";
     if tx.query_row(off, params![user_id, endpoint, auth], |r| r.get(0))? {
-        let text = "Notifications were turned off on all your devices.";
-        return Err(ApiError::new(ErrorCode::Gone, text).into());
+        return Err(pushes_off().into());
     }
     // Not an update: its new id makes it the newest.
     tx.execute("DELETE FROM push_subscriptions WHERE endpoint = ?1", [endpoint])?;
@@ -146,4 +188,16 @@ pub fn end_subscriptions(tx: &Transaction, sessions: &[i64]) -> Result<Vec<i64>>
         }
     }
     Ok(ended)
+}
+
+/// The private Worker check must not buffer an entire subscription table or report a partial count.
+#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+pub fn checked_browsers(tx: &Transaction) -> Result<Vec<String>> {
+    let mut statement =
+        tx.prepare_cached("SELECT CASE WHEN NOT off THEN endpoint END FROM push_subscriptions LIMIT 1001")?;
+    let browsers = statement.query_map([], |row| row.get::<_, Option<String>>(0))?.collect::<QueryResult<Vec<_>>>()?;
+    if browsers.len() > 1000 {
+        return Err(super::Error::Value);
+    }
+    Ok(browsers.into_iter().flatten().collect())
 }

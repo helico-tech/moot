@@ -1,13 +1,20 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+#[cfg(feature = "worker-checks")]
+pub(crate) mod incoming;
+#[cfg(feature = "worker-checks")]
+mod mcp;
+#[cfg(feature = "worker-checks")]
+mod refresh;
+
 mod allow;
+mod downloads;
 mod login;
 pub(super) mod provider;
+pub(crate) mod stream;
+mod uploads;
 mod workspace;
 
 use allow::Revoked;
-mod downloads;
-pub(crate) mod stream;
-mod uploads;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -80,6 +87,9 @@ struct Request {
     origin: Option<String>,
     fetch_site: Option<String>,
     content_type: Option<String>,
+    #[cfg(feature = "worker-checks")]
+    #[serde(default)]
+    mcp: bool,
     address: Option<String>,
     max_upload: Option<u64>,
     user_agent: Option<String>,
@@ -92,6 +102,11 @@ struct Request {
     stream: Option<Box<Stream>>,
     #[serde(skip)]
     checked_workspace: Option<Key>,
+}
+
+fn bearer(value: &str) -> Option<&str> {
+    let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
 /// The entry sends an empty string for a complete empty body, no string for an interrupted one.
@@ -120,9 +135,15 @@ impl Request {
     }
 
     fn bearer(&self) -> Option<&str> {
-        let value = self.authorization.as_deref()?;
-        let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
-        scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+        self.authorization.as_deref().and_then(bearer)
+    }
+
+    fn how(&self) -> moot_api::AskedHow {
+        #[cfg(feature = "worker-checks")]
+        if self.mcp {
+            return moot_api::AskedHow::Mcp;
+        }
+        approval::how(self.bearer().is_some(), self.user_agent.as_deref())
     }
 
     fn check_origin(&self) -> Result<()> {
@@ -203,6 +224,7 @@ enum Admitted {
 struct Server {
     db: Rc<Store>,
     binding: Function,
+    before_send: Option<Function>,
     access: Rc<Access>,
     // Per turn, not per object. A new session or explicit sign-out wins over a refresh.
     cookie: OnceCell<String>,
@@ -237,6 +259,7 @@ impl Server {
             access: db.1.clone()?,
             cookie: OnceCell::new(),
             tie: OnceCell::new(),
+            before_send: None,
             active: None,
             withdraw: None,
             arm: None,
@@ -283,6 +306,11 @@ impl Server {
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| lost())?
     }
 
+    fn account_of_token(db: &Store, site: &str, hash: &[u8; 32], now: Time) -> Result<Option<SignedIn>> {
+        let page = format!("{site}{}", identity::ACCOUNT_TOKENS);
+        Ok(db.read(|tx| store::account_of_token(tx, Some(page.into()), hash, now))?)
+    }
+
     /// A generation mismatch has the same answer whether the directory or the workspace
     /// first notices it. A bearer must not learn whether the workspace still exists.
     fn changed_workspace(asks: &Asks, keyed: bool) -> ApiError {
@@ -300,8 +328,7 @@ impl Server {
             if request.workspace.is_some() {
                 return Ok(Asks::default());
             }
-            let page = format!("{}{}", request.site, identity::ACCOUNT_TOKENS);
-            db.read(|tx| store::account_of_token(tx, Some(page.into()), &secrets::hash(token), now))?
+            Self::account_of_token(db, &request.site, &secrets::hash(token), now)?
         } else if let Some(value) = request.session()? {
             db.read(|tx| store::session(tx, &secrets::hash(value), now))?
         } else {
@@ -317,7 +344,7 @@ impl Server {
             match kind {
                 AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
                 AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
-                AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+                AddressLimit::WrongSite | AddressLimit::WrongWebhook | AddressLimit::Anonymous => {}
             }
             if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
                 self.address_event(address, AddressEvent::Limited(Limit::Others));
@@ -404,6 +431,30 @@ impl Server {
     async fn publish(&self, key: &Key) -> Result<()> {
         let projection = self.reconcile(key, false).await?;
         self.db.write(|tx, out| lifecycle::project(tx, out, key, &projection), |_| {})?;
+        Ok(())
+    }
+
+    async fn prepare_push(&self, before: &Function, key: &Key) -> Result<Vec<i64>> {
+        let promise = before
+            .call1(&JsValue::UNDEFINED, &key.address.as_str().into())
+            .and_then(JsCast::dyn_into::<Promise>)
+            .map_err(|_| unavailable())?;
+        let reply = JsFuture::from(promise).await.map_err(|_| unavailable())?.as_string().ok_or_else(unavailable)?;
+        let (marked, looking): (Key, Vec<i64>) = serde_json::from_str(&reply).map_err(|_| unavailable())?;
+        if &marked != key {
+            return Err(unavailable());
+        }
+        Ok(looking)
+    }
+
+    async fn expire_pushes(&self, now: Time) -> Result<()> {
+        use moot_server::store::push_expiry;
+        let visit = self.db.write(|tx, _| push_expiry::visit(tx, now), |_| {})?;
+        if let Some((key, check)) = visit {
+            let command = Command::Push(crate::push::Push::Expire(check.clone()));
+            let page = self.call(&key, command).await?;
+            self.db.write(|tx, _| push_expiry::finish(tx, &key, &check, page, now), |_| {})?;
+        }
         Ok(())
     }
 
@@ -953,6 +1004,10 @@ impl Server {
                 Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            #[cfg(feature = "worker-checks")]
+            if op.id == "push.keep" {
+                return self.refresh(request, &asks, &key, principal).await.map(Admitted::Done);
+            }
             if crate::workspace::Preview::handles(op.id) {
                 return self.ask_workspace(&asks, op, request, key, principal).await.map(Admitted::Done);
             }
@@ -975,6 +1030,7 @@ impl Server {
                 op: request.op.clone(),
                 content_type: request.content_type.clone(),
                 body: request.body.take(),
+                notify: self.before_send.is_some(),
                 oversized: request.oversized,
                 max_upload: request.max_upload.ok_or_else(unavailable)?,
                 bytes: request.bytes.take().map(|bytes| crate::workspace::ByteAccess { id: bytes.id.parse().ok() }),
@@ -1001,7 +1057,10 @@ impl Server {
                         call.member = Some((key.id, user));
                     }
                     // A preview cannot be sampled: its terminal handoff may never answer.
-                    if matches!(reply.answer, Ok(CallResult::Directory(_) | CallResult::Commit(_))) {
+                    if matches!(
+                        reply.answer,
+                        Ok(CallResult::Directory(_) | CallResult::Commit(_) | CallResult::Notify(_))
+                    ) {
                         check.pending_timing = wait.map(|ms| (op, ms));
                     } else if let Some(ms) = wait {
                         self.record_timing(&key, &op, ms);
@@ -1013,6 +1072,13 @@ impl Server {
             }
             let answer = match reply.answer {
                 Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::Notify(fields)) if op.id == "message.send" => {
+                    let before = self.before_send.as_ref().ok_or_else(unavailable)?;
+                    let looking = self.prepare_push(before, &key).await?;
+                    self.db.read(|tx| Self::still_here(tx, &key, &asks, principal, Clock.now()))?;
+                    self.commit_change(&key, Command::Send { principal, fields, looking }, None).await
+                }
+                Ok(CallResult::Notify(_)) => Err(unavailable()),
                 Ok(CallResult::Directory(pending)) => self.directory_change(&key, &asks, principal, op, pending).await,
                 Ok(CallResult::Commit(checked)) => self.commit(&key, &asks, principal, op, checked).await,
                 Ok(CallResult::NoMembership) => {
@@ -1061,33 +1127,7 @@ impl Server {
         {
             return answer.map(Admitted::Done);
         }
-        access::admit(&asks, op.who).map_err(|mut e| {
-            if op.id == "invite.join" {
-                e.open_url = body
-                    .as_ref()
-                    .ok()
-                    .and_then(|v| v["url"].as_str())
-                    .and_then(|url| directory::invite_link(Some(&request.site), None, url).ok())
-                    .map(|(url, ..)| String::from(url).into());
-            }
-            e
-        })?;
-        if op.limit == moot_api::Limit::Links {
-            let refusal = self.db.write(
-                |tx, _| {
-                    self.access.keys.expire(tx, now)?;
-                    access_keys::charge(tx, request.address(), now)
-                },
-                |_| {},
-            )?;
-            if let Some(error) = refusal {
-                #[cfg(feature = "worker-checks")]
-                self.address_event(from, AddressEvent::Limited(Limit::Links));
-                return Err(error);
-            }
-        }
-        access::key_opens(&asks, &op, body.as_ref().ok())?;
-        let fields = body.and_then(|v| input::fields(&op, v)).map(Value::Object);
+        let fields = self.server_input(&asks, op, body, request, now);
         #[cfg(feature = "worker-checks")]
         if op.id == "server.check" {
             fields?;
@@ -1097,6 +1137,7 @@ impl Server {
             }
             return answer;
         }
+
         let answer = if registration {
             let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
             let key = self.db.read(|tx| lifecycle::route(tx, &address))?.unwrap_or_else(Key::nowhere);
@@ -1125,15 +1166,56 @@ impl Server {
                 _ => {}
             }
         }
+        self.touch_server(&asks, request).await;
+        answer.map(Admitted::Done)
+    }
+
+    fn server_input(
+        &self,
+        asks: &Asks,
+        op: row::Row,
+        body: Result<Value>,
+        request: &Request,
+        now: Time,
+    ) -> Result<Value> {
+        access::admit(asks, op.who).map_err(|mut e| {
+            if op.id == "invite.join" {
+                e.open_url = body
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| v["url"].as_str())
+                    .and_then(|url| directory::invite_link(Some(&request.site), None, url).ok())
+                    .map(|(url, ..)| String::from(url).into());
+            }
+            e
+        })?;
+        if op.limit == moot_api::Limit::Links {
+            let refusal = self.db.write(
+                |tx, _| {
+                    self.access.keys.expire(tx, now)?;
+                    access_keys::charge(tx, request.address(), now)
+                },
+                |_| {},
+            )?;
+            if let Some(error) = refusal {
+                #[cfg(feature = "worker-checks")]
+                self.address_event(request.address(), AddressEvent::Limited(Limit::Links));
+                return Err(error);
+            }
+        }
+        access::key_opens(asks, &op, body.as_ref().ok())?;
+        body.and_then(|v| input::fields(&op, v)).map(Value::Object)
+    }
+
+    async fn touch_server(&self, asks: &Asks, request: &Request) {
         // Prearm before recording a first use, which can move expiry earlier. Touch is
         // best effort: a failure here must not lose the reply to a committed operation.
         if asks.account.as_ref().is_some_and(|me| me.token().is_some() && me.used_at.is_none())
             && self.arm(true).await.is_err()
         {
-            return answer.map(Admitted::Done);
+            return;
         }
-        self.touch(&asks, request);
-        answer.map(Admitted::Done)
+        self.touch(asks, request);
     }
 
     async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, request: &Request) -> Result<Value> {
@@ -1463,11 +1545,31 @@ pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
     response(Err(attachments::too_many_at_once(attachments::UPLOADS)))
 }
 
+fn needs_access_alarm(op: &str) -> bool {
+    // Every session opening can trim older sessions. A proof can both renew a session
+    // and execute a revocation. Provider callbacks and the expiry alarm prearm separately.
+    matches!(
+        op,
+        "account.create_token"
+            | "account.sign_in_link"
+            | "account.update"
+            | "auth.logout"
+            | "auth.revoke_session"
+            | "passkey.delete"
+            | "provider.disconnect"
+            | "allow.answer"
+            | "setup.finish"
+            | "invite.finish"
+            | "auth.finish"
+            | "auth.use_link"
+            | "passkey.finish"
+    ) || row::find(op).is_some_and(|op| op.limit == moot_api::Limit::Links)
+}
+
 #[wasm_bindgen]
 impl Database {
     pub fn needs_access_alarm(&self, op: &str) -> bool {
-        matches!(op, "account.create_token" | "account.sign_in_link" | "account.update")
-            || row::find(op).is_some_and(|op| op.limit == moot_api::Limit::Links)
+        needs_access_alarm(op)
     }
 
     /// Discover an upgraded directory separately from idle credential cleanup.
@@ -1479,21 +1581,24 @@ impl Database {
             .map_err(|_| JsValue::UNDEFINED)
     }
 
-    pub fn expire_access(&self, binding: Function) -> std::result::Result<Option<f64>, JsValue> {
+    pub fn expire_access(&self, binding: Function, now: i64) -> std::result::Result<Option<f64>, JsValue> {
         let server = Server::new(self, binding).ok_or(JsValue::UNDEFINED)?;
-        server.expire_access(Clock.now()).map(|next| next.map(|t| t.0 as f64)).map_err(|_| JsValue::UNDEFINED)
+        server.expire_access(Time(now)).map(|next| next.map(|t| t.0 as f64)).map_err(|_| JsValue::UNDEFINED)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "Private Wasm binding with separately typed callbacks")]
     pub fn request(
         &self,
         message: &str,
         binding: Function,
         active: Function,
+        before_send: Option<Function>,
         withdraw: Function,
         arm: Function,
         defer_upload_cookie: Function,
     ) -> Promise {
         let server = Server::new(self, binding).map(|mut server| {
+            server.before_send = before_send;
             server.active = Some(active);
             server.withdraw = Some(withdraw);
             server.arm = Some(arm);
@@ -1535,6 +1640,7 @@ impl Database {
         server.active = callback(2);
         server.withdraw = callback(3);
         server.defer_upload_cookie = callback(4);
+        server.before_send = callback(5);
         let version = deployment(env);
         let run = self.0.log_run(version, Clock.now()).ok().flatten();
         let mut sources = Vec::new();
@@ -1593,6 +1699,18 @@ impl Database {
             let _ = inspect.call1(&JsValue::UNDEFINED, &line.into());
         }
         Ok(next.into_iter().chain(run.expires()).min().map(|time| time.0 as f64))
+    }
+
+    pub fn expire_pushes(&self, binding: Function, now: i64) -> Promise {
+        let server = Server::new(self, binding);
+        future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
+            if server.db.kind() != Kind::Server {
+                return Err(JsValue::UNDEFINED);
+            }
+            server.expire_pushes(Time(now)).await.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     /// Recheck a departure interrupted before Server could clean up socket attachments.
@@ -1667,7 +1785,7 @@ fn check_error(error: store::Error) -> ApiError {
 
 /// Only the Server object has authority to identify a restart. No metadata travels in a request.
 #[cfg(feature = "worker-checks")]
-fn deployment(env: &JsValue) -> Option<[u8; 32]> {
+pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     let version = js_sys::Reflect::get(env, &"VERSION".into()).ok()?;
     let id = js_sys::Reflect::get(&version, &"id".into()).ok()?.as_string()?;
     (id.len() == 36

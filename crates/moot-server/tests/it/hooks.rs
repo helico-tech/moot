@@ -1064,6 +1064,26 @@ async fn only_a_server_admin_sends_into_the_network_of_the_server() {
     assert_eq!(s.ask("SELECT json(count(*)) FROM webhooks").await, 0);
 }
 
+/// A preview is not permission to keep the address if it changes before creation.
+#[tokio::test]
+async fn webhook_creation_checks_the_destination_again() {
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let count = lookups.clone();
+    let names = move |name: &str| {
+        assert_eq!(name, "hooks.example");
+        let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+        vec![if first { [11, 0, 7, 3].into() } else { [127, 0, 0, 1].into() }]
+    };
+    let options = Options { names: Some(Arc::new(names)), sends_from: Some(Arc::new(|_| None)), ..Default::default() };
+    let s = TestServer::with(options).await;
+    let admin = s.admin("ben").await;
+    let input = json!({"kind": "outgoing", "url": " https://Hooks.Example/not-a-real-token "});
+    let error = admin.fails("webhook.create", input).await;
+    assert_eq!((error.status, error.field.as_deref(), error.message.as_str()), (400, Some("url"), INSIDE));
+    assert_eq!(lookups.load(Ordering::SeqCst), 2);
+    assert_eq!(admin.call("webhook.list", nothing()).await["count"], 0);
+}
+
 /// The machine has an address that the whole world knows, and so has the one beside it. A router keeps others away from both.
 #[tokio::test]
 async fn an_address_of_the_machine_itself_is_inside_too() {

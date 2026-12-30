@@ -3,6 +3,7 @@
 use moot_api::WorkspaceCheck;
 
 use super::*;
+use crate::delivery::{Health, Sample};
 
 pub(super) struct Plan {
     me: SignedIn,
@@ -44,18 +45,18 @@ impl Server {
             .map_err(check_error)?;
         let server = crate::database_size(measure)?;
         if keys.is_empty() {
-            return self.report(server, Vec::new()).map(Admitted::Done);
+            return self.report(server, Vec::new(), Health::default()).map(Admitted::Done);
         }
         for (key, closed) in &keys {
-            self.check_database(me, key, *closed).await?;
+            self.check_database(me, key, *closed, None).await?;
         }
         // Keep only the authenticated session cookie in this private, one-shot continuation.
         let cookie = if me.session_id().is_some() { request.session()?.map(str::to_owned) } else { None };
         Ok(Admitted::Files(Box::new(Plan { me: me.clone(), cookie, site: request.site.clone(), keys })))
     }
 
-    async fn check_database(&self, me: &SignedIn, key: &Key, closed: bool) -> Result<u64> {
-        let size = self.call::<u64>(key, Command::CheckDatabase { closed }).await;
+    async fn check_database(&self, me: &SignedIn, key: &Key, closed: bool, run: Option<i64>) -> Result<Sample> {
+        let size = self.call::<Sample>(key, Command::CheckDatabase { closed, run }).await;
         self.db
             .read(|tx| {
                 recheck(tx, me)?;
@@ -63,13 +64,13 @@ impl Server {
             })
             .map_err(check_error)?;
         let bytes = size.map_err(|_| unavailable())?;
-        if !(1..=9_007_199_254_740_991).contains(&bytes) {
+        if !(1..=9_007_199_254_740_991).contains(&bytes.size) {
             return Err(unavailable());
         }
         Ok(bytes)
     }
 
-    fn report(&self, server: u64, workspaces: Vec<WorkspaceCheck>) -> Result<Value> {
+    fn report(&self, server: u64, workspaces: Vec<WorkspaceCheck>, health: Health) -> Result<Value> {
         let check = self.log.as_ref().ok_or_else(unavailable)?;
         let run = check.run.as_ref().ok_or_else(unavailable)?;
         let connected = check
@@ -95,6 +96,7 @@ impl Server {
         } else {
             None
         };
+        let (pushes, webhooks) = health.finish(run, check.measure.as_ref().ok_or_else(unavailable)?, &mut wrong)?;
         let mut result = moot_api::ServerCheck {
             report: String::new(),
             version: moot_server::VERSION.into(),
@@ -102,8 +104,8 @@ impl Server {
             connected,
             disk: moot_api::DiskCheck { free: None, server, log: 0, copies: 0, before: 0, backups: 0 },
             workspaces,
-            pushes: Vec::new(),
-            webhooks: Vec::new(),
+            pushes,
+            webhooks,
             provider,
             settings: moot_api::ServerSettings { file: None, settings: check.sources.clone() },
             wrong,
@@ -151,8 +153,12 @@ impl CheckFiles {
         let bytes = crate::database_size(measure)?;
         let sampled = Clock.now();
         let mut workspaces = Vec::new();
+        let mut health = Health::default();
+        let generation = run.http_context().generation;
         for ((key, closed), files) in plan.keys.iter().zip(sizes) {
-            let database = server.check_database(&plan.me, key, *closed).await?;
+            let sample = server.check_database(&plan.me, key, *closed, Some(generation)).await?;
+            let database = sample.size;
+            health.add(sample);
             let run = server.log.as_ref().and_then(|check| check.run.as_ref()).ok_or_else(unavailable)?;
             let highs = server.db.read(|tx| run.timings(tx, key.id, sampled)).map_err(check_error)?;
             workspaces.push(WorkspaceCheck {
@@ -165,7 +171,7 @@ impl CheckFiles {
                 longest_wait_ms: highs.map_or(0, |one| one.longest_wait_ms),
             });
         }
-        server.report(bytes, workspaces)
+        server.report(bytes, workspaces, health)
     }
 }
 

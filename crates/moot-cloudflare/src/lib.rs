@@ -3,10 +3,16 @@
 
 #[cfg(feature = "worker-checks")]
 mod check_provider;
+#[cfg(feature = "worker-checks")]
+mod delivery;
+#[cfg(feature = "worker-checks")]
+mod mcp;
+mod push;
 // Compile just the page rules. The native router and embedded assets do not belong in Wasm.
 #[path = "../../moot-web/src/page.rs"]
 mod page;
 mod server;
+mod webhooks;
 mod workspace;
 
 use js_sys::Function;
@@ -241,10 +247,6 @@ impl Database {
         matches!(moot_server::store::checks::limits(&self.0, resumed), Ok(true))
     }
 
-    pub fn upgraded_limits(&self) -> bool {
-        self.0.upgraded_limits().is_ok()
-    }
-
     pub fn public_limits(&self, resumed: bool) -> bool {
         moot_server::store::checks::public_limits(&self.0, resumed).is_ok()
     }
@@ -255,6 +257,32 @@ impl Database {
 
     pub fn search_pages(&self) -> bool {
         matches!(moot_server::store::checks::search_pages(&self.0), Ok(true))
+    }
+
+    pub fn push_protocol(&self) -> bool {
+        use moot_server::store::checks::push;
+        let Ok(Some(ready)) = self.0.write(push::prepare, |_| {}) else { return false };
+        push::verify(ready, moot_server::Clock.now()).is_some()
+    }
+
+    pub fn upgraded_limits(&self) -> bool {
+        self.0.upgraded_limits().is_ok()
+    }
+
+    pub fn webhook_limits(&self, resumed: bool) -> bool {
+        moot_server::store::checks::webhooks::limits(&self.0, resumed).is_ok()
+    }
+
+    pub fn webhook_step(&self, step: &str) -> bool {
+        use moot_server::store::checks;
+        matches!(self.0.write(|tx, out| checks::webhooks::run(tx, out, step), |_| {}), Ok(true))
+    }
+
+    pub fn signed_post(&self, now: i64) -> Result<String, JsError> {
+        use moot_server::store::checks;
+        self.0
+            .read(|tx| checks::webhooks::signed_post(tx, moot_api::Time(now)))
+            .map_err(|_| JsError::new("Could not prepare the test post."))
     }
 
     pub fn upload_metadata(&self, step: &str) -> String {
@@ -346,4 +374,23 @@ pub fn scope(id: &str) -> Option<String> {
 #[wasm_bindgen]
 pub fn openapi() -> String {
     moot_server::openapi().to_owned()
+}
+
+/// The host has supplied synthetic operation results, not credentials or a dispatch path.
+#[cfg(feature = "worker-checks")]
+#[wasm_bindgen]
+pub fn mcp_tools(workspace: bool, calls: &str) -> Result<String, JsError> {
+    use moot_server::mcp_tools::{INSTRUCTIONS, answer, catalogue, resolve};
+    use serde_json::{Value, json};
+
+    let scope = if workspace { Scope::Workspace } else { Scope::Server };
+    let calls: Vec<(String, Result<Value, moot_api::ApiError>)> = serde_json::from_str(calls)?;
+    let answers: Vec<_> = calls
+        .into_iter()
+        .map(|(name, result)| match resolve(scope, &name) {
+            Ok(row) => json!([row.id, answer(row, result)]),
+            Err(error) => json!(error),
+        })
+        .collect();
+    Ok(json!({"instructions": INSTRUCTIONS, "catalogue": catalogue(scope), "answers": answers}).to_string())
 }

@@ -1,9 +1,10 @@
 use moot_api::{ApiError, Channel, ErrorCode, Time, User, UserRef, Webhook, WebhookKind, Workspace};
-use rusqlite::OptionalExtension;
 use serde_json::Value;
 
 use super::events::frame_text;
-use super::{Error, Out, Result, Transaction, Uid, bind::params, newest_seq, row::Row, user, workspace};
+use super::{
+    Error, OptionalExtension, QueryResult, Result, Row, Transaction, Uid, bind::params, newest_seq, user, workspace,
+};
 
 /// What the two kinds have that the other has not.
 pub enum Way<'a> {
@@ -33,15 +34,15 @@ pub fn add_webhook(tx: &Transaction, name: &str, way: Way, created_by: i64, now:
 /// What a `Webhook` is made from, in the order `webhook_of` reads it.
 const WEBHOOK: &str = "id, kind, name, channel_id, user_id, url, created_by, created_at, arrived_at, failed_at, reason";
 
-fn webhook_of(r: &Row) -> rusqlite::Result<Webhook> {
+fn webhook_of(r: &Row) -> QueryResult<Webhook> {
     Ok(Webhook {
         id: r.get(0)?,
-        kind: if r.get_ref(1)?.as_str()? == "incoming" { WebhookKind::Incoming } else { WebhookKind::Outgoing },
+        kind: if r.text(1)? == "incoming" { WebhookKind::Incoming } else { WebhookKind::Outgoing },
         name: r.get(2)?,
         channel_id: r.get(3)?,
         user_id: r.get(4)?,
         // The whole address is often a secret itself.
-        host: r.get_ref(5)?.as_str_or_null()?.and_then(|url| Some(url::Url::parse(url).ok()?.host_str()?.into())),
+        host: r.optional_text(5)?.and_then(|url| Some(url::Url::parse(&url).ok()?.host_str()?.into())),
         created_by: r.get(6)?,
         created_at: Time(r.get(7)?),
         arrived_at: r.get::<_, Option<i64>>(8)?.map(Time),
@@ -55,14 +56,17 @@ fn webhook_of(r: &Row) -> rusqlite::Result<Webhook> {
 
 /// All of them, the oldest first.
 pub fn webhooks(tx: &Transaction) -> Result<Vec<Webhook>> {
-    let mut all = tx.prepare_cached(&format!("SELECT {WEBHOOK} FROM webhooks ORDER BY id"))?;
-    Ok(all.query_map([], webhook_of)?.collect::<rusqlite::Result<_>>()?)
+    let sql = format!("SELECT {WEBHOOK} FROM webhooks ORDER BY id");
+    Ok(tx.prepare_cached(&sql)?.query_map([], webhook_of)?.collect::<QueryResult<_>>()?)
 }
 
 pub fn webhook(tx: &Transaction, id: i64) -> Result<Webhook> {
+    let missing = || Error::Api(ApiError::new(ErrorCode::NotFound, "That webhook doesn’t exist."));
+    if !super::bind::exact_integer(id) {
+        return Err(missing());
+    }
     let sql = format!("SELECT {WEBHOOK} FROM webhooks WHERE id = ?1");
-    let webhook = tx.prepare_cached(&sql)?.query_row([id], webhook_of).optional()?;
-    webhook.ok_or_else(|| Error::Api(ApiError::new(ErrorCode::NotFound, "That webhook doesn’t exist.")))
+    tx.prepare_cached(&sql)?.query_row([id], webhook_of).optional()?.ok_or_else(missing)
 }
 
 pub fn remove_webhook(tx: &Transaction, id: i64) -> Result<()> {
@@ -101,7 +105,7 @@ pub fn webhook_behind(tx: &Transaction, hash: &[u8; 32]) -> Result<Option<Hook>>
 /// The ids of those that get the events.
 pub fn outgoing(tx: &Transaction) -> Result<Vec<i64>> {
     let mut all = tx.prepare_cached("SELECT id FROM webhooks WHERE kind = 'outgoing' ORDER BY id")?;
-    Ok(all.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(all.query_map([], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// What an outgoing webhook has to do now.
@@ -140,7 +144,119 @@ pub struct Delivery {
 
 /// Which events an outgoing webhook gets: those of a public channel, and those for everyone.
 const FOR_WEBHOOKS: &str = "((e.channel_id IS NULL AND e.user_id IS NULL)
-     OR e.channel_id IN (SELECT id FROM channels WHERE kind = 'public'))";
+     OR EXISTS (SELECT 1 FROM channels WHERE id = e.channel_id AND kind = 'public'))";
+
+/// Lightweight alarm scan. Only selected hooks need to load the payload and signing material.
+#[cfg(target_arch = "wasm32")]
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct PendingHook {
+    pub id: i64,
+    pub cursor: i64,
+    pub retry_seq: Option<i64>,
+    pub retry_stage: u32,
+    pub failed_at: Option<Time>,
+    pub creator: i64,
+    pub seq: Option<i64>,
+    pub reset: bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl PendingHook {
+    /// Clean-up may advance across private events without changing the event in flight.
+    pub fn same_head(&self, next: &Self) -> bool {
+        self == next
+            || (!self.reset
+                && self.cursor < next.cursor
+                && self.seq.is_some()
+                && (Self { cursor: next.cursor, ..*self }) == *next)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+const HEAD_PAGE: i64 = 128;
+
+#[cfg(target_arch = "wasm32")]
+fn check_hook_limit(tx: &Transaction) -> Result<()> {
+    if tx.prepare_cached("SELECT 1 FROM webhooks LIMIT 1 OFFSET ?1")?.exists([i64::from(crate::webhooks::MOST)])? {
+        return Err(Error::Value);
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pending_hooks(tx: &Transaction, id: Option<i64>) -> Result<Vec<PendingHook>> {
+    let sql = format!(
+        "SELECT w.id, w.cursor_seq, w.retry_seq, w.retry_stage, w.failed_at, w.created_by,
+          (SELECT min(e.seq) FROM events e WHERE e.seq > w.cursor_seq AND e.seq <= w.cursor_seq + ?2 AND {FOR_WEBHOOKS}),
+          w.cursor_seq < (SELECT coalesce(min(seq), 1) - 1 FROM events)
+            OR w.cursor_seq > (SELECT coalesce(max(seq), 0) FROM events)
+         FROM webhooks w WHERE kind = 'outgoing' AND (?1 IS NULL OR w.id = ?1) ORDER BY w.id"
+    );
+    let pending = |r: &Row| {
+        Ok(PendingHook {
+            id: r.get(0)?,
+            cursor: r.get(1)?,
+            retry_seq: r.get(2)?,
+            retry_stage: r.get(3)?,
+            failed_at: r.get::<_, Option<i64>>(4)?.map(Time),
+            creator: r.get(5)?,
+            seq: r.get(6)?,
+            reset: r.get(7)?,
+        })
+    };
+    Ok(tx.prepare_cached(&sql)?.query_map(params![id, HEAD_PAGE], pending)?.collect::<QueryResult<_>>()?)
+}
+
+/// A restored cursor can appear valid after the very next append. Mark it missed
+/// before selecting senders or counting the events about to expire.
+#[cfg(target_arch = "wasm32")]
+fn rewind_future(tx: &Transaction) -> Result<Vec<i64>> {
+    check_hook_limit(tx)?;
+    let sql = "UPDATE webhooks SET cursor_seq = (SELECT coalesce(min(seq), 1) - 1 FROM events), missed = TRUE
+               WHERE kind = 'outgoing' AND cursor_seq > (SELECT coalesce(max(seq), 0) FROM events) RETURNING id";
+    Ok(tx.prepare_cached(sql)?.query_map([], |r| r.get(0))?.collect::<QueryResult<_>>()?)
+}
+
+/// One page per hook. Only an alarm can advance through a verified private page.
+/// The SQL cursor survives eviction; no scheduling hint can skip a public event.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_heads(tx: &Transaction, advance: bool) -> Result<(Vec<PendingHook>, bool)> {
+    let rewound = rewind_future(tx)?;
+    let mut hooks = pending_hooks(tx, None)?;
+    // Resume these on the following turn, just as after a claimed reset.
+    hooks.retain(|hook| !rewound.contains(&hook.id));
+    let newest = newest_seq(tx)?;
+    let mut more = !rewound.is_empty() && newest > 0;
+    for hook in &hooks {
+        if hook.reset || hook.seq.is_some() || hook.cursor >= newest {
+            continue;
+        }
+        let through = newest.min(hook.cursor.saturating_add(HEAD_PAGE));
+        if advance {
+            // pending_hooks found no eligible event in this range in this same transaction.
+            // Verify contiguity too, and never retire a retry as a side effect of scanning.
+            let sql = "UPDATE webhooks SET cursor_seq = ?3 WHERE id = ?1 AND cursor_seq = ?2
+                AND (retry_seq IS NULL OR retry_seq > ?3)
+                AND (SELECT count(*) FROM events WHERE seq > ?2 AND seq <= ?3) = ?3 - ?2";
+            if tx.execute(sql, params![hook.id, hook.cursor, through])? != 1 {
+                return Err(Error::Value);
+            }
+        }
+        more |= through < newest;
+    }
+    Ok((hooks, more))
+}
+
+/// Record the delay stage with the failure, never in the disposable alarm hints.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_retry(tx: &Transaction, id: i64, seq: i64, at: Time, reason: &'static str) -> Result<()> {
+    webhook_failed(tx, id, at, reason)?;
+    let sql = "UPDATE webhooks SET retry_seq = ?2,
+                 retry_stage = CASE WHEN retry_seq = ?2 THEN min(retry_stage + 1, ?3) ELSE 1 END
+               WHERE id = ?1";
+    tx.execute(sql, params![id, seq, crate::webhook_protocol::RETRY_SECONDS.len() as i64])?;
+    Ok(())
+}
 
 /// The next event for this webhook. `seen`: up to where the last look found nothing, so that the next one is short, however long nobody
 /// writes in a public channel.
@@ -148,7 +264,8 @@ pub fn next_for(tx: &Transaction, id: i64, seen: i64) -> Result<Due> {
     let sql =
         "SELECT w.url, w.secret, w.cursor_seq, w.missed, u.account, u.role <> 'member' AND u.deactivated_at IS NULL
                FROM webhooks w JOIN users u ON u.id = w.created_by WHERE w.id = ?1 AND w.kind = 'outgoing'";
-    let webhook = tx.prepare_cached(sql)?.query_row([id], |r| r.try_into()).optional()?;
+    let read = |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?));
+    let webhook = tx.prepare_cached(sql)?.query_row([id], read).optional()?;
     let Some((url, secret, cursor, missed, maker, works)): Option<(String, String, i64, bool, Option<Uid>, bool)> =
         webhook
     else {
@@ -163,7 +280,8 @@ pub fn next_for(tx: &Transaction, id: i64, seen: i64) -> Result<Due> {
     let sql = format!(
         "SELECT e.seq, e.at, e.type, e.payload FROM events e WHERE e.seq > ?1 AND {FOR_WEBHOOKS} ORDER BY e.seq LIMIT 1"
     );
-    let next = tx.prepare_cached(&sql)?.query_row([cursor.max(seen)], |r| r.try_into()).optional()?;
+    let read = |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+    let next = tx.prepare_cached(&sql)?.query_row([cursor.max(seen)], read).optional()?;
     let Some((seq, at, kind, payload)): Option<(i64, i64, String, String)> = next else {
         return Ok(Due::Nothing { seq: newest });
     };
@@ -208,10 +326,11 @@ fn backlog(tx: &Transaction, id: i64) -> Result<(i64, Option<i64>)> {
         "SELECT count(*), min(e.at) FROM events e
          WHERE e.seq > (SELECT cursor_seq FROM webhooks WHERE id = ?1) AND {FOR_WEBHOOKS}"
     );
-    Ok(tx.prepare_cached(&sql)?.query_row([id], |r| r.try_into())?)
+    Ok(tx.prepare_cached(&sql)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
-pub(crate) struct WebhookQueue {
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+pub struct WebhookQueue {
     pub id: i64,
     pub failing: bool,
     pub waiting: u64,
@@ -219,9 +338,22 @@ pub(crate) struct WebhookQueue {
 }
 
 /// Only ids and counts, never names, addresses or the contents of events.
-pub(crate) fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+pub fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
+    // Bound the combined scans, including private events filtered out of the totals.
+    #[cfg(target_arch = "wasm32")]
+    if tx.prepare_cached("SELECT 1 FROM webhooks LIMIT 1 OFFSET ?1")?.exists([crate::webhooks::MOST])?
+        || tx
+            .prepare_cached(
+                "SELECT 1 FROM webhooks w CROSS JOIN events e
+            WHERE w.kind = 'outgoing' AND e.seq > w.cursor_seq LIMIT 1 OFFSET 10000",
+            )?
+            .exists([])?
+    {
+        return Err(Error::Value);
+    }
     let mut all = tx.prepare_cached("SELECT id, tries > 0, kind = 'outgoing' FROM webhooks ORDER BY id")?;
-    let hooks = all.query_map([], |r| <(i64, bool, bool)>::try_from(r))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let hooks = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<QueryResult<Vec<_>>>()?;
     let mut queues = Vec::with_capacity(hooks.len());
     for (id, failing, outgoing) in hooks {
         let (waiting, oldest) = if outgoing { backlog(tx, id)? } else { (0, None) };
@@ -241,13 +373,19 @@ pub fn webhook_failed(tx: &Transaction, id: i64, at: Time, reason: &'static str)
 pub fn delivered(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Result<Option<(i64, i64)>> {
     let mut before = tx.prepare_cached("SELECT tries FROM webhooks WHERE id = ?1 AND tries > 0")?;
     let tries = before.query_row([id], |r| r.get(0)).optional()?;
+    record_delivery(tx, id, at, seq)?;
+    tries.map(|tries| Ok((tries, if seq.is_some() { waiting_for(tx, id)? } else { 0 }))).transpose()
+}
+
+/// Record the answer without counting the entire remaining queue on a Worker alarm.
+pub fn record_delivery(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Result<()> {
     // The clean-up can have moved past this event while it was on its way. Never take that back.
     let sql = "UPDATE webhooks SET arrived_at = ?2, tries = 0,
                  missed = CASE WHEN cursor_seq < ?3 THEN FALSE ELSE missed END,
                  cursor_seq = CASE WHEN cursor_seq < ?3 THEN ?3 ELSE cursor_seq END
                WHERE id = ?1";
     tx.prepare_cached(sql)?.execute(params![id, at.0, seq])?;
-    tries.map(|tries| Ok((tries, if seq.is_some() { waiting_for(tx, id)? } else { 0 }))).transpose()
+    Ok(())
 }
 
 /// The webhook goes on behind this event, and something up to it did not arrive.
@@ -257,14 +395,20 @@ pub fn passed_over(tx: &Transaction, id: i64, seq: i64, reset: bool) -> Result<b
 }
 
 /// The events before this one go. Count each webhook's share before removing them, in the same transaction.
-pub(super) fn leave_behind(tx: &Transaction, out: &mut Out, first: i64) -> Result<()> {
+pub(super) fn leave_behind(tx: &Transaction, out: &mut super::Out, first: i64) -> Result<()> {
+    // Never truncate the set of affected hooks. The Worker can bound each count by the
+    // removal prefix and all counts together by the workspace's webhook limit.
+    #[cfg(target_arch = "wasm32")]
+    rewind_future(tx)?;
     let sql = format!(
         "SELECT id, cursor_seq < (SELECT min(seq) - 1 FROM events),
            (SELECT count(*) FROM events e WHERE e.seq > w.cursor_seq AND e.seq < ?1 AND {FOR_WEBHOOKS})
          FROM webhooks w WHERE kind = 'outgoing' AND cursor_seq < ?1 - 1"
     );
     let mut all = tx.prepare_cached(&sql)?;
-    let behind = all.query_map([first], |r| <(i64, bool, i64)>::try_from(r))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let behind = all
+        .query_map([first], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<QueryResult<Vec<(i64, bool, i64)>>>()?;
     for (id, reset, lost) in behind {
         if reset || lost > 0 {
             out.lost.push((workspace(tx)?.id, id, (!reset).then_some(lost)));

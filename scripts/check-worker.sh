@@ -11,7 +11,7 @@ mkdir -p "$out"
 cargo tree --locked -p moot -e normal --prefix none > "$out/native.txt"
 cargo tree --locked -p moot-cloudflare --target "$target" -e normal --prefix none > "$out/worker.txt"
 if grep -E '^(moot-cloudflare|worker|worker-sys|wasm-bindgen|js-sys|web-sys) ' "$out/native.txt" ||
-   grep -E '^(axum|tokio|reqwest|rusqlite|object_store|moot-web|tokio-postgres) ' "$out/worker.txt"; then
+   grep -E '^(axum|tokio|rmcp|reqwest|rusqlite|object_store|moot-web|tokio-postgres) ' "$out/worker.txt"; then
   echo 'A host dependency crossed the runtime boundary.' >&2
   exit 1
 fi
@@ -21,6 +21,9 @@ if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wa
   echo "Run: cargo install --locked --root target/tools wasm-bindgen-cli --version $version" >&2
   exit 1
 fi
+rm -f "$out/mcp.json" "$out/mcp-wire.json"
+cargo build --locked -p moot --bin moot
+cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools mcp::wire::responses
 cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
 cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
 # Compile the shared store fixtures and portable unit tests. Workerd below runs the host checks.
@@ -30,7 +33,10 @@ CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$o
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
 cp scripts/check-access-expiry.mjs scripts/check-login.mjs scripts/check-provider.mjs scripts/check-provider-browser.mjs \
-  scripts/check-worker.mjs scripts/check-routing.mjs scripts/check-log.mjs scripts/check-http-problems.mjs scripts/check-server-check.mjs scripts/check-timings.mjs scripts/check-producers.mjs scripts/check-report.mjs scripts/check-temporary-log.mjs \
+  scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
+  scripts/check-push-queue.mjs scripts/check-push-refresh.mjs \
+  crates/moot-cloudflare/push.mjs \
+  scripts/check-log.mjs scripts/check-http-problems.mjs scripts/check-server-check.mjs scripts/check-timings.mjs scripts/check-producers.mjs scripts/check-report.mjs scripts/check-temporary-log.mjs \
   scripts/check-hibernation.mjs scripts/check-streams.mjs scripts/check-reconnect.mjs \
   crates/moot-cloudflare/presence.mjs crates/moot-cloudflare/streams.mjs \
   crates/moot-cloudflare/memory.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/r2.mjs crates/moot-cloudflare/worker.mjs \

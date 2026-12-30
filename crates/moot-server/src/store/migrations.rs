@@ -46,6 +46,12 @@ impl Kind {
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0016_rate_clock.sql"),
                 #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0008_push.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0011_webhook_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0015_push_expiry.sql"),
+                #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0017_guessing.sql"),
             ],
             Self::Workspace => &[
@@ -84,6 +90,10 @@ impl Kind {
                 include_str!("../../migrations/worker/workspace/0009_membership_expiry.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0011_rate_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0004_webhook_retry.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0006_push.sql"),
             ],
         }
     }

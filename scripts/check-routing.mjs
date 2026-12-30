@@ -48,6 +48,350 @@ export async function fixture(mf) {
   return { server, call, create, team };
 }
 
+async function pushOperations(call, team) {
+  const key = 'harbour/push.key', end = 'harbour/push.unsubscribe';
+  const write = { authorization: 'Bearer moot_not-a-real-writer' };
+  const phone = { endpoint: 'https://push.example/phone' };
+  await team.seedPushes();
+  const before = await team.state();
+  for (const path of [key, end]) {
+    await call(path, {}, {}, 401);
+    await call(path, {}, session('cal'), 404);
+    await call(path, {}, { ...admin, ...serverToken }, 401);
+    await call(path, {}, { ...admin, origin: 'https://elsewhere.example' }, 403);
+    await call(path, {}, { ...admin, ...workspaceToken }, 403); // a read token cannot use a step
+    await call(path.replace('harbour/', 'bikes/'), {}, write, 401);
+  }
+  await call(key, phone, admin, 400);
+  await call(end, { endpoint: 1 }, member, 400);
+  await call(end, { user_id: 1 }, member, 400);
+  assert.equal((await call('harbour/push.subscribe', {}, admin, 403)).error.code, 'needs_person');
+  await call('harbour/push.keep', { ...phone, p256dh: 'not-a-key', auth: 'not-an-auth-secret' }, admin, 400);
+  const publicKey = await call(key, {});
+  assert.deepEqual(Object.keys(publicKey), ['key']);
+  const point = Buffer.from(publicKey.key, 'base64url');
+  assert.deepEqual([point.length, point[0], point.toString('base64url')], [65, 4, publicKey.key]);
+  await crypto.subtle.importKey('raw', point, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.deepEqual(await call(key, {}, member), publicKey);
+  assert.deepEqual(await call(key, {}, write), publicKey);
+  assert.notDeepEqual(await call('bikes/push.key', {}), publicKey);
+  assert.deepEqual(await call(end, phone, member), {}); // someone else's browser
+  assert.deepEqual(await team.pushes(), [[1, 1, 0], [2, 1, 0], [3, 2, 0], [4, 2, 0]]);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await call(end, phone, write), {});
+    assert.deepEqual(await call(end, {}, member), {});
+    assert.deepEqual(await team.pushes(), [[2, 1, 0], [3, 2, 1], [4, 2, 1]]);
+  }
+  assert.equal(await team.state(), before); // no events
+  console.log('PASS: public push key, token and membership checks, own browser removal and persistent opt-out');
+  return publicKey;
+}
+
+async function webhookOperations(call, team) {
+  const list = 'harbour/webhook.list', remove = 'harbour/webhook.delete';
+  const temporary = { authorization: 'Bearer moot_not-a-real-temporary' };
+  const manage = { authorization: 'Bearer moot_not-a-real-manage' };
+  const incoming = { webhook_id: 1 }, outgoing = { webhook_id: 2 };
+  const yes = { ...incoming, sure: true };
+  const empty = { items: [], count: 0, limit: 50, truncated: false, next_cursor: null };
+  assert.deepEqual(await call(list, {}), empty);
+  const now = Date.now() + 86_400_000;
+  await team.seedWebhookOperations(now);
+  const before = await team.webhookEffects();
+  const schedule = async () => {
+    const { hints, alarm } = await team.hookState();
+    return [hints, alarm];
+  };
+  const scheduled = await schedule();
+  await team.alarmFault('fail');
+  for (const address of ['harbour', 'missing']) {
+    await call(`${address}/webhook.delete`, yes, { authorization: 'Bearer moot_not-a-real-bad-token' }, 401);
+    await call(`${address}/webhook.delete`, yes, session('cal'), 404);
+  }
+  await call(remove, yes, member, 403);
+  await call(remove, yes, workspaceToken, 403);
+  await call(remove, incoming, manage, 400);
+  await call(remove, { ...yes, sure: 1 }, manage, 400);
+  assert.equal(await team.alarmWriteCount(), 0);
+  assert.deepEqual(await schedule(), scheduled);
+  assert.equal((await call(remove, yes, manage, 503)).error.code, 'unavailable');
+  assert.equal(await team.alarmWriteCount(), 1);
+  assert.equal(await team.webhookEffects(), before);
+  assert.deepEqual(await schedule(), scheduled);
+  await preview(temporary, incoming, '“Alerts”, into #plans');
+  await team.alarmFault('expire');
+  await call(remove, yes, temporary, 403);
+  assert.ok(await team.alarmWriteCount());
+  // Make the next guard earlier than the pending delivery so it must also await setAlarm.
+  await team.setNow(now - 60_000);
+  await team.alarmFault('unused');
+  await call(remove, yes, { authorization: 'Bearer moot_not-a-real-unused' }, 401);
+  assert.ok(await team.alarmWriteCount());
+  assert.equal(await team.usedToken('unused'), null, 'do not revive an expired token');
+  assert.equal(await team.webhookEffects(), before);
+  await team.alarmFault(null);
+  await team.setNow(now);
+  console.log('PASS: no speculative Workspace alarm on refusal, failed prearm prevents deletion, token and manage expiry during the wait');
+  for (const [path, body] of [[list, {}], [remove, yes]]) {
+    await call(path, body, {}, 401);
+    await call(path, body, session('cal'), 404); // server admin, not a member
+    await call(path, body, { ...admin, ...serverToken }, 401);
+    await call(path, body, { ...admin, origin: 'https://elsewhere.example' }, 403);
+    await call(path, body, member, 403);
+    await call(path.replace('harbour/', 'bikes/'), body, manage, 401);
+    const denied = await call(path, body, { ...admin, ...workspaceToken }, 403);
+    assert.equal(denied.error.open_url, `${site}/harbour/settings/tokens`);
+    assert.equal(denied.error.about, null);
+  }
+  await call('harbour/webhook.create', { kind: 'incoming', name: 'Other', channel: 'absent' }, admin, 404);
+  await call(list, { sure: true }, admin, 400);
+  for (const body of [{}, { webhook_id: '1' }, { ...incoming, sure: 1 }, { ...yes, question: 'wrong' }]) {
+    assert.equal((await call(remove, body, manage, 400)).error.code, 'invalid');
+  }
+  for (const sure of [false, true]) {
+    const missing = await call(remove, { webhook_id: 99, sure }, admin, 404);
+    assert.equal(missing.error.code, 'not_found');
+    for (const webhook_id of [Number.MAX_SAFE_INTEGER, 2 ** 53, -(2 ** 53)]) {
+      assert.deepEqual(await call(remove, { webhook_id, sure }, admin, 404), missing);
+    }
+  }
+  const all = await call(list, {}, manage);
+  assert.deepEqual(await call(list, {}), all);
+  assert.equal(all.count, 2);
+  assert.deepEqual(all.items.map(h => [h.id, h.kind, h.channel_id, h.host, h.waiting, h.last_hour]),
+    [[1, 'incoming', 2, null, 0, 0], [2, 'outgoing', null, 'hooks.example', 1, 0]]);
+  assert.doesNotMatch(JSON.stringify(all), /plans|whsec|:8443\/|not-a-real|hash|secret|post_url/);
+  async function preview(who, input, line) {
+    const { error } = await call(remove, input, who, 400);
+    assert.equal(error.code, 'invalid');
+    assert.equal(error.field, 'sure');
+    assert.equal(error.message, 'Delete a webhook? Nothing happened yet. Send sure when you mean it.');
+    assert.deepEqual(error.about, { action: 'Delete a webhook', workspace: 'Team harbour',
+      lines: [line], input: { webhook_id: input.webhook_id } });
+  }
+  await call(list, {}, temporary, 403);
+  await team.changeHook('revoke token');
+  await call(remove, yes, { ...admin, ...temporary }, 401);
+  await team.changeHook('promote member');
+  assert.deepEqual(await call(list, {}, member), all);
+  await preview(member, { ...incoming, sure: false }, '“Alerts”, into a private channel');
+  await team.changeHook('demote member');
+  await call(remove, yes, member, 403);
+  assert.equal(await team.webhookEffects(), before);
+
+  // Fail the last write. Neither the bot, its event nor a live delivery may change on rollback.
+  const held = team.runHooks(now, 'hold');
+  const stop = Date.now() + 5000;
+  while (!(await team.hookState()).posted && Date.now() < stop) await wait(20);
+  assert.equal((await team.hookState()).posted, 1);
+  await preview(admin, outgoing, '“Reader”, to hooks.example');
+  await team.changeHook('refuse action');
+  for (const hook of [incoming, outgoing]) {
+    const failure = await call(remove, { ...hook, sure: true }, admin, 500);
+    assert.doesNotMatch(JSON.stringify(failure), /private action failure|whsec|not-a-real/);
+  }
+  assert.deepEqual(await call(list, {}), all);
+  assert.equal(await team.webhookEffects(), before);
+  assert.ok(!(await team.hookState()).aborted);
+  await team.changeHook('allow write');
+  await team.expiryCase('interrupt', 0);
+  assert.deepEqual(await call(remove, yes, manage), {});
+  assert.equal((await team.hookState()).alarm, now + 30_000);
+  assert.equal((await call(list, {})).items[0].waiting, 2);
+  assert.ok(!(await team.hookState()).aborted);
+  await call(remove, yes, manage, 404);
+  await team.expiryCase('interrupt', 0); // deletion must stop the receiver before the first replan read
+  assert.deepEqual(await call(remove, { ...outgoing, sure: true }), {});
+  const stopped = (await team.hookState()).aborted;
+  await team.resumeHook(now + 1, 204);
+  await held;
+  assert.equal(stopped, true, 'committed deletion aborts the held receiver even if planning fails');
+  assert.deepEqual(await call(list, {}), empty);
+  const { expiry, alarm } = await team.hookState();
+  assert.equal(alarm, expiry);
+  const { actions, bot, channels, events } = JSON.parse(await team.webhookEffects());
+  assert.deepEqual(actions, [
+    { by_id: 1, key: 'token', token_id: 3, asked_by: null, on: 'webhook', target_id: 1, channel_id: 2 },
+    { by_id: 1, key: 'session', token_id: null, asked_by: null, on: 'webhook', target_id: 2, channel_id: null },
+  ]);
+  assert.ok(bot.deactivated_at);
+  assert.equal(bot.posts, 1);
+  assert.deepEqual(channels, [{ channel_id: 3 }]); // direct messages keep their participants
+  assert.equal(events.length, 1);
+  const user = JSON.parse(events[0].payload).user;
+  assert.deepEqual([events[0].channel_id, events[0].user_id, user.id, user.deactivated_at], [null, null, 3, bot.deactivated_at]);
+  // Two receivers at the same destination. Delete only the second with the replan interrupted.
+  await team.seedReader(1);
+  await team.seedReader(1);
+  const [first, second] = (await team.hookState()).hooks.map(h => h.id);
+  const both = team.runHooks(now + 2, 'hold all');
+  const until = Date.now() + 5000;
+  while ((await team.hookState()).posted < 2 && Date.now() < until) await wait(20);
+  await team.expiryCase('interrupt', 0);
+  await call(remove, { webhook_id: second, sure: true });
+  const heldHooks = await team.heldHooks();
+  await team.resumeHook(now + 3, 204);
+  await both;
+  assert.deepEqual(heldHooks, [[first, false], [second, true]]);
+  assert.equal((await team.hookState()).hooks[0].arrived_at, now + 3);
+  await call(remove, { webhook_id: first, sure: true });
+  console.log('PASS: public webhook list and delete, private previews, revocation, rollback, bot event, audit and cancellation');
+}
+
+const minute = 60_000;
+
+async function reader(call) {
+  const { items } = await call('bikes/webhook.list', {});
+  assert.equal(items.length, 1);
+  assert.equal(items[0].host, 'hooks.example');
+  assert.doesNotMatch(JSON.stringify(items), /whsec|not-a-real|:8443|secret|private|post_url/);
+  return items[0];
+}
+
+async function startCounts(call, team, now) {
+  await team.changeHook('promote member');
+  await team.seedReader(2);
+  await team.runHooks(now, 503);
+  const failed = await reader(call);
+  assert.deepEqual([failed.arrived_at, failed.failed_at, failed.reason, failed.last_hour, failed.waiting],
+    [null, now, 'status', 0, 6]);
+  assert.equal(await team.savedCounts(), undefined);
+  await team.runHooks(now + 5000, 299);
+  await team.runHooks(now + 5100, 204);
+  assert.equal((await reader(call)).last_hour, 2);
+  // Lose the reply after a successful commit, then evict the Workspace without scheduling hints.
+  assert.equal(await team.runHooks(now + minute, 200, 'after'), false);
+  await team.changeHook('forget hints');
+  const saved = await team.savedCounts();
+  assert.doesNotMatch(saved, /whsec|signature|hooks\.example|not-a-real|Reader|payload|body|workspace|event|bikes/);
+  const { hooks } = JSON.parse(saved);
+  assert.deepEqual(Object.keys(hooks), ['1']);
+  assert.equal(hooks[1].each.length, 60);
+  assert.equal(hooks[1].each.reduce((a, b) => a + b), 3);
+}
+
+async function finishCounts(call, team, now) {
+  await team.setNow(now + 60 * minute - 1);
+  const back = await reader(call);
+  assert.deepEqual([back.arrived_at, back.failed_at, back.reason, back.last_hour, back.waiting],
+    [now + minute, now, 'status', 3, 3]);
+  await team.setNow(now + 60 * minute);
+  assert.equal((await reader(call)).last_hour, 1);
+  // A backwards jump cannot revive expired bins. New successes count in the latest observed minute.
+  await team.runHooks(now + 5 * minute, 204);
+  assert.equal((await reader(call)).last_hour, 2);
+  await team.setNow(now + 61 * minute);
+  assert.equal((await reader(call)).last_hour, 1);
+  const at = now + 62 * minute;
+  const before = await reader(call);
+  const held = team.runHooks(at, 'hold');
+  const stop = Date.now() + 5000;
+  while (!(await team.hookState()).posted && Date.now() < stop) await wait(20);
+  await team.changeHook('demote member');
+  await team.resumeHook(at + 1, 200);
+  await held;
+  assert.deepEqual(await reader(call), before); // the creator no longer has authority
+  assert.deepEqual(await team.runHooks(at + 101, 204), []);
+  assert.deepEqual(await reader(call), { ...before, waiting: 0 });
+  await team.setNow(now + 120 * minute);
+  assert.equal((await reader(call)).last_hour, 0);
+  await call('bikes/webhook.delete', { webhook_id: back.id, sure: true });
+  assert.equal(await team.savedCounts(), undefined);
+  await team.seedReader(1);
+  const replacement = await reader(call);
+  assert.notEqual(replacement.id, back.id);
+  assert.deepEqual([replacement.arrived_at, replacement.failed_at, replacement.last_hour], [null, null, 0]);
+  // A 2xx that rolls back must not count. A failed statistics write must not replay a committed 2xx.
+  await team.changeHook('refuse pass-over');
+  assert.equal(await team.runHooks(at, 200), false);
+  assert.deepEqual(await reader(call), replacement);
+  assert.equal(await team.savedCounts(), undefined);
+  await team.changeHook('allow write');
+  const retry = at + 30_000;
+  const [first] = await team.runHooks(retry, 200, 'counts');
+  assert.equal((await reader(call)).arrived_at, retry);
+  assert.equal(await team.savedCounts(), undefined);
+  const [second] = await team.runHooks(retry + 100, 200);
+  assert.notEqual(JSON.parse(first.body).seq, JSON.parse(second.body).seq);
+  assert.equal((await reader(call)).last_hour, 1);
+  await team.staleCounts();
+  await team.runHooks(retry + 200, 200);
+  assert.deepEqual(Object.keys(JSON.parse(await team.savedCounts()).hooks), [String(replacement.id)]);
+  assert.equal((await reader(call)).last_hour, 1);
+  await team.changeHook('disable');
+  await call('bikes/webhook.delete', { webhook_id: replacement.id, sure: true });
+  assert.equal(await team.savedCounts(), undefined);
+  await team.seedReader(1);
+  assert.equal((await reader(call)).last_hour, 0);
+  console.log('PASS: public webhook delivery counts across restore, eviction, expiry, clock reversal, creator loss, replacement and KV failure');
+}
+
+async function channelGuards(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  await ws.seed();
+  await call('invite.join', link, member);
+  await call('harbour/channel.create', { name: 'boats', kind: 'public' });
+  const boats = { channel: 'boats' };
+  await call('harbour/channel.join', boats, member);
+  await ws.forgetWake();
+  await ws.alarmFault('fail');
+  const preview = await call('harbour/channel.archive', boats, admin, 400);
+  assert.equal(preview.error.field, 'sure');
+  assert.equal(await ws.alarmWriteCount(), 0);
+  const leave = status => call('harbour/channel.remove_member', { ...boats, user: 'ben' }, member, status);
+  await leave(503);
+  assert.equal(await ws.alarmWriteCount(), 1);
+  await ws.alarmFault(null);
+  assert.equal((await call('harbour/channel.show', boats)).member_count, 2);
+  await leave(200);
+  assert.equal((await call('harbour/channel.show', boats)).member_count, 1);
+  assert.ok(await ws.transferWake());
+  console.log('PASS: no prearm on channel previews, direct session self-removal needs the event guard');
+}
+
+export async function deliveryRouting(run) {
+  let pushKey;
+  const now = Math.floor(Date.now() / minute) * minute + 86_400_000;
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    await team(1).seed();
+    await call('invite.join', link, member);
+    await webhookOperations(call, team(1));
+    pushKey = await pushOperations(call, team(1));
+    await team(2).seed();
+    await call('invite.join', { url: link.url.replace('/harbour/', '/bikes/') }, session('cal'));
+    await startCounts(call, team(2), now);
+    const delivered = await reader(call);
+    assert.equal(delivered.last_hour, 3);
+    assert.equal((await server.remove('bikes'))[0], 200);
+    await call('bikes/webhook.list', {}, admin, 404);
+    await call('workspace.restore', { address: 'bikes' });
+    assert.deepEqual(await reader(call), delivered);
+  });
+  await run(async (_, mf) => {
+    const { server, call, team } = await fixture(mf);
+    await finishCounts(call, team(2), now);
+    assert.deepEqual(await call('harbour/push.key', {}), pushKey);
+    assert.deepEqual(await team(1).pushes(), [[2, 1, 0], [3, 2, 1], [4, 2, 1]]);
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await call('workspace.restore', { address: 'harbour' });
+    assert.deepEqual(await call('harbour/push.key', {}, member), pushKey);
+    await team(1).deactivate();
+    await call('harbour/push.key', {}, member, 404);
+    await call('harbour/push.unsubscribe', {}, member, 404);
+    await team(1).breakPushKey();
+    const broken = await call('harbour/push.key', {}, admin, 500);
+    assert.equal(broken.error.code, 'internal');
+    assert.doesNotMatch(JSON.stringify(broken), /push_key|not-a-key|AAAA|private/);
+  });
+}
+
 async function history(call, bot) {
   const list = (options, who, status) => call('harbour/message.list', { ...general, ...options }, who, status);
   const search = (options, who, status) => call('harbour/message.search', { query: 'harb', ...options }, who, status);
@@ -963,7 +1307,8 @@ async function membershipExpiry(run) {
     await call('invite.join', link, member);
     await team(1).seedMembers();
     assert.equal(await team(2).expirySeed(at), 3);
-    assert.equal(await team(2).wake(), null); // existing rows, not yet discovered
+    await team(2).forgetWake(); // like an upgrade with no alarm yet
+    assert.equal(await team(2).wake(), null);
   }, 'expiry');
   await run(async (_, mf) => {
     const { server, call, team } = await fixture(mf);
@@ -986,22 +1331,23 @@ async function membershipExpiry(run) {
     const boot = () => call('bikes/client.boot', {});
     const before = await boot();
     assert.equal(await room.failAlarm(false), 2); // failed cold plan and fallback, not admission
-    assert.equal(await room.wake(), null);
+    assert.equal(await room.transferWake(), null);
     assert.deepEqual(await boot(), before); // the cached database retries discovery
-    assert.equal(await room.wake(), at);
+    assert.equal(await room.transferWake(), at);
     const show = status => call('invite.show', { url: link.url.replace('harbour', 'bikes') }, {}, status);
     assert.equal((await show(410)).error.message, 'This invite has expired.');
     assert.equal((await server.remove('bikes'))[0], 200);
-    assert.equal(await room.wake(), null);
+    assert.equal(await room.transferWake(), null);
     assert.equal((await room.sweep(at + day)).links, 4); // no cleanup while soft closed
     await call('workspace.restore', { address: 'bikes' });
-    assert.equal(await room.wake(), at);
+    assert.equal(await room.transferWake(), at);
+    await room.changeHook('disable'); // No synthetic sender in the membership lookup budget.
     await room.measureExpiry();
     await room.wakeAt(at - 1000);
     const early = await room.sweep(at - 2000);
     assert.equal(early.alarm, at - 1000);
-    // The alarm also reads the indexed action and allowance deadlines.
-    assert.ok(early.reads <= 16, `expiry lookup read ${early.reads} rows`);
+    // Includes indexed action and allowance deadlines, event retention and webhook heads.
+    assert.ok(early.reads <= 19, `expiry lookup read ${early.reads} rows`);
     assert.equal((await room.sweep(at - 1000)).alarm, at);
     const later = at + day;
     await room.wakeAt(later);
@@ -1022,28 +1368,32 @@ async function membershipExpiry(run) {
     await show(404);
     const last = await room.sweep(at + 1);
     assert.deepEqual([last.links, last.people, last.bots, last.alarm], [0, 0, 3000, later]);
-    assert.equal((await room.sweep(later)).alarm, null);
+    assert.equal((await room.sweep(later)).alarm, await room.eventWake());
     await room.expiryBacklog(later);
     for (const [index, n] of [66, 2, 0].entries()) {
       const now = later + index * 1000;
       const batch = await room.sweep(now);
-      assert.deepEqual([batch.links, batch.people, batch.bots, batch.alarm], [n, n, 3000, n ? now + 1000 : null]);
+      assert.deepEqual([batch.links, batch.people, batch.bots, batch.alarm], [n, n, 3000, n ? now + 1000 : await room.eventWake()]);
       assert.ok(batch.reads < 1000, `expiry batch read ${batch.reads} rows`);
     }
     assert.deepEqual(await boot(), before);
     const live = team(1);
     const admitted = await openSocket(mf, `${site}/harbour/api/v1/events`, admin);
     const initial = await live.expiryOf(1);
-    assert.equal(await live.wake(), initial);
+    assert.equal(await live.transferWake(), Math.min(initial, await live.eventWake()));
     admitted.socket.close();
     const cancel = (invite_id, who, status) => call('harbour/invite.revoke', { invite_id, sure: true }, who, status);
+    await live.alarmFault('fail');
+    await call('harbour/message.send', { ...general, text: 'Not a writer' }, workspaceToken, 403);
+    assert.equal(await live.alarmWriteCount(), 0);
+    await live.alarmFault(null);
     await live.interruptPlan('Commit');
     await cancel(2, admin, 503);
-    const retry = await live.wake();
+    const retry = await live.transferWake();
     assert.ok(retry > Date.now() && retry <= Date.now() + 60_000);
     const first = await live.expiryOf(2);
     assert.ok(first < initial);
-    assert.equal((await live.sweep(retry)).alarm, first);
+    assert.equal((await live.sweep(retry)).alarm, Math.min(first, await live.eventWake() ?? Infinity));
     await live.sweep(first);
     const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
     await live.failAlarm(true);
@@ -1055,14 +1405,14 @@ async function membershipExpiry(run) {
     await server.faultAt(null);
     await cancel(3, manager);
     const second = await live.expiryOf(3);
-    assert.equal(await live.transferWake(), second);
+    assert.equal(await live.transferWake(), Math.min(second, await live.eventWake() ?? Infinity));
     await live.sweep(second);
     const replacement = await live.memberInvite(1, 'replacement');
     assert.ok(replacement > 3); // cleanup removed both highest ids
     for (const id of [2, 3]) await cancel(id, admin, 404);
     assert.deepEqual((await call('harbour/invite.list', {})).items.map(item => item.id), [replacement]);
     await call('harbour/user.deactivate', { user: 2, sure: true });
-    assert.equal(await live.transferWake(), await live.expiryOf(replacement));
+    assert.equal(await live.transferWake(), Math.min(await live.expiryOf(replacement), await live.eventWake() ?? Infinity));
     await live.sweep(Date.now() + 32 * day);
     for (const who of [workspaceToken, manager]) await call('harbour/token.revoke', { sure: true }, who);
     assert.equal(await live.transferWake(), null); // only a bot grant remains
@@ -1071,10 +1421,10 @@ async function membershipExpiry(run) {
     const until = Date.now() + 10_000;
     while ((await room.expiryState()).links && Date.now() < until) await wait(25);
     const quiet = await room.expiryState();
-    assert.deepEqual([quiet.links, quiet.people, quiet.bots, quiet.alarm], [0, 0, 3000, null]);
+    assert.deepEqual([quiet.links, quiet.people, quiet.bots, quiet.alarm], [0, 0, 3000, await room.eventWake()]);
     // Bound the lookup and deletion reads even with thousands of due rows in both indexes.
     await room.expiryBacklog(later, 3000);
-    assert.ok((await room.sweep(later - 1)).reads <= 16);
+    assert.ok((await room.sweep(later - 1)).reads <= 19);
     const large = await room.sweep(later);
     assert.deepEqual([large.links, large.people, large.bots], [2936, 2936, 3000]);
     assert.ok(large.reads < 1000, `large expiry batch read ${large.reads} rows`);
@@ -2001,14 +2351,14 @@ async function liveUploads(_, mf) {
   })).file;
   const first = await upload('one'), second = await upload('two');
   const note = { ...general, text: 'Watch', nonce: 'one', file_ids: [first.id, second.id] };
-  assert.ok(await ws.wake() < await ws.membershipWake());
+  assert.ok(await ws.transferWake() < await ws.retentionWake());
   await server.faultAt('after Call');
   await call('harbour/message.send', note, admin, 503);
   await server.faultAt(null);
   const sent = (await delivered('message.created')).message;
   assert.deepEqual(sent.files.map(file => file.id), note.file_ids);
   assert.deepEqual(await call('harbour/message.send', note), sent);
-  assert.equal(await ws.transferWake(), await ws.membershipWake());
+  assert.equal(await ws.transferWake(), await ws.retentionWake());
   await call('harbour/file.show', { file_id: second.id }, member);
   const remove = { file_id: first.id, sure: true };
   await server.faultAt('after Commit');
@@ -2056,7 +2406,7 @@ async function competingCleanup(_, mf) {
   const earlier = due - 10_000;
   await ws.wakeAt(earlier);
   await ws.sweep(earlier - 1000);
-  assert.equal(await ws.wake(), earlier);
+  assert.equal(await ws.transferWake(), earlier);
   assert.equal((await ws.sweep(earlier)).alarm, due);
   await ws.faultAt('delete');
   const batch = await ws.sweep(due);
@@ -2068,7 +2418,7 @@ async function competingCleanup(_, mf) {
   assert.equal(JSON.parse(await ws.cleanup()).loose, 0);
   const last = await ws.sweep(uploads.alarm);
   assert.deepEqual([last.links, last.people, last.alarm], [0, 0, due + 60_000]);
-  assert.equal((await ws.sweep(last.alarm)).alarm, null);
+  assert.equal((await ws.sweep(last.alarm)).alarm, await ws.eventWake());
   assert.equal(JSON.parse(await ws.cleanup()).pending, 0);
   console.log('PASS: simultaneous membership and upload expiry preserve earlier wakes, bounded continuations and R2 retries');
 
@@ -2273,14 +2623,14 @@ async function slowGuard(_, mf) {
   await ws.seed();
   const revoke = { invite_id: 1, sure: true };
   for (const fault of ['slow alarm', 'late prearm']) {
-    const now = Date.now(), prior = await ws.wake();
+    const now = Date.now(), prior = await ws.transferWake();
     await server.at(now);
     await ws.freezeAdmission(now);
     await ws.faultAt(fault);
     await call('harbour/invite.revoke', revoke, admin, 503);
     assert.equal(await ws.alarmAttempts(), 1);
-    if (fault === 'slow alarm') assert.equal(await ws.wake(), prior); // rollback inside the alarm transaction
-    else assert.equal(await ws.wake(), now + 60_000); // alarm committed, but no revocation
+    if (fault === 'slow alarm') assert.equal(await ws.transferWake(), prior); // rollback inside the alarm transaction
+    else assert.equal(await ws.transferWake(), now + 60_000); // alarm committed, but no revocation
     await ws.faultAt(null);
     await ws.freezeAdmission(null);
     await server.at(null);
@@ -2541,6 +2891,7 @@ async function credentialChanges(_, mf) {
 }
 
 export async function routing(run) {
+  await run(channelGuards, 'channel-guards');
   await run(fileCookies, 'file-cookies');
   await run(credentialChanges, 'credential-changes');
   // Keep the handle and active-member fixtures independent of the channel and bot histories.
@@ -2653,6 +3004,25 @@ export async function routing(run) {
     assert.equal((await mf.dispatchFetch('https://elsewhere.example/api/v1/account.show', { method: 'POST', headers: admin })).status, 404);
     assert.equal((await call('invite.show', link, {})).me, 'none');
     await call('invite.join', { url: link.url.replace('moot.', 'another.') }, member, 400);
+    const harbour = team(1);
+    const before = await harbour.state();
+    await harbour.alarmFault('fail');
+    const invalidInvite = address => call('invite.join', { url: `${site}/${address}/invite#not-a-real-other` }, member, 404);
+    assert.deepEqual(await invalidInvite('harbour'), await invalidInvite('missing'));
+    assert.equal((await call('invite.join', link, admin)).address, 'harbour'); // already in
+    assert.equal(await harbour.alarmWriteCount(), 0);
+    await call('invite.join', link, member, 503);
+    assert.equal(await harbour.alarmWriteCount(), 1);
+    assert.equal(await harbour.state(), before);
+    await harbour.alarmFault('end invite');
+    await call('invite.join', link, member, 410);
+    assert.equal(await harbour.state(), before);
+    await harbour.alarmFault('fail');
+    await call('invite.join', link, member, 410);
+    assert.equal(await harbour.alarmWriteCount(), 0);
+    await harbour.alarmFault(null);
+    await harbour.renewInvite();
+    console.log('PASS: invite eligibility before prearm, no write on failure, and revalidation after the alarm wait');
     await server.faultAt('after Join');
     await call('invite.join', link, member, 503);
     await server.faultAt(null);
@@ -2972,7 +3342,7 @@ export async function uploadCleanup(run) {
     const bucket = await mf.getR2Bucket('FILES');
     prefix = `workspaces/1/${(await server.info('harbour')).incarnation}/`;
     const keys = async () => (await bucket.list({ prefix })).objects.map(o => o.key);
-    assert.equal(await ws.transferWake(), null);
+    assert.equal(await ws.transferWake(), await ws.eventWake());
     await ws.interruptPlan();
     await call('harbour/file.upload', input('no stage reply'), admin, 503);
     const guard = await ws.transferWake();
@@ -3031,7 +3401,7 @@ export async function uploadCleanup(run) {
     assert.deepEqual(await state(), empty);
     assert.equal(await ws.transferWake(), later);
     await ws.sweep(later);
-    assert.equal(await ws.transferWake(), null);
+    assert.equal(await ws.transferWake(), await ws.eventWake());
     console.log('PASS: staging before R2, restart, lost publication and storage replies, two-pass removal, earliest alarm and concurrent reupload');
 
     // A malformed legacy mapping must neither block the batch nor authorize an R2 delete.
@@ -3043,7 +3413,7 @@ export async function uploadCleanup(run) {
     await ws.sweep(later);
     assert.deepEqual(await keys(), [prefix + 'old']);
     assert.deepEqual(await state(), empty);
-    assert.equal(await ws.transferWake(), null);
+    assert.equal(await ws.transferWake(), await ws.eventWake());
     await bucket.delete(prefix + 'old');
     console.log('PASS: a malformed retirement leaves R2 untouched for that name without blocking valid cleanup or idle sleep');
 
@@ -3073,7 +3443,7 @@ export async function uploadCleanup(run) {
         }
         assert.deepEqual(await state(), empty);
         assert.deepEqual(await keys(), []);
-        assert.equal(await ws.transferWake(), await ws.membershipWake());
+        assert.equal(await ws.transferWake(), await ws.retentionWake());
       }
     }
     // A concurrent session revocation still takes precedence over a direct 404.
@@ -3104,7 +3474,7 @@ export async function uploadCleanup(run) {
     await held(server, 'hold part', () => post(mf, body.upload_url, bytes, {}, 503), async () => {
       await ws.sweep(body.expires_at + day); // still taking parts: no publication deadline yet
       assert.deepEqual(await state(), empty);
-      assert.equal(await ws.transferWake(), null);
+      assert.equal(await ws.transferWake(), await ws.eventWake());
       await server.faultAt('lost complete');
     });
     await server.faultAt(null);
@@ -3175,16 +3545,16 @@ export async function uploadCleanup(run) {
     assert.deepEqual(await state(), { ...empty, pending: 2 });
     await ws.sweep(start + day + 62_000);
     assert.deepEqual(await state(), empty);
-    assert.equal(await ws.transferWake(), null);
+    assert.equal(await ws.transferWake(), await ws.eventWake());
     await call('harbour/file.show', { file_id: replacement.id }, admin, 404);
     await upload('actual alarm');
     await ws.dueNow();
     const stop = Date.now() + 5000;
     while ((await state()).live && Date.now() < stop) await wait(10);
-    while ((await ws.transferWake()) !== null && Date.now() < stop) await wait(10);
+    while ((await ws.transferWake()) !== await ws.eventWake() && Date.now() < stop) await wait(10);
     assert.deepEqual(await state(), empty);
     assert.deepEqual(await keys(), []);
-    assert.equal(await ws.transferWake(), null);
+    assert.equal(await ws.transferWake(), await ws.eventWake());
     console.log('PASS: bounded loose expiry frees quota, a lost delete retries without postponing a backlog, real alarm goes idle');
   });
 }
@@ -3275,9 +3645,10 @@ export async function workspacePurge(run) {
     await server.faultAt(null);
     // An early delivery must leave the controlled repair armed without consuming the first page.
     const retry = await server.repairWake();
-    assert.ok(retry > Date.now());
+    const next = await server.alarmTime();
+    assert.ok(next > Date.now() && next <= retry);
     await server.armAt(Date.now());
-    await until(async () => await server.alarmTime() === retry, 'manual repair fixture lost the scheduled retry');
+    await until(async () => await server.alarmTime() === next && await server.repairWake() === retry, 'manual repair fixture lost the scheduled retry');
     assert.equal(await left(), 501);
     assert.equal(await server.runRepair(), false);
     assert.equal(await left(), 1);
@@ -3399,7 +3770,7 @@ export async function fileDelete(run) {
     const own = await ws.attachFiles(1, [copy.id]);
     await ws.archiveGeneral(true);
     await ws.sweep(now);
-    assert.equal(await ws.transferWake(), await ws.membershipWake());
+    assert.equal(await ws.transferWake(), await ws.retentionWake());
     assert.equal((await remove(copy.id, member, 403)).error.about, null);
     const restricted = await remove(first.id, writer, 403); // owner token without manage
     assert.equal(restricted.error.open_url, site + '/harbour/settings/tokens');
@@ -3418,7 +3789,7 @@ export async function fileDelete(run) {
     await ws.faultAt(null);
     assert.deepEqual(await history(), before);
     assert.deepEqual(await state(), beforeState);
-    assert.equal(await ws.transferWake(), await ws.membershipWake());
+    assert.equal(await ws.transferWake(), await ws.retentionWake());
     await server.faultAt('after Commit');
     await remove(first.id, admin, 503);
     await server.faultAt(null);
@@ -3494,7 +3865,7 @@ export async function fileDelete(run) {
     await bikes.faultAt(null);
     await bikes.sweep(now + 60_000);
     await call('bikes/file.delete', input, writer, 404);
-    assert.equal(await bikes.transferWake(), await bikes.membershipWake());
+    assert.equal(await bikes.transferWake(), await bikes.retentionWake());
     console.log('PASS: rejected identities never arm file cleanup, cold scheduling retries, a failed prearm stops deletion and a failed replan preserves the reply');
   });
   await run(async (_, mf) => {
@@ -3705,7 +4076,7 @@ export async function messageDelete(run) {
     assert.deepEqual(await preview(root), [`@ben in #general, ${day}: “${text}”`, 'and 3 files']);
     assert.match((await preview(older))[0], /: 1 file$/);
     assert.equal((await remove(older, member, 403)).error.message, 'Only an admin can do this, or the person who wrote it.');
-    assert.equal(await ws.transferWake(), await ws.membershipWake());
+    assert.equal(await ws.transferWake(), await ws.retentionWake());
     const details = async () => JSON.parse(await ws.messageState(root, 'Irreplaceable'));
     const before = await details(), original = await history(), stored = await state();
     assert.deepEqual(before, { text, deleted_at: null, reply_count: 2, last_reply_at: december + 2, mentions: 1, reactions: 1, matches: 1 });
@@ -3717,7 +4088,7 @@ export async function messageDelete(run) {
     assert.deepEqual(await details(), before);
     assert.deepEqual(await state(), stored);
     assert.deepEqual(await history(), original);
-    assert.equal(await ws.transferWake(), await ws.membershipWake());
+    assert.equal(await ws.transferWake(), await ws.retentionWake());
     await ws.faultAt('alarm');
     await remove(root, admin, 503);
     await ws.faultAt(null);
@@ -4156,7 +4527,7 @@ export async function profileUpdate(run) {
     assert.deepEqual(await history(2), told);
     await ws.sweep(now + 86_400_000);
     assert.deepEqual(await state(), { files: 1, loose: 0, live: 1, staged: 0, pending: 0 });
-    assert.equal(await ws.transferWake(), await ws.membershipWake());
+    assert.equal(await ws.transferWake(), await ws.retentionWake());
     assert.deepEqual(await update({ avatar_id: loose.id }, member, 404), missing);
     assert.deepEqual(await update({}, member), chosen);
     const shared = await upload(admin);
@@ -4224,7 +4595,7 @@ export async function profileUpdate(run) {
     await update({ remove_avatar: true }, member);
     await ws.sweep(now + 60_000);
     assert.deepEqual(await state(), { files: 0, loose: 0, live: 0, staged: 0, pending: 0 });
-    assert.equal(await ws.transferWake(), await ws.membershipWake());
+    assert.equal(await ws.transferWake(), await ws.retentionWake());
     assert.equal((await bucket.list()).objects.length, 0);
     console.log('PASS: interrupted avatar cleanup survives restart and lost R2 replies; unlocked retry, late replan failure, all four formats and idempotent removal');
 
@@ -4679,22 +5050,22 @@ export async function admission(run) {
     await server.faultAt('after Probe');
     const start = await server.seedCorrections();
     assert.deepEqual(await repairAlarm(server), failed);
-    const [remaining, beforeReply, saved] = await server.corrections();
-    const { cleanup: armed, access, alarm } = beforeReply;
+    const [remaining, beforeReply, saved, otherWake] = await server.corrections();
+    const { cleanup: armed, other: prearmed, alarm } = beforeReply;
     assert.equal(remaining, 1);
-    assert.equal(alarm, Math.min(armed, access ?? Infinity));
+    assert.equal(alarm, Math.min(armed, prearmed ?? Infinity));
     assert.ok(armed >= start + 1000 && armed <= Date.now() + 1000, `correction retry: ${armed - start} ms`);
-    assert.equal(saved, Math.min(armed, await server.accessWake() ?? Infinity));
+    assert.equal(saved, Math.min(armed, otherWake ?? Infinity));
     // Let the correction alarm run by itself. It must not repeat a failed directory
     // handoff early or delay the original minute retry.
     const until = Date.now() + 5000;
     while ((await server.corrections())[0] && Date.now() < until) await wait(25);
-    const [left, probe, wake] = await server.corrections();
+    const [left, probe, wake, afterWake] = await server.corrections();
     assert.equal(left, 0);
     assert.deepEqual(probe, beforeReply);
     const kept = await server.repairWake();
     assert.ok(kept >= start + 60_000 && kept <= armed + 60_000);
-    assert.equal(wake, Math.min(kept, await server.accessWake() ?? Infinity));
+    assert.equal(wake, Math.min(kept, afterWake ?? Infinity));
     await server.faultAt(null);
     const repaired = await repairAlarm(server);
     assert.deepEqual([repaired.id, repaired.ready, repaired.memberships, repaired.actions], [failed.id, 1, 1, 1]);
@@ -4808,7 +5179,8 @@ async function beforeAdmission(server, call, harbour, nowhere) {
   await harbour.watchAlarms(true);
   await nowhere.watchAlarms(true);
   const wrong = { authorization: 'Bearer moot_not-a-real-invalid' };
-  for (const [op, who, status] of [['channel.show', wrong, 401], ['message.send', member, 404], ['channel.show', member, 404]]) {
+  for (const [op, who, status] of [['channel.show', wrong, 401], ['message.send', member, 404], ['channel.show', member, 404],
+    ['push.unsubscribe', wrong, 401], ['push.unsubscribe', member, 404]]) {
     const errors = [];
     for (const address of ['missing', 'harbour']) {
       const { error: { code, message, open_url } } = await call(`${address}/${op}`, {}, who, status);
@@ -4824,7 +5196,8 @@ async function beforeAdmission(server, call, harbour, nowhere) {
   assert.deepEqual([await harbour.writes(), await nowhere.writes()], [0, 0]);
   await call('harbour/channel.show', general, workspaceToken, 503);
   await call('harbour/message.send', {}, admin, 503);
-  assert.equal(await harbour.writes(), 2);
+  await call('harbour/push.unsubscribe', {}, admin, 503);
+  assert.equal(await harbour.writes(), 3);
   assert.equal(await harbour.debt('token', 1), undefined);
   assert.equal(await harbour.debt('messages', 1), undefined);
 }

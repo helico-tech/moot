@@ -6,9 +6,7 @@ use moot_api::{
 use super::Cx;
 use crate::App;
 use crate::chat;
-pub use crate::chat::{can_write, named};
 use crate::membership::show_channel;
-pub use crate::membership::{called, enter};
 use crate::store;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {

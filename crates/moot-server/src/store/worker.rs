@@ -18,6 +18,8 @@ mod migrations;
 mod passkeys;
 mod people;
 mod push;
+pub mod push_expiry;
+pub mod push_queue;
 mod reactions;
 mod temporary_log;
 #[cfg(feature = "worker-checks")]
@@ -25,6 +27,7 @@ mod timings;
 mod tokens;
 pub mod upload_cleanup;
 pub mod uploads;
+mod webhooks;
 mod worker_expiry;
 mod worker_limits;
 mod worker_row;
@@ -44,7 +47,7 @@ pub use channels::{
     remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
 pub use diagnostics::problems;
-pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq};
+pub use events::{Frame, Live, Out, Page, Sent, event_expiry, events_after, expire_events, list_events, newest_seq};
 pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
@@ -78,6 +81,13 @@ pub use temporary_log::LogRun;
 #[cfg(feature = "worker-checks")]
 pub use timings::Timing;
 pub use tokens::*;
+#[cfg(feature = "worker-checks")]
+pub use webhooks::webhook_queues;
+pub use webhooks::{
+    Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over,
+    pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed,
+    webhook_heads, webhook_retry, webhooks,
+};
 pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_limits::AddressLimit;
 pub use worker_row::Row;

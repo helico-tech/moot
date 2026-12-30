@@ -27,6 +27,13 @@ export class Fixture extends DurableObject {
   limits(resumed) { return this.workspace().limits(resumed); }
   ordered() { return this.workspace().ordered(); }
   searchPages() { return this.workspace().search_pages(); }
+  pushProtocol() { return this.workspace().push_protocol(); }
+  webhookStep(step, fault = false) {
+    const db = this.workspace();
+    this.fault = fault;
+    try { return db.webhook_step(step); } finally { this.fault = false; }
+  }
+  signedPost(now) { return this.workspace().signed_post(BigInt(now)); }
 
   uploadMetadata(step, loseReply = false) {
     const db = this.workspace();
@@ -90,22 +97,50 @@ export class Fixture extends DurableObject {
     return JSON.stringify({ ...row, version: Array.from(new Uint8Array(version)) });
   }
 
-  seedDebt(kind) {
+  seedDebt(kind, files, addresses) {
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
-      this.stamp(kind, kind === 'server' ? this.env.BEFORE_SERVER : this.env.BEFORE_WORKSPACE);
+      this.stamp(kind, files ? JSON.stringify(files) : kind === 'server' ? this.env.BEFORE_SERVER : this.env.BEFORE_WORKSPACE);
       for (const key of kind === 'server' ? ['session', 'token', 'creator'] : ['token']) {
         sql.exec(`INSERT INTO rate_buckets (kind, owner, full_at, charged_at) VALUES
           (?, 1, 15100, 100), (?, 2, 15100, NULL)`, key, key);
       }
+      if (addresses) {
+        for (const [i, key] of ['anonymous', 'session', 'site', 'token'].entries()) {
+          sql.exec('INSERT INTO address_buckets VALUES (?, ?, ?, ?)', key, new Uint8Array(32).fill(i).buffer, 15100 + i, 100 + i);
+        }
+        sql.exec('INSERT INTO report_clock VALUES (1, 123, 42)');
+        sql.exec(`INSERT INTO report_windows VALUES (1, '[1123]', 1123)`);
+      }
     });
-    return this.debt();
+    return this.debt(addresses);
   }
-
-  debt() {
-    // INDEXED BY fails if the migration lost the expiry index.
-    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT kind, owner, full_at, charged_at
-      FROM rate_buckets INDEXED BY rate_buckets_full ORDER BY kind, owner`).toArray());
+  debt(addresses) {
+    const sql = this.ctx.storage.sql;
+    const rows = statement => sql.exec(statement).toArray();
+    const debt = rows('SELECT * FROM rate_buckets INDEXED BY rate_buckets_full ORDER BY kind, owner');
+    if (addresses) {
+      for (const index of ['address_buckets_full', 'address_buckets_charged']) {
+        debt.push(...rows(`SELECT kind, hex(address), full_at, charged_at FROM address_buckets INDEXED BY ${index} ORDER BY kind`));
+      }
+      debt.push(...rows('SELECT * FROM report_clock'), ...rows('SELECT * FROM report_windows INDEXED BY report_windows_last'));
+    }
+    return JSON.stringify(debt);
+  }
+  addressRules() {
+    const sql = this.ctx.storage.sql;
+    for (const values of ["'unknown', zeroblob(32), 0, 0", "'webhook', zeroblob(31), 0, 0",
+      "'webhook', zeroblob(32), NULL, 0", "'webhook', zeroblob(32), 0, NULL",
+      "NULL, zeroblob(32), 0, 0", "'webhook', NULL, 0, 0",
+      "'webhook', zeroblob(32), 'wrong', 0", "'anonymous', zeroblob(32), 0, 0"]) {
+      try { sql.exec(`INSERT INTO address_buckets VALUES (${values})`); } catch { continue; }
+      return false;
+    }
+    return true;
+  }
+  hookLimits(kind, resumed) {
+    const db = open(this.ctx.storage, kind);
+    try { return (resumed || db.upgraded_limits()) && db.webhook_limits(resumed); } finally { db.free(); }
   }
 
   refill(kind) {

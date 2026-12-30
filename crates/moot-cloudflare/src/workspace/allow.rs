@@ -12,6 +12,11 @@ use moot_server::{
     store::{self, Transaction, Uid, View, lifecycle},
     workspace_tokens,
 };
+#[cfg(feature = "worker-checks")]
+use moot_server::{
+    store::checks::webhooks::synthetic,
+    webhooks::{self, Wanted},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -44,6 +49,10 @@ pub enum Preview {
     Invite(CreateInvite),
     Token(CreateToken),
     Role(SetRole),
+    #[cfg(feature = "worker-checks")]
+    Subscribe(moot_api::OnlyQuestion),
+    #[cfg(feature = "worker-checks")]
+    Webhook(moot_api::CreateWebhook),
 }
 
 /// Keep the account binding out of the public preview and operation input.
@@ -57,10 +66,21 @@ pub struct Reviewed {
 impl Preview {
     pub fn handles(op: &str) -> bool {
         matches!(op, "invite.create" | "token.create" | "user.set_role")
+            || cfg!(feature = "worker-checks") && matches!(op, "push.subscribe" | "webhook.create")
     }
 
     pub(super) fn look(self, tx: &Transaction, caller: &Caller, now: Time) -> store::Result<Reviewed> {
         let (asked, role_target) = match self {
+            #[cfg(feature = "worker-checks")]
+            Self::Subscribe(input) => (moot_server::push_protocol::ask_subscribe(input)?, None),
+            #[cfg(feature = "worker-checks")]
+            Self::Webhook(input) => {
+                let asked = match webhooks::wanted(input)? {
+                    Wanted::Incoming(hook) => hook.ask_create(tx, caller, now)?,
+                    Wanted::Outgoing(hook) => synthetic(hook)?.ask_create(tx, caller, now)?,
+                };
+                (asked, None)
+            }
             Self::Invite(input) => (invitations::asks::create(tx, input, now)?, None),
             Self::Token(input) => (workspace_tokens::ask_create(tx, caller, input, now)?, None),
             Self::Role(input) => {
@@ -89,11 +109,34 @@ pub struct RoleReceipt {
     pub changed: bool,
 }
 
+#[cfg(feature = "worker-checks")]
+#[derive(Serialize, Deserialize)]
+pub enum Delivery {
+    Incoming { names: super::Names, hash: [u8; 32] },
+    Outgoing { signing_key: String },
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Mutation {
-    Invite { input: CreateInvite, site: String },
-    Role { target: RoleTarget, seen: Option<questions::Seen> },
-    Token { input: CreateToken, hash: [u8; 32], seen: Option<questions::Seen> },
+    #[cfg(feature = "worker-checks")]
+    Webhook {
+        input: moot_api::CreateWebhook,
+        delivery: Delivery,
+        seen: Option<questions::Seen>,
+    },
+    Invite {
+        input: CreateInvite,
+        site: String,
+    },
+    Role {
+        target: RoleTarget,
+        seen: Option<questions::Seen>,
+    },
+    Token {
+        input: CreateToken,
+        hash: [u8; 32],
+        seen: Option<questions::Seen>,
+    },
 }
 
 /// Only this explicit no-write reply lets Server reopen a question. Keep the existing
@@ -109,6 +152,10 @@ impl Mutation {
     /// A lost handoff or commit receipt is not a request to repeat the write.
     pub fn unconfirmed(&self) -> ApiError {
         let advice = match self {
+            #[cfg(feature = "worker-checks")]
+            Self::Webhook { .. } => {
+                "The webhook may have been created. Check your webhooks and delete any unwanted one before asking again."
+            }
             Self::Invite { .. } => {
                 "The invite link may have been created. Check your invites and revoke any unwanted link before asking again."
             }
@@ -169,7 +216,7 @@ impl Database {
 }
 
 impl Authority {
-    pub(super) fn check(&self, tx: &Transaction, key: &Key, now: Time) -> store::Result<Caller> {
+    pub(crate) fn check(&self, tx: &Transaction, key: &Key, now: Time) -> store::Result<Caller> {
         lifecycle::gate(tx, key, false)?;
         if store::user_of_account(tx, &self.uid)? != Some((self.membership.user, self.role))
             || lifecycle::active_membership(tx, self.membership.user)? != self.membership
@@ -197,6 +244,8 @@ impl Authority {
         now: Time,
     ) -> store::Result<MutationOutcome> {
         let op = row::find(match mutation {
+            #[cfg(feature = "worker-checks")]
+            Mutation::Webhook { .. } => "webhook.create",
             Mutation::Invite { .. } => "invite.create",
             Mutation::Token { .. } => "token.create",
             Mutation::Role { .. } => "user.set_role",
@@ -220,6 +269,25 @@ impl Authority {
                 let actor = asks.actor(op.id, op.noting().ok_or_else(unavailable)?, requester.token())?;
                 let caller = asks.caller()?;
                 let made = match mutation {
+                    #[cfg(feature = "worker-checks")]
+                    Mutation::Webhook { input, delivery, seen } => {
+                        if requester.token().is_some()
+                            && Some(Preview::Webhook(input.clone()).look(tx, caller, now)?.asked.seen()) != seen
+                        {
+                            return Ok(MutationOutcome::PreviewChanged);
+                        }
+                        let hook = match (webhooks::wanted(input)?, delivery) {
+                            (Wanted::Incoming(hook), Delivery::Incoming { names, hash }) => {
+                                let bot = webhooks::Bot { accounts: &names.into(), hash: &hash };
+                                hook.create(tx, out, caller, actor, now, bot)?
+                            }
+                            (Wanted::Outgoing(hook), Delivery::Outgoing { signing_key }) => {
+                                synthetic(hook)?.create(tx, out, caller, actor, now, &signing_key)?
+                            }
+                            _ => return Err(unavailable().into()),
+                        };
+                        serde_json::to_value(hook)?
+                    }
                     Mutation::Invite { input, site } => {
                         serde_json::to_value(invitations::create(tx, out, caller, input, actor, now, &site)?)?
                     }

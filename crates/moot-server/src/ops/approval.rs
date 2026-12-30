@@ -202,6 +202,20 @@ impl Questions {
         self.claim(question, now)
     }
 
+    /// Retain the answer slot while an already-approved browser step waits for its receipt.
+    pub fn begin_step(&self, question: &Question, now: Time) -> Result<(), ApiError> {
+        if !matches!(question.state, State::Going(_)) {
+            return Err(questions::page_over());
+        }
+        self.claim(question, now)
+    }
+
+    /// Only a definite refusal can return the step to its original browser and deadline.
+    pub fn resume_step(&self, question: &Question, now: Time) -> Result<(), ApiError> {
+        let State::Going(session) = question.state else { return Err(questions::page_over()) };
+        self.resume(&question.link, State::Going(session), now)
+    }
+
     /// Check the exact preview after taking the turn, immediately before running the operation.
     pub fn decide(
         &self,
