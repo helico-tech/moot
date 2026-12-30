@@ -709,8 +709,11 @@ export async function routing(run) {
               method: 'POST', headers: { ...headers, ...type }, body: new Uint8Array([byte]),
             });
             assert.equal(response.status, expected);
+            // Consume Miniflare's shared response stream before another await lets Undici reclaim it.
+            const { error } = await response.json();
             assert.equal(await server.lastLookup(), address === 'harbour' ? '1:Call' : '0:Call');
-            if (expected === 401) assert.equal((await response.json()).error.open_url, `${site}/${address}/settings/tokens`);
+            if (expected === 401) assert.equal(error.open_url, `${site}/${address}/settings/tokens`);
+            else assert.equal(error.code, 'not_found');
           }
         }
       }
