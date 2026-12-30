@@ -47,18 +47,34 @@ export function hibernateServer(mf, className) {
 const worker = `
   import { DurableObject } from 'cloudflare:workers';
   export default {
-    fetch(request, env) { return env.SERVER.getByName('server').fetch(request); }
+    fetch(request, env) {
+      const path = new URL(request.url).pathname;
+      return env.SERVER.getByName(path === '/idle' || path === '/held' ? path : 'server').fetch(request);
+    }
   };
   export class Probe extends DurableObject {
     instance = crypto.randomUUID();
 
-    fetch(request) {
+    async fetch(request) {
       const [client, socket] = Object.values(new WebSocketPair());
-      const version = new URL(request.url).pathname === '/old' ? 0 : 1;
+      const path = new URL(request.url).pathname;
+      const version = path === '/old' ? 0 : 1;
       this.ctx.acceptWebSocket(socket, ['probe', 'sample']);
       socket.serializeAttachment({ version, cursor: 7 });
+      if (path === '/idle' || path === '/held') {
+        if (path === '/held') setTimeout(() => {}, 33000);
+        await this.ctx.storage.setAlarm(Date.now() + 15000);
+      }
       if (version === 1) socket.send(this.instance);
       return new Response(null, { status: 101, webSocket: client });
+    }
+
+    async alarm() {
+      const [socket] = this.ctx.getWebSockets('probe');
+      const { cursor } = socket.deserializeAttachment();
+      socket.send(JSON.stringify({ instance: this.instance, cursor }));
+      socket.serializeAttachment({ version: 1, cursor: cursor + 1 });
+      if (cursor < 10) await this.ctx.storage.setAlarm(Date.now() + 15000);
     }
 
     wake() {
@@ -74,6 +90,25 @@ const worker = `
     }
   }
 `;
+
+// Unlike forced eviction, this exercises the local runtime's idle policy. No fixture RPC stub
+// or incoming application frames keep the object alive between the four alarm deliveries.
+async function natural(mf, path) {
+  const { socket, next } = await openSocket(mf, `https://moot.example/${path}`);
+  const first = (await next()).data;
+  assert.ok(first);
+  const instances = [first];
+  for (let cursor = 7; cursor <= 10; cursor++) {
+    const frame = JSON.parse((await next(25_000)).data);
+    assert.equal(frame.cursor, cursor);
+    instances.push(frame.instance);
+  }
+  socket.close();
+  if (path === 'held') assert.deepEqual(instances.slice(0, 3), [first, first, first]);
+  else assert.notEqual(instances[1], first);
+  assert.notEqual(instances.at(-1), first);
+  console.log(`PASS: ${path} socket continued through four alarms in ${new Set(instances).size} instances`);
+}
 
 async function checkHibernation(mf) {
   const valid = await openSocket(mf, 'https://moot.example/');
@@ -103,6 +138,6 @@ if (import.meta.filename === process.argv[1]) {
     env: { SERVER: { type: 'durable-object', worker: 'check', exportName: 'Probe' } },
   };
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false, workers: [{ config }] });
-  try { await within(checkHibernation(mf), 50_000); }
+  try { await Promise.all([within(checkHibernation(mf), 50_000), natural(mf, 'idle'), natural(mf, 'held')]); }
   finally { await mf.dispose(); }
 }
