@@ -20,7 +20,7 @@ pub async fn show(app: &App, _: &Cx, input: OneUser) -> Result<User, ApiError> {
 }
 
 pub async fn update(app: &App, cx: &Cx, input: UpdateUser, actor: store::Actor) -> Result<Me, ApiError> {
-    let mut update = profile::Update::new(input)?;
+    let update = profile::Update::new(input)?;
     let (caller, app, now) = (cx.caller()?.clone(), app.clone(), app.clock.now());
     // What follows the first write is done too when whoever asks is gone by then.
     auth::to_the_end(async move {

@@ -333,6 +333,7 @@ export class CheckWorkspace extends Workspace {
     }
     return frames;
   }
+  receipts() { return this.ctx.storage.sql.exec('SELECT count(*) AS n FROM bot_renames').one().n; }
   profileHistory(user) {
     const frames = this.#history(user).filter(event => ['user.updated', 'notify.updated'].includes(event.type));
     const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id FROM actions
@@ -370,6 +371,8 @@ export class CheckWorkspace extends Workspace {
       if (directory) {
         const { target, update } = directory.pending;
         const sql = this.ctx.storage.sql;
+        if (this.fault === 'change notify') sql.exec("UPDATE users SET notify = 'all' WHERE id = ?", target.id);
+        if (this.fault === 'reuse old handle') sql.exec("UPDATE users SET handle = ? WHERE handle = 'other'", update.user);
         if (this.fault === 'swap handle') {
           sql.exec("UPDATE users SET handle = 'renamed' WHERE id = ?", target.id);
           sql.exec("UPDATE users SET handle = ? WHERE handle = 'other'", target.handle);

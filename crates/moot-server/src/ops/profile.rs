@@ -5,10 +5,17 @@ use crate::input::invalid;
 use crate::store::{self, Actor, Out, Sent, Transaction};
 use crate::{attachments, download::PICTURES, text};
 use moot_api::{ApiError, ErrorCode, EventBody, File, Me, Notify, Role, UpdateUser, User, UserKind, UserRef};
+use sha2::{Digest, Sha256};
 
 const MAX_PICTURE: u64 = 2_000_000;
 
-#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+pub struct Target {
+    pub me: Me,
+    pub replay: bool,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(target_arch = "wasm32", derive(serde::Deserialize))]
 pub struct Update {
     pub name: Option<String>,
     pub handle: Option<String>,
@@ -21,28 +28,59 @@ pub struct Update {
 
 impl Update {
     pub fn new(input: UpdateUser) -> Result<Self, ApiError> {
-        let UpdateUser { name, handle, status, avatar_id, remove_avatar, notify, user } = input;
+        let UpdateUser { name, handle, status, avatar_id, remove_avatar, notify, mut user } = input;
         let name = name.map(|name| text::name(&name).map_err(|e| e.at("name"))).transpose()?;
         let handle = handle.map(|handle| text::handle(&handle).map_err(|e| e.at("handle"))).transpose()?;
         let status = status.map(|status| text::status(&status).map_err(|e| e.at("status"))).transpose()?;
         if avatar_id.is_some() && remove_avatar {
             return Err(invalid("Give a picture, or take it away. Not both.").at("remove_avatar"));
         }
+        // Numeric strings are ids, not old handles. Keep the usual lookup for them.
+        if let Some(UserRef::Handle(selector)) = &mut user
+            && let Ok(old) = text::handle(selector)
+        {
+            *selector = old;
+        }
         Ok(Self { name, handle, status, avatar_id, remove_avatar, notify, user })
     }
 
-    pub fn target(&mut self, tx: &Transaction, caller: &Caller) -> store::Result<Me> {
+    pub fn target(&self, tx: &Transaction, caller: &Caller) -> store::Result<Target> {
         let id = match &self.user {
-            Some(user) => changeable(&store::user(tx, user)?, caller)?,
+            Some(who) => match store::find_user(tx, who)? {
+                Some(user) => changeable(&user, caller)?,
+                None => return self.retry(tx, caller),
+            },
             None => caller.id,
         };
-        let before = store::me(tx, id)?;
-        if self.handle.is_some() && before.user.kind == UserKind::Human {
+        let me = store::me(tx, id)?;
+        if self.handle.is_some() && me.user.kind == UserKind::Human {
             return Err(invalid("Change your handle in your account.").at("handle").into());
         }
-        // Never follow a handle to another user after a trip to the directory.
-        self.user = Some(UserRef::Id(id));
-        Ok(before)
+        Ok(Target { me, replay: false })
+    }
+
+    /// Both the normalized call (including both handles) and the whole answer must still match.
+    fn proof(&self, by: i64, after: &Me) -> store::Result<[u8; 32]> {
+        Ok(Sha256::digest(serde_json::to_vec(&(by, self, after))?).into())
+    }
+
+    /// The caller lost the answer to a rename. Never look up the requested *new* handle,
+    /// and never distinguish a failed check from an unknown user.
+    fn retry(&self, tx: &Transaction, caller: &Caller) -> store::Result<Target> {
+        if let (Some(UserRef::Handle(old)), Some(new)) = (&self.user, &self.handle)
+            && text::handle(old).is_ok()
+            && let Some((id, proof)) = store::bot_rename(tx, caller.id, old)?
+        {
+            let me = store::me(tx, id)?;
+            if me.user.kind == UserKind::Bot
+                && me.user.handle == *new
+                && changeable(&me.user, caller).is_ok()
+                && self.proof(caller.id, &me)? == proof
+            {
+                return Ok(Target { me, replay: true });
+            }
+        }
+        Err(store::no_user().into())
     }
 
     /// Use the target checked in this transaction. A repeated choice keeps the current file.
@@ -59,33 +97,49 @@ impl Update {
         out: &mut Out,
         caller: &Caller,
         actor: Actor,
-        before: Me,
+        target: Target,
         of_an_account: bool,
     ) -> store::Result<(Me, Vec<String>)> {
+        let before = target.me;
+        if target.replay {
+            return Ok((before, Vec::new()));
+        }
         let id = before.user.id;
         let changing = self.changes_avatar(tx, id)?;
-        let Self { handle, name, status, notify, avatar_id, .. } = self;
         let mut next = before.clone();
-        if let Some(handle) = handle {
+        if let Some(handle) = &self.handle {
             // It keeps the one that it has, also when somebody elsewhere has taken that for their account since.
-            if handle != before.user.handle && (of_an_account || store::is_handle_taken(tx, &handle, Some(id))?) {
+            if *handle != before.user.handle && (of_an_account || store::is_handle_taken(tx, handle, Some(id))?) {
                 return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
             }
-            next.user.handle = handle;
+            next.user.handle.clone_from(handle);
         }
-        next.user.name = name.unwrap_or(next.user.name);
-        next.user.status = status.unwrap_or(next.user.status);
-        next.notify = notify.unwrap_or(next.notify);
+        if let Some(name) = &self.name {
+            next.user.name.clone_from(name);
+        }
+        if let Some(status) = &self.status {
+            next.user.status.clone_from(status);
+        }
+        next.notify = self.notify.unwrap_or(next.notify);
         if next != before {
             store::set_profile(tx, &next)?;
         }
-        if let Some(file) = avatar_id.filter(|_| changing) {
+        if let Some(file) = self.avatar_id.filter(|_| changing) {
             fits(&store::loose_file(tx, file, caller.id)?.ok_or_else(|| attachments::gone().at("avatar_id"))?)?;
         }
-        let old = if changing { store::set_avatar(tx, id, avatar_id)? } else { Vec::new() };
+        let old = if changing { store::set_avatar(tx, id, self.avatar_id)? } else { Vec::new() };
         let after = store::me(tx, id)?;
         tell(out, &before, &after);
         if after != before {
+            if after.user.kind == UserKind::Bot {
+                store::forget_rename(tx, id, &after.user.handle)?;
+                if after.user.handle != before.user.handle
+                    && let Some(UserRef::Handle(old)) = &self.user
+                    && *old == before.user.handle
+                {
+                    store::remember_rename(tx, id, caller.id, old, self.proof(caller.id, &after)?)?;
+                }
+            }
             out.note(actor.on("user", id).of(id));
         }
         Ok((after, old))

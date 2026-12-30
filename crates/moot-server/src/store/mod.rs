@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use backend::Backend;
 use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
 use people::id_in;
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 use row::Row;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Result as QueryResult, TransactionBehavior};
 use tokio::sync::broadcast;

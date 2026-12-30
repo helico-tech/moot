@@ -55,6 +55,7 @@ pub use people::{
     is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
     user_of_account, users,
 };
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
 pub use tokens::*;
 pub use worker_row::Row;

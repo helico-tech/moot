@@ -1870,6 +1870,119 @@ export async function messageDelete(run) {
   });
 }
 
+export async function profileRetry(run) {
+  const now = Date.now() + 3_600_000;
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const robot = { authorization: 'Bearer moot_not-a-real-bot-cal' };
+  const input = { user: '@cal', handle: 'builds' };
+  const open = async mf => {
+    const { call, create, team, server } = await fixture(mf);
+    const ws = team(1);
+    await server.at(now);
+    await ws.freezeAdmission(now);
+    const update = (fields, who = admin, status = 200) => call('harbour/user.update', fields, who, status);
+    return { call, create, server, ws, update };
+  };
+  let bot, next, history, cleanup;
+  await run(async (_, mf) => {
+    const { call, create, server, ws, update } = await open(mf);
+    await server.seed();
+    await create('harbour');
+    await ws.seed();
+    await ws.seedWriter();
+    bot = await ws.seedBot('cal');
+    await server.faultAt('after Directory');
+    await update(input, admin, 503);
+    await server.faultAt(null);
+    const after = await update({ user: bot });
+    assert.equal(after.user.handle, 'builds');
+    const first = await ws.profileHistory(bot);
+    assert.deepEqual(await update(input), after);
+    const missing = await update({ user: 'nobody' }, admin, 404);
+    for (const who of [writer, robot]) assert.deepEqual(await update(input, who, 404), missing);
+    for (const change of [{ user: 'cal' }, { ...input, status: '' }, { ...input, notify: 'mentions' },
+      { ...input, remove_avatar: true }, { ...input, handle: 'other' }, { ...input, user: '@@cal' }]) {
+      assert.deepEqual(await update(change, admin, 404), missing);
+    }
+    for (const field of ['replay', 'proof', 'notify']) {
+      assert.equal((await update({ ...input, [field]: 'no' }, admin, 400)).error.field, field);
+    }
+    await ws.manageWriter();
+    assert.deepEqual(await update({ user: ' CAL ', handle: '@Builds' }, writer), after);
+    await ws.faultAt('lose admin');
+    assert.deepEqual(await update(input, admin, 404), missing);
+    await ws.owner(true);
+    await ws.faultAt('downgrade');
+    await update(input, writer, 403);
+    await ws.faultAt(null);
+    await ws.manageWriter();
+    assert.equal(await ws.profileHistory(bot), first);
+    console.log('PASS: lost bot rename reply, normalized retry by the same caller, no alias for other requests, private fields, role and token rechecks');
+
+    const upload = async bytes => (await call('harbour/file.upload', {
+      name: 'portrait.gif', content: Buffer.from('GIF89a' + bytes).toString('base64'),
+    })).file.id;
+    await update({ user: bot, avatar_id: await upload('before') });
+    assert.deepEqual(await update(input, admin, 404), missing);
+    next = { user: ' @BUILDS ', handle: 'forge', name: ' Build  bot ', status: 'On\nduty',
+      notify: 'none', avatar_id: await upload('after') };
+    const before = await ws.cleanup();
+    await ws.faultAt('rollback profile');
+    await update(next, writer, 500);
+    await ws.faultAt(null);
+    assert.equal((await update({ user: bot })).user.handle, 'builds');
+    assert.equal(await ws.cleanup(), before);
+    assert.equal(await ws.receipts(), 0);
+    await server.faultAt('after Directory');
+    await update(next, writer, 503);
+    await server.faultAt(null);
+    assert.equal(await ws.receipts(), 1);
+    history = await ws.profileHistory(bot);
+    cleanup = await ws.cleanup();
+    assert.equal(JSON.parse(cleanup).pending, 1);
+  });
+  await run(async (_, mf) => {
+    const { ws, update } = await open(mf);
+    const after = await update({ user: bot });
+    assert.deepEqual([after.user.handle, after.user.status, after.notify], ['forge', 'On duty', 'none']);
+    await ws.faultAt('alarm');
+    assert.deepEqual(await update({ ...next, name: 'Build bot', status: 'On duty', user: 'builds' }), after);
+    assert.equal(await ws.alarmAttempts(), 0);
+    await ws.faultAt(null);
+    for (const field of ['name', 'status', 'notify', 'avatar_id']) {
+      const changed = { ...next };
+      delete changed[field];
+      await update(changed, writer, 404);
+    }
+    await update({ ...next, remove_avatar: true }, writer, 400);
+    assert.deepEqual(await update(next, writer), after);
+    assert.equal(await ws.profileHistory(bot), history);
+    assert.equal(await ws.cleanup(), cleanup);
+    assert.equal(await ws.receipts(), 1);
+    console.log('PASS: rename receipt commits with profile and avatar, survives restart, rejects partial retries and never repeats audit, events or retirement');
+
+    // Stand in for a different write in the gap between Workspace turns.
+    await ws.faultAt('change notify');
+    await update(next, writer, 404);
+    await ws.faultAt(null);
+    assert.equal((await update({ user: bot })).notify, 'all');
+    const own = { user: 'forge', handle: 'builder', remove_avatar: true };
+    const changed = await update(own, robot);
+    assert.deepEqual(await update(own, robot), changed);
+    await update(own, admin, 404);
+    await update(next, writer, 404);
+    assert.equal(await ws.receipts(), 1);
+    const other = await ws.seedBot('other');
+    await ws.faultAt('reuse old handle');
+    await update(own, robot, 403);
+    await ws.faultAt(null);
+    assert.equal((await update({ user: 'forge' })).user.id, other);
+    assert.equal((await update({ user: other })).user.status, '');
+    assert.deepEqual(await update({ user: bot }), changed);
+    console.log('PASS: stored result including private notification and current owner are checked again across the directory handoff');
+  });
+}
+
 export async function profileUpdate(run) {
   const now = Date.now() + 3_600_000; // Manual failure and recovery checks run ahead of real alarms.
   const writer = { authorization: 'Bearer moot_not-a-real-writer' };

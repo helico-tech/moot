@@ -29,6 +29,7 @@ impl Schema {
             Self::Nowhere | Self::Workspace(_) => &[
                 include_str!("../../migrations/postgres/workspace/0001_workspace.sql"),
                 include_str!("../../migrations/postgres/workspace/0002_upload_quota.sql"),
+                include_str!("../../migrations/postgres/workspace/0003_bot_renames.sql"),
             ],
         }
     }

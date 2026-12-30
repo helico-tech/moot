@@ -52,7 +52,7 @@ export function select(src, out) {
   save('channels', from('store/people')('id_in'), from('store/channels')(
     'workspace', 'set_place', 'name_workspace', 'add_channel', 'add_member', 'dm_key', 'dm', 'readable', 'can_read',
     ['pub struct Door {', '/// Without the counts'], 'door', 'find'),
-    from('store/people')(['pub struct NewUser', '/// Everyone who has'], 'user', 'user_of_account', 'role_of', 'role_text'));
+    from('store/people')(['pub struct NewUser', '/// Everyone who has'], 'user', 'find_user', 'no_user', 'user_of_account', 'role_of', 'role_text'));
   save('files', from('store/files')(['macro_rules! file_json', 'pub(super) use file_json'],
     ['const AVATAR:', 'pub(super) fn with_url'], 'with_url', 'file_url', 'attach', 'is_upload_of'));
   save('messages', from('store/messages')(['const MESSAGE:', 'pub fn edit_message'], 'set_mentions', 'thread_of',

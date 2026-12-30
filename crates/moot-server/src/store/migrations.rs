@@ -54,6 +54,8 @@ impl Kind {
                 include_str!("../../migrations/worker/workspace/0003_bucket_clock.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0005_special_limits.sql"),
+                include_str!("../../migrations/workspace/0014_invite_ids.sql"),
+                include_str!("../../migrations/workspace/0015_bot_renames.sql"),
             ],
         }
     }

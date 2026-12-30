@@ -82,9 +82,11 @@ Arm the cleanup alarm before the write in `Commit`, never on an unauthenticated 
 
 ### Updating a profile
 
-`user.update` uses the [same validation and write](../../crates/moot-server/src/ops/profile.rs) as native. Only the member can change their own profile. An admin can also change a bot’s. Resolve the target once. In the private `Directory` handoff, `Server` checks the same session and workspace again and looks up the requested handle among current and retained account handles. A bot can keep its own handle even if an account has since taken it.
+`user.update` uses the [same validation and write](../../crates/moot-server/src/ops/profile.rs) as native. Only the member can change their own profile. An admin can also change a bot’s. Keep the resolved user id across the private `Directory` handoff. `Server` checks the same session and workspace again and looks up the requested handle among current and retained account handles. A bot can keep its own handle even if an account has since taken it.
 
 Hold the directory turn through the workspace write and any name copy. Check the caller, token, rights and exact target again in the write. Send `user.updated` for public changes and `notify.updated` only to that user. Copy only a person’s own new name to the account with the same uid. Losing the workspace reply skips the copy. A failed copy does not change the result. Repeating the name repairs the copy without repeating events.
+
+A bot renamed by its old handle may have one private [receipt](../../crates/moot-server/migrations/workspace/0015_bot_renames.sql). Store the bot and caller ids, a hash of the old handle and a hash of the caller, normalized request and complete answer in the rename transaction. A current handle always wins. Only if the old handle is missing can the same caller repeat the same rename. Check current rights, the receipt and the unchanged answer on both workspace turns. Return that answer without another profile write. The old handle is not an alias. Changing the bot, reusing the old handle or taking away the caller’s authority ends the receipt.
 
 Only an admitted change of picture needs the cleanup guard. Check the caller’s own loose upload inside the write. Choosing it takes it off the expiry list and releases the unsent allowance. Replacing or removing a picture retires the old file’s last reference in that same transaction. No R2 call runs in the turn.
 

@@ -23,6 +23,7 @@ pub struct Pending {
     token: Option<i64>,
     page: Option<Box<str>>,
     target: User,
+    replay: bool,
     account: Option<Uid>,
     active: Option<Membership>,
     changes_avatar: bool,
@@ -30,9 +31,10 @@ pub struct Pending {
 
 impl Pending {
     pub(super) fn prepare(db: &Database, caller: &Caller, fields: Value) -> Result<CallResult, ApiError> {
-        let mut update = profile::Update::new(input::read(fields)?)?;
+        let update = profile::Update::new(input::read(fields)?)?;
         let pending = db.0.read(|tx| {
-            let target = update.target(tx, caller)?.user;
+            let profile::Target { me, replay } = update.target(tx, caller)?;
+            let target = me.user;
             let active =
                 target.deactivated_at.is_none().then(|| lifecycle::active_membership(tx, target.id)).transpose()?;
             Ok(Self {
@@ -42,6 +44,7 @@ impl Pending {
                 account: store::uid_of(tx, target.id)?,
                 changes_avatar: update.changes_avatar(tx, target.id)?,
                 target,
+                replay,
                 active,
                 update,
             })
@@ -57,7 +60,7 @@ impl Pending {
     }
 
     pub(super) fn commit(
-        mut self,
+        self,
         db: &Database,
         key: &Key,
         principal: Principal,
@@ -75,8 +78,11 @@ impl Pending {
                     return Err(unavailable().into());
                 }
                 let before = self.update.target(tx, caller)?;
-                let id = before.user.id;
-                if before.user != self.target
+                // Resolve the original selector again, but never follow it to a replacement
+                // or let a receipt turn into permission to write.
+                let id = before.me.user.id;
+                if before.replay != self.replay
+                    || before.me.user != self.target
                     || store::uid_of(tx, id)? != self.account
                     || self.active.is_some() && self.active != Some(lifecycle::active_membership(tx, id)?)
                     || self.changes_avatar != self.update.changes_avatar(tx, id)?
