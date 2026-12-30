@@ -14,7 +14,7 @@ export const pathOf = ({ open_url }: Question) => { const { pathname, hash } = n
 export async function programOf(server: Server, api: ReturnType<typeof callerOf>, name = "laptop", make: "token.create" | "account.create_token" = "token.create") {
   const { secret } = await api(make, { name, may: "manage", manage_days: 7 });
   const post = async (path: string, input: unknown) => {
-    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${secret}`, "x-forwarded-for": "203.0.113.9" };
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${secret}`, [server.worker ? "cf-connecting-ip" : "x-forwarded-for"]: "203.0.113.9" };
     const answer = await fetch(server.url + path, { method: "POST", headers, body: JSON.stringify(input) });
     return { status: answer.status, body: await answer.json() as unknown };
   };

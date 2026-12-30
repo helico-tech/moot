@@ -16,6 +16,8 @@ if grep -q browser_fixture "$out/default/moot_cloudflare.js"; then echo 'Test ex
 cp scripts/browser-worker.mjs scripts/check-outbound.mjs "$out/"
 if [ "$command" = serve ]; then exec node "$out/browser-worker.mjs"; fi
 build browser --features worker-checks
+MOOT_E2E_PIN=$(node "$out/browser-worker.mjs" pin)
+export MOOT_E2E_PIN
 cd crates/moot-web/ui
 export MOOT_E2E_WORKER=1 PLAYWRIGHT_NO_COPY_PROMPT=1
 exec ./node_modules/.bin/playwright test --project=chromium --project=webkit "$@" --trace=off

@@ -5,6 +5,7 @@ import { Passkey } from "./passkey";
 import { atHome, cookieOf, likeSafari, Person } from "./person";
 import { Server, type Serve } from "./server";
 import { Watch } from "./watch";
+import { harbourBikes } from "./worker-team";
 
 export type TestServer = Server & {
   /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
@@ -57,10 +58,12 @@ export const test = base.extend<Fixtures, object>({
       const start = await post(`${noun}.start`, { token: new URL(link).hash.slice(1), ...you, ...more });
       const { key: passkey, input } = Passkey.make((await start.json()) as Output<"passkey.start">, server.url);
       const person = new Person(browser, server, { handle: you.handle, passkey }, cookieOf(await post(`${noun}.finish`, input)));
+      if (serve.kind === "team") server.teamKeys.set(you.handle, passkey);
       people.push(person);
       return person;
     };
-    const setup = async () => enter("setup", await server.setupLink, { handle: "mia", name: "Mia Larsen" }, { workspace_name: "Test", workspace_address: "test" });
+    const setup = async () => enter("setup", await server.setupLink, { handle: "mia", name: "Mia Larsen" },
+      { workspace_name: serve.kind === "team" ? "Harbour Bikes" : "Test", workspace_address: server.workspace.slice(1) });
     const join = async (handle: string, name: string, workspace = server.workspace) => {
       const [mia] = people;
       if (!mia) throw new Error("join: nobody has set it up");
@@ -69,7 +72,9 @@ export const test = base.extend<Fixtures, object>({
     if (server.worker) server.link = async (account) => (await people[0]!.api("account.sign_in_link", { account })).url;
     let well = false;
     try {
-      await use(Object.assign(server, { setup, join }));
+      const host = Object.assign(server, { setup, join });
+      if (server.worker && serve.kind === "team") await harbourBikes(host, serve.env?.MOOT_TEST_NOW);
+      await use(host);
       for (const { handle, watch } of people) expect(watch.take(), `what went wrong in the browser of ${handle}`).toEqual([]);
       well = info.status === info.expectedStatus;
     } finally {

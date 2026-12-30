@@ -39,6 +39,13 @@ export async function likeSafari(context: BrowserContext) {
 
 /** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */
 export function atHome(context: BrowserContext, server: Server) {
+  if (server.worker) void context.route("https://id.example/authorize**", async (route) => {
+    const port = server.worker?.providerPort;
+    if (!port || port < 1024) return route.abort();
+    const { search } = new URL(route.request().url());
+    const response = await context.request.get(`http://127.0.0.1:${port}/authorize${search}`, { maxRedirects: 0 });
+    await route.fulfill({ response });
+  });
   context.on("page", (page) => {
     const goto = page.goto.bind(page);
     page.goto = (path, options) => goto(server.at(path), options);
@@ -48,6 +55,7 @@ export function atHome(context: BrowserContext, server: Server) {
 
 /** Signs somebody in with these calls to the server: with their passkey, or as one of the demo team. */
 async function letIn<A>({ handle, passkey }: Who, server: Server, post: (op: Op, input: unknown) => Promise<A>, read: (answer: A) => Promise<unknown>) {
+  passkey ??= server.teamKeys.get(handle);
   if (!passkey) return post("auth.demo", { handle });
   return post("auth.finish", passkey.show((await read(await post("auth.start", {}))) as Output<"auth.start">, server.url));
 }

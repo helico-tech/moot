@@ -65,10 +65,11 @@ export async function loginProvider(people: string[]) {
     if (!res.writableEnded) res.setHeader("content-type", "application/json").end(JSON.stringify(said ?? {}));
   });
   await new Promise<void>((ready) => { server.listen(0, "127.0.0.1", ready); });
-  url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const loopback = `http://localhost:${(server.address() as AddressInfo).port}`;
+  url = process.env.MOOT_E2E_WORKER ? "https://id.example" : loopback;
   return {
     /** What moot is told of it. */
-    env: { MOOT_OIDC_ISSUER: url, MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: SECRET, MOOT_OIDC_NAME: "Harbour ID" },
+    env: { MOOT_OIDC_ISSUER: loopback, MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: SECRET, MOOT_OIDC_NAME: "Harbour ID" },
     secrets,
     visits,
     /** Its clock stands still, at the time that moot has. */

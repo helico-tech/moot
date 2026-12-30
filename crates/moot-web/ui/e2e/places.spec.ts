@@ -93,7 +93,8 @@ test("E7-20 an outgoing webhook with a name", async ({ server }) => {
   mia.expectErrors(/400/);
   await button(page, "New webhook").click();
   await page.getByRole("menuitem", { name: "Outgoing webhook" }).click();
-  await page.getByRole("textbox", { name: "Address" }).fill("http://127.0.0.1:9/a");
+  const url = server.worker ? "https://hooks.example/receive" : "http://127.0.0.1:9/a";
+  await page.getByRole("textbox", { name: "Address" }).fill(url);
   const name = page.getByRole("textbox", { name: "Name (optional)" });
   await name.fill("x".repeat(100));
   await button(page, "Create").click();
@@ -102,7 +103,7 @@ test("E7-20 an outgoing webhook with a name", async ({ server }) => {
   await button(page, "Create").click();
   await expect(page.getByRole("group", { name: "Signing secret" })).toBeVisible();
   await button(page, "Done").click();
-  await expect(page.getByRole("list", { name: "Outgoing" }).getByRole("listitem")).toHaveText([/^Build board127\.0\.0\.1 · Made by you/]);
+  await expect(page.getByRole("list", { name: "Outgoing" }).getByRole("listitem")).toHaveText([new RegExp(`^Build board${new URL(url).hostname} · Made by you`)]);
 });
 
 test("E7-20 notes to oneself, from the own profile and from New message", async ({ server }) => {

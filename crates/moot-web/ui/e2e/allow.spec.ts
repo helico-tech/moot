@@ -319,7 +319,7 @@ test.describe("E7-08 what gives power wants a fresh passkey @clock", () => {
     await later("/settings/webhooks");
     await button(page, "New webhook").click();
     await page.getByRole("menuitem", { name: "Outgoing webhook" }).click();
-    await page.getByRole("textbox", { name: "Address" }).fill("https://stock.example.com/moot");
+    await page.getByRole("textbox", { name: "Address" }).fill(server.worker ? "https://hooks.example/receive" : "https://stock.example.com/moot");
     await button(page, "Create").click();
     await show();
     await expect(page.getByRole("dialog", { name: "New outgoing webhook" }).getByRole("group", { name: "Signing secret" })).toBeVisible();

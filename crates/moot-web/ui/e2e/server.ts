@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import type { Passkey } from "./passkey";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
 export const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/moot");
@@ -22,6 +23,10 @@ type Env = Record<string, string>;
 interface BrowserWorker {
   readonly url: string;
   readonly setupLink: string;
+  providerPort?: number;
+  webhookPort?: number;
+  cliUrl?: string;
+  cli(): Promise<string>;
   start(settings: Env, log: (line: string) => void): Promise<void>;
   stop(): Promise<void>;
 }
@@ -43,6 +48,7 @@ export class Server {
   #env: Env;
   #port = "0";
   #worker?: BrowserWorker;
+  readonly teamKeys = new Map<string, Passkey>();
   #bindings: Env;
   /** Where its workspace is, once there is one: `/test`, or `/harbour-bikes` of the demo team. */
   readonly workspace: string;
@@ -72,6 +78,7 @@ export class Server {
         const module = pathToFileURL(path.join(root, "target/check-worker/browser-worker.mjs")).href;
         const { BrowserWorker } = await import(module) as { BrowserWorker: new (dir: string) => BrowserWorker };
         server.#worker = new BrowserWorker(server.dir);
+        server.#env = { HOME: server.#home, XDG_CONFIG_HOME: server.#home, TMPDIR: server.#home };
       }
       await server.start();
       return server;
@@ -81,7 +88,8 @@ export class Server {
     }
   }
 
-  get worker() { return !!this.#worker; }
+  get worker() { return this.#worker; }
+  get cliUrl() { return this.#worker?.cliUrl ?? this.url; }
   get url() { return this.#worker?.url ?? `http://localhost:${this.#port}`; }
 
   /** The whole address of a page, in the workspace unless it is one of the server's own: `/c/1` is `http://localhost:<port>/test/c/1`. What is whole already stays. */
@@ -147,6 +155,7 @@ export class Server {
 
   /** It ends at once, as when the power goes: every connection breaks where it is. */
   async crash() {
+    if (this.#worker) return this.stop();
     const child = this.#child;
     this.#child = undefined;
     child?.kill("SIGKILL");
@@ -178,11 +187,14 @@ export class Server {
   }
 
   /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. With this on stdin. */
-  cli(args: string[], stdin = "", target = this.url + this.workspace) { return this.#run(["--server", target, ...args], stdin); }
+  async cli(args: string[], stdin = "", target = this.url + this.workspace) {
+    if (this.#worker) target = target.replace(this.url, await this.#worker.cli());
+    return this.#run(["--server", target, ...args], stdin);
+  }
 
   /** The same for a command that goes on, `watch`: its lines on stdout and stderr so far, and its exit code when it ends. */
   follow(args: string[]) {
-    const child = spawn(this.#binary, ["--server", this.url + this.workspace, ...args], { env: this.#env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(this.#binary, ["--server", this.cliUrl + this.workspace, ...args], { env: this.#env, stdio: ["ignore", "pipe", "pipe"] });
     this.#follow.push(child);
     const [out, err]: [string[], string[]] = [[], []];
     createInterface({ input: child.stdout }).on("line", (line) => out.push(line));

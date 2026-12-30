@@ -1,7 +1,9 @@
 // Run from target/check-worker. No deployment, network fallback, or persistent profile.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { request as https } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { connect, setDefaultCACertificates } from 'node:tls';
@@ -33,31 +35,99 @@ async function trustLocal(port) {
   const socket = connect({ host: '127.0.0.1', port, rejectUnauthorized: false });
   try {
     await once(socket, 'secureConnect', { signal: AbortSignal.timeout(5000) });
-    setDefaultCACertificates([socket.getPeerX509Certificate().toString()]);
+    const cert = socket.getPeerX509Certificate();
+    const pin = createHash('sha256').update(cert.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+    if (process.env.MOOT_E2E_PIN && pin !== process.env.MOOT_E2E_PIN) throw Error('Unexpected local certificate');
+    setDefaultCACertificates([cert.toString()]);
+    return pin;
   } finally { socket.destroy(); }
 }
 
 export class BrowserWorker {
   #dir;
+  #relay;
+  #sockets = new Set();
+  cliUrl;
+
+  // The unmodified CLI does not trust a development certificate. Use a private HTTP
+  // listener, with exactly one pinned HTTPS upstream for both calls and watch.
+  async cli() {
+    if (this.cliUrl) return this.cliUrl;
+    const forward = (input, response, socket) => {
+      const stream = socket && input.method === 'GET' && /^\/test\/api\/v1\/events\?since=\d+$/.test(input.url);
+      const op = response && input.method === 'POST' && /^\/(?:[\w-]+\/)?api\/v1\/[\w.]+$/.test(input.url);
+      if (!op && !stream) return input.destroy();
+      const call = https({ host: '127.0.0.1', port: this.#port, path: input.url, method: input.method,
+        headers: { ...input.headers, host: new URL(this.url).host }, agent: false }, answer => {
+        if (!response) return socket.destroy();
+        response.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(response);
+      });
+      call.on('error', () => input.destroy());
+      call.on('upgrade', (answer, upstream, head) => {
+        socket.write('HTTP/1.1 101 Switching Protocols\r\n');
+        for (const [name, value] of Object.entries(answer.headers)) socket.write(`${name}: ${value}\r\n`);
+        socket.write('\r\n');
+        socket.write(head);
+        for (const [from, to] of [[upstream, socket], [socket, upstream]]) {
+          from.on('error', () => to.destroy()).on('close', () => to.destroy()).pipe(to);
+        }
+      });
+      input.pipe(call);
+    };
+    this.#relay = createServer(forward).on('upgrade', (input, socket) => forward(input, null, socket));
+    this.#relay.on('connection', socket => {
+      this.#sockets.add(socket);
+      socket.on('close', () => this.#sockets.delete(socket));
+    });
+    this.#relay.listen(0, '127.0.0.1');
+    await once(this.#relay, 'listening');
+    this.cliUrl = `http://127.0.0.1:${this.#relay.address().port}`;
+    return this.cliUrl;
+  }
   #mf;
   #port = 0;
   #key = randomBytes(32).toString('base64url');
   #version = randomUUID();
+  webhookPort;
+  providerPort;
+
+  // Send only to the loopback fixtures selected by the test. No destination or redirect
+  // supplied by the Worker is ever used to choose the next host or port.
+  async outbound(request) {
+    const hook = request.url === 'https://hooks.example/receive' && request.method === 'POST';
+    const id = /^https:\/\/id\.example(\/token|\/keys|\/\.well-known\/openid-configuration)$/.exec(request.url);
+    const port = hook ? this.webhookPort : id ? this.providerPort : undefined;
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return new Response(null, { status: 403 });
+    const headers = new Headers();
+    const fields = hook ? ['webhook-signature', 'webhook-id', 'webhook-timestamp'] : ['authorization'];
+    for (const name of [...fields, 'content-type']) if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+    try {
+      const answer = await fetch(`http://127.0.0.1:${port}${hook ? '/moot' : id[1]}`, { method: request.method, headers,
+        body: request.body && await request.arrayBuffer(), redirect: 'manual', signal: AbortSignal.timeout(5000) });
+      return new Response(answer.body, { status: answer.status, headers: { 'content-type': answer.headers.get('content-type') ?? '' } });
+    } catch { return new Response(null, { status: 503 }); }
+  }
   constructor(dir) { this.#dir = dir; }
   get url() { return `https://localhost:${this.#port}`; }
   get setupLink() { return `${this.url}/setup#${this.#key}`; }
   async start(settings, log) {
     if (this.#mf) throw Error('Worker already running');
-    const bundle = manifest(settings.MOOT_TEST_LIMITS === 'off', settings.MOOT_TEST_NOW);
+    const provider = settings.MOOT_OIDC_ISSUER;
+    this.providerPort = provider && Number(new URL(provider).port);
+    const login = provider ? { MOOT_OIDC_ISSUER: text('https://id.example'), MOOT_OIDC_NAME: text(settings.MOOT_OIDC_NAME),
+      MOOT_OIDC_CLIENT_ID: text(settings.MOOT_OIDC_CLIENT_ID), MOOT_OIDC_CLIENT_SECRET: text(settings.MOOT_OIDC_CLIENT_SECRET) } : {};
+    const bundle = manifest(!provider && settings.MOOT_TEST_LIMITS === 'off', settings.MOOT_TEST_NOW);
     const options = () => {
       const config = { name: 'moot', compatibilityDate: '2026-12-17', compatibilityFlags: ['global_fetch_strictly_public'],
         manifest: bundle, assets: { directory: join(root, 'crates/moot-web/ui/dist'), hasUserWorker: true, runWorkerFirst: true, htmlHandling: 'none' },
         exports: { Server: { type: 'durable-object', storage: 'sqlite' }, Workspace: { type: 'durable-object', storage: 'sqlite' } },
-        env: { SERVER: object('Server'), WORKSPACES: object('Workspace'), FILES: { type: 'r2' }, ASSETS: { type: 'assets' },
+        env: { ...login, SERVER: object('Server'), WORKSPACES: object('Workspace'), FILES: { type: 'r2' }, ASSETS: { type: 'assets' },
           VERSION: { type: 'json', value: { id: this.#version } }, MOOT_SETUP_KEY: text(this.#key), MOOT_URL: text(this.url),
           ...(settings.MOOT_MAX_UPLOAD && { MOOT_MAX_UPLOAD: text(settings.MOOT_MAX_UPLOAD) }) } };
       return { host: '127.0.0.1', https: true, port: this.#port, cf: false, enableDevRegistry: false,
-        resourcePersistencePath: this.#dir, handleStructuredLogs: line => log(line.message), workers: [isolated({ config })] };
+        resourcePersistencePath: this.#dir, handleStructuredLogs: line => log(line.message), workers: [isolated({ config,
+          dev: { outboundService: { type: 'fetcher', handler: request => this.outbound(request) } } })] };
     };
     try {
       this.#mf = new Miniflare(options());
@@ -67,24 +137,32 @@ export class BrowserWorker {
         this.#port = Number(port);
         await this.#mf.setOptions(options());
       }
-      await trustLocal(this.#port);
+      return await trustLocal(this.#port);
     } catch (error) {
       await this.stop();
       throw error;
     }
   }
-  async stop() { await this.#mf?.dispose(); this.#mf = undefined; }
+  async stop() {
+    this.#relay?.close();
+    for (const socket of this.#sockets) socket.destroy();
+    await this.#mf?.dispose();
+    this.#mf = undefined;
+  }
 }
 
 if (import.meta.main) {
   const dir = mkdtempSync(join(tmpdir(), 'moot-worker-'));
   const worker = new BrowserWorker(dir);
   try {
-    await worker.start({}, () => {});
-    const path = join(dir, 'setup-key');
-    writeFileSync(path, new URL(worker.setupLink).hash.slice(1), { mode: 0o600 });
-    console.log(`Open ${worker.url}/setup (local test certificate). Choose “Use a setup key”.\nKey file: ${path}\nTemporary data. Press Ctrl+C to stop.`);
-    await new Promise(done => { process.once('SIGINT', done); process.once('SIGTERM', done); });
+    const pin = await worker.start({}, () => {});
+    if (process.argv[2] === 'pin') console.log(pin);
+    else {
+      const path = join(dir, 'setup-key');
+      writeFileSync(path, new URL(worker.setupLink).hash.slice(1), { mode: 0o600 });
+      console.log(`Open ${worker.url}/setup (local test certificate). Choose “Use a setup key”.\nKey file: ${path}\nTemporary data. Press Ctrl+C to stop.`);
+      await new Promise(done => { process.once('SIGINT', done); process.once('SIGTERM', done); });
+    }
   } catch { console.error('Could not run the local Worker.'); process.exitCode = 1; }
   finally { await worker.stop(); rmSync(dir, { recursive: true, force: true }); }
 }
