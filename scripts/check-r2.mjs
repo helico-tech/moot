@@ -8,7 +8,7 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { discardInline, downloadStream, read, stageInline, upload, withUploadBuffers } from './r2.mjs';
+  import { discardFresh, downloadStream, read, shareable, stageInline, upload, withUploadBuffers } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
 
   // Stall nine unknown lengths and two half parts in one isolate. Bound bytes, not people or requests.
@@ -54,6 +54,7 @@ const worker = `
         if (typeof reader === 'string') throw new Error('one comparison should fit');
         const unexpected = () => { throw new Error('should not reach R2'); };
         results.push(await outcome(stageInline({ get: unexpected }, workspace, name, '!', digest)));
+        results.push(await outcome(shareable({ get: () => null }, workspace, name, { size, sha256: digest })));
         results.push(await outcome(withUploadBuffers(1, () => true)));
         if (fail) reader.error(new Error('interrupted'));
         else { reader.enqueue(new Uint8Array(size)); reader.close(); }
@@ -71,6 +72,26 @@ const worker = `
     async fetch(request, { FILES }) {
       if (request.headers.has('inline-pressure')) return inlinePressure();
       if (request.headers.has('pressure')) return pressure(FILES);
+      if (request.headers.has('multipart-stall')) {
+        const trace = [], held = Promise.withResolvers();
+        const stall = () => new Promise(() => {});
+        const send = async step => {
+          const part = {
+            uploadPart: step === 'part' ? stall : async () => ({ partNumber: 1 }),
+            complete: step === 'complete' ? stall : async () => { throw new Error('lost reply'); },
+            abort() { trace.push(step); if (step === 'abort') return stall(); },
+          };
+          const bucket = { createMultipartUpload: () => step === 'begin' ? held.promise : Promise.resolve(part) };
+          const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(${part})); c.close(); } });
+          try { await upload(bucket, workspace, body, ${part}); return 'unexpected success'; }
+          catch (error) { return error.message; }
+        };
+        const errors = await Promise.all(['begin', 'part', 'complete', 'abort'].map(send));
+        held.resolve({ abort() { trace.push('begin'); } });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // The parallel source stalls can still hold parts. Check full recovery in inlinePressure below.
+        return Response.json({ trace: trace.sort(), errors });
+      }
       if (request.headers.has('inline-stall')) {
         const name = 'a'.repeat(64), stall = () => new Promise(() => {});
         const sha256 = await crypto.subtle.digest('SHA-256', Uint8Array.of(1));
@@ -86,7 +107,7 @@ const worker = `
         const late = downloadStream({ get: () => held.promise }, source, 0, 1)
           .then(() => 'unexpected success', error => error.message);
         const results = await Promise.all([stage({ get: stall }, name), stage({ get }, name), stage({ put: stall }, null),
-          discardInline({ delete: stall }, workspace, name), late]);
+          discardFresh({ delete: stall }, workspace, name), late]);
         // Complete the GET only after the acquisition deadline. No caller can consume it now.
         held.resolve(object(new ReadableStream({ cancel() { lateCancelled = true; } })));
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -255,7 +276,14 @@ try {
   // Both sources stop delivering bytes after a real part. Empty chunks at 8s and 16s
   // must not move the 30s deadline. A reset would outlast the 40s client deadline.
   const start = performance.now();
-  await Promise.all(['stall', 'empty-chunks', 'inline'].map(async fault => {
+  await Promise.all(['stall', 'empty-chunks', 'inline', 'multipart'].map(async fault => {
+    if (fault === 'multipart') {
+      const reply = await send(null, { 'multipart-stall': 'yes' }, 40_000);
+      assert.deepEqual(await reply.json(), { trace: ['abort', 'begin', 'complete', 'part'], errors: Array(4).fill('unavailable') });
+      assert.ok(performance.now() - start >= 29_000);
+      console.log('PASS: deadlines on multipart creation, parts, completion and abort, including late acquisition');
+      return;
+    }
     if (fault === 'inline') {
       const reply = await send(null, { 'inline-stall': 'yes' }, 40_000);
       assert.deepEqual(await reply.json(), {
@@ -281,8 +309,8 @@ try {
   console.log('PASS: refusals, empty chunks, idle timeouts and write failures abort; a lost completion never deletes bytes');
 
   const inline = await send(null, { 'inline-pressure': 'yes' }, 5_000);
-  assert.deepEqual(await inline.json(), ['unavailable', 'unavailable', 'unavailable',
-    'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'ok']);
+  assert.deepEqual(await inline.json(), ['unavailable', 'unavailable', 'unavailable', 'unavailable',
+    'unavailable', 'unavailable', 'unavailable', 'ok', 'unavailable', 0, 'ok']);
   console.log('PASS: stalled inline comparisons reserve before decoding, fresh writes charge a separate part, every exit releases');
 
   // A queued request would wait for the stalls to time out. Repeat to catch leaked reservations.

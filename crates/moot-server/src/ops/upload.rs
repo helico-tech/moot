@@ -3,7 +3,7 @@ use base64::Engine;
 use base64::alphabet;
 use base64::engine::DecodePaddingMode;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
-use moot_api::{ApiError, ErrorCode, File, FileUpload, UploadFile};
+use moot_api::{ApiError, ErrorCode, File, FileUpload, Time, UploadFile};
 use sha2::{Digest, Sha256};
 
 use crate::{input::invalid, store::NewFile, text};
@@ -12,11 +12,52 @@ use crate::{input::invalid, store::NewFile, text};
 const CONTENT: usize = 180_000;
 
 /// What `file.upload` was told of the file that is to come.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Coming {
     pub name: String,
     pub said: Option<String>,
     pub shown: Option<(u16, u16)>,
+}
+
+pub const DEFAULT_LIMIT: u64 = 50_000_000;
+
+pub fn address(here: &str, (key, until): (String, Time)) -> FileUpload {
+    let upload_url = format!("{here}/api/v1/files?key={key}");
+    FileUpload { file: None, upload_url: Some(upload_url), expires_at: Some(until) }
+}
+
+/// Even an address with a key refuses forms, but ignores all other supplied metadata.
+pub fn raw(
+    granted: Option<Coming>,
+    content_type: Option<&str>,
+    name: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+) -> Result<Coming, ApiError> {
+    let kind = content_type.and_then(said);
+    if kind.as_deref() == Some("multipart/form-data") {
+        return Err(invalid("Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf"));
+    }
+    if let Some(coming) = granted {
+        return Ok(coming);
+    }
+    let name = name.ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
+    let side = |value: &str| value.parse::<u16>().ok().filter(|side| *side > 0);
+    Ok(Coming { name: text::file_name(name), said: kind, shown: width.and_then(side).zip(height.and_then(side)) })
+}
+
+/// `50 MB`
+pub fn size(bytes: u64) -> String {
+    let (count, unit) = match bytes {
+        1_000_000.. => (bytes as f64 / 1e6, "MB"),
+        1_000.. => (bytes as f64 / 1e3, "KB"),
+        _ => (bytes as f64, "bytes"),
+    };
+    format!("{} {unit}", (count * 10.0).round() / 10.0)
+}
+
+pub fn too_big(name: &str, limit: u64) -> ApiError {
+    ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)))
 }
 
 pub fn split(input: UploadFile) -> (Coming, Option<String>) {
@@ -46,7 +87,7 @@ pub fn uploaded(file: File) -> FileUpload {
     FileUpload { file: Some(file), upload_url: None, expires_at: None }
 }
 
-pub(crate) fn empty() -> ApiError {
+pub fn empty() -> ApiError {
     invalid("This file is empty.")
 }
 
@@ -89,7 +130,7 @@ pub(crate) const SHOWN: [&str; 13] = [
     "application/pdf",
 ];
 /// How many bytes `found` looks at.
-pub(crate) const HEAD: usize = 12;
+pub const HEAD: usize = 12;
 
 /// The one of [`SHOWN`] that these first bytes are.
 fn found(head: &[u8]) -> Option<&'static str> {

@@ -1,6 +1,6 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
-pub(crate) mod downloads;
-use downloads::{Grant, Login};
+mod downloads;
+mod uploads;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -12,7 +12,7 @@ use moot_api::{
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
     self, Kind, Store,
-    lifecycle::{self, Entry, Key, Projection},
+    lifecycle::{self, Entry, Key, Membership, Projection},
 };
 use moot_server::{Clock, access, attachments, directory, input, membership::Person, row, secrets};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -33,8 +33,21 @@ pub(super) fn json(value: impl Serialize) -> Result<Value> {
     serde_json::to_value(value).map_err(|_| unavailable())
 }
 
-/// Constructed by the entry point after reading a bounded body. No identity fields or object ids.
-#[derive(Deserialize)]
+#[derive(Clone)]
+pub(crate) struct Grant {
+    key: Key,
+    membership: Membership,
+    login: Login,
+}
+
+#[derive(Clone, Copy)]
+enum Login {
+    Session([u8; 32]),
+    Bearer([u8; 32]),
+}
+
+/// Constructed by the entry point. Raw bytes travel separately, never as part of this message.
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     site: String,
@@ -47,11 +60,21 @@ struct Request {
     content_type: Option<String>,
     body: Option<String>,
     bytes: Option<downloads::Bytes>,
+    raw: Option<uploads::Headers>,
+    #[serde(skip)]
+    stream: Option<Box<crate::workspace::Stream>>,
     #[serde(skip)]
     checked_workspace: Option<Key>,
 }
 
 impl Request {
+    fn login(&self) -> Result<Option<Login>> {
+        if let Some(token) = self.bearer() {
+            return Ok(Some(Login::Bearer(secrets::hash(token))));
+        }
+        Ok(self.session()?.map(|value| Login::Session(secrets::hash(value))))
+    }
+
     fn bearer(&self) -> Option<&str> {
         let value = self.authorization.as_deref()?;
         let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
@@ -331,7 +354,7 @@ impl Server {
                 return Err(moot_server::addresses::ended());
             }
             // Never forward the original credentials or body to a replacement workspace.
-            if staged.as_ref().is_some_and(|file| !file.belongs_to(&key))
+            if staged.as_ref().is_some_and(|file| file.plan.key != key)
                 || request.checked_workspace.as_ref().is_some_and(|checked| checked != &key)
             {
                 return Err(match principal {
@@ -339,21 +362,22 @@ impl Server {
                     Principal::Bearer(_) => identity::sign_in_first(),
                 });
             }
-            let byte_route = request.bytes.is_some();
+            let initial = request.checked_workspace.is_none() && staged.is_none();
+            let touch = initial && request.bytes.is_none() && grant.is_none();
             let command = Command::Call {
                 principal,
                 site: request.site,
                 op: request.op,
                 content_type: request.content_type,
                 body: request.body,
-                bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess {
-                    id: bytes.id.parse().ok(),
-                    granted: grant.as_ref().map(|g| g.membership),
-                }),
+                bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess { id: bytes.id.parse().ok() }),
+                initial,
+                granted: grant.as_ref().map(|g| g.membership),
+                stream: request.stream,
                 staged,
             };
             let answer = self.call::<Result<Value>>(&key, command).await?;
-            if !byte_route {
+            if touch {
                 self.touch(&asks);
             }
             return answer;
@@ -469,7 +493,13 @@ impl Database {
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
-                Ok(request) if server.db.kind() == Kind::Server => {
+                Ok(mut request) if server.db.kind() == Kind::Server => {
+                    if let Some(raw) = request.raw.take() {
+                        if request.op != "file.upload" || request.bytes.is_some() || staged.is_some() {
+                            return response(Err(unavailable()));
+                        }
+                        return uploads::start(server, request, raw, addresses).await;
+                    }
                     if request.op == "file.download" {
                         let preparing = staged.is_none();
                         return match server.download(request, addresses, staged, content).await {
@@ -489,33 +519,15 @@ impl Database {
                         Some(_) => return response(Err(unavailable())),
                         None => None,
                     };
-                    let publishing = staged.is_some();
+                    if upload && staged.is_none() {
+                        return uploads::prepare(&server, request, addresses).await;
+                    }
                     let answer = server.request(request, approved, staged, None).await;
-                    if upload { upload_result(answer, publishing) } else { response(answer) }
+                    if upload { uploads::publication(answer, None) } else { response(answer) }
                 }
                 _ => response(Err(unavailable())),
             }
         })
-    }
-}
-
-/// Only the private Server binding sees these instructions. Ordinary replies are always strings.
-fn upload_result(answer: Result<Value>, publishing: bool) -> std::result::Result<JsValue, JsValue> {
-    let instruction = |op: &str, value: JsValue| Ok(js_sys::Array::of2(&op.into(), &value).into());
-    match answer {
-        Ok(plan) if !publishing => instruction("stage", plan.to_string().into()),
-        Ok(Value::Null) => instruction("discard", response(Err(unavailable()))?),
-        Err(e)
-            if publishing
-                && matches!(
-                    e.code,
-                    ErrorCode::Unauthorized | ErrorCode::Forbidden | ErrorCode::NotFound | ErrorCode::TooLarge
-                ) =>
-        {
-            instruction("discard", response(Err(e))?)
-        }
-        // Storage errors and rejected RPCs can hide successful commits. Never discard on those.
-        other => response(other),
     }
 }
 

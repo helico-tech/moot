@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::*;
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
-pub struct Database(Rc<Store>, Rc<moot_server::addresses::Addresses<server::downloads::Grant>>);
+pub struct Database(Rc<Store>, Rc<moot_server::addresses::Addresses<server::Grant>>);
 
 #[wasm_bindgen]
 impl Database {

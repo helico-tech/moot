@@ -100,7 +100,7 @@ impl Default for Settings {
             any_push_service: false,
             names: None,
             from: None,
-            max_upload: 50_000_000,
+            max_upload: crate::upload::DEFAULT_LIMIT,
             provider: None,
             config_file: None,
             sources: Vec::new(),

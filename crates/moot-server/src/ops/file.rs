@@ -23,9 +23,8 @@ pub async fn upload(app: &App, cx: &Cx, input: UploadFile) -> Result<FileUpload,
     let me = cx.caller()?.id;
     let (coming, content) = upload::split(input);
     let Some(content) = content else {
-        let (key, until) = app.files.addresses.for_upload((app.id, me), &cx.asks, coming, app.clock.now())?;
-        let upload_url = format!("{}/api/v1/files?key={key}", here(app, cx));
-        return Ok(FileUpload { file: None, upload_url: Some(upload_url), expires_at: Some(until) });
+        let address = app.files.addresses.for_upload((app.id, me), &cx.asks, coming, app.clock.now())?;
+        return Ok(upload::address(&here(app, cx), address));
     };
     if app.limits {
         app.buckets.check(cx, Limit::Uploads)?;

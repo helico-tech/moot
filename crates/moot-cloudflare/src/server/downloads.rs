@@ -1,31 +1,17 @@
 //! Only Server holds the in-memory address book. Never return the private plan to a client.
-use super::{Request, Result, Server, json, response, unavailable};
+use super::{Grant, Request, Result, Server, json, response, unavailable};
 use crate::workspace::Source;
 use js_sys::Uint8Array;
 use moot_api::ErrorBody;
 use moot_server::{
     Clock,
     addresses::{self, Addresses},
-    attachments, download, secrets,
-    store::lifecycle::{Key, Membership},
+    attachments, download,
 };
 use serde::Deserialize;
 use serde_json::Value;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
-
-#[derive(Clone)]
-pub(crate) struct Grant {
-    pub(super) key: Key,
-    pub(super) membership: Membership,
-    pub(super) login: Login,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Login {
-    Session([u8; 32]),
-    Bearer([u8; 32]),
-}
 
 #[derive(Clone, Deserialize)]
 pub(super) struct Bytes {
@@ -34,15 +20,6 @@ pub(super) struct Bytes {
     range: Option<String>,
     if_range: Option<String>,
     if_none_match: Option<String>,
-}
-
-impl Request {
-    fn login(&self) -> Result<Option<Login>> {
-        if let Some(token) = self.bearer() {
-            return Ok(Some(Login::Bearer(secrets::hash(token))));
-        }
-        Ok(self.session()?.map(|value| Login::Session(secrets::hash(value))))
-    }
 }
 
 impl Server {

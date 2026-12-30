@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use moot_api::{ApiError, ErrorCode, Time};
 
-use crate::{identity::Asks, secrets};
+use crate::{identity::Asks, secrets, upload::Coming};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -20,8 +20,10 @@ const MOST: usize = 1000;
 
 #[derive(Debug, Clone)]
 enum For {
-    #[cfg(not(target_arch = "wasm32"))]
-    Upload(crate::upload::Coming),
+    Upload {
+        coming: Coming,
+        busy: bool,
+    },
     /// The id of the file.
     Download(i64),
 }
@@ -48,6 +50,40 @@ impl<A> Default for Addresses<A> {
 impl<A: Clone> Addresses<A> {
     fn all(&self) -> MutexGuard<'_, HashMap<[u8; 32], Address<A>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn for_upload(
+        &self,
+        owner: (i64, i64),
+        asks: &A,
+        coming: Coming,
+        now: Time,
+    ) -> Result<(String, Time), ApiError> {
+        self.add(owner, asks, For::Upload { coming, busy: false }, now)
+    }
+
+    /// Keep a busy address in the book so it still counts towards its owner's limit.
+    pub fn claim_upload(&self, hash: &[u8; 32], now: Time) -> Result<(A, Coming), ApiError> {
+        let mut all = self.all();
+        let one = all.get_mut(hash).filter(|one| one.until > now).ok_or_else(ended)?;
+        let For::Upload { coming, busy } = &mut one.what else { return Err(ended()) };
+        if *busy {
+            return Err(ended());
+        }
+        *busy = true;
+        Ok((one.asks.clone(), coming.clone()))
+    }
+
+    /// A refusal must neither extend the lifetime nor put an evicted address back.
+    pub fn finish_upload(&self, hash: &[u8; 32], used: bool, now: Time) {
+        let mut all = self.all();
+        if let Some(Address { what: For::Upload { busy, .. }, until, .. }) = all.get_mut(hash) {
+            if used || *until <= now {
+                all.remove(hash);
+            } else {
+                *busy = false;
+            }
+        }
     }
 
     /// The key of a new one that gives this file, and when it ends.
@@ -82,4 +118,37 @@ impl<A: Clone> Addresses<A> {
 /// The same for one that has ended, one that is for something else, and one that never was.
 pub fn ended() -> ApiError {
     ApiError::new(ErrorCode::Gone, "This address has ended. Ask for a new one.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interrupted_upload_does_not_restore_an_expired_address() {
+        let book = Addresses::default();
+        let coming = Coming { name: "plan".into(), said: None, shown: None };
+        let (key, until) = book.for_upload((1, 1), &(), coming, Time(0)).unwrap();
+        let hash = secrets::hash(&key);
+        book.claim_upload(&hash, Time(1)).unwrap();
+        book.finish_upload(&hash, false, until);
+        assert!(book.all().is_empty());
+    }
+
+    #[test]
+    fn refusing_a_busy_upload_cannot_restore_an_evicted_address() {
+        let book = Addresses::default();
+        let me = (1, 1);
+        let coming = Coming { name: "plan".into(), said: None, shown: None };
+        let (key, _) = book.for_upload(me, &(), coming, Time(0)).unwrap();
+        let hash = secrets::hash(&key);
+        book.claim_upload(&hash, Time(1)).unwrap();
+        assert_eq!(book.claim_upload(&hash, Time(1)).unwrap_err().code, ErrorCode::Gone);
+        for _ in 0..MOST {
+            book.for_download(me, &(), 1, Time(2)).unwrap();
+        }
+        book.finish_upload(&hash, false, Time(3));
+        assert_eq!(book.claim_upload(&hash, Time(3)).unwrap_err().code, ErrorCode::Gone);
+        assert_eq!(book.all().len(), MOST);
+    }
 }

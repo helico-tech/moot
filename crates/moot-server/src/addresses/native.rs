@@ -1,19 +1,6 @@
 use super::*;
 use crate::auth::{self, Still};
-use crate::{App, files, upload::Coming};
-
-impl Addresses {
-    /// The key of a new one that takes a file, and when it ends.
-    pub fn for_upload(
-        &self,
-        owner: (i64, i64),
-        asks: &Asks,
-        coming: crate::upload::Coming,
-        now: Time,
-    ) -> Result<(String, Time), ApiError> {
-        self.add(owner, asks, For::Upload(coming), now)
-    }
-}
+use crate::{App, files};
 
 /// Fails when whoever asked for the address is not signed in with the same key any more, or not in the workspace.
 async fn still_theirs(app: &App, asks: &Asks) -> Result<(), ApiError> {
@@ -35,7 +22,8 @@ pub async fn downloads(app: &App, key: &str, file: i64) -> Result<Asks, ApiError
 pub struct Claim {
     files: std::sync::Arc<files::Files>,
     hash: [u8; 32],
-    one: Option<Address<Asks>>,
+    used: bool,
+    clock: crate::Clock,
     pub asks: Asks,
     pub coming: Coming,
 }
@@ -43,16 +31,8 @@ pub struct Claim {
 impl Claim {
     pub async fn of(app: &App, key: &str) -> Result<Self, ApiError> {
         let hash = auth::hash(key);
-        let one = {
-            let mut all = app.files.addresses.all();
-            let now = app.clock.now();
-            let fits = all.get(&hash).is_some_and(|one| one.until > now && matches!(one.what, For::Upload(_)));
-            if fits { all.remove(&hash) } else { None }
-        };
-        let one = one.ok_or_else(ended)?;
-        let For::Upload(coming) = one.what.clone() else { return Err(ended()) };
-        let asks = one.asks.clone();
-        let mut claim = Self { files: app.files.clone(), hash, one: Some(one), asks, coming };
+        let (asks, coming) = app.files.addresses.claim_upload(&hash, app.clock.now())?;
+        let mut claim = Self { files: app.files.clone(), hash, used: false, clock: app.clock.clone(), asks, coming };
         if let Err(e) = still_theirs(app, &claim.asks).await {
             if e.code == ErrorCode::Gone {
                 claim.used_up();
@@ -64,14 +44,12 @@ impl Claim {
 
     /// It has taken a file, and takes no other one.
     pub fn used_up(&mut self) {
-        self.one = None;
+        self.used = true;
     }
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        if let Some(one) = self.one.take() {
-            self.files.addresses.all().insert(self.hash, one);
-        }
+        self.files.addresses.finish_upload(&self.hash, self.used, self.clock.now());
     }
 }

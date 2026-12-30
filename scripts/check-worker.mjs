@@ -18,6 +18,38 @@ const worker = `
   export default {
     async fetch(request, env, ctx) {
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
+      if (request.headers.has('slow-raw')) {
+        const headers = { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL };
+        const issued = await worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload', {
+          method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'plan.pdf' }),
+        }), env, ctx);
+        const { upload_url: url } = await issued.json();
+        // Supply the header independently of the stream, as a client disconnect can.
+        const send = async (body, length) => {
+          const headers = new Headers();
+          if (length !== undefined) headers.set('content-length', length);
+          const response = await worker.fetch({ url, method: 'POST', headers, body }, env, ctx);
+          const value = await response.json();
+          return [response.status, value.error?.message ?? value.size];
+        };
+        const large = await send(null, '18446744073709551615');
+        let left = 50000001;
+        const counted = await send(new ReadableStream({
+          pull(controller) {
+            const length = Math.min(65536, left);
+            controller.enqueue(new Uint8Array(length));
+            left -= length;
+            if (!left) controller.close();
+          },
+        }));
+        const short = await send(new Response('one').body, '4');
+        const stalled = await send(new ReadableStream({
+          start(controller) { controller.enqueue(Uint8Array.of(1)); },
+          pull() { return new Promise(() => {}); },
+        }, { highWaterMark: 0 }));
+        const retry = await send(new Response('one').body);
+        return withUploadBuffers(50 * 1024 * 1024, () => Response.json([large, counted, short, stalled, retry]));
+      }
       if (request.headers.has('slow-json')) {
         const budget = 50 * 1024 * 1024;
         let cancelled = 0;

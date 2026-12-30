@@ -32,11 +32,11 @@ use crate::download::{self, valid_digest};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
 use crate::log::{self, Request, event, via, within};
+use crate::ops::Cx;
 use crate::ops::file::{find, gone};
-use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
-pub use crate::upload::said;
-use crate::upload::{Coming, HEAD, empty};
+use crate::upload::{Coming, HEAD, empty, too_big};
+pub use crate::upload::{said, size};
 use crate::uploads::Remote;
 use crate::{App, limits, text};
 
@@ -453,16 +453,6 @@ impl HttpBody for Pieces {
     }
 }
 
-/// `50 MB`
-pub fn size(bytes: u64) -> String {
-    let (count, unit) = match bytes {
-        1_000_000.. => (bytes as f64 / 1e6, "MB"),
-        1_000.. => (bytes as f64 / 1e3, "KB"),
-        _ => (bytes as f64, "bytes"),
-    };
-    format!("{} {unit}", (count * 10.0).round() / 10.0)
-}
-
 /// The word for the log. Whoever has an address from `file.upload` or `file.download` is a program, and sends no token.
 fn over(asked: &HashMap<String, String>, browser: &Browser) -> &'static str {
     via(if asked.contains_key("key") { AskedHow::Http } else { browser.how })
@@ -558,21 +548,14 @@ async fn take(
     let me = caller.id;
     let place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
     let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
-    let kind = header(header::CONTENT_TYPE).unwrap_or_default();
-    // Not every `multipart/`: a browser says `multipart/related` of a web page that was saved as one file.
-    if said(kind).as_deref() == Some("multipart/form-data") {
-        let text = "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf";
-        return Err(invalid(text));
-    }
-    let coming = match &claim {
-        Some(claim) => claim.coming.clone(),
-        None => {
-            let name = asked.get("name");
-            let name = name.ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
-            let side = |name: &str| asked.get(name)?.parse::<u16>().ok().filter(|side| *side > 0);
-            Coming { name: text::file_name(name), said: said(kind), shown: side("width").zip(side("height")) }
-        }
-    };
+    let query = |key: &str| asked.get(key).map(String::as_str);
+    let coming = crate::upload::raw(
+        claim.as_ref().map(|one| one.coming.clone()),
+        header(header::CONTENT_TYPE),
+        query("name"),
+        query("width"),
+        query("height"),
+    )?;
     let limit = app.upload_limit();
     let too_big = || too_big(&coming.name, limit);
     if header(header::CONTENT_LENGTH).and_then(|v| v.parse().ok()).is_some_and(|length: u64| length > limit) {
@@ -607,10 +590,6 @@ async fn take(
         Ok(file)
     });
     to_the_end.await
-}
-
-fn too_big(name: &str, limit: u64) -> ApiError {
-    ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)))
 }
 
 async fn keep(app: &App, me: i64, part: Part, coming: Coming) -> Result<File, ApiError> {

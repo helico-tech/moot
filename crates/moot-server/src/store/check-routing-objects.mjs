@@ -10,6 +10,7 @@ export class CheckServer extends Server {
     const bucket = env.FILES;
     const files = {
       head: (...args) => bucket.head(...args),
+      createMultipartUpload: (...args) => bucket.createMultipartUpload(...args),
       list: (...args) => bucket.list(...args),
       delete: (...args) => bucket.delete(...args),
       get: async (...args) => {
@@ -46,6 +47,11 @@ export class CheckServer extends Server {
       const [, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
+      if (command.Call?.op === 'file.upload') {
+        const { stream, initial, staged } = command.Call;
+        if (initial !== (!staged && (!stream || 'Start' in stream))) throw new Error('Repeated admission');
+      }
+      if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
       if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
@@ -56,11 +62,11 @@ export class CheckServer extends Server {
   }
   // Advance only the test Server, for one request at a time.
   at(now) { this.now = now; }
-  async request(message) {
-    if (!this.now) return super.request(message);
+  async request(message, body) {
+    if (!this.now) return super.request(message, body);
     const original = Date.now;
     Date.now = () => this.now;
-    try { return await super.request(message); }
+    try { return await super.request(message, body); }
     finally { Date.now = original; }
   }
   async temporarySession() {
@@ -167,6 +173,8 @@ export class CheckWorkspace extends Workspace {
   }
   resetTokenUsage() { this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = NULL WHERE name = 'check'"); }
   tokenUsage() { return this.ctx.storage.sql.exec("SELECT last_used_at FROM tokens WHERE name = 'check'").one().last_used_at; }
+  resetWriterUsage() { this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = NULL WHERE name = 'writer'"); }
+  writerUsage() { return this.ctx.storage.sql.exec("SELECT last_used_at FROM tokens WHERE name = 'writer'").one().last_used_at; }
   restrictWriter() { this.ctx.storage.sql.exec("UPDATE tokens SET may = 'read' WHERE name = 'writer'"); }
   revokeWriter() { this.ctx.storage.sql.exec("DELETE FROM tokens WHERE name = 'writer'"); }
   async seedWriter() {
@@ -192,6 +200,7 @@ export class CheckWorkspace extends Workspace {
     sql.exec('UPDATE files SET message_id = ? WHERE id = ?', id, privateFile);
     sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', avatar);
   }
+  removeAllowanceFixture() { this.ctx.storage.sql.exec("DELETE FROM files WHERE user_id = 2 AND sha256 = 'synthetic'"); }
   fillAllowance() {
     this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at)
       VALUES (2, 'large', 'text/plain', 1000000000, 'synthetic', ?)`, Date.now());

@@ -45,6 +45,15 @@ export async function withUploadBuffers(size, work) {
   finally { release(); }
 }
 
+async function begin(bucket, key) {
+  const pending = bucket.createMultipartUpload(key);
+  try { return await bounded(pending); }
+  catch (error) {
+    pending.then(upload => upload.abort()).catch(() => {});
+    throw error;
+  }
+}
+
 export async function upload(bucket, workspace, body, length = null, limit = 50_000_000) {
   let reader, multipart, release;
   try {
@@ -82,8 +91,8 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
         at += count;
         used += count;
         if (used === partSize) {
-          multipart ??= await bucket.createMultipartUpload(key);
-          parts.push(await multipart.uploadPart(parts.length + 1, part));
+          multipart ??= await begin(bucket, key);
+          parts.push(await bounded(multipart.uploadPart(parts.length + 1, part)));
           used = 0;
         }
       }
@@ -94,17 +103,18 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
     const sha256 = await digest.digest;
     let object;
     if (multipart) {
-      if (used) parts.push(await multipart.uploadPart(parts.length + 1, part.subarray(0, used)));
-      object = await multipart.complete(parts);
+      if (used) parts.push(await bounded(multipart.uploadPart(parts.length + 1, part.subarray(0, used))));
+      object = await bounded(multipart.complete(parts));
     } else {
-      object = await bucket.put(key, part.subarray(0, used), { sha256, onlyIf: new Headers({ 'if-none-match': '*' }) });
+      object = await bounded(bucket.put(key, part.subarray(0, used), { sha256, onlyIf: new Headers({ 'if-none-match': '*' }) }));
     }
-    if (object?.size !== size) throw new Error('unavailable');
-    return { name, size, sha256: new Uint8Array(sha256).toHex(), head: head.subarray(0, size) };
+    const hex = new Uint8Array(sha256).toHex();
+    verify(object, size, hex);
+    return { name, size, sha256: hex, head: head.subarray(0, size) };
   } catch (error) {
     reader?.cancel().catch(() => {});
     // A lost completion reply is ambiguous. Abort only this upload, never delete an object.
-    try { await multipart?.abort(); } catch { /* R2 may already have completed it. */ }
+    try { if (multipart) await bounded(multipart.abort()); } catch { /* R2 may already have completed it. */ }
     throw error instanceof UploadError ? error : new Error('unavailable');
   } finally {
     release?.();
@@ -215,8 +225,7 @@ async function stageBytes(bucket, workspace, checked, bytes, digest) {
       } finally { reader.cancel().catch(() => {}); }
     }
   }
-  const target = { put: (...args) => bounded(bucket.put(...args)) };
-  const staged = await upload(target, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length);
+  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length);
   if (staged.sha256 !== digest) throw new Error('unavailable');
   return staged.name;
 }
@@ -231,8 +240,37 @@ async function compare(reader, bytes) {
   if (at !== bytes.length) throw new Error('unavailable');
 }
 
+// Even a multipart object without checksum metadata must match every byte of the
+// incoming digest before another file can refer to it. Only a genuine miss allows repair.
+export function shareable(bucket, workspace, checked, { size, sha256 }) {
+  return withUploadBuffers(Math.min(size, partSize), () => verifyBytes(bucket, workspace, checked, size, sha256));
+}
+
+async function verifyBytes(bucket, workspace, checked, size, sha256) {
+  const body = await acquire(bucket, workspace, checked, size, sha256);
+  if (!body) return false;
+  const reader = body.getReader();
+  async function check() {
+    const digest = new crypto.DigestStream('SHA-256');
+    const hash = digest.getWriter();
+    let count = 0;
+    for (;;) {
+      const { value, done } = await piece(reader);
+      if (done) break;
+      count += value.byteLength;
+      if (count > size) throw new Error('unavailable');
+      await hash.write(value);
+    }
+    await hash.close();
+    if (count !== size || new Uint8Array(await digest.digest).toHex() !== sha256) throw new Error('unavailable');
+    return true;
+  }
+  try { return await bounded(check()); }
+  finally { reader.cancel().catch(() => {}); }
+}
+
 // A confirmed refusal never published this fresh, non-reused name.
-export async function discardInline(bucket, workspace, name) {
+export async function discardFresh(bucket, workspace, name) {
   try { await bounded(bucket.delete(path(workspace, name))); }
   catch { /* Leave uncertain removal to the orphan sweep. */ }
 }

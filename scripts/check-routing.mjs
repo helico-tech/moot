@@ -42,11 +42,169 @@ async function held(server, fault, start, during) {
   return pending;
 }
 
+const files = `${site}/harbour/api/v1/files`;
+async function post(mf, url, body, headers = {}, expected = 200) {
+  const response = await mf.dispatchFetch(url, { method: 'POST', headers, body, duplex: 'half' });
+  assert.equal(response.status, expected);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('set-cookie'), null);
+  if (expected === 429) assert.equal(response.headers.get('retry-after'), '10');
+  const value = await response.json();
+  if (expected === 410) assert.equal(value.error.message, 'This address has ended. Ask for a new one.');
+  return value;
+}
+
+async function streamedFiles(mf, server, team, call, writer, png, keys, counts) {
+  const bucket = await mf.getR2Bucket('FILES');
+  const issue = (who = admin) => call('harbour/file.upload', { name: '../take.png', type: 'text/plain', width: 7, height: 9 }, who);
+  const direct = files + '?name=old&name=folder%2Fmine&width=65536&height=1';
+  const send = (url, body, headers, status) => post(mf, url, body, headers, status);
+  const form = { 'content-type': 'Multipart/Form-Data; boundary=x' };
+  for (const [headers, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
+    [{ cookie: admin.cookie }, 403], [{ ...admin, origin: 'https://other.example' }, 403]]) {
+    await send(files, null, { ...headers, ...form }, status);
+  }
+  assert.equal((await send(files, png, admin, 400)).error.field, 'name');
+  const before = await keys();
+  const now = Date.now();
+  const address = await issue(writer);
+  assert.equal(address.file, null);
+  assert.ok(address.expires_at >= now + 600000 && address.expires_at <= Date.now() + 600000);
+  const url = address.upload_url;
+  assert.ok(url.startsWith(files + '?key=') && /^[\w-]{43}$/.test(url.slice(files.length + 5)));
+  for (const method of ['GET', 'HEAD', 'PUT']) assert.equal((await mf.dispatchFetch(url, { method })).status, 404);
+  for (const other of [files + '?key=', files + '?key=invalid', url.replace('harbour', 'missing'), url.replace('harbour', 'bikes')]) {
+    await send(other, png, admin, 410);
+  }
+  assert.match((await send(url, png, form, 400)).error.message, /not as a form/);
+  assert.equal((await send(url, null, {}, 400)).error.message, 'This file is empty.');
+  assert.deepEqual(await keys(), before);
+  await team.resetWriterUsage();
+  const foreign = { ...member, ...serverToken, origin: 'https://other.example', 'sec-fetch-site': 'cross-site', 'content-type': 'text/html' };
+  const file = await held(server, 'hold put', () => send(url + '&name=no&width=1&height=1', png, foreign), async () => {
+    await send(url, png, admin, 410);
+    await call('harbour/channel.show', general);
+  });
+  assert.deepEqual(file, { id: file.id, name: 'take.png', user_id: 1, type: 'image/png', width: 7, height: 9,
+    url: `/harbour/files/${file.id}/take.png`, created_at: file.created_at, size: png.length, message_id: null });
+  assert.equal(await team.writerUsage(), null);
+  await send(url, png, {}, 410);
+  const download = await call('harbour/file.download', { file_id: file.id });
+  await send(files + new URL(download.download_url).search, png, admin, 410);
+  const other = await issue();
+  assert.equal((await mf.dispatchFetch(site + file.url + new URL(other.upload_url).search, { headers: admin })).status, 410);
+  const copy = await send(direct, png, writer);
+  assert.ok(await team.writerUsage());
+  assert.deepEqual([copy.name, copy.width, copy.height, copy.type], ['mine', null, null, 'image/png']);
+  assert.deepEqual(await keys(), before); // the inline object was verified, shared and not deleted
+  const plain = await send(other.upload_url, 'page', { 'content-type': 'image/png' });
+  assert.deepEqual([plain.type, plain.width, plain.height], ['text/plain', null, null]);
+  const related = await send(direct, 'page', { ...admin, 'content-type': 'multipart/related; boundary=y' });
+  assert.equal(related.type, 'multipart/related');
+  const expires = await issue();
+  try {
+    await server.at(expires.expires_at - 1);
+    await send(expires.upload_url, null, {}, 400);
+    await server.at(expires.expires_at);
+    await send(expires.upload_url, 'x', {}, 410);
+  } finally { await server.at(null); }
+  console.log('PASS: raw POST and one-use addresses, authentication before body errors, retries, expiry, metadata and shared references');
+
+  const part = 5 * 1024 * 1024;
+  const large = Buffer.alloc(part + 17, 104);
+  large.write('over the boundary', part - 3);
+  const initial = await keys();
+  const big = await send(direct, new Blob([large]).stream(), admin);
+  assert.equal(big.size, large.length);
+  const range = await mf.dispatchFetch(site + big.url, { headers: { ...admin, range: `bytes=${part - 3}-${part + 13}` } });
+  assert.equal(range.status, 206);
+  assert.equal(await range.text(), 'over the boundary');
+  const [object] = (await keys()).filter(name => !initial.includes(name));
+  assert.ok(object);
+  await send(direct, large, writer);
+  await bucket.put(object, Buffer.alloc(large.length)); // a multipart-sized object without a stored checksum
+  const rows = await counts();
+  const retry = (await issue()).upload_url;
+  await send(retry, large, {}, 503);
+  assert.deepEqual(await counts(), rows);
+  assert.equal((await keys()).length, initial.length + 1);
+  await bucket.delete(object);
+  await send(retry, large);
+  assert.equal((await keys()).length, initial.length + 1);
+  const repaired = await mf.dispatchFetch(site + big.url, { headers: { ...admin, range: `bytes=${part - 3}-${part + 13}` } });
+  assert.equal(await repaired.text(), 'over the boundary');
+  console.log('PASS: chunked multipart RPC, ranges across parts, verified deduplication, corrupt object refusal and repair');
+
+  const quota = (await issue(member)).upload_url;
+  const prior = await counts();
+  await held(server, 'hold get', () => send(quota, png, {}, 413), () => team.fillAllowance());
+  await server.faultAt('put');
+  assert.match((await send(quota, png, {}, 413)).error.message, /1 GB/);
+  assert.match((await send(quota, png, form, 400)).error.message, /not as a form/);
+  await server.faultAt(null);
+  await team.removeAllowanceFixture();
+  assert.deepEqual(await counts(), prior);
+  await send(quota, png);
+  const changed = (await issue()).upload_url;
+  const repairedName = (await keys()).find(key => !initial.includes(key));
+  await held(server, 'hold get', () => send(changed, large, {}, 503), () => team.changeObject(big.id, 'a'.repeat(64)));
+  await team.changeObject(big.id, repairedName.split('/').at(-1));
+  await send(changed, large);
+  console.log('PASS: raw quota checked before storage and at commit, stale shared mapping refused, same key retries');
+
+  const stable = await keys();
+  const start = await counts();
+  await held(server, 'hold put', () => send(direct, 'direct', member, 404), async () => {
+    await team.deactivate();
+    await team.reactivate();
+  });
+  await held(server, 'hold get', () => send(direct, png, writer, 403), () => team.restrictWriter());
+  await team.revokeWriter();
+  await team.seedWriter();
+  const replaced = (await issue(member)).upload_url;
+  await held(server, 'hold put', () => send(replaced, 'old', {}, 410), async () => {
+    await team.deactivate();
+    await team.reactivate();
+  });
+  await send(replaced, 'old', {}, 410);
+  const revoked = (await issue(writer)).upload_url;
+  await held(server, 'hold get', () => send(revoked, png, {}, 410), () => team.revokeWriter());
+  await send(revoked, png, admin, 410);
+  await team.seedWriter();
+  await server.temporarySession();
+  const sessionUrl = (await issue(session('temporary'))).upload_url;
+  await held(server, 'hold put', () => send(sessionUrl, 'old', {}, 410), () => server.renewTemporary());
+  await server.closeTemporary();
+  const restored = (await issue()).upload_url;
+  await held(server, 'hold get', () => send(restored, png, {}, 410), async () => {
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await call('workspace.restore', { address: 'harbour' });
+  });
+  assert.deepEqual(await keys(), stable);
+  assert.deepEqual(await counts(), start);
+  const failed = (await issue()).upload_url;
+  for (const fault of ['put', 'before inspection']) {
+    await server.faultAt(fault);
+    await send(failed, 'once', {}, 503);
+    await server.faultAt(null);
+    assert.deepEqual(await keys(), stable);
+    assert.deepEqual(await counts(), start);
+  }
+  await server.faultAt('after publication');
+  await send(failed, 'once', {}, 503);
+  await server.faultAt(null);
+  await send(failed, 'twice', {}, 410);
+  assert.equal((await keys()).length, stable.length + 1);
+  assert.deepEqual(await counts(), { files: start.files + 1, objects: start.objects + 1 });
+  console.log('PASS: raw upload rechecks login, epoch and generation; failed inspection retries, uncertain publication consumes the key');
+}
+
 async function uploadCapacity(mf, server, call, writer, large) {
   const budget = 50 * 1024 * 1024;
   const small = { name: 'small', content: 'aGk=' };
   const send = (body, who, status) => call('harbour/file.upload', body, who, status);
   for (const fail of [true, false]) {
+    const address = (await send({ name: 'one' }, writer)).upload_url;
     await server.stallGets(10);
     const pending = [];
     const disconnected = new AbortController();
@@ -67,21 +225,27 @@ async function uploadCapacity(mf, server, call, writer, large) {
         assert.deepEqual([error.code, error.retry_after, error.message], ['rate_limited', 10,
           'You have 10 files on their way already. Wait until one is there and try again.']);
       }
+      await post(mf, files, null, writer, 429); // even before the missing name or empty body
+      await post(mf, address, 'hi', {}, 429);
       // The serialized and parsed plans plus Server's original messages exceed 14 MB alone.
       assert.equal(await server.fits(budget - 14_000_000), false);
       await send(small, member);
       await call('bikes/file.upload', small, admin);
     } finally { await server.release(fail); }
     await Promise.all(pending);
+    await post(mf, address, 'hi');
     await send(large, writer);
     assert.equal(await server.fits(budget), true);
   }
-  // With just 1 MiB free, the decoded file fits but not the encoded request and plan.
+  const url = (await send({ name: 'pressure' }, admin)).upload_url;
+  // With just 1 MiB free, neither an unknown-length part nor the encoded request and plan fit.
   await held(server, null, () => server.holdBuffers(budget - 1024 * 1024), async () => {
     const { error } = await send(large, writer, 503);
     assert.equal(error.code, 'unavailable');
+    await post(mf, url, new Blob(['hi']).stream(), {}, 503);
     await send(small, writer);
   });
+  await post(mf, url, new Blob(['hi']).stream());
   await send(large, writer);
   assert.equal(await server.fits(budget), true);
   console.log('PASS: shared ten-upload limit, other users and workspaces, client cancellation, failure, encoded buffer pressure and retry');
@@ -286,7 +450,7 @@ async function inlineFiles(mf, server, call, team) {
   await upload({ ...input, staged: { name: 'mine' } }, admin, 400);
   await upload({ ...input, user_id: 2 }, admin, 400);
   await upload({ ...input, width: 65536 }, admin, 400);
-  await upload({ name: 'url' }, admin, 503);
+  assert.equal((await upload({ name: 'url' })).file, null);
   for (const [content, message] of [['!', 'This is not base64.'], [' \n', 'This file is empty.']]) {
     const { error } = await upload({ name: 'a', content }, admin, 400);
     assert.deepEqual([error.message, error.field], [message, 'content']);
@@ -403,6 +567,7 @@ async function inlineFiles(mf, server, call, team) {
   assert.equal(await server.fits(50 * 1024 * 1024), true);
   console.log('PASS: inline text, binary, unsafe media type, UTF-16 limits, bounded inline buffers and retry');
   await uploadCapacity(mf, server, call, writer, { name: 'large', content: lines });
+  await streamedFiles(mf, server, team, call, writer, png, keys, counts);
   const fresh = { name: 'new', content: 'bmV3' };
   const initial = await keys(), start = await counts();
   await held(server, 'hold put', () => upload(fresh, writer, 401), async () => {
@@ -541,18 +706,20 @@ export async function routing(run) {
     assert.equal(await server.armed(), true);
     assert.equal((await server.info('repair')).ready, 0);
   });
-  let saved, expired;
+  let saved, expired, expiredUpload;
   await run(async (_, mf) => {
     const { server, call, team } = await fixture(mf);
     saved = await inlineFiles(mf, server, call, team(1));
+    expiredUpload = (await call('harbour/file.upload', { name: 'restart' })).upload_url;
     expired = (await call('harbour/file.download', { file_id: saved.id })).download_url;
   });
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
     assert.equal((await mf.dispatchFetch(expired, { headers: admin })).status, 410);
+    await post(mf, expiredUpload, 'x', admin, 410);
     const restored = await mf.dispatchFetch(site + saved.url, { headers: admin });
     assert.equal(await restored.text(), 'hi');
-    console.log('PASS: a new Server instance forgets download keys, not R2 bytes');
+    console.log('PASS: a new Server instance forgets file keys, not R2 bytes');
     await team(1).inspectShows(true);
     assert.deepEqual(await call('harbour/file.show', { file_id: saved.id }), saved);
     assert.equal(await team(1).inspectedBytes(), Buffer.from('hi').toString('hex'));
@@ -592,6 +759,17 @@ export async function routing(run) {
     assert.deepEqual(await result.json(), [503, 401, 403, 400, 'The request broke off.', 3]);
     assert.ok(performance.now() - started >= 29_000);
     console.log('PASS: incomplete inline JSON releases buffers and reports timeout only after admission');
+
+    const rawStart = performance.now();
+    const raw = await mf.dispatchFetch('http://127.0.0.1/', {
+      headers: { 'slow-raw': 'yes' }, signal: AbortSignal.timeout(40_000),
+    });
+    const tooBig = [413, 'plan.pdf is too big. The limit is 50 MB.'];
+    assert.deepEqual(await raw.json(), [tooBig, tooBig,
+      [400, 'The request broke off.'], [400, 'The request broke off.'], [200, 3]]);
+    assert.ok(performance.now() - rawStart >= 29_000);
+    assert.equal(await server.fits(50 * 1024 * 1024), true);
+    console.log('PASS: oversized Content-Length and chunked body, short body and raw idle deadline release buffers and allow same-key retry');
 
     const bucket = await mf.getR2Bucket('FILES');
     const before = await server.info('harbour');

@@ -41,31 +41,43 @@ impl From<Names> for Handles {
     }
 }
 
-/// Private return from the workspace. The same request has to pass admission again after R2.
+/// The workspace supplies the owner for slots and the identity checked after storage I/O.
 #[derive(Serialize, Deserialize)]
-struct UploadPlan {
-    key: Key,
-    membership: Membership,
-    digest: String,
-    checked: Option<String>,
+pub struct Owner {
+    pub key: Key,
+    pub membership: Membership,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct UploadPlan {
+    pub key: Key,
+    pub membership: Membership,
+    pub digest: String,
+    pub checked: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Prepared {
+    Address(Owner, upload::Coming),
+    Inline(UploadPlan, String),
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Staged {
-    plan: UploadPlan,
-    name: String,
+    pub plan: UploadPlan,
+    pub name: String,
 }
 
-impl Staged {
-    pub fn belongs_to(&self, key: &Key) -> bool {
-        &self.plan.key == key
-    }
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Stream {
+    Start { length: Option<u64> },
+    Inspect { membership: Membership, size: u64, digest: String },
+    Publish { coming: upload::Coming, head: Vec<u8>, size: u64 },
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct ByteAccess {
     pub id: Option<i64>,
-    pub granted: Option<Membership>,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -109,6 +121,9 @@ pub enum Command {
         content_type: Option<String>,
         body: Option<String>,
         bytes: Option<ByteAccess>,
+        granted: Option<Membership>,
+        initial: bool,
+        stream: Option<Box<Stream>>,
         staged: Option<Box<Staged>>,
     },
     VerifyPurge,
@@ -193,12 +208,11 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Call { principal, site, op, content_type, body, staged, bytes } => {
+            Command::Call { principal, site, op, content_type, body, staged, bytes, granted, stream, initial } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let granted = bytes.as_ref().and_then(|b| b.granted);
                 let caller = db.read(|tx| {
                     lifecycle::gate(tx, &key, false)?;
                     match principal {
@@ -220,31 +234,44 @@ impl Database {
                 })?;
                 let asks = Asks { account: None, caller: Some(caller) };
                 access::admit(&asks, row.who)?;
-                let input = match bytes {
-                    Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
-                    None => body
-                        .ok_or_else(input::broke_off)
-                        .and_then(|b| input::json(content_type.as_deref(), b.as_bytes())),
-                };
-                access::key_opens(&asks, &row, input.as_ref().ok())?;
-                let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
-                // The inner result distinguishes a handler failure from refusal before admission.
-                let answer = (|| match row.id {
-                    "channel.show" => {
-                        let chat: OneChat = input::read(fields)?;
-                        json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
-                    }
-                    "file.show" => {
-                        let file: OneFile = input::read(fields)?;
-                        let id = file_id(file.file_id)?;
-                        json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
-                    }
-                    "file.download" => source(db, key, caller.id, granted, input::read(fields)?),
-                    "file.upload" => inline_upload(db, key, caller.id, input::read(fields)?, staged.map(|s| *s)),
-                    _ => Err(unavailable()),
-                })();
-                if granted.is_none()
+                if let Some(original) = granted
+                    && db.read(|tx| lifecycle::active_membership(tx, caller.id))? != original
+                {
+                    return Err(addresses::ended());
+                }
+                // Only initial calls spend a bucket: Uploads for raw POSTs (including
+                // keyed ones), the row's ordinary limit for JSON. Never on rechecks.
+                let answer = if let Some(step) = stream {
+                    access::key_opens(&asks, &row, None)?;
+                    streamed_upload(db, key, caller.id, *step, staged.map(|s| *s))
+                } else {
+                    let input = match bytes {
+                        Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
+                        None => body
+                            .ok_or_else(input::broke_off)
+                            .and_then(|b| input::json(content_type.as_deref(), b.as_bytes())),
+                    };
+                    access::key_opens(&asks, &row, input.as_ref().ok())?;
+                    let fields = Value::Object(input::fields(&row, input?)?);
+                    // The inner result distinguishes a handler failure from refusal before admission.
+                    (|| match row.id {
+                        "channel.show" => {
+                            let chat: OneChat = input::read(fields)?;
+                            json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
+                        }
+                        "file.show" => {
+                            let file: OneFile = input::read(fields)?;
+                            let id = file_id(file.file_id)?;
+                            json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
+                        }
+                        "file.download" => source(db, key, caller.id, input::read(fields)?),
+                        "file.upload" => inline_upload(db, key, caller.id, input::read(fields)?, staged.map(|s| *s)),
+                        _ => Err(unavailable()),
+                    })()
+                };
+                if initial
+                    && granted.is_none()
                     && let Some(id) = caller.token()
                 {
                     let before = Time(now.0 - identity::HOUR);
@@ -267,19 +294,10 @@ fn file_id(id: i64) -> Result<i64, ApiError> {
     if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(attachments::gone()) } else { Ok(id) }
 }
 
-fn source(
-    db: &Store,
-    key: Key,
-    user: i64,
-    granted: Option<Membership>,
-    input: DownloadFile,
-) -> Result<Value, ApiError> {
+fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value, ApiError> {
     let id = file_id(input.file_id)?;
     let (membership, file, digest, name) = db.read(|tx| {
         let membership = lifecycle::active_membership(tx, user)?;
-        if granted.is_some_and(|original| original != membership) {
-            return Err(addresses::ended().into());
-        }
         let (file, digest) = attachments::find(tx, user, id)?;
         if !download::valid_digest(&digest) {
             return Err(attachments::gone().into());
@@ -298,18 +316,62 @@ fn source(
 
 fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Option<Staged>) -> Result<Value, ApiError> {
     let (coming, content) = upload::split(input);
-    let bytes = upload::decoded(&content.ok_or_else(unavailable)?)?;
+    let Some(content) = content else {
+        let membership = db.read(|tx| lifecycle::active_membership(tx, me))?;
+        return json(Prepared::Address(Owner { key, membership }, coming));
+    };
+    // The additional Uploads bucket belongs here, before decoding and only without a staged file.
+    let bytes = upload::decoded(&content)?;
     let file = coming.inline(&bytes);
-    let Some(Staged { plan, name }) = staged else {
-        let (membership, checked) = db.read(|tx| {
-            store::check_upload_size(tx, me, file.size)?;
-            Ok((lifecycle::active_membership(tx, me)?, uploads::key(tx, &file.sha256)?))
-        })?;
-        let plan = UploadPlan { key, membership, digest: file.sha256, checked };
+    let Some(staged) = staged else {
+        let plan = plan(db, key, me, file.size, file.sha256)?;
         // Canonical base64 transports only bytes accepted by the shared Rust decoder.
         let content = String::from(Uint8Array::from(bytes.as_slice()).to_base64());
-        return json((plan, content));
+        return json(Prepared::Inline(plan, content));
     };
+    json(publish(db, key, me, file, staged)?.map(upload::uploaded))
+}
+
+fn streamed_upload(db: &Store, key: Key, me: i64, step: Stream, staged: Option<Staged>) -> Result<Value, ApiError> {
+    match step {
+        Stream::Start { length } => {
+            // For a known length, avoid a doomed write. Report the refusal only after
+            // the slot and header checks, in the same order as for an unknown length.
+            let (membership, quota) = db.read(|tx| {
+                let membership = lifecycle::active_membership(tx, me)?;
+                let quota = length
+                    .filter(|n| (1..=upload::DEFAULT_LIMIT).contains(n))
+                    .map_or(Ok(()), |size| store::check_upload_size(tx, me, size))
+                    .map_err(ApiError::from);
+                Ok((membership, quota))
+            })?;
+            json((Owner { key, membership }, quota))
+        }
+        Stream::Inspect { membership, size, digest } => {
+            let plan = plan(db, key, me, size, digest)?;
+            if membership != plan.membership {
+                return Err(identity::no_workspace());
+            }
+            json(plan)
+        }
+        Stream::Publish { coming, head, size } => {
+            let staged = staged.ok_or_else(unavailable)?;
+            let file = coming.complete(&head, size, staged.plan.digest.clone());
+            json(publish(db, key, me, file, staged)?)
+        }
+    }
+}
+
+fn plan(db: &Store, key: Key, me: i64, size: u64, digest: String) -> Result<UploadPlan, ApiError> {
+    let (membership, checked) = db.read(|tx| {
+        store::check_upload_size(tx, me, size)?;
+        Ok((lifecycle::active_membership(tx, me)?, uploads::key(tx, &digest)?))
+    })?;
+    Ok(UploadPlan { key, membership, digest, checked })
+}
+
+fn publish(db: &Store, key: Key, me: i64, file: store::NewFile, staged: Staged) -> Result<Option<File>, ApiError> {
+    let Staged { plan, name } = staged;
     if key != plan.key || me != plan.membership.user {
         return Err(identity::no_workspace());
     }
@@ -332,5 +394,5 @@ fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Optio
         |_| {},
     )?;
     // None is a confirmed stale generation, distinct from a lost commit reply.
-    json(kept.map(upload::uploaded))
+    Ok(kept)
 }

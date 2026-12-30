@@ -1,6 +1,6 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
-import { discardInline, downloadInline, downloadStream, present, stageInline, withUploadBuffers } from './r2.mjs';
+import { discardFresh, downloadInline, downloadStream, present, shareable, stageInline, upload, withUploadBuffers } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
@@ -93,6 +93,16 @@ export default {
         return head ? new Response(null, response) : response;
       }
       if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
+      if (match[1] && match[2] === 'files') {
+        const last = name => url.searchParams.getAll(name).at(-1);
+        const key = last('key');
+        const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
+        const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: 'file.upload', raw,
+          authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
+          origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+        const send = () => env.SERVER.getByName('server').request(message, request.body);
+        return answer(...JSON.parse(await finish(ctx, withUploadBuffers(2 * message.length, send))));
+      }
       const fileCall = match[2] === 'file.upload' || match[2] === 'file.download';
       const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
       // An interrupted body is omitted. Report it only after admission.
@@ -214,13 +224,26 @@ export class Server extends DurableObject {
     if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
   }
 
-  async request(message) {
+  async request(message, body) {
+    try { return await this.#request(message, body); }
+    finally { if (body && !body.locked) body.cancel().catch(() => {}); }
+  }
+
+  async #request(message, body) {
     const first = await turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
       return this.db.request(message, this.send);
     });
     if (typeof first === 'string') return first;
+    if (first[0] === 'stream') {
+      const [, plan, incoming] = first;
+      const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () => {
+        const owner = JSON.parse(plan);
+        return withUploadSlot(this.#uploads, owner, () => this.#upload(owner.key, incoming, body));
+      });
+      return finish(this.ctx, transfer.finally(() => incoming.free()));
+    }
     if (first[0] === 'download') {
       const budget = 2 * (message.length + 3 * first[1].length);
       return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1])));
@@ -238,11 +261,38 @@ export class Server extends DurableObject {
         const result = await turn(this.ctx, () => this.db.request(message, this.send, staged));
         if (typeof result === 'string') return result;
         if (result[0] !== 'discard') throw new Error('Invalid publication reply');
-        if (name !== plan.checked) await discardInline(this.env.FILES, plan.key, name);
+        if (name !== plan.checked) await discardFresh(this.env.FILES, plan.key, name);
         return result[1];
       });
     });
     return finish(this.ctx, transfer);
+  }
+
+  async #upload(key, incoming, body) {
+    const headers = incoming.headers();
+    if (typeof headers === 'string') return headers;
+    const bucket = this.env.FILES;
+    let file;
+    try { file = await upload(bucket, key, body, ...headers); }
+    catch (error) { return incoming.failure(error.message); }
+    let discard = true;
+    try {
+      const metadata = JSON.stringify({ ...file, head: [...file.head] });
+      const result = await turn(this.ctx, () => incoming.inspect(metadata));
+      if (typeof result === 'string') return result;
+      const [checked] = result;
+      const shared = checked !== null && await shareable(bucket, key, checked, file);
+      // Once publication starts we can lose its reply. The fresh name is safe to remove
+      // only if we published a different object or got a definite refusal.
+      discard = shared;
+      const published = await turn(this.ctx, () => incoming.publish(shared));
+      if (typeof published === 'string') return published;
+      if (published[0] !== 'discard') throw new Error('Invalid publication reply');
+      discard = true;
+      return published[1];
+    } finally {
+      if (discard) await discardFresh(bucket, key, file.name);
+    }
   }
 
   async #download(message, plan) {
