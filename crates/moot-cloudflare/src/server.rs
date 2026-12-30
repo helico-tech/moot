@@ -170,17 +170,29 @@ impl Server {
             },
             |_| {},
         )?;
+        let in_time = || (now.0..deadline.0).contains(&Clock.now().0);
+        let rotate_after = |id| self.db.write(|tx, _| lifecycle::attempting(tx, id), |_| {});
+        let mut previous = None;
         let mut failed = false;
         for one in pending {
-            // Never rotate past a workspace that did not get a turn before the handoff deadline.
-            if !(now.0..deadline.0).contains(&Clock.now().0) {
+            if !in_time() {
                 return Err(unavailable());
             }
-            self.db.write(|tx, _| lifecycle::attempting(tx, one.key.id), |_| {})?;
+            let id = one.key.id;
+            rotate_after(id)?;
             // One unavailable workspace must not prevent the others from recovering.
             if self.repair_one(one, now, floor).await.is_err() {
+                // Only the first workspace had the full budget. Give a later timeout first
+                // place next turn. A crash or a full-budget timeout still rotates past it.
+                if !in_time() {
+                    if let Some(prior) = previous {
+                        rotate_after(prior)?;
+                    }
+                    return Err(unavailable());
+                }
                 failed = true;
             }
+            previous = Some(id);
         }
         if failed {
             return Err(unavailable());

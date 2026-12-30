@@ -212,6 +212,32 @@ export class CheckServer extends Server {
       const wake = await this.ctx.storage.getAlarm();
       if (!interrupted || !wake || wake > Date.now() + 5000 || before !== clock()) throw new Error('Lost alarm');
     }
+    if (step === 'pending restore') {
+      this.ctx.storage.sql.exec("UPDATE workspaces SET dirty = 1, opening = (address = 'boats')");
+    }
+    if (step === 'partial repair') {
+      const { storage } = this.ctx;
+      await storage.put('repairAt', 0);
+      // Advance the clock shared by the JS deadline and Wasm only after real replies.
+      // Bikes fails after 1800 ms. Boats needs 400 ms and can finish on a fresh turn.
+      const cursor = () => storage.sql.exec('SELECT after_id FROM cleanup_clock').one().after_id;
+      const clock = Date.now, handoff = this.handoff, attempts = [];
+      let now = clock();
+      Date.now = () => now;
+      this.handoff = async (id, message) => {
+        if (cursor() !== Number(id)) throw new Error('Missing crash rotation before dispatch');
+        const result = await handoff(id, message);
+        if (JSON.parse(message)[1].Advance) {
+          attempts.push(id);
+          if (id === '2') { now += 1800; throw new Error('Lost reply'); }
+          if (id === '3') now += 400;
+        }
+        return result;
+      };
+      try { await this.alarm(); } finally { this.handoff = handoff; Date.now = clock; }
+      if (!(await storage.get('repairAt') > now)) throw new Error('No retry delay');
+      return JSON.stringify([attempts, cursor(), this.info('bikes').dirty, this.info('boats').dirty]);
+    }
     if (step === 'delay repair') {
       const { storage } = this.ctx;
       storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address IN ('bikes', 'boats')");

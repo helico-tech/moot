@@ -499,6 +499,23 @@ async function fairness(mf, fixture, post) {
   console.log('PASS: 66 readers across two workspaces progress during multi-page replay across eviction');
 }
 
+async function partialRepair(mf, fixture, post) {
+  await fixture('seed');
+  for (const address of ['harbour', 'bikes', 'boats']) await post('workspace.create', { address, name: address }, owner);
+  await fixture('pending restore');
+  const mine = async () => (await post('account.show', {}, owner)).workspaces.map(w => w.address);
+  const turn = async () => {
+    await hibernateServer(mf, 'CheckServer');
+    return JSON.parse(await fixture('partial repair'));
+  };
+  assert.deepEqual(await turn(), [['1', '2', '3'], 2, 1, 1]);
+  assert.deepEqual(await mine(), ['bikes', 'harbour']);
+  assert.deepEqual(await turn(), [['3', '2'], 3, 1, 0]);
+  assert.deepEqual(await mine(), ['bikes', 'boats', 'harbour']);
+  assert.deepEqual(JSON.parse(await fixture('retry repair')), [0, 0, null]);
+  console.log('PASS: a restore cut short by another workspace gets a full repair turn after eviction');
+}
+
 async function delayedRepair(mf, fixture, post) {
   await fixture('seed');
   for (const address of ['harbour', 'bikes', 'boats']) await post('workspace.create', { address, name: address }, owner);
@@ -523,6 +540,7 @@ export async function streams(config, resourcePersistencePath) {
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-replay`, replayPressure);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-pressure`, pressure);
   await checkStreams(config, `${resourcePersistencePath}-repair`, delayedRepair);
+  await checkStreams(config, `${resourcePersistencePath}-partial`, partialRepair);
   await checkStreams(config, `${resourcePersistencePath}-members`, membershipChanges);
   await checkStreams(config, resourcePersistencePath);
 }

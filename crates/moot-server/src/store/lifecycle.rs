@@ -64,7 +64,7 @@ pub fn route(tx: &Transaction, address: &str) -> Result<Option<Key>> {
     Ok(tx.query_row(&sql, [address], entry).optional()?.map(|one| one.key))
 }
 
-/// Start after the last attempted object and wrap around once.
+/// Start after the saved cursor and wrap around once.
 pub fn repair_batch(tx: &Transaction, now: Time, floor: Time) -> Result<Vec<Entry>> {
     let sql = format!(
         "{ENTRIES} WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2)
