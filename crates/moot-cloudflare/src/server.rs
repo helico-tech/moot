@@ -1,7 +1,6 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
 pub(crate) mod incoming;
 mod mcp;
-#[cfg(feature = "worker-checks")]
 mod refresh;
 
 mod allow;
@@ -1034,12 +1033,12 @@ impl Server {
                 Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-            #[cfg(feature = "worker-checks")]
-            if op.id == "push.keep" {
-                return self.refresh(request, &asks, &key, principal).await.map(Admitted::Done);
-            }
-            if crate::workspace::Preview::handles(op.id) {
-                let answer = self.ask_workspace(&asks, op, request, key.clone(), principal).await;
+            if op.id == "push.keep" || crate::workspace::Preview::handles(op.id) {
+                let answer = if op.id == "push.keep" {
+                    self.refresh(request, &asks, &key, principal).await
+                } else {
+                    self.ask_workspace(&asks, op, request, key.clone(), principal).await
+                };
                 if let Some(wait) = self.log.as_ref().and_then(|log| log.approval_wait.get()) {
                     self.record_timing(&key, &op, wait);
                 }

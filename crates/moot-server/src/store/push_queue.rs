@@ -80,13 +80,12 @@ pub fn page(tx: &Transaction, key: &Key, after: i64) -> Result<Vec<Target>> {
 }
 
 /// A late 404 or 410 may only end this exact revision, in this generation.
-pub fn gone(tx: &Transaction, key: &Key, browser: i64) -> Result<()> {
+pub fn gone(tx: &Transaction, key: &Key, browser: i64) -> Result<bool> {
     lifecycle::gate(tx, key, false)?;
-    tx.execute(
+    Ok(tx.execute(
         "DELETE FROM push_subscriptions WHERE id = (SELECT subscription_id FROM push_browsers WHERE id = ?1)",
         [browser],
-    )?;
-    Ok(())
+    )? == 1)
 }
 
 /// Commit consumption before releasing a post. Interruption after this point can lose it,

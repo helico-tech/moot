@@ -48,7 +48,6 @@ pub enum Preview {
     Invite(CreateInvite),
     Token(CreateToken),
     Role(SetRole),
-    #[cfg(feature = "worker-checks")]
     Subscribe(moot_api::OnlyQuestion),
     Webhook(moot_api::CreateWebhook),
 }
@@ -63,13 +62,11 @@ pub struct Reviewed {
 
 impl Preview {
     pub fn handles(op: &str) -> bool {
-        matches!(op, "invite.create" | "token.create" | "user.set_role" | "webhook.create")
-            || cfg!(feature = "worker-checks") && op == "push.subscribe"
+        matches!(op, "invite.create" | "token.create" | "user.set_role" | "webhook.create" | "push.subscribe")
     }
 
     pub(super) fn look(self, tx: &Transaction, caller: &Caller, now: Time) -> store::Result<Reviewed> {
         let (asked, role_target) = match self {
-            #[cfg(feature = "worker-checks")]
             Self::Subscribe(input) => (moot_server::push_protocol::ask_subscribe(input)?, None),
             Self::Webhook(input) => {
                 let asked = match webhooks::wanted(input)? {

@@ -593,6 +593,11 @@ export class Server extends DurableObject {
     });
   }
 
+  sendPush = async request => {
+    const response = await fetch(request);
+    response.body?.cancel().catch(() => {});
+    return response.status;
+  };
   pushNow = () => Date.now();
   trackPushes = attempts => {
     for (const attempt of attempts) this.ctx.waitUntil(attempt);

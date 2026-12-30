@@ -35,7 +35,6 @@ pub enum Push {
     },
 }
 
-#[cfg(feature = "worker-checks")]
 #[derive(Serialize, Deserialize)]
 pub struct Refresh {
     pub user: i64,
@@ -46,7 +45,6 @@ pub struct Refresh {
 
 /// Commit a checked browser for the session that is keeping it. Approval, if
 /// required, belongs to Server and may only be completed after this returns.
-#[cfg(feature = "worker-checks")]
 pub fn keep(
     db: &Store,
     key: &Key,
@@ -84,10 +82,7 @@ pub fn workspace(db: &Store, key: &Key, command: Push) -> Result<Value, ApiError
     match command {
         Push::Expire(check) => json(db.write(|tx, _| push_expiry::check(tx, key, check), |_| {})?),
         Push::Page(after) => json(db.read(|tx| push_queue::page(tx, key, after))?),
-        Push::Gone(browser) => {
-            db.write(|tx, _| push_queue::gone(tx, key, browser), |_| {})?;
-            Ok(Value::Null)
-        }
+        Push::Gone(browser) => json(db.write(|tx, _| push_queue::gone(tx, key, browser), |_| {})?),
         Push::Take { target, workspaces, looking, site } => {
             let news = db.write(|tx, _| push_queue::take(tx, key, &target, workspaces.is_some(), looking), |_| {})?;
             let (Some(news), Some(count)) = (news, workspaces) else { return Ok(Value::Null) };
@@ -206,7 +201,7 @@ impl QuietAddresses {
         self.0.rests(address, Duration::from_millis(now))
     }
 
-    pub fn note(&mut self, address: &str, answered: bool, now: u64) {
-        self.0.note(address, answered, Duration::from_millis(now));
+    pub fn note(&mut self, address: &str, answered: bool, now: u64) -> bool {
+        self.0.note(address, answered, Duration::from_millis(now))
     }
 }

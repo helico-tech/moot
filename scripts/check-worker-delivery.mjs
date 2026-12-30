@@ -1,6 +1,7 @@
 // Default Worker and real bindings only, even for setup. No seeded credentials or database access.
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { authenticator } from './check-authenticator.mjs';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
 import { wire } from './check-mcp-wire.mjs';
@@ -32,38 +33,6 @@ let outbound = 0;
 const outboundService = { type: 'fetcher', handler() { outbound++; return new Response(null, { status: 403 }); } };
 const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
   handleStructuredLogs: line => logs.push(line.message), workers: [{ config, dev: { outboundService } }] });
-
-// The same software authenticator as crates/moot-server/tests/it/passkey.rs. An ephemeral
-// P-256 credential, CBOR 'none' attestation, and an assertion over the actual Allow challenge.
-function authenticator() {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const { x, y } = publicKey.export({ format: 'jwk' });
-  const raw = randomBytes(16), id = raw.toString('base64url');
-  const digest = data => createHash('sha256').update(data).digest();
-  const concat = (...parts) => Buffer.concat(parts.map(p => Buffer.from(p)));
-  let userHandle;
-  return ({ attempt, options: { publicKey: options } }) => {
-    const creating = !!options.user;
-    const type = creating ? 'webauthn.create' : 'webauthn.get';
-    const client = Buffer.from(JSON.stringify({ type, challenge: options.challenge, origin: site, crossOrigin: false }));
-    const data = concat(digest(options.rp?.id ?? options.rpId), [creating ? 0x5d : 0x1d, 0, 0, 0, 0]);
-    const response = { clientDataJSON: client.toString('base64url') };
-    if (creating) {
-      userHandle = options.user.id;
-      const cose = concat([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32], Buffer.from(x, 'base64url'),
-        [0x22, 0x58, 32], Buffer.from(y, 'base64url'));
-      const auth = concat(data, Buffer.alloc(16), [0, raw.length], raw, cose);
-      response.attestationObject = concat([0xa3, 0x63], 'fmt', [0x64], 'none', [0x67], 'attStmt', [0xa0, 0x68],
-        'authData', [0x59, 0, auth.length], auth).toString('base64url');
-      response.transports = ['internal'];
-    } else {
-      response.userHandle = userHandle;
-      response.authenticatorData = data.toString('base64url');
-      response.signature = sign('sha256', concat(data, digest(client)), privateKey).toString('base64url');
-    }
-    return { attempt, credential: { type: 'public-key', id, rawId: id, response, clientExtensionResults: {} } };
-  };
-}
 
 const browser = { origin: site, 'content-type': 'application/json' };
 const bearer = made => ({ authorization: `Bearer ${made.secret}` });
@@ -132,7 +101,7 @@ try {
   for (const url of ['http://moot.example/mcp', 'https://other.example/test/mcp', 'https://other.example/test/hooks/marker-never-log']) {
     assert.equal((await mf.dispatchFetch(url, { method: 'POST' })).status, 404);
   }
-  const proof = authenticator();
+  const proof = authenticator(site);
   const start = await call('setup.start', { token: setup, workspace_name: 'Local', workspace_address: 'test', name: 'Owner', handle: 'owner' });
   await call('setup.finish', proof(start));
   assert.ok(browser.cookie);
@@ -161,7 +130,7 @@ try {
   await rpc(true, { ...manager, origin: 'https://other.example' }, '{', 403);
   await rpc(true, manager, 'x'.repeat(256 * 1024 + 1), 413);
   await tool(browser, 'webhook_list', {}, 'unauthorized');
-  await tool(manager, 'push_subscribe', {}, 'unavailable');
+  await tool(manager, 'push_subscribe', {}, 'needs_person');
   await rpc(true, manager, { jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name: 'marker-never-log' } });
   const refused = await tool(read, 'webhook_list', {}, 'forbidden');
   assert.equal(refused.message, (await call('test/webhook.list', {}, 403, read)).error.message);

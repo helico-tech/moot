@@ -13,7 +13,7 @@ mod incoming;
 pub use confirm::Checked;
 pub use directory::{Change, Pending};
 use js_sys::{Function, Promise, Uint8Array, futures::JsFuture};
-use moot_api::{ApiError, DownloadFile, File, Limit, ListEvents, May, OneChat, OneFile, Scope, Time, UploadFile};
+use moot_api::{ApiError, Done, DownloadFile, File, Limit, ListEvents, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
@@ -32,8 +32,6 @@ use wasm_bindgen::prelude::*;
 use crate::Database;
 use crate::server::{json, operation_input, stream, unavailable};
 use crate::webhooks::{arrivals, incarnation};
-#[cfg(feature = "worker-checks")]
-use moot_api::Done;
 use moot_server::{push_protocol, webhooks};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -167,7 +165,6 @@ pub struct Source {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Push(crate::push::Push),
-    #[cfg(feature = "worker-checks")]
     Refresh {
         principal: Principal,
         site: String,
@@ -325,7 +322,11 @@ impl Command {
     pub fn approval_turn(&self) -> bool {
         matches!(
             self,
-            Self::CheckApproval { .. } | Self::Create { .. } | Self::ConfirmToken { .. } | Self::UndoToken { .. }
+            Self::Refresh { commit: Some(_), .. }
+                | Self::CheckApproval { .. }
+                | Self::Create { .. }
+                | Self::ConfirmToken { .. }
+                | Self::UndoToken { .. }
         )
     }
 }
@@ -549,7 +550,6 @@ impl Database {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
-                    #[cfg(feature = "worker-checks")]
                     Command::Refresh { principal, .. } => {
                         principal.recheck(tx, &key, None, now)?;
                         Err(identity::no_workspace().into())
@@ -601,7 +601,6 @@ impl Database {
         match command {
             Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
             Command::Post { hash, id, body, notification, run } => incoming(run).post(hash, id, body, notification),
-            #[cfg(feature = "worker-checks")]
             Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
                 let page = format!("{site}/{}/settings/tokens", key.address);
@@ -621,6 +620,7 @@ impl Database {
                     return Err(identity::browsers_only());
                 };
                 let user_id = asks.caller()?.id;
+                let initial = commit.is_none();
                 // As for Call, return handler errors separately from refusals before admission.
                 let answer = (|| {
                     let moot_api::KeepPush { endpoint, p256dh, auth, secret } = input::read(fields)?;
@@ -631,12 +631,12 @@ impl Database {
                     let Some(commit) = commit else {
                         push_protocol::check(&new)?;
                         let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
-                        return json((user_id, off));
+                        return json(off);
                     };
                     crate::push::keep(db, &key, &uid, &new, commit)?;
                     json(Done {})
                 })();
-                json(answer)
+                if initial { json((user_id, turn.waited_ms.map(|n| n as i64), answer)) } else { json(answer) }
             }
             Command::Push(push) => crate::push::workspace(db, &key, push),
             Command::McpBearer { hash, touch } => {

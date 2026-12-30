@@ -249,6 +249,20 @@ async function refreshAccounting(run) {
     await refresh(phone, ana);
     assert.equal((await server.allowances(false)).session - session, 50);
     console.log('PASS: ordinary accounting for a refused refresh token and one session charge across both handoffs');
+
+    await server.healthMode();
+    await server.diagnosticFault(null);
+    const start = Date.now() + 1000;
+    for (const fault of ['lost refresh', null]) {
+      await server.faultAt(fault);
+      await server.timingClock(start, start + 2, start + 50, start + 5);
+      await ws.timingClock(1000, 1003, 11);
+      await refresh(phone, ana, fault ? 503 : 200);
+      const { writes, slots } = JSON.parse(await server.timingState());
+      assert.equal(writes, fault ? 0 : 1);
+      if (!fault) assert.deepEqual(slots.map(r => [r.op, r.slowest_ms, r.longest_wait_ms]), [['push.keep', 50, 11]]);
+    }
+    console.log('PASS: one refresh timing across both turns, none after a lost commit reply');
   }, 'accounting');
 }
 

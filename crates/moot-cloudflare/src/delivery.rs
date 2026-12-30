@@ -1,11 +1,9 @@
 //! Private delivery observations. Only aggregates and bounded endpoint digests leave Workspace.
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(feature = "worker-checks")]
 use crate::{Database, server::deployment};
 use js_sys::Function;
 use moot_api::{ApiError, PushCheck, PushSkipped, Time, WebhookCheck, Wrong};
-#[cfg(feature = "worker-checks")]
 use moot_server::Clock;
 use moot_server::{
     push_protocol, secrets,
@@ -28,10 +26,6 @@ impl Database {
         let run = self.0.log_run(Some(deployment(env)?), Clock.now()).ok()??;
         let generation = run.http_context().generation;
         (1..=9_007_199_254_740_991).contains(&generation).then_some(generation as f64)
-    }
-
-    pub fn check_service(&self, url: &str) -> Option<String> {
-        push_protocol::service_of(url).map(str::to_owned)
     }
 }
 
@@ -125,19 +119,99 @@ pub(crate) fn sample(
 #[derive(Default)]
 pub(crate) struct Health(Sample);
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct PushTotals {
     run: i64,
     services: BTreeMap<String, Service>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct Service {
     sent: u64,
     failed: u64,
     last_sent_at: Option<Time>,
     resting: u64,
     gone: u64,
+}
+
+/// Only the allowlisted service and the committed Server run cross the Fetch wait.
+#[wasm_bindgen]
+pub struct PushReceipt {
+    service: &'static str,
+    run: store::LogRun,
+    base: moot_server::log::Policy,
+    sink: Function,
+}
+
+#[wasm_bindgen]
+impl Database {
+    pub fn push_receipt(&self, url: &str, env: &JsValue, sink: Function) -> Option<PushReceipt> {
+        let service = push_protocol::service_of(url)?;
+        let settings = crate::config(env).ok()?;
+        let run = self.0.log_run(Some(deployment(env)?), Clock.now()).ok()??;
+        let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
+        Some(PushReceipt { service, run, base, sink })
+    }
+}
+
+#[wasm_bindgen]
+impl PushReceipt {
+    pub fn finish(
+        &mut self,
+        db: &Database,
+        key: &str,
+        result: &str,
+        status: Option<u16>,
+        saved: Option<String>,
+        now: i64,
+    ) -> Option<String> {
+        let key: Key = serde_json::from_str(key).ok()?;
+        let current = self.run.http_context();
+        let at = Clock.now();
+        self.run.refresh(&db.0, Some(current.version), at).ok()?;
+        if db.0.read(|tx| store::lifecycle::delivery_active(tx, &key)).ok()? != Some(true) {
+            return None;
+        }
+        let run = current.generation;
+        let mut totals: PushTotals = match saved {
+            Some(value) => serde_json::from_str(&value).ok()?,
+            None => PushTotals { run, services: BTreeMap::new() },
+        };
+        if totals.run != run {
+            totals = PushTotals { run, services: BTreeMap::new() };
+        }
+        let counts = totals.services.entry(self.service.into()).or_default();
+        let count = match result {
+            "sent" => {
+                counts.last_sent_at = Some(Time(now));
+                &mut counts.sent
+            }
+            "gone" => &mut counts.gone,
+            "resting" => &mut counts.resting,
+            "failed" | "silent" | "timeout" => {
+                let reason = match result {
+                    "silent" => "silent",
+                    "timeout" => "timeout",
+                    _ if status.is_some() => "status",
+                    _ => "other",
+                };
+                let failure = moot_server::log::event::push::failed {
+                    workspace: key.id,
+                    service: Some(self.service),
+                    reason,
+                    status: status.map(i64::from),
+                    cause: None,
+                };
+                if let Ok(Some(line)) = db.0.record_push(&self.run, self.base, failure, at) {
+                    let _ = self.sink.call1(&JsValue::UNDEFINED, &line.into());
+                }
+                &mut counts.failed
+            }
+            _ => return None,
+        };
+        *count = count.saturating_add(1);
+        serde_json::to_string(&totals).ok()
+    }
 }
 
 impl Health {

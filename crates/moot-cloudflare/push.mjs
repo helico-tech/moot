@@ -11,7 +11,7 @@ export class Pushes {
     this.turn = work => turn(server.ctx, work);
   }
 
-  // Only local fixtures supply a receiver.
+  // Fixtures start without a sender and may install a synthetic receiver.
   get enabled() { return !!(this.server.sendPush && this.server.looking); }
   now() { return this.server.pushNow(); }
 
@@ -133,7 +133,10 @@ export class Pushes {
       const url = new URL(post.url);
       this.quiet ??= new QuietAddresses();
       if (!push_destination(url.href)) return;
-      try { observation = server.observePush?.(url.href); } catch { /* No diagnostic can refuse a delivery. */ }
+      try {
+        const bindings = server.diagnosticBindings();
+        if (bindings) observation = server.db.push_receipt(url.href, bindings.env, bindings.sink);
+      } catch { /* No diagnostic can refuse a delivery. */ }
       if (this.quiet.rests(url.href, BigInt(this.now()))) {
         result = 'resting';
         return;
@@ -141,8 +144,11 @@ export class Pushes {
       const request = new Request(url, { method: 'POST', headers: post.headers, body: new Uint8Array(post.body),
         redirect: 'manual', signal: controller.signal });
       status = await deliver(server, request, controller);
-      if (!controller.signal.aborted || status === null) result = status >= 200 && status <= 299 ? 'sent' : 'failed';
-      if (!controller.signal.aborted || status === null) this.quiet.note(url.href, status !== null, BigInt(this.now()));
+      if (!controller.signal.aborted || status === null) {
+        const silent = this.quiet.note(url.href, status !== null, BigInt(this.now()));
+        if (status === null) result = silent ? 'silent' : 'timeout';
+        else result = status >= 200 && status <= 299 ? 'sent' : 'failed';
+      }
     } catch { /* lost replies never retry a consumed notification */ }
     finally {
       await this.turn(async () => {
@@ -150,12 +156,19 @@ export class Pushes {
         if (!controller.signal.aborted && (status === 404 || status === 410)) {
           try {
             this.session(attempt); // A newer Server generation can precede Workspace's acknowledgement.
-            await this.call(key, { Gone: target.browser });
-            result = 'gone';
+            result = await this.call(key, { Gone: target.browser }) ? 'gone' : undefined;
           } catch { /* stale generation or lost reply */ }
         }
-        if (observation && result) {
-          try { observation(key, result, this.now()); } catch { /* A lost observation never repeats a post. */ }
+        if (observation) {
+          try {
+            if (result) {
+              if (['failed', 'silent', 'timeout'].includes(result)) await server.armCleanup();
+              const kv = server.ctx.storage.kv;
+              const totals = observation.finish(server.db, JSON.stringify(key), result, status, kv.get('push-totals'), BigInt(this.now()));
+              if (totals) kv.put('push-totals', totals);
+            }
+          } catch { /* A lost observation never repeats a post. */ }
+          finally { observation.free(); }
         }
         for (const [id, scan] of this.scans) {
           const after = scan.blockers.get(attempt);

@@ -337,6 +337,7 @@ pub(crate) enum Saved {
     Provider(credential::ProviderFailure),
     Refusal(credential::Refusal),
     Lost { workspace: i64, webhook: i64, events: Option<i64> },
+    Push { workspace: i64, service: String, reason: String, status: Option<i64> },
 }
 
 impl Saved {
@@ -349,6 +350,7 @@ impl Saved {
             Self::Provider(saved) => saved.record()?,
             Self::Refusal(saved) => saved.record()?,
             Self::Lost { workspace, webhook, events } => lost(workspace, webhook, events)?,
+            Self::Push { workspace, service, reason, status } => push(workspace, &service, &reason, status)?,
         };
         (record.row.event == row.event).then_some(record)
     }
@@ -356,6 +358,31 @@ impl Saved {
     pub(crate) fn problem(self, row: &Row) -> Option<String> {
         let record = self.record(row, &[])?;
         Some(format!("{}{}", record.row.says, line::problem(&record.fields)))
+    }
+}
+
+fn push(workspace: i64, service: &str, reason: &str, status: Option<i64>) -> Option<Record> {
+    if !(1..=9_007_199_254_740_991).contains(&workspace) || status.is_some_and(|s| !(100..=599).contains(&s)) {
+        return None;
+    }
+    let service =
+        crate::push_protocol::SERVICES.into_iter().map(|name| name.trim_start_matches('.')).find(|s| *s == service)?;
+    let reason = ["status", "timeout", "silent", "other"].into_iter().find(|r| *r == reason)?;
+    Some(event::push::failed { workspace, service: Some(service), reason, status, cause: None }.into())
+}
+
+impl event::push::failed {
+    pub(crate) fn observation(
+        self,
+        now: Time,
+        levels: Levels,
+    ) -> Option<(Saved, &'static Row, String, Option<String>)> {
+        let Self { workspace, service, reason, status, .. } = self;
+        let service = service?;
+        let record = push(workspace, service, reason, status)?;
+        let key = record.row.key(&record.fields);
+        let saved = Saved::Push { workspace, service: service.into(), reason: reason.into(), status };
+        Some((saved, record.row, key, record.json(now, levels, |_| {})))
     }
 }
 
@@ -389,6 +416,7 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::auth::provider_failed::ROW,
     &event::auth::guessing::ROW,
     &event::http::limited::ROW,
+    &event::push::failed::ROW,
     &event::hook::lost::ROW,
 ];
 
