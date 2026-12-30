@@ -3,7 +3,8 @@
 ```text
 Type: prototype
 Label: wayfinder:prototype
-Status: open
+Status: claimed
+Assignee: Arjan van Wieringen
 Blocked by: 04, 05
 ```
 
@@ -13,3 +14,19 @@ Blocked by: 04, 05
 ## Question
 
 Try a chart with a table alternative, local filtering and a form with choices, a date and free text. What should two readers see when one filters, starts a draft or submits while the data changes? Check narrow layouts, focus, errors and accessible labels. Follow the map's review conditions; link the throwaway prototype and record the human's verdict.
+
+## Review in progress
+
+[Open the workshop report](http://localhost:15181/harbour-bikes/c/workshop?variant=B). Source: local throwaway branch `prototype/workshop-report`, commit `81b25597`. From its `crates/moot-web/ui` with moot 0.10.1 on PATH, run `npm ci` once, then `node scripts/prototype-report.mjs`. The report simulates two readers in one tab. The surrounding demo stays signed in as Mia. Use made-up notes: this tab keeps both readers’ state across reloads. Scene → Reset both readers clears it.
+
+Workshop Bot reports the week’s bookings and asks for help. Start live updates under Scene. Filter to Repairs, switch between the chart and table, then offer a shift. Try sending without a date. Choose a day and shift and start a note. Close the sheet if open. Use the eye beside Mia to read as Tom. Start a different note, then return to Mia, reload and send. Compare Tom’s view with Mia’s receipt.
+
+| Layout | Desktop body | Phone body | Trade-off before answering |
+|---|---:|---:|---|
+| A · Inline | 501 px | 677 px | The labelled bars and form are together. At the end of the phone conversation the author and title have already scrolled out of view. |
+| B · Table | 297 px | 359 px | Exact dates and counts fit below the original request. The private form opens separately and repeats the live summary, but covers the daily figures on a phone. |
+| C · Brief | 84 px | 122 px | The busiest day and offer are visible among ordinary messages. Seeing the distribution takes another press. Opening both sections uses 738 px on the phone. |
+
+Chromium at 1240 × 820 and 390 × 844: no UX scan findings in the 12 initial views across both themes, or in six additional views of the sheet, errors and expanded brief. Checked the visible labels, table headers and control names in the accessibility tree. The filtered chart, table and total agreed. Keyboard input stayed focused while bookings changed. Submitting with missing fields focused the date. A valid submission moved focus to a private receipt, not a shift confirmation.
+
+Across all three layouts, the other reader kept a separate filter and draft. Reloading restored each draft, discard cleared it, and one reader’s submission did not change the other’s form. Also exercised the sheet and receipt at 320 × 640: controls wrapped, and a tie in the summary could add a line, but the focused note stayed in place. These checks cover simulated views, not server permissions, delivery or a real screen reader.
