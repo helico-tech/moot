@@ -288,14 +288,25 @@ pub fn sessions(tx: &Transaction, me: &SignedIn, now: Time) -> Result<Vec<Sessio
     Ok(tx.prepare_cached(sql)?.query_map([me.id, now.0 - SESSION], one)?.collect::<QueryResult<_>>()?)
 }
 
-/// Ends the sessions that one account has too many, those that were used longest ago. Says whether there were any.
-pub fn end_old_sessions(tx: &Transaction, account_id: i64) -> Result<bool> {
-    let ended = tx.execute(
-        "DELETE FROM sessions WHERE account_id = ?1 AND id NOT IN (
-           SELECT id FROM sessions WHERE account_id = ?1 ORDER BY last_used_at DESC, id DESC LIMIT ?2)",
-        params![account_id, SESSIONS],
-    )?;
-    Ok(ended > 0)
+/// Ends the sessions that one account has too many, those that were used longest ago.
+pub fn end_old_sessions(tx: &Transaction, account_id: i64, out: &mut super::Out) -> Result<()> {
+    let sql = "DELETE FROM sessions WHERE account_id = ?1 AND id NOT IN (
+           SELECT id FROM sessions WHERE account_id = ?1 ORDER BY last_used_at DESC, id DESC LIMIT ?2)";
+    let values = params![account_id, SESSIONS];
+    #[cfg(not(target_arch = "wasm32"))]
+    let ended = tx.execute(sql, values)? > 0;
+    #[cfg(target_arch = "wasm32")]
+    let ended = {
+        let sql = format!("{sql} RETURNING id");
+        let ids = tx.prepare_cached(&sql)?.query_map(values, |row| row.get(0))?.collect::<QueryResult<Vec<i64>>>()?;
+        let ended = !ids.is_empty();
+        out.trimmed.extend(ids);
+        ended
+    };
+    if ended {
+        out.check.push(account_id);
+    }
+    Ok(())
 }
 
 /// Those that nobody can use any more: see [`session`].

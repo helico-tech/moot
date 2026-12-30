@@ -562,9 +562,10 @@ impl Server {
             "account.set_admin" => {
                 let (me, input, actor) = (asks.account()?, input::read(input)?, actor()?);
                 // Both direct and approved no-ops returned the preview's `already` before run.
-                let changed = self.db.write(|tx, out| directory::set_admin(tx, out, me, input, actor, now), |_| {})?;
-                self.retire(Revoked::Management(changed.id));
-                json(changed)
+                json(self.write_credentials(
+                    |tx, out| directory::set_admin(tx, out, me, input, actor, now),
+                    |changed| Some(Revoked::Management { account: changed.id, admin: changed.server_admin }),
+                )?)
             }
             "account.create_token" => {
                 let make = tokens::create_account_token(asks.account()?.clone(), input::read(input)?, now)?;
@@ -585,9 +586,10 @@ impl Server {
                 }
                 let input: RevokeAccountToken = input::read(found.input)?;
                 let id = input.token_id.ok_or_else(unavailable)?;
-                let done = self.db.write(|tx, _| tokens::revoke_account_token(tx, me, input, now), |_| {})?;
-                self.retire(Revoked::AccountToken { account: me.id, id });
-                json(done)
+                json(self.write_credentials(
+                    |tx, _| tokens::revoke_account_token(tx, me, input, now),
+                    |_| Some(Revoked::AccountToken { account: me.id, id }),
+                )?)
             }
             "account.show" => {
                 let floor = self.db.write(|tx, _| lifecycle::heartbeat(tx, now), |_| {})?;

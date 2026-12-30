@@ -142,20 +142,29 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   const input = { name: '  My   laptop ' };
   // No other attempt or answer can hide a lease left behind by a revoked requester.
   assert.equal(await server.memoryUntil(), 0);
-  const ending = await token('Revoked before approval');
-  const pendingApproval = await ask(issue, input, ending.headers);
-  const assertion = await press(pendingApproval);
-  const revokeToken = 'account.revoke_token', target = { token_id: ending.id, sure: true };
-  await call(revokeToken, { token_id: ending.id }, 400);
-  await call('account.set_admin', { account: 'owner', server_admin: true }); // No change to grants.
-  await server.failCommit('before');
-  await call(revokeToken, target, 500);
-  samePrivate((await pendingApproval.poll(403)).error, pendingApproval.error);
-  assert.equal(await server.memoryUntil(), pendingApproval.error.expires_at);
-  await call(revokeToken, target);
-  assert.equal(await server.memoryUntil(), 0);
-  await call(answer, assertion, 410);
-  await call(show, pendingApproval.page, 410);
+  const revokeToken = 'account.revoke_token';
+  for (const lost of [false, true]) {
+    const ending = await token('Revoked before approval');
+    const pendingApproval = await ask(issue, input, ending.headers);
+    const assertion = await press(pendingApproval);
+    const target = { token_id: ending.id, sure: true };
+    await call(revokeToken, { token_id: ending.id }, 400);
+    await call('account.set_admin', { account: 'owner', server_admin: true }); // No change to grants.
+    if (lost) {
+      for (const fault of ['before', 'unknown']) {
+        await server.failCommit(fault);
+        await call(revokeToken, target, 500);
+        samePrivate((await pendingApproval.poll(403)).error, pendingApproval.error);
+        assert.equal(await server.memoryUntil(), pendingApproval.error.expires_at);
+      }
+      await server.failCommit('after');
+    }
+    await call(revokeToken, target, lost ? 500 : 200);
+    assert.equal(await server.memoryUntil(), 0);
+    await pendingApproval.poll(401);
+    await call(answer, assertion, 410);
+    await call(show, pendingApproval.page, 410);
+  }
   const leaving = await token('Leaving during a browser step');
   const step = await ask(make, {}, leaving.headers);
   await allow(step, 'go');
@@ -168,9 +177,11 @@ async function approvals({ call, check, post, session, sign, create, server, dep
     const own = (await check(403, make, {}, browser)).error;
     await check(200, 'passkey.start', {}, browser);
     assert.equal(await server.memoryUntil(), own.expires_at);
-    if (logout) await check(200, 'auth.logout', {}, browser);
-    else await call('auth.revoke_session', { session_id });
+    await server.failCommit('after');
+    if (logout) await check(500, 'auth.logout', {}, browser);
+    else await call('auth.revoke_session', { session_id }, 500);
     assert.equal(await server.memoryUntil(), 0);
+    await check(401, 'auth.list_sessions', {}, browser);
     await call(show, { secret: new URL(own.open_url).hash.slice(1) }, 410);
   }
   // An Open question can still be answered elsewhere; Going belongs to the one proving browser.

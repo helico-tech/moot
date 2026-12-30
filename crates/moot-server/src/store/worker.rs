@@ -302,6 +302,15 @@ impl Statement<'_> {
     }
 }
 
+/// Read back deletions after a lost commit receipt. Check the row, not its expiry.
+pub fn session_exists(tx: &Transaction, id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM sessions WHERE id = ?1")?.exists([id])?)
+}
+
+pub fn account_token_exists(tx: &Transaction, account: i64, id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE account_id = ?1 AND id = ?2")?.exists([account, id])?)
+}
+
 /// workerd refuses PRAGMA user_version. The stamp and every pending file commit together.
 /// Probe without creating tables. Workerd may keep its own tables after deleteAll.
 pub fn empty(exec: &Function) -> Result<bool> {

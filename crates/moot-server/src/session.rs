@@ -37,10 +37,7 @@ impl Opening {
             return Ok(());
         }
         store::add_session(tx, account_id, hash, passkey, user_agent, *now)?;
-        if store::end_old_sessions(tx, account_id)? {
-            out.check.push(account_id);
-        }
-        Ok(())
+        store::end_old_sessions(tx, account_id, out)
     }
 
     /// A sign-in never makes a new account. Resolve the connection in the session transaction.

@@ -115,12 +115,12 @@ impl Server {
                 };
                 let shown = self.db.read(session::lookup_passkey(site, credential, None)?)?.verify(state)?;
                 let (secret, opening) = request.opening(asks)?;
-                let account = self.db.write(
+                let account = self.write_credentials(
                     |tx, out| {
                         let me = shown.open(tx, out, &opening, now)?.ok_or_else(passkeys::unknown)?;
                         store::account(tx, me.id)
                     },
-                    |_| {},
+                    |_| None,
                 )?;
                 let _ = self.cookie.set(secret);
                 json(account)
@@ -154,37 +154,22 @@ impl Server {
                 self.provider()?;
                 input::read::<moot_api::OnlyQuestion>(input)?;
                 let me = asks.account()?;
-                let mut changed = false;
-                let result = self.db.write(
-                    |tx, out| {
-                        changed = credentials::disconnect(tx, out, me, Some(site.host()), now)?;
-                        Ok(())
-                    },
-                    |_| {},
-                );
-                // A failed commit may have lost its receipt. Keep the generation only
-                // if the original connection is still there, never on an uncertain read.
-                if changed
-                    && (result.is_ok() || !matches!(self.db.read(|tx| store::connected_to(tx, me.id)), Ok(Some(_))))
-                {
-                    self.access.attempts.disconnected(me.id);
-                }
-                result?;
-                if changed {
-                    self.retire(Revoked::EverywhereElse(me));
-                }
+                self.write_credentials(
+                    |tx, out| credentials::disconnect(tx, out, me, Some(site.host()), now),
+                    |changed| changed.then_some(Revoked::Provider(me)),
+                )?;
                 json(Done {})
             }
             "auth.use_link" => {
                 let UseSignInLink { token } = input::read(input)?;
                 let (secret, opening) = request.opening(asks)?;
-                let account = self.db.write(
+                let account = self.write_credentials(
                     |tx, out| {
                         let id = self.access.keys.use_link(tx, out, secrets::hash(&token), now)?;
                         opening.open(tx, out, id, None)?;
                         store::account(tx, id)
                     },
-                    |_| {},
+                    |_| None,
                 )?;
                 let _ = self.cookie.set(secret);
                 json(account)
@@ -210,8 +195,10 @@ impl Server {
             "auth.revoke_session" => {
                 let which: RevokeSession = input::read(input)?;
                 let me = asks.account()?;
-                let current = self.db.write(|tx, out| session::revoke(tx, out, me, which.session_id, now), |_| {})?;
-                self.retire(Revoked::Session(which.session_id));
+                let current = self.write_credentials(
+                    |tx, out| session::revoke(tx, out, me, which.session_id, now),
+                    |_| Some(Revoked::Session(which.session_id)),
+                )?;
                 if current {
                     let _ = self.cookie.set(String::new());
                 }
@@ -247,7 +234,8 @@ impl Server {
                 };
                 let new = passkeys::new_one(&site, &made, input.credential, name)?;
                 let (secret, opening) = request.opening(asks)?;
-                let key = self.db.write(|tx, out| credentials::add(tx, out, me, &new, &opening, now), |_| {})?;
+                let key =
+                    self.write_credentials(|tx, out| credentials::add(tx, out, me, &new, &opening, now), |_| None)?;
                 let _ = self.cookie.set(secret);
                 let answer = json(key);
                 if let Some(question) = question {
@@ -267,21 +255,23 @@ impl Server {
             "passkey.delete" => {
                 let me = asks.account()?;
                 let input: DeletePasskey = input::read(input)?;
-                let done = self.db.write(
+                json(self.write_credentials(
                     |tx, out| credentials::remove(tx, out, me, Some(site.host()), input.passkey_id, now),
-                    |_| {},
-                )?;
-                self.retire(Revoked::EverywhereElse(me));
-                json(done)
+                    |_| Some(Revoked::Passkey { me, id: input.passkey_id }),
+                )?)
             }
             "auth.logout" => {
                 input::read::<Nothing>(input)?;
                 let me = asks.account()?;
-                let current = self.db.write(|tx, out| session::logout(tx, out, me), |_| {})?;
-                self.retire(match &me.with {
-                    With::Session(session) => Revoked::Session(session.id),
-                    With::Token(key) => Revoked::AccountToken { account: me.id, id: key.id },
-                });
+                let current = self.write_credentials(
+                    |tx, out| session::logout(tx, out, me),
+                    |_| {
+                        Some(match &me.with {
+                            With::Session(session) => Revoked::Session(session.id),
+                            With::Token(key) => Revoked::AccountToken { account: me.id, id: key.id },
+                        })
+                    },
+                )?;
                 if current {
                     let _ = self.cookie.set(String::new());
                 }
@@ -341,7 +331,7 @@ impl Server {
         // workspace rechecks the invitation and we commit the account. No remote I/O in SQLite.
         self.may_join(key, &invited).await?;
         let Invited { token, handle, name } = invited;
-        let account = self.db.write(
+        let account = self.write_credentials(
             |tx, out| {
                 let now = Clock.now();
                 if !same_session(tx, bound, now)? {
@@ -351,7 +341,7 @@ impl Server {
                 lifecycle::mark(tx, key, true)?;
                 session::add_person(tx, out, (uid, &handle, &name), false, &way, &opening)
             },
-            |_| {},
+            |_| None,
         )?;
         // If interrupted, the new credential still works. A lost Join reply leaves the projection dirty;
         // if Join never committed, the person may sign in and open the invitation again.
@@ -372,7 +362,7 @@ impl Server {
         let Person { uid, handle, name, made } = person;
         let new = passkeys::new_one(site, &made, input.credential, called)?;
         let (secret, opening) = request.opening(asks)?;
-        let (account, pending) = self.db.write(
+        let (account, pending) = self.write_credentials(
             |tx, out| {
                 self.access.keys.check_setup(tx, token)?;
                 let way = Way::Passkey(Box::new(new));
@@ -381,7 +371,7 @@ impl Server {
                 let pending = lifecycle::reserve(tx, account.id, &workspace_name, &address, now, None)?;
                 Ok((account, pending))
             },
-            |_| {},
+            |_| None,
         )?;
         // If a remote reply is lost, the account and reservation stand. The alarm can finish it.
         let _ = self.cookie.set(secret);

@@ -12,26 +12,38 @@ use moot_server::{
     questions::{self, By, Question, Seen, State},
     row::Row,
     secrets, session,
-    store::lifecycle,
+    store::{self, Out, Transaction, lifecycle},
     tokens,
 };
 use serde_json::Value;
 
-/// A confirmed credential change, not a cookie rotation. Changing management rights
+/// A credential change, not a cookie rotation. Changing management rights
 /// ends approvals but does not revoke the token's ordinary access.
 #[derive(Clone, Copy)]
 pub(super) enum Revoked<'a> {
     Session(i64),
     AccountToken { account: i64, id: i64 },
-    Management(i64),
-    EverywhereElse(&'a SignedIn),
+    Management { account: i64, admin: bool },
+    Passkey { me: &'a SignedIn, id: i64 },
+    Provider(&'a SignedIn),
 }
 
 impl Revoked<'_> {
+    /// Only called after the write body succeeded but the storage receipt was lost.
+    fn confirmed(self, tx: &Transaction) -> store::Result<bool> {
+        Ok(match self {
+            Self::Session(id) => !store::session_exists(tx, id)?,
+            Self::AccountToken { account, id } => !store::account_token_exists(tx, account, id)?,
+            Self::Management { account, admin } => store::account(tx, account)?.server_admin == admin,
+            Self::Passkey { me, id } => !store::passkeys(tx, me, None)?.iter().any(|key| key.id == id),
+            Self::Provider(me) => store::connected_to(tx, me.id)?.is_none(),
+        })
+    }
+
     fn session(self, id: i64, belongs: impl FnOnce(&SignedIn) -> bool) -> bool {
         match self {
             Self::Session(ended) => id == ended,
-            Self::EverywhereElse(me) => belongs(me) && Some(id) != me.session_id(),
+            Self::Passkey { me, .. } | Self::Provider(me) => belongs(me) && Some(id) != me.session_id(),
             _ => false,
         }
     }
@@ -45,8 +57,8 @@ impl Revoked<'_> {
             By::Session(id) => ended(id),
             By::AccountToken { account, id, .. } => match self {
                 Self::AccountToken { account: owner, id: token } => account == owner && id == token,
-                Self::Management(owner) => account == owner,
-                Self::EverywhereElse(me) => account == me.id,
+                Self::Management { account: owner, .. } => account == owner,
+                Self::Passkey { me, .. } | Self::Provider(me) => account == me.id,
                 Self::Session(_) => false,
             },
             By::Token { .. } => false,
@@ -55,10 +67,49 @@ impl Revoked<'_> {
 }
 
 impl Server {
+    /// Reconcile only the credentials changed by this transaction. Never turn a lost
+    /// receipt into success or do a readback for a rejected operation.
+    pub(super) fn write_credentials<'a, T>(
+        &self,
+        work: impl FnOnce(&Transaction, &mut Out) -> store::Result<T>,
+        revoked: impl FnOnce(&T) -> Option<Revoked<'a>>,
+    ) -> store::Result<T> {
+        let mut change = None;
+        let mut trimmed = Vec::new();
+        let result = self.db.write(
+            |tx, out| {
+                let value = work(tx, out)?;
+                change = revoked(&value);
+                trimmed = std::mem::take(&mut out.trimmed);
+                Ok(value)
+            },
+            |_| {},
+        );
+        for one in change.into_iter().chain(trimmed.into_iter().map(Revoked::Session)) {
+            let committed = match &result {
+                Ok(_) => Some(true),
+                Err(store::Error::Storage) => self.db.read(|tx| one.confirmed(tx)).ok(),
+                Err(_) => Some(false),
+            };
+            // An uncertain disconnect must still block a pending reconnection. Only
+            // a confirmed change can retire unrelated sessions and their approvals.
+            if let Revoked::Provider(me) = one
+                && committed != Some(false)
+            {
+                self.access.attempts.disconnected(me.id);
+            }
+            if committed == Some(true) {
+                self.retire(one);
+            }
+        }
+        result
+    }
+
     /// Call synchronously after commit, before leaving this Server turn.
     pub(super) fn retire(&self, revoked: Revoked<'_>) {
         let links = self.access.questions.retire(Clock.now(), |one| revoked.question(one));
-        if !links.is_empty() || matches!(revoked, Revoked::Session(_) | Revoked::EverywhereElse(_)) {
+        if !links.is_empty() || matches!(revoked, Revoked::Session(_) | Revoked::Passkey { .. } | Revoked::Provider(_))
+        {
             self.access.attempts.retire(&links, |whose, id| revoked.session(id, |me| whose == Whose::Account(me.id)));
         }
     }
@@ -214,8 +265,7 @@ impl Server {
                 let shown = self.db.read(lookup)?.verify(state)?;
                 let (cookie, opening) = request.opening(asks)?;
                 let signed = self
-                    .db
-                    .write(|tx, out| shown.open(tx, out, &opening, now), |_| {})?
+                    .write_credentials(|tx, out| shown.open(tx, out, &opening, now), |_| None)?
                     .ok_or_else(passkeys::unknown)?;
                 (signed, seen, Some(cookie))
             }

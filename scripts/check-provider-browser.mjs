@@ -87,12 +87,12 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.ok((await providerState()).paused);
   }
   async function duringDiscovery() {
-    for (const change of ['revoke', 'logout', 'disconnect', 'rollback', 'lost']) {
+    for (const change of ['revoke', 'logout', 'disconnect', 'rollback', 'lost', 'unknown']) {
       await deploy('pause-discovery', resourcePersistencePath + '-discovery-' + change);
       await server.seed();
       await server.connectProvider();
       const program = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
-      let step;
+      let step, deadline;
       if (change === 'revoke') {
         const { error } = await (await post('account.sign_in_link', {}, '', 403, program)).json();
         const secret = new URL(error.open_url).hash.slice(1);
@@ -104,6 +104,10 @@ export async function providerBrowser(config, resourcePersistencePath) {
       } else {
         // Ben can replace the earlier issuer. A disconnect in the same session invalidates this generation.
         await server.providerPasskey('moot.example', 12);
+        const member = { authorization: 'Bearer moot_server_not-a-real-token-member' };
+        const question = await (await post('passkey.create', {}, '', 403, member)).json();
+        deadline = question.error.expires_at;
+        assert.ok(deadline > Date.now());
         step = await started(await post('provider.start', {}, ben), ben);
       }
       const pending = follow(step.start, step.browser, change === 'rollback' ? null : late);
@@ -111,19 +115,82 @@ export async function providerBrowser(config, resourcePersistencePath) {
       if (change === 'revoke') await post('account.revoke_token', { sure: true }, '', 200, program);
       else if (change === 'logout') await post('auth.logout', {}, ana);
       else {
-        if (change !== 'disconnect') await server.failCommit(change === 'rollback' ? 'before' : 'after');
+        const fault = { rollback: 'before', lost: 'after', unknown: 'unknown' }[change];
+        if (fault) await server.failCommit(fault);
         await post('provider.disconnect', {}, ben, change === 'disconnect' ? 200 : 500);
       }
       await server.resumeProvider();
       const { location } = await pending;
-      if (change === 'rollback') {
-        assert.ok(location.startsWith('https://id.example/authorize?'));
-        assert.ok(await server.memoryUntil() > Date.now());
-      } else {
-        assert.equal(await server.memoryUntil(), 0);
-      }
+      if (change === 'rollback') assert.ok(location.startsWith('https://id.example/authorize?'));
+      // An uncertain disconnect blocks reconnection but cannot retire the token's question.
+      assert.equal(await server.memoryUntil(), ['rollback', 'unknown'].includes(change) ? deadline : 0);
     }
     console.log('PASS: provider discovery rechecks requester, session and connection generation after revocation, rollback and lost commit reply');
+  }
+  async function lostRevocations() {
+    await deploy('on', resourcePersistencePath + '-lost-revocations');
+    await server.seed();
+    await server.connectProvider();
+    const other = await finish(await authorize());
+    const program = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
+    const change = async (op, input) => {
+      const deadline = await server.memoryUntil();
+      assert.ok(deadline > Date.now());
+      await server.failCommit('before');
+      await post(op, input, ana, 500);
+      assert.equal(await server.memoryUntil(), deadline);
+      await server.failCommit('after');
+      await post(op, input, ana, 500);
+      assert.equal(await server.memoryUntil(), 0);
+    };
+    await post('passkey.create', {}, '', 403, program);
+    await change('account.set_admin', { account: 'ana', server_admin: false });
+    await post('account.list_tokens', {}, '', 200, program); // Management ended, not read access.
+    await server.providerPasskey();
+    await server.providerPasskey('elsewhere.example');
+    const keys = await (await post('passkey.list', {}, ana)).json();
+    await post('passkey.create', {}, other, 403);
+    await change('passkey.delete', { passkey_id: keys.items.find(key => !key.works_here).id });
+    await post('auth.list_sessions', {}, other, 401);
+    await post('auth.list_sessions', {}, ana);
+    console.log('PASS: role and passkey readbacks distinguish rollback from a lost commit receipt without claiming success');
+  }
+  async function sessionLimit() {
+    await deploy('on', resourcePersistencePath + '-session-limit');
+    await server.seed();
+    await server.connectProvider();
+    const next = await finish(await authorize());
+    for (let count = 2; count < 50; count++) await finish(await authorize());
+    const sessions = async browser => (await (await post('auth.list_sessions', {}, browser)).json()).count;
+    assert.equal(await sessions(ana), 50);
+    const pending = async browser => {
+      const { error } = await (await post('passkey.create', {}, browser, 403)).json();
+      await post('passkey.start', {}, browser);
+      assert.ok(error.expires_at > Date.now());
+      return error.expires_at;
+    };
+    const retained = await pending(next);
+    await wait(5);
+    const oldest = await pending(ana);
+    assert.ok(oldest > retained);
+    await sessionOf(ana, true); // Make this session least recently used after it asked.
+    const interrupted = async fault => {
+      const { callback, browser } = await authorize();
+      await server.failCommit(fault);
+      await follow(callback, browser, site + '/login?provider=failed');
+    };
+    await interrupted('before');
+    assert.equal(await server.memoryUntil(), oldest);
+    const newest = await finish(await authorize());
+    assert.equal(await server.memoryUntil(), retained);
+    assert.equal(await sessions(newest), 50);
+    await post('auth.list_sessions', {}, ana, 401);
+    await sessionOf(next, true);
+    await interrupted('after');
+    assert.equal(await server.memoryUntil(), 0);
+    assert.equal(await sessions(newest), 50);
+    await post('auth.list_sessions', {}, next, 401);
+    console.log('PASS: 51st session retires only the evicted session’s question and passkey attempt, including rollback and lost receipt');
   }
   async function management() {
     await deploy('on', resourcePersistencePath + '-management');
@@ -585,6 +652,8 @@ export async function providerBrowser(config, resourcePersistencePath) {
     }
     console.log('PASS: private provider transport, HTTPS destinations, manual redirects, bounded bodies, deadline through body reads and sanitized failures');
     await duringDiscovery();
+    await lostRevocations();
+    await sessionLimit();
     await management();
   } finally { await mf?.dispose(); }
 }

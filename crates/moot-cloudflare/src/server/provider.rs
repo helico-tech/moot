@@ -265,8 +265,7 @@ impl Verified {
         let sites = std::slice::from_ref(site);
         let (cookie, opening) = Opening::prepare(&self.asks, self.agent.clone(), now).map_err(|_| Why::Failed)?;
         server
-            .db
-            .write(
+            .write_credentials(
                 |tx, out| {
                     let account = store::account_at(tx, &self.who)?;
                     if let Err(why) = oidc::check_again(account, me.id, self.asked_at, now) {
@@ -278,7 +277,7 @@ impl Verified {
                     opening.open_from_provider(tx, out, me.id, sites, self.asked_at)?;
                     Ok(Ok(()))
                 },
-                |_| {},
+                |_| None,
             )
             .map_err(|_| Why::Failed)??;
         if let Some(link) = link {
@@ -304,8 +303,7 @@ impl Verified {
         let (cookie, opening) = Opening::prepare(&self.asks, self.agent, now).map_err(|_| Why::Failed)?;
         let bound = self.asks.account.as_ref();
         let connected = server
-            .db
-            .write(
+            .write_credentials(
                 |tx, out| {
                     if !same_session(tx, bound, now)? {
                         return Ok(Err(Why::Late));
@@ -314,7 +312,7 @@ impl Verified {
                         .open_connected(tx, out, &self.who, std::slice::from_ref(site), self.asked_at)?
                         .is_some()))
                 },
-                |_| {},
+                |_| None,
             )
             .map_err(|_| Why::Failed)??;
         if connected {

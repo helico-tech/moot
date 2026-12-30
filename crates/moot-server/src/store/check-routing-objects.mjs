@@ -133,7 +133,10 @@ export class CheckServer extends Server {
       transact(() => {
         work();
         delete storage.transactionSync;
-        if (when === 'before') throw Error('Rollback');
+        if (when === 'unknown') {
+          storage.transactionSync = () => { delete storage.transactionSync; throw Error('Readback failed'); };
+        }
+        if (when !== 'after') throw Error('Rollback');
       });
       throw Error('Lost reply');
     };
