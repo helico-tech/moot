@@ -14,7 +14,6 @@ pub mod access;
 mod attachments;
 #[cfg(target_arch = "wasm32")]
 mod bucket;
-#[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
 #[path = "ops/chat.rs"]
 pub mod chat;
 pub mod counts;

@@ -6,9 +6,11 @@ use moot_api::{
 
 use super::{Cx, Page, invalid};
 use crate::auth::Caller;
+pub use crate::chat::can_write;
+use crate::chat::{is_in, named, open};
 pub use crate::membership::{called, enter};
 use crate::membership::{seen, show_channel};
-use crate::store::{self, Door, Out, Sent, Transaction};
+use crate::store::{self, Out, Sent, Transaction};
 use crate::{App, text};
 
 pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {
@@ -372,34 +374,6 @@ pub fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> Event
     let channel_id = (channel.kind != ChannelKind::Public).then_some(id);
     out.events.push(Sent { channel_id, user_id: None, body: body(channel) });
     Ok(())
-}
-
-/// The same with its name, for what cannot be done to a direct message.
-pub fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
-    let channel = seen(tx, channel, me)?;
-    let name = channel.name.clone().ok_or_else(|| invalid("This is a direct message."))?;
-    Ok((channel, name))
-}
-
-/// Fails when the caller only looks at it, or when it is archived. Nobody can look at a direct message that they are not in.
-pub fn can_write(tx: &Transaction, channel_id: i64, me: i64) -> store::Result<()> {
-    let door = store::door(tx, channel_id, me)?;
-    is_in(&door)?;
-    Ok(open(door.name.as_deref(), door.is_archived)?)
-}
-
-/// Fails when the caller only looks at it.
-fn is_in(door: &Door) -> Result<(), ApiError> {
-    let name = door.name.as_deref().unwrap_or_default();
-    if door.is_in { Ok(()) } else { Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{name} first."))) }
-}
-
-/// Fails when it is archived. A direct message never is.
-fn open(name: Option<&str>, is_archived: bool) -> Result<(), ApiError> {
-    match name {
-        Some(name) if is_archived => Err(ApiError::new(ErrorCode::Conflict, format!("#{name} is archived."))),
-        _ => Ok(()),
-    }
 }
 
 /// Fails when a channel has this name, whether the caller may know of it or not: contract.md, section 4, `channel.create`.

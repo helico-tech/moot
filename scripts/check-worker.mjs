@@ -413,6 +413,19 @@ try {
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await run(async object => assert.equal(await object('push').pushProtocol(), true));
   console.log('PASS: shared push service and key checks, recipient and payload refresh, VAPID verification and browser decryption');
+  await run(async object => {
+    const db = object('webhook-create');
+    assert.equal(await db.webhookStep('create'), true);
+    assert.equal(await db.webhookStep('preview'), true);
+    assert.equal(await db.webhookStep('incoming-create', true), false, 'rollback after event and action inserts');
+    assert.equal(await db.webhookStep('incoming-create'), true);
+  });
+  await run(async object => {
+    const db = object('webhook-create');
+    assert.equal(await db.webhookStep('incoming-saved'), true);
+    assert.equal(await db.webhookStep('full'), true);
+  });
+  console.log('PASS: shared incoming webhook preview and transaction, channel and role rechecks, bot handles, rollback, private events, audit and capacity');
   let firstPost;
   for (const steps of [['create', 'rights', 'protocol', 'fail'], ['retry', 'cleanup'], ['gaps', 'delete']]) {
     await run(async object => {

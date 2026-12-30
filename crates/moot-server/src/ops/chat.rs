@@ -1,5 +1,14 @@
+use crate::input::invalid;
+use crate::membership::seen;
 use crate::store::{self, Door, Transaction};
-use moot_api::{ApiError, ErrorCode};
+use moot_api::{ApiError, Channel, ChannelRef, ErrorCode};
+
+/// The same with its name, for what cannot be done to a direct message.
+pub fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
+    let channel = seen(tx, channel, me)?;
+    let name = channel.name.clone().ok_or_else(|| invalid("This is a direct message."))?;
+    Ok((channel, name))
+}
 
 /// Fails when the caller only looks at it, or when it is archived. Nobody can look at a direct message that they are not in.
 pub fn can_write(tx: &Transaction, channel_id: i64, me: i64) -> store::Result<()> {

@@ -1,8 +1,14 @@
 //! The same transactions on native SQLite and in a local Durable Object. No HTTP sender.
-use moot_api::{ChannelKind, ChannelRef, ErrorCode, EventBody, May, Role, Time, WebhookKind};
+use moot_api::{
+    ChannelKind, ChannelRef, CreateWebhook, ErrorCode, EventBody, May, Role, Time, UserKind, UserRef, WebhookKind,
+};
+use serde_json::json;
 
+use crate::identity::{Asks, Caller, Key};
+use crate::secrets;
 use crate::store::{self, Due, Error, NewUser, Out, Result, Sent, Transaction, Way, events, webhooks::webhook_queues};
 use crate::webhook_protocol::{incoming, outgoing};
+use crate::webhooks::{self, Bot, Wanted};
 
 const HASH: [u8; 32] = [7; 32];
 const URL: &str = "https://hooks.example/not-a-real-token";
@@ -14,6 +20,10 @@ pub fn run(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {
     match step {
         "create" => create(tx),
         "rights" => rights(tx, out),
+        "preview" => preview(tx, out),
+        "incoming-create" => incoming_create(tx, out),
+        "incoming-saved" => incoming_saved(tx),
+        "full" => full(tx, out),
         "protocol" => protocol(tx),
         "fail" => fail(tx),
         "retry" => retry(tx),
@@ -79,7 +89,6 @@ fn create(tx: &Transaction) -> Result<bool> {
 
 /// Admission and the preview succeeded, but the key changed before the transaction that uses it.
 fn rights(tx: &Transaction, out: &mut Out) -> Result<bool> {
-    use crate::{identity::Asks, webhooks};
     let now = Time(7);
     let token = store::NewToken {
         user_id: 1,
@@ -95,9 +104,12 @@ fn rights(tx: &Transaction, out: &mut Out) -> Result<bool> {
     let actor = asks.actor("webhook.delete", moot_api::Noting::Always, None)?;
     let input = moot_api::DeleteWebhook { webhook_id: INCOMING, sure: false };
     webhooks::ask_delete(tx, caller, input.clone(), now)?;
+    let create = creation(ChannelRef::Id(1));
+    hook(create.clone())?.ask_create(tx, caller, now)?;
     store::forget_manage(tx, caller.id)?;
     let forbidden = |e| matches!(e, Error::Api(e) if e.code == ErrorCode::Forbidden);
-    if !webhooks::list(tx, caller, now).is_err_and(forbidden)
+    if !refused(tx, out, &asks, create, ErrorCode::Forbidden)?
+        || !webhooks::list(tx, caller, now).is_err_and(forbidden)
         || !webhooks::ask_delete(tx, caller, input, now).is_err_and(forbidden)
         || !webhooks::delete(tx, out, caller, INCOMING, actor, now).is_err_and(forbidden)
     {
@@ -109,6 +121,166 @@ fn rights(tx: &Transaction, out: &mut Out) -> Result<bool> {
         && out.events.is_empty()
         && out.action.is_none()
         && store::webhook_behind(tx, &HASH)?.is_some())
+}
+
+// These are direct workspace transaction checks, not an approval or a request dispatcher.
+fn maker() -> Asks {
+    let caller = Caller::new(1, 42, Role::Admin, Key::Session(1), May::Manage, None);
+    Asks { account: None, caller: Some(caller) }
+}
+
+fn creation(channel: ChannelRef) -> CreateWebhook {
+    CreateWebhook {
+        kind: WebhookKind::Incoming,
+        name: Some("  Alerts  ".into()),
+        channel: Some(channel),
+        url: None,
+        question: None,
+    }
+}
+
+fn hook(input: CreateWebhook) -> Result<webhooks::Incoming> {
+    match webhooks::wanted(input)? {
+        Wanted::Incoming(hook) => Ok(hook),
+        Wanted::Outgoing(_) => Err(crate::input::invalid("Expected an incoming webhook.").into()),
+    }
+}
+
+fn refused(tx: &Transaction, out: &mut Out, asks: &Asks, input: CreateWebhook, code: ErrorCode) -> Result<bool> {
+    let caller = asks.caller()?;
+    let actor = asks.actor("webhook.create", moot_api::Noting::Always, None)?;
+    let bot = Bot { accounts: &store::Handles::default(), hash: &[8; 32] };
+    let failed = |error| matches!(error, Error::Api(e) if e.code == code);
+    Ok(hook(input.clone())?.ask_create(tx, caller, Time(7)).is_err_and(failed)
+        && hook(input)?.create(tx, out, caller, actor, Time(7), bot).is_err_and(failed)
+        && out.events.is_empty()
+        && out.action.is_none())
+}
+
+fn preview(tx: &Transaction, out: &mut Out) -> Result<bool> {
+    let asks = maker();
+    let now = Time(7);
+    let input = creation(ChannelRef::Name("#Plans".into()));
+    let asked = hook(input.clone())?.ask_create(tx, asks.caller()?, now)?;
+    if asked.seen() != ["“Alerts”, into #plans"]
+        || asked.input != json!({"kind":"incoming", "name":"Alerts", "channel":2, "url":null, "question":null})
+        || asked.already.is_some()
+        || !refused(tx, out, &asks, creation(ChannelRef::Id(3)), ErrorCode::Invalid)?
+    {
+        return Ok(false);
+    }
+    let target: CreateWebhook = serde_json::from_value(asked.input)?;
+    store::set_role(tx, 1, Role::Member)?;
+    if !refused(tx, out, &asks, target.clone(), ErrorCode::Forbidden)? {
+        return Ok(false);
+    }
+    store::set_role(tx, 1, Role::Admin)?;
+    store::archive(tx, 2, Some(now))?;
+    if !refused(tx, out, &asks, target.clone(), ErrorCode::Conflict)? {
+        return Ok(false);
+    }
+    store::archive(tx, 2, None)?;
+    store::remove_member(tx, 2, 1)?;
+    let public = store::add_channel(tx, ChannelKind::Public, "builds", "", 1, now)?;
+    if !refused(tx, out, &asks, target, ErrorCode::NotFound)?
+        || !refused(tx, out, &asks, input.clone(), ErrorCode::NotFound)?
+        || !refused(tx, out, &asks, creation(ChannelRef::Id(public)), ErrorCode::Forbidden)?
+    {
+        return Ok(false);
+    }
+    store::add_member(tx, 2, 1, now)?;
+    // Parsing is not permission to preview, store or send to an outgoing destination.
+    let address = |url: &str| CreateWebhook {
+        kind: WebhookKind::Outgoing,
+        channel: None,
+        name: None,
+        url: Some(url.into()),
+        question: None,
+    };
+    let Wanted::Outgoing(parsed) = webhooks::wanted(address(" https://Hooks.Example/path "))? else { return Ok(false) };
+    Ok(parsed.url().as_str() == "https://hooks.example/path"
+        && webhooks::wanted(address("file:///no")).is_err_and(|e| e.field.as_deref() == Some("url"))
+        && webhooks::wanted(CreateWebhook { url: Some(URL.into()), ..input })
+            .is_err_and(|e| e.field.as_deref() == Some("url"))
+        && webhooks::post_url(None, "team").is_err()
+        && store::webhooks(tx)?.len() == 2
+        && store::newest_seq(tx)? == 6)
+}
+
+fn incoming_create(tx: &Transaction, out: &mut Out) -> Result<bool> {
+    let asks = maker();
+    let caller = asks.caller()?;
+    let actor = asks.actor("webhook.create", moot_api::Noting::Always, None)?;
+    let mut accounts = store::Handles::default();
+    // The local bot owns alerts. Another account and a retired handle take the next two.
+    accounts.of.insert([2; 16], "alerts-2".into());
+    accounts.kept.insert("alerts-3".into());
+    let (url, hash) = webhooks::post_url(Some("https://chat.example"), "team")?;
+    let Some(token) = url.strip_prefix("https://chat.example/team/hooks/") else { return Ok(false) };
+    let now = Time(8);
+    let asked = hook(creation(ChannelRef::Name("#plans".into())))?.ask_create(tx, caller, now)?;
+    let bot = Bot { accounts: &accounts, hash: &hash };
+    let made = hook(serde_json::from_value(asked.input)?)?.create(tx, out, caller, actor, now, bot)?;
+    let Some(saved) = store::webhook_behind(tx, &secrets::hash(token))? else { return Ok(false) };
+    let public = webhooks::list(tx, caller, now)?;
+    Ok(secrets::is_secret(token)
+        && saved.id == 3
+        && saved.is_in
+        && saved.user_id == 3
+        && saved.channel_id == 2
+        && made.id == saved.id
+        && made.created_by == 1
+        && made.created_at == now
+        && made.name == "Alerts"
+        && made.waiting == 0
+        && made.last_hour == 0
+        && made.failed_at.is_none()
+        && made.arrived_at.is_none()
+        && made.reason.is_none()
+        && made.host.is_none()
+        && public.items.last() == Some(&made)
+        && !serde_json::to_string(&public)?.contains(token))
+}
+
+fn incoming_saved(tx: &Transaction) -> Result<bool> {
+    let bot = store::user(tx, &UserRef::Id(3))?;
+    let log = store::actions(tx, Some(1), None, 0, 2, Time(8))?;
+    let [action] = log.as_slice() else { return Ok(false) };
+    let Some(page) = store::events_after(tx, 3, 6, 4)? else { return Ok(false) };
+    let types = page
+        .frames
+        .iter()
+        .map(|(_, frame)| serde_json::from_str::<serde_json::Value>(frame).map(|event| event["type"].clone()))
+        .collect::<serde_json::Result<Vec<_>>>()?;
+    Ok(bot.handle == "alerts-4"
+        && bot.kind == UserKind::Bot
+        && bot.role == Role::Member
+        && store::is_bot_of_webhook(tx, bot.id)?
+        && store::member(tx, 2, bot.id)?.is_some()
+        && action.op == "webhook.create"
+        && action.by_id == Some(1)
+        && action.key == "session"
+        && action.on == "webhook"
+        && action.target_id == Some(3)
+        && action.channel_id == Some(2)
+        && types == ["user.created", "member.joined", "read.updated"]
+        && store::events_after(tx, 2, 6, 4)?.is_some_and(|p| p.frames.len() == 1)
+        && tx.query_row(
+            "SELECT length(hash) = 32 AND secret IS NULL AND url IS NULL FROM webhooks WHERE id = 3",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?)
+}
+
+fn full(tx: &Transaction, out: &mut Out) -> Result<bool> {
+    let asks = maker();
+    let input = creation(ChannelRef::Id(1));
+    hook(input.clone())?.ask_create(tx, asks.caller()?, Time(9))?;
+    for i in 3..webhooks::MOST {
+        let way = Way::Incoming { channel_id: 1, user_id: 2, hash: &[100 + i as u8; 32] };
+        store::add_webhook(tx, "Fixture", way, 1, Time(9))?;
+    }
+    Ok(refused(tx, out, &asks, input, ErrorCode::Conflict)? && !store::is_handle_taken(tx, "alerts-2", None)?)
 }
 
 fn protocol(tx: &Transaction) -> Result<bool> {
@@ -282,6 +454,17 @@ fn delete(tx: &Transaction) -> Result<bool> {
 async fn webhook_queries_survive_reopening() {
     let dir = tempfile::tempdir().unwrap();
     for step in ["create", "rights", "protocol", "fail", "retry", "cleanup", "gaps", "delete"] {
+        let db =
+            store::Store::open(&dir.path().join("moot.db"), store::Kind::Workspace, crate::Clock::default()).unwrap();
+        assert!(db.write(move |tx, out| run(tx, out, step)).await.unwrap(), "{step}");
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn webhook_creation_rechecks_and_commits_together() {
+    let dir = tempfile::tempdir().unwrap();
+    for step in ["create", "preview", "incoming-create", "incoming-saved", "full"] {
         let db =
             store::Store::open(&dir.path().join("moot.db"), store::Kind::Workspace, crate::Clock::default()).unwrap();
         assert!(db.write(move |tx, out| run(tx, out, step)).await.unwrap(), "{step}");
