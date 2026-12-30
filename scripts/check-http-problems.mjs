@@ -80,7 +80,9 @@ export async function httpProblems(run) {
     await server.serverVersion(versionA);
     await call('account.show');
     assert.equal((await runState(server)).generation, 3);
-    await server.httpProblem(JSON.stringify(stale));
+    const active = await call('server.set_log', 200, { log: 'http=debug' });
+    await server.httpProblem(JSON.stringify(stale), active.body.expires_at);
+    assert.equal(JSON.parse(await server.logState()).expires, active.body.expires_at);
     assert.deepEqual((await list()).items, [], 'an old observation cannot cross a rollback');
     await unavailable();
     await server.lastRun();
@@ -90,6 +92,22 @@ export async function httpProblems(run) {
     assert.equal((await state(server)).problems, 1, 'a failed increment cannot clear the run');
   }, 'http-deployment');
   console.log('PASS: HTTP observations survive eviction but not a committed A to B to A transition; no reset on failure');
+  await run(async mf => {
+    const { server, call, unavailable, lookup } = await installation(mf, true);
+    for (const jump of ['expiry', 'backward', 'forward']) {
+      const change = await call('server.set_log', 200, { log: 'http=debug' });
+      const delayed = await unavailable(defer);
+      assert.ok(delayed.extra);
+      const at = jump === 'expiry' ? change.body.expires_at : Date.now() + (jump === 'backward' ? -60_000 : 60_000);
+      await server.httpProblem(JSON.stringify(delayed.observations[0]), at);
+      // Now the real clock is back within the override's original lifetime.
+      const next = await call('account.show', 200, {}, { 'x-check-log': 'error' });
+      assert.deepEqual([next.extra, next.lines], [null, []], jump);
+      assert.equal(JSON.parse(await server.logState()).expires, null);
+      assert.equal((await lookup(delayed.number)).length, 1);
+    }
+  }, 'http-expiry');
+  console.log('PASS: delayed HTTP observations reconcile temporary log expiry and clock reversals only for their own run');
   let previous;
   await run(async mf => {
     const { server, call, list, send, unavailable, lookup } = await installation(mf, true);

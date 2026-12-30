@@ -46,12 +46,7 @@ impl Store {
             Observation { row, key: &key, saved: &saved, number: observation.number, enabled: observation.enabled };
         self.write(
             |tx, _| {
-                if !tx
-                    .prepare_cached("SELECT 1 FROM temporary_log WHERE version = ?1 AND generation = ?2")?
-                    .exists((version, observation.generation))?
-                {
-                    return Err(Error::Value);
-                }
+                super::temporary_log::observe(tx, version, observation.generation, now)?;
                 note(tx, item, now)
             },
             |_| {},

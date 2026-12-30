@@ -119,6 +119,18 @@ fn resume(tx: &Transaction, now: Time) -> Result<Option<Temporary>> {
     Ok(None)
 }
 
+/// A delayed observation advances the current run's clock, but cannot start or replace a run.
+pub(super) fn observe(tx: &Transaction, version: [u8; 32], generation: i64, now: Time) -> Result<()> {
+    if !tx
+        .prepare_cached("SELECT 1 FROM temporary_log WHERE version = ?1 AND generation = ?2")?
+        .exists((version, generation))?
+    {
+        return Err(Error::Value);
+    }
+    resume(tx, now)?;
+    Ok(())
+}
+
 impl Store {
     /// Reconcile independently of the caller's transaction, including on refused calls and alarms.
     pub fn log_run(&self, version: Option<[u8; 32]>, now: Time) -> Result<Option<LogRun>> {

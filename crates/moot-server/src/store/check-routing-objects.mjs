@@ -150,11 +150,15 @@ export class CheckServer extends Server {
   version = '00000000-0000-4000-8000-000000000001';
   serverVersion(id) { this.version = id; }
   reportMode(level, slow, http = false) { this.reportLevel = level; this.slow = slow; this.http = http; }
-  httpProblem(observation) {
+  httpProblem(observation, at) {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (!this.http) return true;
       try { await this.arm(); } catch { return true; }
-      return this.db.check_http(observation, this.logEnv()) ?? true;
+      const original = Date.now;
+      try {
+        if (at != null) Date.now = () => at;
+        return this.db.check_http(observation, this.logEnv()) ?? true;
+      } finally { Date.now = original; }
     });
   }
   logEnv() {
