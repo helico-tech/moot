@@ -71,8 +71,11 @@ impl Server {
         let mut requester = self.requester(asks, request);
         requester.workspace = Some(key.clone());
         // A completed answer outlives the grant, not the workspace incarnation that issued it.
-        if key.id != 0 && requester.bearer.is_some() && requester.answered(&op, body.as_ref().ok()).is_some() {
-            let hash = requester.bearer.ok_or_else(unavailable)?;
+        if key.id != 0
+            && let Some(answer) = requester.answered(&op, body.as_ref().ok())
+        {
+            // Server already charged a session. Only a bearer needs its Workspace bucket.
+            let Some(hash) = requester.bearer else { return answer };
             self.call::<()>(&key, Command::CheckScope { hash }).await?;
             requester.now = Clock.now();
             return requester.answered(&op, body.as_ref().ok()).ok_or_else(questions::over)?;

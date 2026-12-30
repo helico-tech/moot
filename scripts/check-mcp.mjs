@@ -252,6 +252,19 @@ export async function admission(mf, exact, wire) {
   assert.equal((await post()).status, 200);
   assert.equal((await post()).status, 410);
   console.log('PASS: real MCP inline upload, message attachment and retry, opaque download id, image blocks and keyed transfers');
+  await server.setClock(Date.now() + 86_400_000); // Clear short-lived link allowances.
+  await server.pushRun(Date.now() + 86_400_000);
+  const beforeChange = await server.accessWake();
+  assert.ok(await server.usedToken('manage'));
+  const kept = 30 * 86_400_000, now = Date.now();
+  assert.ok(beforeChange > now + kept, `Expected a later access deadline, got ${beforeChange - now} ms`);
+  await server.faultAt('before arm');
+  await send('', serverManage, invoke('account_update', { handle: 'other-name' }), 503);
+  await server.faultAt(null);
+  assert.equal((await tool('', serverManage, 'account_show')).account.handle, 'ana');
+  assert.equal((await tool('', serverManage, 'account_update', { handle: 'other-name' })).handle, 'other-name');
+  const afterChange = await server.accessWake();
+  assert.ok(afterChange >= now + kept && afterChange <= Date.now() + kept, 'arm access before an MCP handle change');
   await server.remove('harbour');
   await send('harbour', manage, list, 401);
   assert.equal(await server.lastLookup(), '0:McpBearer');

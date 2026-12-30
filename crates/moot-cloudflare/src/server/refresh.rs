@@ -92,16 +92,20 @@ impl Server {
                 |_| {},
             )?;
             let commit = Refresh { user, expires, ended: off, approval };
-            let reply = self.call::<Result<moot_api::Done>>(key, command(Some(commit))).await;
-            // A definite refusal leaves the browser step open. Never repeat an uncertain write.
-            let answer = match reply {
-                Ok(Ok(done)) => super::json(done),
-                Ok(Err(error)) if !matches!(error.code, ErrorCode::Internal | ErrorCode::Unavailable) => {
-                    return Err(error);
-                }
-                Ok(Err(error)) | Err(error) => Err(error),
-            };
+            // Retain a timely claim across the RPC, without extending Workspace's write deadline.
+            if let Some(question) = &question {
+                questions.begin_step(question, Clock.now())?;
+            }
+            let answer =
+                self.call::<Result<moot_api::Done>>(key, command(Some(commit))).await.flatten().and_then(super::json);
             if let Some(question) = question {
+                if let Err(error) = &answer
+                    && !matches!(error.code, ErrorCode::Internal | ErrorCode::Unavailable)
+                {
+                    questions.resume_step(&question, Clock.now())?;
+                    return answer;
+                }
+                // Never repeat an uncertain write.
                 let receipt = answer.clone().map_err(|_| {
                     ApiError::new(
                         ErrorCode::Internal,

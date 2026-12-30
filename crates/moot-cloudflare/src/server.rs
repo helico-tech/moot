@@ -1253,27 +1253,31 @@ pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {
     response(Err(attachments::too_many_at_once(attachments::UPLOADS)))
 }
 
+fn needs_access_alarm(op: &str) -> bool {
+    // Every session opening can trim older sessions. A proof can both renew a session
+    // and execute a revocation. Provider callbacks and the expiry alarm prearm separately.
+    matches!(
+        op,
+        "account.create_token"
+            | "account.sign_in_link"
+            | "account.update"
+            | "auth.logout"
+            | "auth.revoke_session"
+            | "passkey.delete"
+            | "provider.disconnect"
+            | "allow.answer"
+            | "setup.finish"
+            | "invite.finish"
+            | "auth.finish"
+            | "auth.use_link"
+            | "passkey.finish"
+    ) || row::find(op).is_some_and(|op| op.limit == moot_api::Limit::Links)
+}
+
 #[wasm_bindgen]
 impl Database {
     pub fn needs_access_alarm(&self, op: &str) -> bool {
-        // Every session opening can trim older sessions. A proof can both renew a session
-        // and execute a revocation. Provider callbacks and the expiry alarm prearm separately.
-        matches!(
-            op,
-            "account.create_token"
-                | "account.sign_in_link"
-                | "account.update"
-                | "auth.logout"
-                | "auth.revoke_session"
-                | "passkey.delete"
-                | "provider.disconnect"
-                | "allow.answer"
-                | "setup.finish"
-                | "invite.finish"
-                | "auth.finish"
-                | "auth.use_link"
-                | "passkey.finish"
-        ) || row::find(op).is_some_and(|op| op.limit == moot_api::Limit::Links)
+        needs_access_alarm(op)
     }
 
     /// Discover an upgraded directory separately from idle credential cleanup.

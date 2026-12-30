@@ -287,6 +287,14 @@ export async function providerBrowser(config, resourcePersistencePath) {
       assert.equal((await (await direct({ ...outgoing, url }, 400)).json()).error.field, 'url');
     }
     assert.deepEqual(await list(), []);
+    await server.faultAt('after webhook request');
+    const lost = await (await direct(into, 503)).json();
+    await server.faultAt(null);
+    assert.match(lost.error.message, /webhook may have been created.*question.*Check your webhooks/);
+    assert.doesNotMatch(JSON.stringify(lost), /\/hooks\/|whsec_/);
+    const [unconfirmed] = await list();
+    assert.equal((await list()).length, 1);
+    await post('webhook.delete', { webhook_id: unconfirmed.id, sure: true }, browser, 200, {}, '/team');
     const local = await (await direct(into)).json();
     assert.ok(local.post_url.startsWith(site + '/team/hooks/') && local.secret === null);
     const bot = await (await post('user.show', { user: local.webhook.user_id }, browser, 200, {}, '/team')).json();

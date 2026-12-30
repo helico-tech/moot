@@ -498,6 +498,12 @@ impl Database {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
                 let page = format!("{site}/{}/settings/tokens", key.address);
                 let asks = db.read(|tx| principal.recheck(tx, &key, Some(&page), now))?;
+                if commit.is_none()
+                    && let Some(token) = asks.caller()?.token()
+                {
+                    db.charge(&asks, row.limit, now)?;
+                    calls.record(db, asks.caller()?.id, token, now);
+                }
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, &row, None)?;
                 let fields = fields?;

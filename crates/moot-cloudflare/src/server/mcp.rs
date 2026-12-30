@@ -128,7 +128,15 @@ impl Server {
                 answer
             } else {
                 match self.server_input(&access.asks, row, Ok(arguments), &request, now) {
-                    Ok(fields) => self.handle(&access.asks, row, fields, &request).await,
+                    Ok(fields) => {
+                        // Server tools finish here, before the HTTP dispatcher's prearm.
+                        if super::needs_access_alarm(row.id)
+                            && let Err(error) = self.arm(true).await
+                        {
+                            return completed(Reply::refused(error, number));
+                        }
+                        self.handle(&access.asks, row, fields, &request).await
+                    }
                     Err(error) => Err(error),
                 }
             };

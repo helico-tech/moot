@@ -124,24 +124,40 @@ async function approvals(run) {
       assert.equal((await show()).outcome, 'go');
       const poll = status => call(path, { question: error.question }, who, status);
       assert.equal((await poll(403)).error.code, 'needs_person');
-      return { poll, page, press, input: { ...phone, ...page } };
+      return { poll, page, press, expires: error.expires_at, input: { ...phone, ...page } };
     };
     // Even an account with a passkey needs no extra proof for this browser step.
     await server.providerPasskey('moot.example', 11);
-    const cancelled = await ask();
-    assert.equal((await cancelled.press(false)).outcome, 'no');
-    await refresh(cancelled.input, other, 410);
-    assert.equal((await cancelled.poll(403)).error.code, 'forbidden');
     const q = await ask();
     await refresh(q.input, ana, 410);
     await refresh(q.input, other, 410, 'boats');
     await refresh(q.input, ben, 404);
     await refresh({ ...q.input, auth: 'bad' }, other, 400);
     assert.equal((await state()).watches, 0);
+    await wait(5); // The claim's ten minutes must outlive the original question.
+    await server.faultAt('late refresh receipt', q.expires + 1);
     await refresh(q.input, other);
+    await server.faultAt(null);
+    assert.equal(await server.memoryUntil(), q.expires + 1 + 600_000);
     await refresh(q.input, other, 410);
     assert.deepEqual(await q.poll(200), {});
+    const cancelled = await ask();
+    assert.equal((await cancelled.press(false)).outcome, 'no');
+    await refresh(cancelled.input, other, 410);
+    assert.equal((await cancelled.poll(403)).error.code, 'forbidden');
+    await ws.changeRoleFixture('demote actor');
+    assert.deepEqual(await q.poll(200), {});
+    assert.equal((await cancelled.poll(403)).error.code, 'forbidden');
+    await ws.changeRoleFixture('restore owner');
     assert.deepEqual(await ws.subscriptions(), [[1, device, 0, phone.endpoint]]);
+    const refused = await ask();
+    await server.faultAt('opt-out during refresh');
+    await refresh(refused.input, other, 410);
+    await server.faultAt(null);
+    assert.equal((await refused.poll(403)).error.code, 'needs_person');
+    await ws.changePush('renew');
+    await refresh(refused.input, other);
+    assert.deepEqual(await refused.poll(200), {});
     await call('harbour/push.unsubscribe', {});
     const blocked = await ask();
     await refresh(blocked.input, other, 410);
@@ -175,6 +191,65 @@ async function approvals(run) {
     assert.deepEqual(await ws.subscriptions(), []);
     console.log('PASS: real browser approval, original session and token, exact proving browser, opt-out, cancellation, lost receipt and sign-out');
   }, 'approvals');
+}
+
+async function refreshFences(run) {
+  for (const change of ['replace', 'unsubscribe', 'logout']) {
+    await run(async (_, mf) => {
+      const start = Date.now() + 60_000;
+      const { call, create, server, ws, state, refresh } = await open(mf, start);
+      await server.seed();
+      await create('harbour');
+      await server.pushRun(start + 60_000);
+      const phone = browser('delayed');
+      if (change === 'unsubscribe') await refresh(browser('delayed', 7), ana);
+      await server.at(start);
+      await server.faultAt('defer refresh commit');
+      await refresh(phone, ana, 503);
+      await server.at(start + 2010);
+      if (change === 'replace') {
+        await server.signIn(11, 'other', start);
+        await refresh(phone, session('other'));
+      } else if (change === 'unsubscribe') {
+        await call('harbour/push.unsubscribe', {});
+      } else {
+        await call('auth.logout', {});
+        await server.pushRun(start + 60_100);
+        assert.equal((await state()).watches, 0);
+      }
+      const before = await ws.subscriptions();
+      // Workspace would still accept the original deadline. Only ordering protects the newer change.
+      await ws.freezeAdmission(start + 1990);
+      const accepted = await server.releaseRefresh();
+      await ws.freezeAdmission(null);
+      await server.at(null);
+      assert.equal(accepted, false, change);
+      assert.deepEqual(await ws.subscriptions(), before, change);
+    }, `delayed-${change}`);
+  }
+  console.log('PASS: an old keep cannot undo a later refresh, unsubscribe or cleanup under clock skew');
+}
+
+async function refreshAccounting(run) {
+  await run(async (_, mf) => {
+    const { server, create, ws, refresh } = await open(mf, Date.now() + 60_000);
+    await server.seed();
+    await create('harbour');
+    const token = 'moot_not-a-real-refresh';
+    const id = await ws.token(token, 'manage');
+    const who = { authorization: 'Bearer ' + token };
+    const phone = browser('charge');
+    await ws.primeAllowance('token', id, 30_000);
+    await refresh(phone, who, 429);
+    const debt = await ws.primeAllowance('token', id, 5_000);
+    await refresh(phone, who, 403);
+    assert.equal((await ws.tokenAllowances(id, false)).token - debt, 50);
+    assert.equal(JSON.parse(await ws.calls(1)).tokens[id].each.reduce((a, b) => a + b), 1);
+    const { session } = await server.allowances(true);
+    await refresh(phone, ana);
+    assert.equal((await server.allowances(false)).session - session, 50);
+    console.log('PASS: ordinary accounting for a refused refresh token and one session charge across both handoffs');
+  }, 'accounting');
 }
 
 async function endingSessions(run) {
@@ -230,6 +305,8 @@ async function endingSessions(run) {
 }
 
 export async function pushRefresh(run) {
+  await refreshFences(run);
+  await refreshAccounting(run);
   await approvals(run);
   await endingSessions(run);
   await bootstrapEvents(run);

@@ -100,6 +100,11 @@ export class CheckServer extends Server {
     if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
     const handoff = this.handoff;
     this.handoff = async (id, message, deadline, order) => {
+      if (this.fault === 'defer refresh commit' && JSON.parse(message)[1].Refresh?.commit) {
+        this.fault = null;
+        this.deferredRefresh = () => handoff(id, message, deadline, order);
+        throw new Error('Unanswered refresh');
+      }
       if (this.fault?.startsWith('defer ') && JSON.parse(message)[1][this.fault.slice(6)]) {
         this.fault = null;
         storage.kv.put('deferred', [id, message, deadline, order]);
@@ -270,6 +275,7 @@ export class CheckServer extends Server {
         this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day,
           command.Refresh.principal.Session.id);
       }
+      if (command.Refresh?.commit && this.fault === 'late refresh receipt') Date.now = () => this.faultTime;
       if (command.Refresh?.commit && this.fault === 'lost refresh') throw Error('Lost refresh');
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (op === 'Call' && this.fault === 'revoke after preview') {
@@ -581,6 +587,7 @@ export class CheckServer extends Server {
     try { reply = await super.request(message, body); }
     finally { this.approvalClock = undefined; if (Date.now !== now) Date.now = now; }
     if (this.fault === 'after role request' && JSON.parse(message).op === 'user.set_role') throw Error('Lost reply');
+    if (this.fault === 'after webhook request' && JSON.parse(message).op === 'webhook.create') throw Error('Lost reply');
     if (this.fault === 'after token request' && JSON.parse(message).op === 'token.create') throw Error('Lost reply');
     if (this.fault === 'after invite request' && JSON.parse(message).op === 'invite.create') throw Error('Lost reply');
     if (this.fault !== 'previous server.info' || JSON.parse(message).op !== 'server.info') return reply;
@@ -944,6 +951,11 @@ export class CheckServer extends Server {
     if (value !== undefined) this.ctx.storage.kv.put('handoffOrder', value);
     return this.ctx.storage.kv.get('handoffOrder') ?? 0;
   }
+  async releaseRefresh() {
+    const apply = this.deferredRefresh;
+    delete this.deferredRefresh;
+    return apply().then(() => true, () => false);
+  }
   async releaseDeferred() {
     const { kv } = this.ctx.storage;
     const args = kv.get('deferred');
@@ -1019,6 +1031,7 @@ export class CheckServer extends Server {
     const wake = await super.arm(access);
     if (this.fault === 'rotate') await this.renew(2, 'new', this.pushNow());
     if (this.fault === 'deactivate') await this.env.WORKSPACES.getByName('1').deactivate();
+    if (this.fault === 'opt-out during refresh') await this.env.WORKSPACES.getByName('1').changePush('off');
     if (this.fault === 'move opt-out') await this.env.WORKSPACES.getByName('1').changePush('move opt-out');
     if (this.fault === 'replan refresh') {
       const expiry = this.db.push_expiry.bind(this.db);
@@ -1443,6 +1456,7 @@ export class CheckWorkspace extends Workspace {
       case 'mute': return void sql.exec("UPDATE members SET notify = 'none' WHERE user_id = 2");
       case 'unmute': return void sql.exec('UPDATE members SET notify = NULL WHERE user_id = 2');
       case 'replace': return void sql.exec("UPDATE push_subscriptions SET endpoint = endpoint || '/fresh'");
+      case 'off': return void sql.exec('UPDATE push_subscriptions SET off = TRUE');
       case 'renew': return void sql.exec('UPDATE push_subscriptions SET off = FALSE');
       case 'other session': return void sql.exec('UPDATE push_subscriptions SET session_id = 1');
       case 'delete': return void sql.exec("UPDATE messages SET deleted_at = 1, text = ''");

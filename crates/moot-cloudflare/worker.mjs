@@ -268,6 +268,7 @@ export default {
       // Collection can still recover an answer held by Server. A new request could repeat the write.
       if (creating === 'invite.create') return failure(503, 'unavailable', 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.');
       if (creating === 'user.set_role') return failure(503, 'unavailable', 'The role may have changed. If you have a question, send it again. Check the person’s role before asking again.');
+      if (creating === 'webhook.create') return failure(503, 'unavailable', 'The webhook may have been created. If you have a question, send it again. Check your webhooks and delete any unwanted one before asking for another.');
       if (creating === 'token.create') return failure(503, 'unavailable', 'The token may have been created. If you have a question, send it again. Check your tokens and revoke any unwanted token before asking for another.');
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
     }
@@ -298,6 +299,7 @@ function handoffTime(deadline) {
 function ordered(command) {
   return command === 'Probe' || command === 'VerifyPurge' || command === 'Forget' ||
     !!(command.Initialize || command.Advance || command.Reconcile || command.Join || command.Directory ||
+      command.Refresh?.commit || command.Push?.Expire || command.Call?.op === 'push.unsubscribe' ||
       command.SameMember || command.TokenWorks || command.Commit?.op === 'token.revoke' ||
       command.Create || command.CheckRoleLoss || command.ConfirmToken || command.UndoToken ||
       command.HandleOfBot || command.MayJoin || command.Commit?.op === 'invite.revoke');
