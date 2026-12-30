@@ -702,6 +702,7 @@ export async function pushRefresh(run) {
     await server.setClock(Date.now());
     await server.pushRun(Date.now());
     await refresh(phone, ana);
+    await server.pushRun(Date.now()); // Early delivery must not copy cleanup into the heartbeat.
     await server.retire(1);
     const stop = Date.now() + 5000;
     while ((await state()).watches && Date.now() < stop) await wait(25);

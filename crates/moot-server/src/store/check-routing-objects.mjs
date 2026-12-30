@@ -2135,7 +2135,7 @@ export class CheckWorkspace extends Workspace {
       FROM webhooks WHERE kind = 'outgoing' ORDER BY id`).toArray();
     const { expiry } = storage.sql.exec(`SELECT (SELECT at FROM events WHERE seq < (SELECT max(seq) FROM events)
       ORDER BY seq LIMIT 1) + ? AS expiry`, 30 * day).one();
-    return { hooks, expiry, alarm: await this.wake(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
+    return { hooks, expiry, alarm: await this.transferWake(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
       posted: this.posts.length, aborted: this.aborted };
   }
   changeHook(change) {

@@ -40,8 +40,8 @@ async function directoryIdle(run) {
       if (id !== 109) await ws.changeHook('one event');
       if (id === 107) await server.missingDirectory(id);
       else await server.hookDirectory(id, 'other');
-      if (id === 109) await ws.armHooks(now + 90_000);
       const before = (await ws.hookState()).hooks;
+      if (id === 109) await ws.armHooks(now + 90_000);
       assert.deepEqual(await ws.runHooks(now), []);
       const { hooks, alarm, expiry } = await ws.hookState();
       assert.deepEqual(hooks, before);

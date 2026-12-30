@@ -74,8 +74,12 @@ export class Streams {
       const current = await tx.getAlarm();
       const saved = await tx.get('repairAt');
       const pushed = await tx.get('pushAt');
-      // A replacement may release the previous push deadline, not a displaced heartbeat.
-      const earlier = current != null && current !== pushed && (alarm === undefined || current > alarm) ? current : Infinity;
+      const previousCleanup = await tx.get('cleanupAt');
+      const previous = await tx.get('accessAt');
+      // Preserve an untracked wake, not a second copy of a tracked deadline as a
+      // heartbeat. An early alarm can run while cleanup is still in the future.
+      const tracked = [saved, pushed, previousCleanup, previous].includes(current);
+      const earlier = current != null && !tracked && (alarm === undefined || current > alarm) ? current : Infinity;
       const savedLive = await tx.get('liveAt');
       let live = savedLive ?? Infinity;
       if (alarm !== undefined && live <= alarm) live = Infinity;
@@ -92,10 +96,8 @@ export class Streams {
         if (pending === Infinity) await tx.delete('pushAt');
         else await tx.put('pushAt', pending);
       }
-      const previousCleanup = await tx.get('cleanupAt');
       let local = previousCleanup ?? null;
       if (cleanup !== undefined) local = Math.min(local ?? Infinity, cleanup);
-      const previous = await tx.get('accessAt');
       const accessDue = alarm !== undefined && (force || previous === undefined || (previous !== null && previous <= alarm));
       let expiry = previous;
       if (armAccess !== undefined) expiry = Math.min(armAccess, expiry ?? Infinity);

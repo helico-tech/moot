@@ -13,13 +13,13 @@ const entry = `
   export { CheckWorkspace } from './check-routing-objects.mjs';
   export { Fixture } from './check-storage.mjs';
   export class CheckServer extends Seeded {
-    calls = [];
+    observedCalls = [];
     observe(op, status) {
-      this.calls.push([op, status]);
+      this.observedCalls.push([op, status]);
       if (op === 'message.send' && status === 200) this.replay?.resolve();
     }
     async beforeWatch() { await this.replay?.promise; }
-    takeCalls() { return JSON.stringify(this.calls.splice(0)); }
+    takeCalls() { return JSON.stringify(this.observedCalls.splice(0)); }
     interruptWatch() {
       // The next send must commit while disconnected, even if the CLI reconnects first.
       this.replay = Promise.withResolvers();
