@@ -1,6 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { routing } from './check-routing.mjs';
 import { streams } from './check-streams.mjs';
+import { reconnect } from './check-reconnect.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,9 @@ const worker = `
   import { openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
+      if (env.TEST_SHELL && request.method === 'GET' && request.url === env.MOOT_URL + '/harbour/c/1') {
+        return new Response(env.TEST_SHELL, { headers: { 'content-type': 'text/html' } });
+      }
       if (new URL(request.url).pathname === '/socket-fixture') {
         return new Response(await env.SERVER.getByName('server').socketFixture(await request.text()));
       }
@@ -160,4 +164,5 @@ try {
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
   await streams(config, join(dir, 'sockets'));
+  await reconnect(config, join(dir, 'reconnect'));
 } finally { rmSync(dir, { recursive: true, force: true }); }

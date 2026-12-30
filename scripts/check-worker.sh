@@ -27,7 +27,7 @@ CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$o
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
 cp crates/moot-cloudflare/presence.mjs crates/moot-cloudflare/streams.mjs scripts/check-hibernation.mjs scripts/check-streams.mjs scripts/check-worker.mjs scripts/check-routing.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
-  crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
+  scripts/check-reconnect.mjs crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
 cd "$out"
 unset MINIFLARE_WORKERD_PATH
 npm install --prefix . --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
