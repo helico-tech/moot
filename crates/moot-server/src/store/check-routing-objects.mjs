@@ -15,31 +15,53 @@ export class CheckServer extends Server {
     const send = this.send;
     this.send = async (id, message) => {
       const [, command] = JSON.parse(message);
-      const op = typeof command === 'string' ? command : Object.keys(command)[0];
+      const op = command.Create ? 'Create' + Object.keys(command.Create.creation)[0] :
+        typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
         throw Error('Private provider data in workspace RPC');
       }
-      if (['PrepareInvite', 'CheckInvite', 'CreateInvite'].includes(op) &&
-          (/not-a-real-|__Host-|"question":"|"credential"|"secret"/.test(message))) {
+      if (['PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'ConfirmToken', 'UndoToken'].includes(op) &&
+          (/not-a-real-|__Host-|"question":"|"credential"|"secret"|moot_[\w-]{43}/.test(message))) {
         throw Error('Private approval data in workspace RPC');
       }
-      if (op === 'CreateInvite' && this.fault === 'revoke at commit') {
-        await this.env.WORKSPACES.getByName(id).changeGrant(command.CreateInvite.authority.token[0], 'revoke');
+      if (command.Create && this.fault === 'revoke at commit') {
+        await this.env.WORKSPACES.getByName(id).changeGrant(command.Create.authority.grant.Token[0], 'revoke');
+      }
+      if (op === 'CreateToken' && this.fault === 'rename at commit') {
+        await this.env.WORKSPACES.getByName(id).renameBot(command.Create.creation.Token.input.user, 'replaced');
       }
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
-      if (op === 'CheckInvite' && this.fault === 'expire approver') {
+      if (op === 'CheckApproval' && this.fault === 'expire approver') {
         this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 1', Date.now() - 90 * day);
       }
       if (this.fault === 'expire server token' && op === 'Mine') this.ageUnusedToken(6);
-      if (op === 'CreateInvite' && this.fault === 'malformed CreateInvite') return JSON.stringify({ Ok: {} });
+      if (command.Create && this.fault === `malformed ${op}`) return JSON.stringify({ Ok: {} });
+      if (op === 'CreateToken' && this.fault) {
+        const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'clock after create') Date.now = () => this.at;
+        if (['manage deadline', 'idle deadline', 'no deadline'].includes(this.fault)) {
+          await team.grantDeadline(command.Create.authority.grant.Token[0], this.fault, this.at);
+        }
+        if (this.fault === 'end session after create') this.forget(1);
+        if (this.fault === 'replace before undo') await team.changeGrant(JSON.parse(reply).Ok.id, 'replace');
+        if (['before UndoToken', 'after UndoToken', 'expire after create'].includes(this.fault)) {
+          await team.changeGrant(command.Create.authority.grant.Token[0], 'expire');
+        }
+      }
+      if (op === 'ConfirmToken' && ['manage deadline', 'idle deadline'].includes(this.fault)) Date.now = () => this.at;
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
   }
   async request(message) {
-    const reply = await super.request(message);
+    // Only the isolated clock scenarios advance time; restore it even if the request fails.
+    const now = Date.now;
+    let reply;
+    try { reply = await super.request(message); }
+    finally { if (Date.now !== now) Date.now = now; }
+    if (this.fault === 'after token request' && JSON.parse(message).op === 'token.create') throw Error('Lost reply');
     if (this.fault === 'after invite request' && JSON.parse(message).op === 'invite.create') throw Error('Lost reply');
     if (this.fault !== 'previous server.info' || JSON.parse(message).op !== 'server.info') return reply;
     return JSON.stringify([...JSON.parse(reply).slice(0, 3), 'previous-deployment']);
@@ -158,7 +180,7 @@ export class CheckServer extends Server {
       throw Error('Lost reply');
     };
   }
-  faultAt(fault) { this.fault = fault; }
+  faultAt(fault, at) { this.fault = fault; this.at = at; }
   lastLookup() { return this.lookup; }
   info(address) {
     const sql = this.ctx.storage.sql;
@@ -216,7 +238,12 @@ export class CheckWorkspace extends Workspace {
       default: throw Error('Unknown fixture');
     }
   }
-  loseInviteReceipt() {
+  grantDeadline(id, which, at) {
+    const sql = this.ctx.storage.sql;
+    if (which === 'idle deadline') sql.exec('UPDATE tokens SET last_used_at = ? WHERE id = ?', at - 90 * day, id);
+    else sql.exec('UPDATE tokens SET manage_until = ? WHERE id = ?', which === 'no deadline' ? null : at, id);
+  }
+  loseWorkspaceReceipt() {
     const storage = this.ctx.storage;
     const transact = storage.transactionSync.bind(storage);
     storage.transactionSync = work => {
@@ -224,6 +251,27 @@ export class CheckWorkspace extends Workspace {
       delete storage.transactionSync;
       throw Error('Lost receipt');
     };
+  }
+  tokenState() {
+    const sql = this.ctx.storage.sql;
+    // Never return a digest or a credential. Count audit rows independently to detect orphaned actions.
+    return JSON.stringify({
+      tokens: sql.exec('SELECT id, user_id, created_by, length(hash) FROM tokens ORDER BY id').raw().toArray(),
+      actions: sql.exec(`SELECT target_id, owner_id, by_id, key, token_id, asked_by FROM actions
+        WHERE op = 'token.create' ORDER BY seq`).raw().toArray(),
+    });
+  }
+  tokenTargets() {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO users (kind, name, handle, account, created_at) VALUES ('human', 'Ana', 'ana', ?, ?)`,
+      new Uint8Array(16).fill(11).buffer, Date.now());
+    for (const handle of ['stock', 'incoming', 'inactive']) this.bot(handle);
+    sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
+      VALUES ('incoming', 'Incoming', 1, 4, ?, 1, ?)`, new ArrayBuffer(32), Date.now());
+    this.deactivate(5);
+  }
+  renameBot(id, handle) {
+    this.ctx.storage.sql.exec("UPDATE users SET handle = ? WHERE id = ? AND kind = 'bot'", handle, id);
   }
   invites() {
     return JSON.stringify(this.ctx.storage.sql.exec(`SELECT i.id, length(i.hash), a.by_id, a.key, a.token_id, a.asked_by

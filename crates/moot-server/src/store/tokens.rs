@@ -110,8 +110,31 @@ pub fn remove_token(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Confirmation and compensation both bind the exact credential handed to this workspace.
+#[cfg(target_arch = "wasm32")]
+pub fn check_new_token(tx: &Transaction, id: i64, hash: &[u8; 32]) -> Result<()> {
+    if !tx.prepare_cached("SELECT 1 FROM tokens WHERE id = ?1 AND hash = ?2")?.exists(params![id, hash])? {
+        return Err(no_token());
+    }
+    Ok(())
+}
+
+/// The person who asked must still be able to manage when the reply reaches Server.
+/// Even if the maximum manage_days changes, the idle limit still applies.
+#[cfg(target_arch = "wasm32")]
+pub fn management_deadline(tx: &Transaction, id: i64, now: Time) -> Result<Option<Time>> {
+    let key = token(tx, id, View { now, mine: None })?;
+    let idle = key.last_used_at.unwrap_or(key.created_at).0.checked_add(UNUSED);
+    Ok(key.manage_until.zip(idle).map(|(until, idle)| Time(until.0.min(idle))))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn undo_unissued_token(tx: &Transaction, id: i64, hash: &[u8; 32]) -> Result<()> {
+    check_new_token(tx, id, hash)?;
+    undo_new_token(tx, id)
+}
+
 /// Only when the session ended before the secret could be issued. Token ids are never used twice.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn undo_new_token(tx: &Transaction, id: i64) -> Result<()> {
     remove_token(tx, id)?;
     tx.execute("DELETE FROM actions WHERE op = 'token.create' AND target_id = ?1", [id])?;

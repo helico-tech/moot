@@ -198,14 +198,14 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await server.connectProvider();
     await post('workspace.create', { name: 'Team', address: 'team' }, ana);
     const team = (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
-    const ask = async label => {
+    const ask = async (label, op = 'invite.create', input = {}) => {
       const token = 'moot_not-a-real-' + label;
       const id = await team.token(token, 'manage');
       const program = { authorization: 'Bearer ' + token };
-      const create = (input, status) => post('invite.create', input, '', status, program, '/team');
-      const { error } = await (await create({}, 403)).json();
+      const create = (input, status) => post(op, input, '', status, program, '/team');
+      const { error } = await (await create(input, 403)).json();
       const page = { secret: new URL(error.open_url).hash.slice(1) };
-      return { id, page, poll: status => create({ question: error.question }, status) };
+      return { id, page, poll: status => create({ ...input, question: error.question }, status) };
     };
     const step = async (q, current, test) => {
       const path = '/account/allow';
@@ -246,7 +246,17 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal((await show(third, other)).prove, 'provider');
     await yes(third, other, 403);
     assert.deepEqual(JSON.parse(await team.invites()), [[1, 32, 1, 'session', null, one.id]]);
+    const issue = await ask('workspace-key', 'token.create', { name: 'Workspace key', may: 'read' });
+    const proved = cookie((await step(issue, other, 'ok')).response, session, 7776000);
+    await yes(issue, proved, 409);
+    const preview = await show(issue, proved);
+    assert.deepEqual(preview.lines, ['“Workspace key”, for @ana, may read']);
+    assert.equal((await yes(issue, proved, 200)).outcome, 'done');
+    const made = await (await issue.poll(200)).json();
+    assert.ok(/^moot_[\w-]{43}$/.test(made.secret) && !JSON.stringify(await show(issue, proved)).includes(made.secret));
+    await post('channel.show', { channel: 'general' }, '', 200, { authorization: 'Bearer ' + made.secret }, '/team');
     await deploy('on', resourcePersistencePath + '-invite-approval');
+    await issue.poll(410);
     await one.poll(410);
     await third.poll(410);
     console.log('PASS: provider Workspace approval binds proof to the question and browser, rechecks revoked grant and logout after Fetch, loses questions and answers on restart');

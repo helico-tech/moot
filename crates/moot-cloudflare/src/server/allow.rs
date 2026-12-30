@@ -215,7 +215,7 @@ impl Server {
 
     pub(super) async fn may_still_ask(&self, question: &Question) -> Result<()> {
         if question.workspace.is_some() {
-            self.check_inviter(question, false).await.map(drop)
+            self.check_workspace_requester(question, false).await.map(drop)
         } else {
             self.may_ask_here(question)
         }
@@ -250,7 +250,7 @@ impl Server {
     /// Keep a lost requester separate from a refused operation: only the latter is an answer.
     async fn look_again(&self, asks: &Asks, site: &Site, question: &Question) -> Result<Result<Asked>> {
         if question.workspace.is_some() {
-            self.check_inviter(question, true).await?.ok_or_else(unavailable)
+            self.check_workspace_requester(question, true).await?.ok_or_else(unavailable)
         } else {
             self.may_ask_here(question)?;
             Ok(self.look(asks, site, &question.op, question.input.clone()))
@@ -343,11 +343,11 @@ impl Server {
         questions.begin(question, Clock.now())?;
         let asks = Asks { account: Some(me), caller: None };
         let found = self.look_again(&asks, site, question).await.unwrap_or_else(Err);
-        match questions.decide(question, asks.account()?, seen, found, Clock.now())? {
+        match questions.decide(question, asks.account()?, seen.clone(), found, Clock.now())? {
             Decision::Return(told) => Ok(told),
             Decision::Run(input) => {
                 let answer = if question.workspace.is_some() {
-                    self.approved_invite(question, asks.account()?, input, request).await
+                    self.approved_workspace(question, asks.account()?, input, site, seen).await
                 } else {
                     self.run(&asks, question.op, input, request, question.asked_by()).await
                 };

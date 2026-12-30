@@ -312,7 +312,7 @@ fn told(answer: &Result<Value, ApiError>) -> AllowDone {
     }
 }
 
-fn changed() -> ApiError {
+pub fn changed() -> ApiError {
     ApiError::new(ErrorCode::Conflict, "This changed since you looked. Look again.")
 }
 

@@ -231,7 +231,9 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   await check(410, make, q.again, program.headers);
   await check(400, issue, { ...q.again, may: 'manage' }, program.headers);
   assert.equal((await check(404, 'provider.connect', {}, program.headers)).error.message, 'This server has no login provider.');
-  await check(503, 'token.create', { name: 'Unknown' }, await here(), '/first');
+  await check(410, 'token.create', q.again, await here(), '/first');
+  await check(401, 'token.create', q.again, program.headers, '/first');
+  await check(503, 'webhook.create', { kind: 'incoming', name: 'Posts', channel: 'general' }, await here(), '/first');
   const yes = { ...q.page, allow: true };
   assert.equal((await call(answer, yes, 403)).error.prove, 'passkey');
   const there = await another();
@@ -555,7 +557,7 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   const stale = await ask(scoped), sibling = await ask(scoped, { days: 2 });
   await press(stale);
   await press(sibling);
-  await server.faultAt('after CheckInvite');
+  await server.faultAt('after CheckApproval');
   const transient = await call(show, stale.page, 503);
   await server.faultAt(null);
   assert.equal(transient.error.message, 'That didn’t work. Try again.');
@@ -682,12 +684,12 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
     samePrivate({ outcome: replay.outcome, message: replay.message }, page);
     assert.equal((await audit()).length, count);
   }
-  await server.faultAt('after PrepareInvite');
+  await server.faultAt('after PrepareApproval');
   assert.equal((await create(await here(), {}, 503)).error.message, 'That didn’t work. Try again.');
   await server.faultAt('after CreateInvite');
   assert.ok((await create(await here(), {}, 500)).error.message === warning);
   await server.faultAt(null);
-  await team.loseInviteReceipt();
+  await team.loseWorkspaceReceipt();
   assert.ok((await create(await here(), {}, 500)).error.message === warning);
   await server.faultAt('after invite request');
   const outer = await create(await here(), {}, 503);
@@ -738,6 +740,217 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   await deploy();
   await uid.poll(410);
   console.log('PASS: Workspace approval lifecycle generation, role, active membership and account UID stay bound through proof and collection');
+}
+
+// Use real issued credentials for the browser, program and bot, not fixture hashes.
+async function workspaceTokens({ call, check, session, sign, server, mf, deploy }) {
+  const op = 'token.create', answer = 'allow.answer', show = 'allow.show';
+  const teams = await mf.getDurableObjectNamespace('WORKSPACES'), team = teams.getByName('1');
+  const state = async () => JSON.parse(await team.tokenState());
+  const here = async () => ({ origin: original, cookie: `${name}=${(await session()).value}` });
+  const bearer = made => ({ authorization: 'Bearer ' + made.secret });
+  const create = (headers, input, status = 200, address = '/first') => check(status, op, input, headers, address);
+  const direct = async (input, status) => create(await here(), input, status);
+  const channel = (made, status = 200, address = '/first') => check(status, 'channel.show', { channel: 'general' }, bearer(made), address);
+  const manage = { name: 'Manager', may: 'manage' };
+  const bot = { name: '  Ship   orders ', user: '@stock', may: 'read' };
+  const ask = async (who, input = bot) => {
+    const { error } = await create(bearer(who), input, 403);
+    assert.ok(error.code === 'needs_person' && error.open_url.startsWith(original + '/account/allow#'));
+    const page = { secret: new URL(error.open_url).hash.slice(1) };
+    const again = { ...input, question: error.question };
+    const poll = (status = 200) => create(bearer(who), again, status);
+    samePrivate((await poll(403)).error, error);
+    return { error, page, again, poll };
+  };
+  const press = async q => {
+    const shown = await call(show, q.page);
+    assert.equal(shown.prove, 'passkey');
+    return { ...q.page, allow: true, ...await sign(shown.start) };
+  };
+  const fault = async (at, run, when) => {
+    await server.faultAt(at, when);
+    try { return await run(); } finally { await server.faultAt(null); }
+  };
+  await team.tokenTargets();
+  await call('workspace.create', { address: 'second', name: 'Second' });
+  await create({}, manage, 401);
+  await create({ ...await here(), origin: moved }, manage, 403);
+  await create(await here(), manage, 404, '/nowhere');
+  const account = await call('account.create_token', manage);
+  await create({ ...await here(), ...bearer(account) }, manage, 401);
+  await call(op, manage, 404);
+  for (const [input, field] of [[{ name: ' ' }, 'name'], [{ name: 'One', manage_days: 1 }, 'manage_days'],
+    [{ ...manage, manage_days: 91 }, 'manage_days'], [{ ...manage, user: 'stock' }, 'may'], [{ ...bot, user: 4 }, 'user']]) {
+    assert.equal((await direct(input, 400)).error.field, field);
+  }
+  await direct({ ...bot, user: 'inactive' }, 409);
+  await direct({ ...bot, user: 'ana' }, 403);
+  await direct({ ...bot, user: '9223372036854775807' }, 404);
+  const member = { origin: original, cookie: `${name}=not-a-real-session-ana` };
+  await create(member, bot, 403); // A server admin is still only a member here.
+  const memberKey = await create(member, manage);
+  await create(bearer(memberKey), bot, 403);
+  await server.staleOwner();
+  assert.equal((await direct(manage, 403)).error.prove, 'passkey');
+  await call('auth.finish', await sign());
+  const own = await direct({ name: '  My   laptop ', user: 'owner' });
+  assert.ok(/^moot_[\w-]{43}$/.test(own.secret));
+  samePrivate(own.token, { id: 2, name: 'My laptop', user_id: 1, may: 'write', manage_until: null,
+    created_at: own.token.created_at, created_by: 1, current: false, last_hour: 0, last_used_at: null });
+  await channel(own);
+  await channel(own, 401, '/second');
+  await check(401, 'account.list_tokens', {}, bearer(own));
+  await check(401, 'account.create_token', manage, bearer(own));
+  await create({ ...await here(), ...bearer(own) }, {}, 403);
+  const program = await direct(manage);
+  assert.equal(program.token.manage_until - program.token.created_at, 7 * 86_400_000);
+  assert.deepEqual(await state(), { tokens: [[1, 2, 2, 32], [2, 1, 1, 32], [3, 1, 1, 32]], actions: [] });
+  const robot = await direct(bot);
+  await channel(robot);
+  assert.equal((await create(bearer(robot), {}, 403)).error.message, 'A bot cannot do this.');
+  await create(bearer(program), { ...bot, user: 'incoming' }, 400);
+  await create(bearer(program), { ...bot, user: 'ana' }, 403);
+  assert.deepEqual((await state()).actions, [[4, 3, 1, 'session', null, null]]);
+  console.log('PASS: browser token.create, fresh proof, real workspace and server boundaries, member and bot limits, webhook refusal and audit');
+
+  const q = await ask(program), other = await ask(program, manage);
+  samePrivate(q.error.about, { action: 'Create an access token', workspace: 'First', lines: ['“Ship orders”, for @stock, may read'],
+    input: { name: 'Ship orders', may: 'read', user: 3 } });
+  samePrivate(other.error.about.input, { ...manage, user: 1, manage_days: 7 });
+  const view = await call(show, q.page);
+  assert.deepEqual([view.operation, view.workspace_address, view.asked_with.token_id, view.lines], [op, 'first', program.token.id, q.error.about.lines]);
+  await create(bearer(memberKey), q.again, 410);
+  await create(await here(), q.again, 410);
+  await create(bearer(program), q.again, 401, '/second');
+  await check(410, 'invite.create', { question: q.error.question }, bearer(program), '/first');
+  await create(bearer(program), { ...q.again, may: 'write' }, 400);
+  await create(bearer(program), { ...q.again, user: 'owner' }, 400);
+  await create(bearer(program), { ...q.again, name: 'Other' }, 400);
+  samePrivate((await create(bearer(program), { ...q.again, user: 'stock' }, 403)).error, q.error);
+  await call(answer, { ...other.page, allow: true, ...await sign(view.start) }, 400);
+  await call(answer, { ...other.page, allow: false });
+  assert.equal((await other.poll(403)).error.code, 'forbidden');
+  const changed = await press(q);
+  await team.renameBot(3, 'orders');
+  await team.bot('stock'); // The handle now names another bot, but the preview pinned id 3.
+  await call(answer, changed, 409);
+  const again = await call(show, q.page);
+  samePrivate(again.lines, ['“Ship orders”, for @orders, may read']);
+  const proof = { ...q.page, allow: true, ...await sign(again.start) };
+  samePrivate(await call(answer, proof), { outcome: 'done', message: null });
+  await call(answer, proof, 410);
+  const made = await q.poll();
+  assert.ok(made.token.user_id === 3 && made.token.created_by === 1 && made.token.name === 'Ship orders');
+  assert.ok(!JSON.stringify(await call(show, q.page)).includes(made.secret));
+  await channel(made);
+  await team.changeGrant(program.token.id, 'expire');
+  await create(bearer(program), bot, 403);
+  const lost = await fault('after token request', () => q.poll(503));
+  assert.ok(lost.error.code === 'unavailable' && lost.error.message.includes('send it again'));
+  samePrivate(await q.poll(), made);
+  await team.changeGrant(program.token.id, 'revoke');
+  samePrivate(await create(bearer(program), { ...q.again, user: 3, name: 'Ship orders' }), made);
+  await create(bearer(program), { ...q.again, user: 6 }, 401);
+  assert.deepEqual((await state()).actions, [[4, 3, 1, 'session', null, null], [5, 3, 1, 'session', null, 3]]);
+  console.log('PASS: canonical bot target, changed preview, cancellation, private passkey approval and scoped collection after token expiry and revocation');
+
+  const issuer = await direct(manage);
+  const complete = async (issue, at, when) => {
+    const assertion = await press(issue);
+    return fault(at, () => call(answer, assertion), when);
+  };
+  const across = await ask(issuer, { ...manage, manage_days: 1 });
+  await wait(10);
+  assert.equal((await complete(across, 'clock after create', across.error.expires_at + 1)).outcome, 'done');
+  const short = await across.poll();
+  await channel(short);
+  assert.equal(short.token.manage_until - short.token.created_at, 86_400_000);
+  const before = await state();
+  const over = await ask(issuer);
+  assert.equal((await complete(over, 'clock after create', over.error.expires_at + 600_000)).outcome, 'refused');
+  await over.poll(410);
+  assert.deepEqual(await state(), before);
+  await fault('clock after create', () => direct(bot, 403), Date.now() + 700_000);
+  assert.deepEqual(await state(), before);
+  await fault('end session after create', () => direct(bot, 401));
+  assert.deepEqual(await state(), before);
+  await call('auth.finish', await sign());
+  const ended = await ask(issuer);
+  assert.equal((await complete(ended, 'end session after create')).outcome, 'refused');
+  await ended.poll(401);
+  assert.deepEqual(await state(), before);
+  await call('auth.finish', await sign());
+  const renamed = await ask(issuer);
+  assert.equal((await complete(renamed, 'rename at commit')).outcome, 'refused');
+  await renamed.poll(409);
+  await team.renameBot(6, 'stock');
+  assert.deepEqual(await state(), before);
+  const expired = await ask(issuer);
+  assert.equal((await complete(expired, 'expire after create')).outcome, 'refused');
+  await expired.poll(410);
+  assert.deepEqual(await state(), before);
+  const revoked = await direct(manage), pending = await ask(revoked);
+  const invitation = await check(403, 'invite.create', {}, bearer(revoked), '/first');
+  const page = { secret: new URL(invitation.error.open_url).hash.slice(1) };
+  await call(show, page);
+  assert.equal((await complete(pending, 'revoke at commit')).outcome, 'refused');
+  await pending.poll(410);
+  await call(show, page, 410);
+  assert.deepEqual(await state(), before);
+  console.log('PASS: live Running claim outlasts Open; expired claim, ended session, late grant loss and changed bot never issue a token or leave an audit');
+
+  for (const at of ['manage deadline', 'idle deadline', 'no deadline']) {
+    const requester = await direct({ ...manage, manage_days: 90 });
+    const pending = await ask(requester), snapshot = await state();
+    const deadline = Date.now() + 60_000;
+    assert.equal((await complete(pending, at, deadline)).outcome, 'refused');
+    await pending.poll(410);
+    assert.deepEqual(await state(), snapshot);
+  }
+  console.log('PASS: requester management and idle deadlines are checked at receipt, including equality and a missing management deadline');
+
+  const warning = 'The token may have been created. Check your tokens and revoke any unwanted token before asking again.';
+  for (const [at, count] of [['before CreateToken', 0], ['after CreateToken', 1], ['malformed CreateToken', 1],
+    ['before UndoToken', 1], ['after UndoToken', 0], ['replace before undo', 1]]) {
+    const issue = await ask(await direct(manage)), snapshot = await state();
+    const page = await complete(issue, at);
+    samePrivate(page, { outcome: 'refused', message: warning });
+    const result = await issue.poll(500);
+    assert.ok(result.error.code === 'internal' && result.error.message === warning && !result.secret);
+    samePrivate(await issue.poll(500), result);
+    const after = await state();
+    assert.equal(after.tokens.length - snapshot.tokens.length, count);
+    assert.equal(after.actions.length - snapshot.actions.length, count);
+    assert.deepEqual(after.tokens.slice(0, snapshot.tokens.length), snapshot.tokens);
+  }
+  const clean = await state();
+  await fault('after ConfirmToken', () => direct(bot, 503));
+  assert.deepEqual(await state(), clean);
+  await team.loseWorkspaceReceipt();
+  assert.ok((await direct(bot, 500)).error.message === warning);
+  const outer = await fault('after token request', () => direct(bot, 503));
+  samePrivate(outer, lost);
+  assert.equal((await state()).tokens.length, clean.tokens.length + 2);
+  console.log('PASS: unconfirmed token creation or guarded undo withholds credentials and never retries; lost outer responses give recovery advice');
+
+  const full = await direct(manage), last = await ask(full, manage);
+  const signature = await press(last);
+  const n = (await state()).tokens.filter(([, owner]) => owner === 1).length;
+  for (let i = n; i < 50; i++) await direct({ name: 'Filler' });
+  const refusal = await call(answer, signature);
+  assert.equal(refusal.outcome, 'refused');
+  assert.equal((await last.poll(409)).error.message, refusal.message);
+  await direct(manage, 409);
+  await direct(bot);
+  await team.changeGrant(full.token.id, 'demote');
+  await channel(made, 401);
+  await channel(own);
+  await direct(bot, 403);
+  await deploy();
+  await last.poll(410);
+  await channel(short);
+  console.log('PASS: per-user token capacity at approval, bot maker demotion and durable hash authentication after loss of a private answer');
 }
 
 export async function login(config, resourcePersistencePath) {
@@ -1048,6 +1261,15 @@ export async function login(config, resourcePersistencePath) {
     await call('setup.finish', await create(await call('setup.start', setup)));
     await server.seed();
     await workspaceApproval({ call, check, post, session, sign, server, mf, deploy });
+
+    storage = join(resourcePersistencePath, 'workspace-tokens');
+    await page.context().clearCookies();
+    await clearKeys();
+    await deploy();
+    await page.goto(site);
+    await call('setup.finish', await create(await call('setup.start', setup)));
+    await server.seed();
+    await workspaceTokens({ call, check, session, sign, server, mf, deploy });
 
     storage = join(resourcePersistencePath, 'provider-approval');
     await page.context().clearCookies();

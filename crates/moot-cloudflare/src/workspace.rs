@@ -1,14 +1,14 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 mod allow;
-pub use allow::{Authority, Inviter};
-use moot_api::{ApiError, CreateInvite, May, OneChat, Scope, Time};
+pub use allow::{Authority, Creation, Grant, Prepared, Preview};
+use moot_api::{ApiError, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, input, invitations, row};
+use moot_server::{Clock, access, input, row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -71,9 +71,11 @@ pub enum Command {
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
     CheckScope,
-    PrepareInvite { principal: Principal, site: String, valid: bool },
-    CheckInvite { authority: Authority, input: Option<CreateInvite> },
-    CreateInvite { authority: Authority, session: i64, input: CreateInvite, site: String },
+    PrepareApproval { principal: Principal, op: String, site: String, valid: bool },
+    CheckApproval { authority: Authority, input: Option<Preview> },
+    Create { authority: Authority, session: i64, creation: Creation },
+    ConfirmToken { authority: Authority, id: i64, hash: [u8; 32] },
+    UndoToken { id: i64, hash: [u8; 32] },
     VerifyPurge,
     Forget,
 }
@@ -110,12 +112,12 @@ impl Database {
             return db
                 .read(|tx| match command {
                     Command::Call { principal: Principal::Session { uid, .. }, .. }
-                    | Command::PrepareInvite { principal: Principal::Session { uid, .. }, .. } => {
+                    | Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
                         Err(identity::no_workspace().into())
                     }
                     Command::Call { principal: Principal::Bearer(hash), .. }
-                    | Command::PrepareInvite { principal: Principal::Bearer(hash), .. } => {
+                    | Command::PrepareApproval { principal: Principal::Bearer(hash), .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Err(identity::sign_in_first().into())
                     }
@@ -195,17 +197,34 @@ impl Database {
                 |_| {},
             )?),
             Command::CheckScope => json(db.read(|tx| lifecycle::gate(tx, &key, false))?),
-            Command::PrepareInvite { principal, site, valid } => {
-                json(self.inviter(&key, principal, &site, valid, now)?)
+            Command::PrepareApproval { principal, op, site, valid } => {
+                json(self.prepare_approval(&key, principal, &op, &site, valid, now)?)
             }
-            Command::CheckInvite { authority, input } => json(db.read(|tx| {
-                authority.check(tx, &key, now)?;
+            Command::CheckApproval { authority, input } => json(db.read(|tx| {
+                let caller = authority.check(tx, &key, now)?;
                 // An unavailable requester ends the question. A refusal of the target is its answer.
-                Ok(input.map(|input| invitations::asks::create(tx, input, now).map_err(ApiError::from)))
+                Ok(input.map(|input| input.look(tx, &caller, now).map_err(ApiError::from)))
             })?),
-            Command::CreateInvite { authority, session, input, site } => {
-                json(authority.create(self, &key, session, input, &site, now)?)
+            Command::Create { authority, session, creation } => {
+                Ok(authority.create(self, &key, session, creation, now)?)
             }
+            Command::ConfirmToken { authority, id, hash } => json(db.read(|tx| {
+                let requester = authority.check(tx, &key, now)?;
+                store::check_new_token(tx, id, &hash)?;
+                match requester.token() {
+                    None => Ok(None),
+                    Some(id) => store::management_deadline(tx, id, now)?
+                        .map(Some)
+                        .ok_or_else(|| moot_server::questions::page_over().into()),
+                }
+            })?),
+            Command::UndoToken { id, hash } => json(db.write(
+                |tx, _| {
+                    lifecycle::gate(tx, &key, false)?;
+                    store::undo_unissued_token(tx, id, &hash)
+                },
+                |_| {},
+            )?),
             Command::Call { principal, site, op, content_type, body } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {

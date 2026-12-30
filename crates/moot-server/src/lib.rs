@@ -36,6 +36,8 @@ pub mod text;
 pub mod time;
 #[path = "ops/tokens.rs"]
 pub mod tokens;
+#[path = "ops/workspace_tokens.rs"]
+pub mod workspace_tokens;
 pub use text::{OURS, unseen};
 
 #[cfg(target_arch = "wasm32")]

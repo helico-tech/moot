@@ -1,11 +1,10 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
 mod allow;
-mod invite;
 mod login;
 pub(super) mod provider;
+mod workspace;
 
 use allow::Revoked;
-pub(crate) use invite::unconfirmed_invite;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -120,8 +119,11 @@ impl Server {
 
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
     async fn call<T: DeserializeOwned>(&self, key: &Key, command: Command) -> Result<T> {
-        let lost = if matches!(command, Command::CreateInvite { .. }) { unconfirmed_invite } else { unavailable };
-        let body = serde_json::to_string(&(key, command)).map_err(|_| unavailable())?;
+        let lost = || match &command {
+            Command::Create { creation, .. } => creation.unconfirmed(),
+            _ => unavailable(),
+        };
+        let body = serde_json::to_string(&(key, &command)).map_err(|_| unavailable())?;
         let sent = self
             .binding
             .call2(&JsValue::UNDEFINED, &key.id.to_string().into(), &body.into())
@@ -417,8 +419,8 @@ impl Server {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-            if op.id == "invite.create" {
-                return self.ask_invite(&asks, op, &request, key, principal).await;
+            if matches!(op.id, "invite.create" | "token.create") {
+                return self.ask_workspace(&asks, op, &request, key, principal).await;
             }
             let command = Command::Call {
                 principal,

@@ -54,9 +54,9 @@ pub use passkeys::{
 };
 use people::id_in;
 pub use people::{
-    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_of_bot, is_handle_taken,
-    is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
-    user_of_account, users,
+    NewUser, add_user, deactivate, demo_people, handle_changes, is_bot_of_webhook, is_deactivated, is_handle_of_bot,
+    is_handle_taken, is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of,
+    user, user_of_account, users,
 };
 pub use push::*;
 pub use tokens::*;

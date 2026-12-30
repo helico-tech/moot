@@ -64,9 +64,15 @@ pub fn user(tx: &Transaction, who: &UserRef) -> Result<User> {
         UserRef::Id(id) => (Some(*id), None),
         UserRef::Handle(text) => (id_in(text), text::handle(text).ok()),
     };
-    let sql = format!("SELECT {USER} FROM users WHERE id = ?1 OR handle = ?2");
-    let user = tx.prepare_cached(&sql)?.query_row(params![id, handle], user_of).optional()?;
+    let sql = format!("SELECT {USER} FROM users WHERE id = CAST(?1 AS BIGINT) OR handle = ?2");
+    let user =
+        tx.prepare_cached(&sql)?.query_row(params![id.map(super::bind::comparison), handle], user_of).optional()?;
     user.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").into())
+}
+
+/// Whether this is the bot that the messages of an incoming webhook are from.
+pub fn is_bot_of_webhook(tx: &Transaction, user_id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM webhooks WHERE user_id = ?1")?.exists([user_id])?)
 }
 
 /// A user, as they see themselves.
