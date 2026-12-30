@@ -2908,7 +2908,9 @@ reads the stream. The receiver looks at the type and leaves out what it does not
 read, the timeout is 10 seconds. Anything but 2xx is a failure. The [log](log.md#hook) counts repeats, without the address. The same event is
 tried again after 5 seconds, 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. Later events wait, so none comes out of order.
 **One that fails and is older than 3 days is left out**, and the next one goes. So each is tried at least once, however long the receiver
-or the server was away. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow receiver delays nothing else.
+or the server was away. A restart goes on from `cursor_seq`. On native each webhook has its own task. On Cloudflare a workspace
+sends to up to four receivers at once. If all four are busy, other deliveries wait for a place. A slow receiver does not hold up chat
+or put another webhook on its retry schedule.
 The first delivery that goes through again says in the log how many tries failed and how many events still wait. More than 200
 arrivals in ten minutes, in either direction, is a warning: the tool may be posting back what it hears.
 
