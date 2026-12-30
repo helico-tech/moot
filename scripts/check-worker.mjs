@@ -52,12 +52,14 @@ const worker = `
           },
         }));
         const short = await send(new Response('one').body, '4');
+        const start = Date.now();
         const stalled = await send(new ReadableStream({
           start(controller) { controller.enqueue(Uint8Array.of(1)); },
           pull() { return new Promise(() => {}); },
         }, { highWaterMark: 0 }));
+        const elapsed = Date.now() - start;
         const retry = await send(new Response('one').body);
-        return withUploadBuffers(50 * 1024 * 1024, () => Response.json([large, counted, short, stalled, retry]));
+        return withUploadBuffers(50 * 1024 * 1024, () => Response.json({ elapsed, replies: [large, counted, short, stalled, retry] }));
       }
       if (request.headers.has('slow-assets')) {
         const cancelled = [];
@@ -144,6 +146,36 @@ const rows = Object.entries(JSON.parse(expected).paths)
   .filter(([path, item]) => item.post && path.endsWith('/api/v1/' + item.post.operationId));
 const ids = rows.map(([, item]) => item.post.operationId);
 assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
+// Build the exact two shipped prefixes independently of the current Rust list. The stamp
+// counts positions on each host, not the numbers on the files.
+async function upgrades(object) {
+  const files = (dir, count) => readdirSync(join(migrations, dir)).filter(name => name.endsWith('.sql'))
+    .sort().slice(0, count).map(name => `${dir}/${name}`);
+  const sql = path => readFileSync(join(migrations, path), 'utf8');
+  const server = [...files('server', 5), 'worker/server/0001_directory.sql'];
+  const workspace = [...files('workspace', 12), 'worker/workspace/0001_identity.sql'];
+  const integrated = [...workspace, 'workspace/0013_upload_quota.sql', 'worker/workspace/0007_membership_epoch.sql',
+    'worker/workspace/0008_upload_cleanup.sql', 'worker/workspace/0002_limits.sql', 'worker/workspace/0003_bucket_clock.sql',
+    'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql', 'workspace/0015_bot_renames.sql'];
+  for (const [kind, prefix] of [['server', server], ['server', [...server, ...files('worker/server', 4).slice(1)]],
+    ['workspace', workspace], ['workspace', integrated]]) {
+    const db = object(`upgrade-${kind}-${prefix.length}`);
+    await db.prefix(kind, prefix.map(sql));
+    const before = await state(db);
+    assert.equal(before.version, prefix.length);
+    assert.equal(await db.migrate(kind, 'commit'), failed);
+    assert.deepEqual(await state(db), before);
+    assert.equal(await db.migrate(kind), version(kind));
+    assert.equal(await db.migrate(kind), version(kind));
+    if (kind === 'workspace') {
+      assert.deepEqual(await db.tokenKinds(), [0, 1]);
+      assert.deepEqual(await db.inviteUpgrade(), [17, 18]);
+      assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
+    }
+  }
+  console.log('PASS: M5.9-04 and integrated uploads prefixes, transactional rollback, retained invites, token kinds and FTS');
+}
+
 async function bindings(mf) {
   const response = await mf.dispatchFetch('http://127.0.0.1/', {
     method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
@@ -190,6 +222,7 @@ try {
   let published;
   await run(async (object, mf) => {
     await bindings(mf);
+    await upgrades(object);
     for (const kind of ['server', 'workspace']) {
       const db = object(kind);
       assert.equal(await db.migrate(kind), version(kind));

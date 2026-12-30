@@ -70,6 +70,16 @@ export class Fixture extends DurableObject {
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
 
+  prefix(kind, files) {
+    const { storage } = this.ctx;
+    storage.transactionSync(() => {
+      if (kind === 'workspace') this.seed('first');
+      else storage.sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+      for (const sql of files.slice(kind === 'workspace' ? 1 : 0)) storage.sql.exec(`${sql}\n;\nSELECT 1;`);
+      storage.sql.exec('INSERT OR REPLACE INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+    });
+  }
+
   migrate(kind, fault) {
     const storage = this.ctx.storage;
     try {

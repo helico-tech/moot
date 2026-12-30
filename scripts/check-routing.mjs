@@ -1917,21 +1917,159 @@ async function fileTransfers(run) {
     assert.ok(performance.now() - started >= 29_000);
     console.log('PASS: incomplete inline JSON releases buffers and reports timeout only after admission');
 
-    const rawStart = performance.now();
+    // The counted 50 MB stream can itself take more than ten seconds. Time the idle read alone.
     const raw = await mf.dispatchFetch('http://127.0.0.1/', {
-      headers: { 'slow-raw': 'yes' }, signal: AbortSignal.timeout(40_000),
+      headers: { 'slow-raw': 'yes' }, signal: AbortSignal.timeout(90_000),
     });
     const tooBig = [413, 'plan.pdf is too big. The limit is 50 MB.'];
-    assert.deepEqual(await raw.json(), [tooBig, tooBig,
+    const { elapsed, replies } = await raw.json();
+    assert.deepEqual(replies, [tooBig, tooBig,
       [400, 'The request broke off.'], [400, 'The request broke off.'], [200, 3]]);
-    assert.ok(performance.now() - rawStart >= 29_000);
+    assert.ok(elapsed >= 29_000 && elapsed < 40_000);
     assert.equal(await server.fits(50 * 1024 * 1024), true);
     console.log('PASS: oversized Content-Length and chunked body, short body and raw idle deadline release buffers and allow same-key retry');
   });
   await run(idleFileAddresses);
 }
 
+async function liveUploads(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  await ws.seed();
+  await call('invite.join', link, member);
+  await server.disarm();
+  await server.faultAt('repair arm');
+  const name = { name: 'New harbour' };
+  for (const [who, status] of [[{}, 401], [member, 403], [workspaceToken, 403]]) {
+    await call('harbour/workspace.update', name, who, status);
+  }
+  await call('workspace.create', { ...name, address: 'other' }, member, 403);
+  await call('workspace.delete', { address: 'harbour' }, admin, 403);
+  await call('harbour/user.deactivate', { user: 2 }, admin, 400);
+  assert.equal(await server.armAttempts(), 0);
+  await call('harbour/workspace.update', name, admin, 503);
+  await call('harbour/user.deactivate', { user: 2, sure: true }, admin, 503);
+  assert.equal(await server.armAttempts(), 2);
+  assert.equal(await server.armed(), false);
+  assert.equal((await server.info('harbour')).dirty, 0);
+  await server.socketFixture('extra session');
+  await server.faultAt('expire on arm');
+  await call('harbour/workspace.update', name, session('extra'), 401);
+  await server.faultAt(null);
+  assert.equal((await server.info('harbour')).dirty, 0);
+  const boot = await call('harbour/client.boot', {}, member);
+  assert.equal(boot.workspace.name, 'Team harbour');
+  console.log('PASS: denied and unconfirmed changes never arm repair, failed arm and expiry during arm prevent mutation');
+
+  let since = boot.seq;
+  const reader = await openSocket(mf, `${site}/harbour/api/v1/events?since=${since}`, member);
+  const next = async () => JSON.parse((await reader.next()).data);
+  assert.equal((await next()).type, 'presence');
+  assert.equal((await next()).seq, since);
+  const delivered = async type => {
+    const replay = await call('harbour/event.list', { since }, member);
+    assert.deepEqual(replay.items.map(e => e.type), [type]);
+    const event = await next();
+    assert.deepEqual(event, replay.items[0]);
+    since = replay.seq;
+    return event.data;
+  };
+  const upload = async bytes => (await call('harbour/file.upload', {
+    name: 'picture.gif', content: Buffer.from('GIF89a' + bytes).toString('base64'),
+  })).file;
+  const first = await upload('one'), second = await upload('two');
+  const note = { ...general, text: 'Watch', nonce: 'one', file_ids: [first.id, second.id] };
+  assert.ok(await ws.wake() < await ws.membershipWake());
+  await server.faultAt('after Call');
+  await call('harbour/message.send', note, admin, 503);
+  await server.faultAt(null);
+  const sent = (await delivered('message.created')).message;
+  assert.deepEqual(sent.files.map(file => file.id), note.file_ids);
+  assert.deepEqual(await call('harbour/message.send', note), sent);
+  assert.equal(await ws.wake(), await ws.membershipWake());
+  await call('harbour/file.show', { file_id: second.id }, member);
+  const remove = { file_id: first.id, sure: true };
+  await server.faultAt('after Commit');
+  await call('harbour/file.delete', remove, admin, 503);
+  await server.faultAt(null);
+  await call('harbour/file.delete', remove, admin, 404);
+  assert.deepEqual((await delivered('message.updated')).message.files.map(file => file.id), [second.id]);
+  await call('harbour/message.delete', { message_id: sent.id, sure: true });
+  assert.deepEqual((await delivered('message.deleted')).message.files, []);
+  await call('harbour/file.show', { file_id: second.id }, member, 404);
+  const portrait = await upload('portrait');
+  const change = { avatar_id: portrait.id, name: 'Ana B', notify: 'none' };
+  await server.faultAt('after Directory');
+  await call('harbour/user.update', change, admin, 503);
+  await server.faultAt(null);
+  const current = await call('harbour/user.update', change);
+  assert.deepEqual((await delivered('user.updated')).user, current.user);
+  assert.equal(current.user.avatar_url, portrait.url);
+  assert.equal((await call('harbour/file.show', { file_id: portrait.id }, member)).id, portrait.id);
+  await call('harbour/user.update', { remove_avatar: true });
+  assert.equal((await delivered('user.updated')).user.avatar_url, null);
+  reader.socket.close();
+  console.log('PASS: real uploads, lost send, file and message deletion, profile retry and private notification agree live and on replay');
+
+  const bot = await call('harbour/user.create_bot', { handle: 'stock', name: 'Bot' });
+  const rename = { user: 'stock', handle: 'stores' };
+  const changed = await call('harbour/user.update', rename);
+  assert.deepEqual(await call('harbour/user.update', rename), changed);
+  assert.equal(await ws.receipts(), 1);
+  await call('harbour/user.deactivate', { user: bot.id, sure: true });
+  assert.equal(await ws.receipts(), 0);
+  await call('harbour/user.reactivate', { user: bot.id });
+  await call('harbour/user.update', rename, admin, 404);
+  console.log('PASS: a bot rename receipt cannot cross deactivation and reactivation');
+}
+
+async function competingCleanup(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  const upload = () => call('harbour/file.upload', { name: 'loose', content: 'aGk=' });
+  await upload();
+  const due = await ws.wake();
+  await ws.expiryBacklog(due, 65);
+  const earlier = due - 10_000;
+  await ws.wakeAt(earlier);
+  await ws.sweep(earlier - 1000);
+  assert.equal(await ws.wake(), earlier);
+  assert.equal((await ws.sweep(earlier)).alarm, due);
+  await ws.faultAt('delete');
+  const batch = await ws.sweep(due);
+  assert.deepEqual([batch.links, batch.people, batch.alarm], [1, 1, due + 1000]);
+  assert.equal(JSON.parse(await ws.cleanup()).pending, 1);
+  await ws.faultAt(null);
+  const last = await ws.sweep(batch.alarm);
+  assert.deepEqual([last.links, last.people, last.alarm], [0, 0, due + 60_000]);
+  assert.equal((await ws.sweep(last.alarm)).alarm, null);
+  assert.equal(JSON.parse(await ws.cleanup()).pending, 0);
+  console.log('PASS: simultaneous membership and upload expiry preserve earlier wakes, bounded continuations and R2 retries');
+
+  assert.equal((await server.remove('harbour'))[0], 200);
+  await server.age('harbour', 15, false);
+  const late = await held(server, 'hold list', () => server.runRepair(), async () => {
+    assert.equal(await ws.sealed(), true);
+    await wait(2100); // The trigger and Forget share the same two-second handoff deadline.
+  });
+  assert.equal(late, false);
+  assert.equal((await server.info('harbour')).files_gone, 1);
+  assert.equal(await ws.sealed(), true);
+  assert.equal(await server.armed(), true);
+  await server.faultAt('before list');
+  assert.equal(await server.runRepair(), true);
+  assert.equal(await server.info('harbour'), undefined);
+  assert.equal(await ws.state(), null);
+  console.log('PASS: a late R2 drain records removal but leaves Forget to a fresh repair turn without listing twice');
+}
+
 export async function routing(run) {
+  await run(liveUploads, 'live-uploads');
+  await run(competingCleanup, 'competing-cleanup');
   await fileTransfers(check => run(check, 'transfers'));
   await membershipExpiry(run);
   await run(async (_, mf) => {

@@ -554,8 +554,8 @@ export class Server extends DurableObject {
       const { earlier, repair, due } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
       let result = { failed: false, sealed: [], delay: null };
       let next = repair;
+      const deadline = now + repairBudget;
       if (due) {
-        const deadline = now + repairBudget;
         try {
           result = JSON.parse(await this.db.repair((id, message) => this.send(id, message, deadline), deadline));
           if (result.delay !== null) next = result.delay ? now + result.delay : null;
@@ -564,19 +564,19 @@ export class Server extends DurableObject {
       const live = await this.streams.flush(true);
       await this.streams.wakeAt(Math.min(earlier, live), { finish: next });
       await storage.sync();
-      return result;
+      return { ...result, deadline };
     });
-    return { failed: plan.failed, purges: plan.sealed.map(key => this.#purge(key)) };
+    return { failed: plan.failed, purges: plan.sealed.map(key => this.#purge(key, plan.deadline)) };
   };
 
-  async #purge(key) {
+  async #purge(key, deadline) {
     if (this.#purging.has(key.id)) return false;
     this.#purging.add(key.id);
     try {
       if (!await purgePage(this.env.FILES, key)) return false;
       // Leave the retry in place: a new earlier alarm may also have arrived during I/O.
       await turn(this.ctx, () => {
-        const deadline = Date.now() + repairBudget;
+        // If R2 used the remaining budget, record the drain but leave Forget to the retry.
         return this.db.files_removed((id, message) => this.send(id, message, deadline), JSON.stringify(key));
       });
       return true;

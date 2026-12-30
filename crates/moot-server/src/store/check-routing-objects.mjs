@@ -497,6 +497,18 @@ export class CheckServer extends Server {
     sql.exec("INSERT INTO old_handles VALUES ('cal', 13, ?), ('retained', 12, ?)", Date.now() + day, Date.now() + day);
     sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'bikes'");
   }
+  arms = 0;
+  armAttempts() { return this.arms; }
+  async arm() {
+    if (this.fault === 'repair arm') {
+      this.arms++;
+      throw new Error('Alarm unavailable');
+    }
+    await super.arm();
+    if (this.fault === 'expire on arm') {
+      this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);
+    }
+  }
   async disarm() {
     await this.ctx.storage.put('repairAt', null);
     await this.ctx.storage.deleteAlarm();
