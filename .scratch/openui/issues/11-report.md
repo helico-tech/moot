@@ -3,7 +3,7 @@
 ```text
 Type: prototype
 Label: wayfinder:prototype
-Status: claimed
+Status: resolved
 Assignee: Arjan van Wieringen
 Blocked by: 04, 05
 ```
@@ -15,7 +15,17 @@ Blocked by: 04, 05
 
 Try a chart with a table alternative, local filtering and a form with choices, a date and free text. What should two readers see when one filters, starts a draft or submits while the data changes? Check narrow layouts, focus, errors and accessible labels. Follow the map's review conditions; link the throwaway prototype and record the human's verdict.
 
-## Review in progress
+## Answer
+
+Use **C’s short summary and visible action**. Put **A’s labelled chart** inside expandable details, with **B’s table** as an alternative. Both views and the summary use the same filtered figures. The extra press to see the distribution keeps the original request in view. On the phone, C took 122 px before expansion, compared with 677 px for A.
+
+Open **B’s private form in a dialog or phone sheet**. Repeat the relevant live summary there because the sheet covers the figures. Say who receives the answer and what they intend to share. Focus the first invalid field on error. After submission, focus the private receipt and distinguish submission from confirmation of a shift.
+
+The bookings change for everyone. Each reader controls their own filter, chart or table view and expanded details. A compatible update keeps the draft and keyboard focus. Closing the form leaves the draft available to resume. [Who can act on a message and see each answer?](05-audience.md) governs draft removal and submission visibility. Another reader sees neither the draft nor the receipt. Only a separate update from the author publishes results.
+
+This is a way to combine [native components](12-catalogue.md), not a special report type. The review approved the combination; the checks below cover the three layouts separately.
+
+### Prototype and observations
 
 [Open the workshop report](http://localhost:15181/harbour-bikes/c/workshop?variant=B). Source: local throwaway branch `prototype/workshop-report`, commit `81b25597`. From its `crates/moot-web/ui` with moot 0.10.1 on PATH, run `npm ci` once, then `node scripts/prototype-report.mjs`. The report simulates two readers in one tab. The surrounding demo stays signed in as Mia. Use made-up notes: this tab keeps both readers’ state across reloads. Scene → Reset both readers clears it.
 

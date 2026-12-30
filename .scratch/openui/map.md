@@ -28,10 +28,10 @@ An implementation-ready specification and phased plan for one message model, fro
 - [How does an answer reach the right integration?](issues/08-delivery.md): Private events point to submissions kept with the message. Authors can acknowledge receipt and report an outcome separately.
 - [What should a live deployment feel like in a busy channel?](issues/09-deployment.md): Lead with the decision and a compact stage sequence. Let each reader expand the detailed stage list.
 - [How should a working agent share progress and ask for help?](issues/10-agent.md): Keep findings and questions visible, with task details behind “Work and code”. Show Markdown directly when the writing is the answer.
+- [Can an interactive report stay readable and keep drafts private?](issues/11-report.md): Lead with the summary and action. Expand to a chart or table. Open the private form separately and keep each reader’s filter and draft local.
 
 ## Not yet specified
 
-- What the prototypes expose about missing primitives, accessibility and performance in long conversations. Revisit the catalogue rather than baking in the examples.
 - How to stage compatibility, tests, documentation and rollout once we know the contract and the cost of each capability. The handoff must identify phase boundaries, acceptance checks and any ADRs needed.
 
 ## Out of scope

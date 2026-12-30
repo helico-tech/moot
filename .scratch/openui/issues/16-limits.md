@@ -13,4 +13,4 @@ Blocked by: 07, 08, 12
 
 ## Question
 
-What should the server accept, reject or throttle, and what must the renderer enforce independently? Set measurable bounds for size, depth, rows, links, media, controls and update rate. Account for replay, fan-out and slow clients. Keep user-supplied content distinct from trusted moot controls and instructions to agents. Define failure behaviour when an update exceeds a limit.
+What should the server accept, reject or throttle, and what must the renderer enforce independently? Set measurable bounds for size, depth, rows, links, media, controls and update rate. Account for replay, fan-out and slow clients. How will we measure rendering cost and check reading position and focus in a long conversation while live rows change height? Keep user-supplied content distinct from trusted moot controls and instructions to agents. Define failure behaviour when an update exceeds a limit.

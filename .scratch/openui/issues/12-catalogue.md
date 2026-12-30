@@ -14,4 +14,4 @@ Blocked by: 06, 09, 10, 11
 
 ## Question
 
-What is the smallest reusable set that covers all three reviews and plain chat? For each family, decide properties, allowed children, semantic styling, accessibility, responsive behaviour and state ownership. Which combinations are recipes rather than components? Check the result against a use case none of the prototypes modelled.
+What is the smallest reusable set that covers all three reviews and plain chat? For each family, decide properties, allowed children, semantic styling, accessibility, responsive behaviour and state ownership. Which combinations are recipes rather than components? Check how one set of figures can serve a summary, labelled chart and accessible table with the same local filter. How does a private form keep the relevant context visible without moving focus as the figures change? Check the result against a use case none of the prototypes modelled.
