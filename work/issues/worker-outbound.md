@@ -1,6 +1,6 @@
 # Worker fetch does not say which address it connects to
 
-Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-webhooks-and-mcp). Keep the production senders off until each meets its contract. A local fake receiver tests ordering and retries, not connection safety.
+Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-webhooks-and-mcp). The default Worker on `lane/M5.9-all` uses public HTTPS Fetch for the login provider (`42447137`) and signed webhooks (`d6eb4093`). Web Push still needs combined verification. Local receivers test the application, not Cloudflare’s routing.
 
 [ADR 0021](../../docs/adr/0021-worker-outbound-boundary.md) accepts Cloudflare's documented isolation, mandatory proxy and connection reuse. Require HTTPS, no redirects, strict timeouts and destination restrictions. Native protection stays unchanged.
 
@@ -24,4 +24,4 @@ Push has a different rule: HTTPS to the listed services, with the address checke
 
 ## What would close this
 
-Verify all three paths in the default Worker with intercepted Fetch. Test URL and permission checks, refusal of redirects, deadlines, cancellation and safe logging. The release package must enforce public routing. A successful local delivery does not prove which addresses the platform can reach. Hosted checks need separate permission. Do not change the native protections.
+Verify Web Push alongside both integrated paths in the default Worker with intercepted Fetch. Test URL and permission checks, refusal of redirects, deadlines, cancellation and safe logging. The release package must enforce public routing. A successful local delivery does not prove which addresses the platform can reach. Hosted checks need separate permission. Do not change the native protections.

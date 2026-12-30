@@ -544,7 +544,7 @@ A test in `log/tests.rs` compares names, levels and sentences with the table in 
 |---|---|---|---|---|---|
 | `hook.sent` | debug | Sent. | `workspace`, `webhook`, `seq`, `ms` | Nothing |  |
 | `hook.failed` | warn | A webhook did not arrive. moot goes on trying. | **`workspace`**, **`webhook`**, `seq`, `reason`, `status`, `cause`, `tries`, `again_seconds` | By its `reason`, below. `again_seconds` is the delay before the next try |  |
-| `hook.works_again` | info | A webhook works again. | `workspace`, `webhook`, `tries`, `waiting` | Nothing. `tries` counts failed attempts before this success. `waiting` counts events still to go out |  |
+| `hook.works_again` | info | A webhook works again. | `workspace`, `webhook`, `tries`, `waiting` | Nothing. `tries` counts failed attempts before this success. `waiting` counts events still to go out. The Worker omits it when more than 128 sequence numbers remain |  |
 | `hook.busy` | warn | Very much goes through a webhook. Perhaps it hears itself. | **`workspace`**, **`webhook`**, `way`, `deliveries`, `minutes` | See whether its tool posts back into moot, and break the circle |  |
 | `hook.lost` | error | Events are lost for a webhook. They were left out after 3 days, or are not stored any more. | `workspace`, `webhook`, `events` | `events` counts only events for this webhook. It is absent if a database copy left an unknown gap. On `missed`, [refresh the receiver's copy](contract.md#what-was-missed) |  |
 | `hook.stopped` | warn | A webhook sends nothing. | `workspace`, `webhook`, `reason`, `cause` | `database`: fix `cause` and restart moot. `not_admin`: its maker is no longer an active workspace admin. Ask a current admin to make a new webhook |  |
