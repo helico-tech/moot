@@ -188,6 +188,7 @@ export class CheckServer extends Server {
     if (this.fault === 'demote') sql.exec('UPDATE accounts SET server_admin = 0 WHERE id = 11');
     if (this.fault === 'expire') sql.exec("UPDATE tokens SET manage_until = ? WHERE may = 'manage'", Date.now() - 1);
     if (this.fault === 'revoke') this.forget(11);
+    if (this.fault === 'pending closure') sql.exec('UPDATE workspaces SET dirty = 1 WHERE id = ?', Number(id));
     if (this.fault === 'transition') sql.exec('UPDATE workspaces SET generation = generation + 1 WHERE id = ?', Number(id));
     if (this.fault === 'invalid reply') return '{"Ok":9007199254740993}';
     return reply;

@@ -71,7 +71,8 @@ pub fn check_keys(tx: &Transaction) -> Result<Vec<(Key, bool)>> {
     const PAGE: usize = 8;
     const MAX: usize = 32;
     let mut statement = tx.prepare_cached(
-        "SELECT id, address, incarnation, generation, deleted_at IS NOT NULL, ready AND NOT opening AND NOT purging
+        "SELECT id, address, incarnation, generation, deleted_at IS NOT NULL,
+                ready AND NOT opening AND NOT purging AND (deleted_at IS NULL OR NOT dirty)
          FROM workspaces ORDER BY id LIMIT ?1 OFFSET ?2",
     )?;
     let mut keys = Vec::new();
@@ -95,7 +96,8 @@ pub fn check_keys(tx: &Transaction) -> Result<Vec<(Key, bool)>> {
 #[cfg(feature = "worker-checks")]
 pub fn check_current(tx: &Transaction, key: &Key, closed: bool) -> Result<()> {
     let sql = "SELECT 1 FROM workspaces WHERE id = ?1 AND address = ?2 AND incarnation = ?3 AND generation = ?4
-               AND (deleted_at IS NOT NULL) = ?5 AND ready AND NOT opening AND NOT purging";
+               AND (deleted_at IS NOT NULL) = ?5 AND ready AND NOT opening AND NOT purging
+               AND (deleted_at IS NULL OR NOT dirty)";
     if !tx.prepare_cached(sql)?.exists(params![key.id, key.address, key.stamp, key.generation, closed])? {
         return Err(Error::Value);
     }

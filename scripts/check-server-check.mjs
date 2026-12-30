@@ -155,6 +155,26 @@ export async function serverCheck(run) {
 
   await run(async mf => {
     const one = await installation(mf, true);
+    const { server, create } = one;
+    await server.healthMode();
+    await create('harbour');
+    await server.faultAt('after Advance');
+    assert.equal((await server.remove('harbour'))[0], 503);
+    assert.equal((await server.info('harbour')).dirty, 1);
+    await refuse(one, 503, 0); // Closed on the Workspace, but the directory still needs the reply.
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), true);
+    await sample(one, 1);
+    await server.faultAt('pending closure');
+    await refuse(one, 503, 1); // Recheck even when it was settled at preflight.
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), true);
+    await sample(one, 1);
+  }, 'check-closure');
+  console.log('PASS: an interrupted closure blocks database samples before and after the Workspace await until repair');
+
+  await run(async mf => {
+    const one = await installation(mf, true);
     const { server, create, team } = one;
     await server.healthMode();
     await create('harbour');
