@@ -4,6 +4,8 @@ Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-
 
 [ADR 0020](../../docs/adr/0020-worker-host-differences.md) approves pursuing a Worker policy: HTTPS only, no redirects, strict timeouts and destination restrictions. Document and test Cloudflare's isolation before enabling either sender. This does not approve any weaker guarantee. If it cannot be done on this host, return to the owner.
 
+[Documentation check, 30 December 2026](../../docs/references/worker-outbound.md): Cloudflare blocks several private and internal ranges, including link-local. It also requires an outbound HTTP proxy. Fetch cannot satisfy the current no-proxy requirement. Other gaps include the checked destination set and an independent connection deadline. Neither sender is cleared for production.
+
 ## Outgoing webhooks
 
 A workspace admin can choose the receiver. [Where it may send](../../docs/design/contract.md#where-it-may-send) requires checking the destination when creating the hook and again on every delivery, with the maker's current rights. Link-local addresses are never allowed. Native checks the addresses, including the network it would send from, then gives the HTTP client only the checked addresses. It does not follow redirects, use a proxy or keep a connection for the next event.
