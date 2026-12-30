@@ -1,5 +1,7 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use moot_api::{ApiError, ListEvents, May, OneChat, Scope, Time};
+mod confirm;
+pub use confirm::{CallResult, Checked};
+use moot_api::{ApiError, Limit, ListEvents, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
@@ -18,6 +20,22 @@ use crate::server::{json, stream, unavailable};
 pub enum Principal {
     Session { uid: Uid, id: i64, used_at: Option<Time> },
     Bearer([u8; 32]),
+}
+
+impl Principal {
+    fn identify(&self, tx: &store::Transaction, key: &Key, page: Option<&str>, now: Time) -> store::Result<Asks> {
+        lifecycle::gate(tx, key, false)?;
+        let caller = match self {
+            Self::Session { uid, id, used_at } => {
+                let (user, role) = store::user_of_account(tx, uid)?.ok_or_else(identity::no_workspace)?;
+                Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
+            }
+            Self::Bearer(hash) => {
+                store::token_caller(tx, key.id, page, hash, now)?.ok_or_else(identity::sign_in_first)?
+            }
+        };
+        Ok(Asks { account: None, caller: Some(caller) })
+    }
 }
 
 /// The same account handles used by native repair. JSON object keys cannot be byte arrays.
@@ -50,6 +68,7 @@ pub enum Command {
     Invite { hash: [u8; 32], uid: Option<Uid> },
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
+    Commit { uid: Uid, session: i64, op: String, checked: Checked },
     VerifyPurge,
     Forget,
 }
@@ -77,6 +96,15 @@ impl Database {
 }
 
 impl Database {
+    fn touch_token(&self, caller: &Caller, now: Time) {
+        let before = Time(now.0 - identity::HOUR);
+        if let Some(id) = caller.token()
+            && caller.used_at.is_none_or(|at| at.0 <= before.0)
+        {
+            let _ = self.0.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
+        }
+    }
+
     fn apply(
         &self,
         key: Key,
@@ -155,21 +183,9 @@ impl Database {
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let caller = db.read(|tx| {
-                    lifecycle::gate(tx, &key, false)?;
-                    match principal {
-                        Principal::Session { uid, id, used_at } => {
-                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
-                            Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
-                        }
-                        Principal::Bearer(hash) => {
-                            let page = format!("{site}/{}/settings/tokens", key.address);
-                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?
-                                .ok_or_else(identity::sign_in_first)?)
-                        }
-                    }
-                })?;
-                let asks = Asks { account: None, caller: Some(caller) };
+                let page = matches!(principal, Principal::Bearer(_))
+                    .then(|| format!("{site}/{}/settings/tokens", key.address));
+                let asks = db.read(|tx| principal.identify(tx, &key, page.as_deref(), now))?;
                 // Workspace owns user and token buckets. Server counted ordinary sessions.
                 db.charge(&asks, row.limit, now)?;
                 access::admit(&asks, row.who)?;
@@ -177,6 +193,11 @@ impl Database {
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
+                if row.on_top == Some(Limit::Destroys) {
+                    let answer = Checked::prepare(db, &key, &principal, &asks, &row, fields, now);
+                    self.touch_token(caller, now);
+                    return json(answer);
+                }
                 let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
@@ -192,10 +213,6 @@ impl Database {
                         let send = history::send(caller.id, input::read(fields)?, now, make)?;
                         let (message, _created) = db.write(send, |_| {})?;
                         json(message)
-                    }
-                    "message.edit" => {
-                        let edit = history::edit(caller.id, input::read(fields)?, now)?;
-                        json(db.write(edit, |_| {})?)
                     }
                     "message.react" | "message.unreact" => {
                         let change = if row.id == "message.react" {
@@ -284,13 +301,13 @@ impl Database {
                     }
                     _ => Err(unavailable()),
                 })();
-                if let Some(id) = caller.token() {
-                    let before = Time(now.0 - identity::HOUR);
-                    if caller.used_at.is_none_or(|at| at.0 <= before.0) {
-                        let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
-                    }
-                }
-                json(answer)
+                self.touch_token(caller, now);
+                json(answer.map(CallResult::Answer))
+            }
+            Command::Commit { uid, session, op, checked } => {
+                let row = row::find(&op).ok_or_else(unavailable)?;
+                let principal = Principal::Session { uid, id: session, used_at: None };
+                checked.commit(db, &key, &principal, &row, now)
             }
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;

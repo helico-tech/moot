@@ -209,6 +209,12 @@ pub fn member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Option<
     Ok(tx.prepare_cached(sql)?.query_row([channel_id, user_id], member).optional()?)
 }
 
+/// Taking this bot out would also stop an incoming webhook.
+pub fn posts_by_webhook(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<bool> {
+    let sql = "SELECT 1 FROM webhooks WHERE channel_id = ?1 AND user_id = ?2";
+    Ok(tx.prepare_cached(sql)?.exists([channel_id, user_id])?)
+}
+
 /// What a `Channel` is made from, in the order `channel_of` reads it.
 const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at, c.archived_at,
     (SELECT count(*) FROM members m JOIN users u ON u.id = m.user_id

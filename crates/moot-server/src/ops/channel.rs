@@ -1,17 +1,15 @@
 use moot_api::{
-    ApiError, ArchiveChannel, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody,
-    LeaveChannel, List, ListChannels, ListMembers, MarkRead, May, Member, Membership, OneChannel, OneChat, OneMember,
-    Role, SetNotify, UpdateChannel, User, UserKind, UserRef,
+    ApiError, ArchiveChannel, Channel, CreateChannel, Done, LeaveChannel, List, ListChannels, ListMembers, MarkRead,
+    Member, Membership, OneChannel, OneChat, OneMember, SetNotify, UpdateChannel,
 };
 
 use super::Cx;
 use crate::App;
-use crate::auth::Caller;
 use crate::chat;
-pub use crate::chat::{can_write, named, tell};
+pub use crate::chat::{can_write, named};
 pub use crate::membership::enter;
 use crate::membership::show_channel;
-use crate::store::{self, Out, Sent, Transaction};
+use crate::store::{self, Transaction};
 
 pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
@@ -32,141 +30,35 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateChannel) -> Result<Channel,
     Ok(app.store.write(chat::update(cx.caller()?.id, input)?).await?)
 }
 
-/// What somebody can archive.
-fn closable(tx: &Transaction, channel: &ChannelRef, caller: &Caller) -> store::Result<(Channel, String)> {
-    let (channel, name) = named(tx, channel, caller.id)?;
-    runs(&channel, &name, caller)?;
-    if channel.id == store::workspace(tx)?.general_channel_id {
-        let text = format!("Everyone starts in #{name}. It stays open.");
-        return Err(ApiError::new(ErrorCode::Conflict, text).into());
-    }
-    Ok((channel, name))
-}
-
-/// Whom somebody can put in a channel, and which. They read all of its past at once, and taking them out does not take that back: so a
-/// private one is not for a token that only writes.
-fn addable(tx: &Transaction, input: &OneMember, caller: &Caller) -> store::Result<(Channel, String, User)> {
-    let (channel, name) = named(tx, &input.channel, caller.id)?;
-    can_write(tx, channel.id, caller.id)?;
-    if channel.kind == ChannelKind::Private && caller.may < May::Manage {
-        return Err(caller.token_may_not().into());
-    }
-    let user = store::user(tx, &input.user)?;
-    if user.deactivated_at.is_some() {
-        return Err(ApiError::new(ErrorCode::Conflict, format!("{} is deactivated.", user.name)).into());
-    }
-    Ok((channel, name, user))
-}
-
-/// Whom somebody can take out of a channel, and which. Themselves is the same as `channel.leave`.
-fn removable(tx: &Transaction, input: &OneMember, caller: &Caller) -> store::Result<(Channel, String, User)> {
-    let (channel, name) = named(tx, &input.channel, caller.id)?;
-    let user = store::user(tx, &input.user)?;
-    if user.id != caller.id {
-        runs(&channel, &name, caller)?;
-    }
-    can_be_left(tx, channel.id, &name, user.id)?;
-    Ok((channel, name, user))
-}
-
-/// What the rows that hurt somebody say of themselves: contract.md, section 1, "Asking first".
 pub mod asks {
     use super::*;
-    use crate::ops::question::{Asked, thousands};
+    use crate::preview::Asked;
 
     pub async fn archive(app: &App, cx: &Cx, input: ArchiveChannel) -> Result<Asked, ApiError> {
         let caller = cx.caller()?.clone();
-        let asked = app.store.read(move |tx| {
-            let (channel, name) = closable(tx, &input.channel, &caller)?;
-            let people = if channel.member_count == 1 { "person" } else { "people" };
-            let line = format!("#{name}, {} {people}", thousands(channel.member_count));
-            let open = channel.archived_at.is_none();
-            Asked::new(ArchiveChannel { channel: ChannelRef::Id(channel.id), ..input }, open.then(|| vec![line]))
-        });
-        Ok(asked.await?)
+        Ok(app.store.read(move |tx| chat::asks::archive(tx, &caller, input)).await?)
     }
 
-    /// Everybody can come back into a public one by themselves.
     pub async fn leave(app: &App, cx: &Cx, input: LeaveChannel) -> Result<Asked, ApiError> {
-        let me = cx.caller()?.id;
-        let asked = app.store.read(move |tx| {
-            let (channel, name) = named(tx, &input.channel, me)?;
-            can_be_left(tx, channel.id, &name, me)?;
-            Asked::new(LeaveChannel { channel: ChannelRef::Id(channel.id), ..input }, leaving(&channel, &name))
-        });
-        Ok(asked.await?)
+        let caller = cx.caller()?.clone();
+        Ok(app.store.read(move |tx| chat::asks::leave(tx, &caller, input)).await?)
     }
 
-    /// What it means to go oneself. `None`: they can come back, or are not in it.
-    fn leaving(channel: &Channel, name: &str) -> Option<Vec<String>> {
-        let hurts = channel.kind == ChannelKind::Private && channel.me.is_some();
-        let line = match channel.member_count {
-            ..=1 => format!("#{name}. Nobody else is in it. Once you leave, nobody can read it any more."),
-            _ => format!("#{name}. You can come back only when someone adds you."),
-        };
-        hurts.then(|| vec![line])
-    }
-
-    /// Everybody can read a public one already.
     pub async fn add_member(app: &App, cx: &Cx, input: OneMember) -> Result<Asked, ApiError> {
         let caller = cx.caller()?.clone();
-        let asked = app.store.read(move |tx| {
-            let (channel, name, user) = addable(tx, &input, &caller)?;
-            let hurts = channel.kind == ChannelKind::Private && store::member(tx, channel.id, user.id)?.is_none();
-            let lines = if hurts {
-                let reads = match store::message_count(tx, channel.id)? {
-                    0 => "They can then read what is written in it.".into(),
-                    1 => "They can then read the one message in it.".into(),
-                    n => format!("They can then read all {} messages in it.", thousands(n)),
-                };
-                Some(vec![format!("@{}, into #{name}. {reads}", user.handle)])
-            } else {
-                None
-            };
-            Asked::new(member(&channel, &user, input.sure), lines)
-        });
-        Ok(asked.await?)
+        Ok(app.store.read(move |tx| chat::asks::add_member(tx, &caller, input)).await?)
     }
 
     pub async fn remove_member(app: &App, cx: &Cx, input: OneMember) -> Result<Asked, ApiError> {
         let caller = cx.caller()?.clone();
-        let asked = app.store.read(move |tx| {
-            let (channel, name, user) = removable(tx, &input, &caller)?;
-            let lines = if user.id == caller.id {
-                leaving(&channel, &name)
-            } else {
-                let is_in = store::member(tx, channel.id, user.id)?.is_some();
-                let posts = store::webhooks(tx)?
-                    .iter()
-                    .any(|hook| (hook.user_id, hook.channel_id) == (Some(user.id), Some(channel.id)));
-                let stops = posts.then(|| "Its webhook stops until somebody adds the bot again.".into());
-                let line = format!("@{}, out of #{name}", user.handle);
-                is_in.then(|| std::iter::once(line).chain(stops).collect())
-            };
-            Asked::new(member(&channel, &user, input.sure), lines)
-        });
-        Ok(asked.await?)
-    }
-
-    fn member(channel: &Channel, user: &User, sure: bool) -> OneMember {
-        OneMember { channel: ChannelRef::Id(channel.id), user: UserRef::Id(user.id), sure }
+        Ok(app.store.read(move |tx| chat::asks::remove_member(tx, &caller, input)).await?)
     }
 }
 
 pub async fn archive(app: &App, cx: &Cx, input: ArchiveChannel, actor: store::Actor) -> Result<Channel, ApiError> {
     let caller = cx.caller()?.clone();
-    let (me, now) = (caller.id, app.clock.now());
-    let channel = app.store.write(move |tx, out| {
-        let (channel, _) = closable(tx, &input.channel, &caller)?;
-        if channel.archived_at.is_some() {
-            return Ok(channel);
-        }
-        store::archive(tx, channel.id, Some(now))?;
-        out.note(actor.on("channel", channel.id).in_channel(channel.id));
-        tell(tx, out, channel.id, |channel| EventBody::ChannelArchived { channel })?;
-        store::channel_for(tx, channel.id, me)
-    });
-    Ok(channel.await?)
+    let now = app.clock.now();
+    Ok(app.store.write(move |tx, out| chat::archive(tx, out, &caller, input, actor, now)).await?)
 }
 
 pub async fn unarchive(app: &App, cx: &Cx, input: OneChannel, actor: store::Actor) -> Result<Channel, ApiError> {
@@ -180,13 +72,8 @@ pub async fn join(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiE
 }
 
 pub async fn leave(app: &App, cx: &Cx, input: LeaveChannel) -> Result<Done, ApiError> {
-    let me = cx.caller()?.id;
-    let left = app.store.write(move |tx, out| {
-        let (channel, name) = named(tx, &input.channel, me)?;
-        exit(tx, out, channel.id, &name, me, me)
-    });
-    left.await?;
-    Ok(Done {})
+    let caller = cx.caller()?.clone();
+    Ok(app.store.write(move |tx, out| chat::leave(tx, out, &caller, input)).await?)
 }
 
 pub async fn list_members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Member>, ApiError> {
@@ -194,30 +81,14 @@ pub async fn list_members(app: &App, cx: &Cx, input: ListMembers) -> Result<List
 }
 
 pub async fn add_member(app: &App, cx: &Cx, input: OneMember) -> Result<Member, ApiError> {
-    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-    let member = app.store.write(move |tx, out| {
-        let (channel, _, user) = addable(tx, &input, &caller)?;
-        if let Some(member) = store::member(tx, channel.id, user.id)? {
-            return Ok(member);
-        }
-        enter(tx, out, channel.id, user.id, caller.id, now)?;
-        Ok(Member { user_id: user.id, joined_at: now })
-    });
-    Ok(member.await?)
+    let caller = cx.caller()?.clone();
+    let now = app.clock.now();
+    Ok(app.store.write(move |tx, out| chat::add_member(tx, out, &caller, input, now)).await?)
 }
 
 pub async fn remove_member(app: &App, cx: &Cx, input: OneMember, actor: store::Actor) -> Result<Done, ApiError> {
     let caller = cx.caller()?.clone();
-    let removed = app.store.write(move |tx, out| {
-        let (channel, name, user) = removable(tx, &input, &caller)?;
-        exit(tx, out, channel.id, &name, user.id, caller.id)?;
-        if !out.events.is_empty() {
-            out.note(actor.on("user", user.id).of(user.id).in_channel(channel.id));
-        }
-        Ok(())
-    });
-    removed.await?;
-    Ok(Done {})
+    Ok(app.store.write(move |tx, out| chat::remove_member(tx, out, &caller, input, actor)).await?)
 }
 
 pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership, ApiError> {
@@ -228,48 +99,6 @@ pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership
 pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membership, ApiError> {
     let me = cx.caller()?.id;
     Ok(app.store.write(move |tx, out| chat::set_notify(tx, out, me, input)).await?)
-}
-
-/// Takes somebody out of a channel. Who is not in it stays out of it, and nobody hears of that.
-fn exit(
-    tx: &Transaction,
-    out: &mut Out,
-    channel_id: i64,
-    name: &str,
-    user_id: i64,
-    by_user_id: i64,
-) -> store::Result<()> {
-    can_be_left(tx, channel_id, name, user_id)?;
-    if store::member(tx, channel_id, user_id)?.is_none() {
-        return Ok(());
-    }
-    store::remove_member(tx, channel_id, user_id)?;
-    let channel = store::channel(tx, channel_id)?;
-    out.events.push(Sent {
-        channel_id: Some(channel_id),
-        user_id: Some(user_id),
-        body: EventBody::MemberLeft { channel, user_id, by_user_id },
-    });
-    Ok(())
-}
-
-/// Fails for the channel that everyone is in. A bot did not start there, so it can be taken out again.
-fn can_be_left(tx: &Transaction, channel_id: i64, name: &str, user_id: i64) -> store::Result<()> {
-    if channel_id == store::workspace(tx)?.general_channel_id
-        && store::user(tx, &UserRef::Id(user_id))?.kind != UserKind::Bot
-    {
-        let text = format!("Everyone starts in #{name}. Nobody can leave it.");
-        return Err(ApiError::new(ErrorCode::Conflict, text).into());
-    }
-    Ok(())
-}
-
-/// Fails for who is no admin and did not make the channel.
-fn runs(channel: &Channel, name: &str, caller: &Caller) -> Result<(), ApiError> {
-    if caller.role == Role::Member && channel.created_by != caller.id {
-        return Err(caller.refusal(format!("Only an admin can do this, or the person who made #{name}.")));
-    }
-    Ok(())
 }
 
 /// What a line calls it. A direct message has no name.

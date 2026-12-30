@@ -311,6 +311,134 @@ async function sending(mf, call, server) {
   console.log('PASS: shared creation allowance, private channels, first DM rollback, attachments, one live send and thread retries across eviction');
 }
 
+async function confirming(mf, call, server, team) {
+  const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  const chat = (op, body, who, status) => call(`harbour/channel.${op}`, body, who, status);
+  const ask = async (op, input, who) => {
+    const { error } = await chat(op, input, who, 400);
+    assert.equal(error.field, 'sure');
+    assert.equal(error.message, `${error.about.action}? Nothing happened yet. Send sure when you mean it.`);
+    assert.equal(error.about.workspace, 'Team harbour');
+    return error.about;
+  };
+  const sea = { channel: 'private-sea' }, boats = { channel: 'new-boats' };
+  const id = (await chat('show', sea)).id;
+  for (const op of ['leave', 'archive', 'add_member', 'remove_member']) {
+    const input = op.endsWith('_member') ? { user: 'ben' } : {};
+    const hidden = await chat(op, { ...sea, ...input }, member, 404);
+    assert.deepEqual(await chat(op, { channel: 999, ...input }, member, 404), hidden);
+    await chat(op, { channel: 4, ...input }, member, 400); // DM
+  }
+  await chat('archive', general, admin, 409);
+  await chat('leave', general, member, 409);
+  await chat('remove_member', { ...general, user: 'ben' }, admin, 409);
+  await chat('archive', boats, member, 403);
+  await chat('remove_member', { ...boats, user: 'ana' }, member, 403);
+  await chat('archive', { ...boats, checked: { sure: true } }, admin, 400);
+  await chat('archive', { ...boats, sure: 'true' }, admin, 400);
+  const add = { ...sea, user: '@Ben' };
+  await chat('add_member', { ...add, sure: true }, writer, 403);
+  const preview = await ask('add_member', add, manager);
+  assert.deepEqual(preview.input, { channel: id, user: 2 });
+  assert.deepEqual(preview.lines, ['@ben, into #private-sea. They can then read the one message in it.']);
+  const yes = { ...preview.input, sure: true };
+  assert.equal(await team.managerDeadline(), null);
+  const joined = await chat('add_member', yes, manager);
+  const deadline = await team.managerDeadline();
+  assert.ok(deadline);
+  assert.deepEqual(await chat('add_member', add, manager), joined);
+  assert.equal(await team.managerDeadline(), deadline);
+  const self = await ask('remove_member', add, member);
+  assert.deepEqual(self.lines, (await ask('leave', sea, member)).lines);
+  assert.deepEqual(self.lines, ['#private-sea. You can come back only when someone adds you.']);
+  const remove = await ask('remove_member', add);
+  assert.deepEqual(remove.lines, ['@ben, out of #private-sea']);
+  assert.deepEqual(remove.input, preview.input);
+  const { seq } = await call('harbour/client.boot', {}, member);
+  const reader = await openSocket(mf, `${site}/harbour/api/v1/events?since=${seq}`, member);
+  const next = async () => JSON.parse((await reader.next()).data);
+  assert.equal((await next()).type, 'presence');
+  assert.equal((await next()).seq, seq);
+  await team.failNextAction();
+  await chat('remove_member', yes, manager, 500);
+  assert.equal(await team.managerDeadline(), deadline + 10_000);
+  assert.equal((await chat('show', sea, member)).member_count, 2);
+  // One ordinary charge for the two private RPCs. The same session spends its last
+  // destructive place in harbour and cannot edit even in bikes.
+  const before = await server.allowances(true);
+  await chat('remove_member', yes);
+  const after = await server.allowances(false);
+  assert.equal(after.session - before.session, 50);
+  assert.equal(after.session_destroys - before.session_destroys, 10_000);
+  const edit = { message_id: 1, text: 'Harbour pilot' };
+  await call('bikes/message.edit', edit, admin, 429);
+  await chat('remove_member', add); // already out
+  await chat('show', sea, member, 404);
+  await chat('update', { ...sea, topic: 'Not for former readers' });
+  await chat('update', { ...general, topic: 'Visible' });
+  const events = (await call('harbour/event.list', { since: seq }, member)).items;
+  assert.deepEqual(events.map(e => e.type), ['member.left', 'channel.updated']);
+  assert.deepEqual([events[0].data.user_id, events[0].data.by_user_id], [2, 1]);
+  for (const event of events) assert.deepEqual(await next(), event);
+  reader.socket.close();
+  await chat('add_member', yes); // browser exception, even with no allowance left
+  await chat('leave', { ...sea, sure: true }, member);
+  await chat('leave', sea, member, 404);
+  await chat('leave', boats, member);
+  await chat('add_member', { ...boats, user: 'ben' }, writer); // public, no question
+  const archive = await ask('archive', boats);
+  assert.deepEqual(archive.input, { channel: 3 });
+  assert.deepEqual(archive.lines, ['#new-boats, 2 people']);
+  const close = { ...archive.input, sure: true };
+  await chat('archive', close, admin, 429);
+  await call('harbour/message.edit', { message_id: 1 }, writer, 400); // schema refusal is free
+  await call('harbour/message.edit', { ...edit, message_id: 3 }, writer, 403); // handler refusal counts
+  for (let i = 0; i < 29; i++) await call('harbour/message.edit', edit, writer);
+  await call('harbour/message.edit', edit, writer, 429);
+  await ask('archive', boats, writer);
+  await chat('archive', close, writer, 429);
+  assert.equal((await chat('show', boats)).archived_at, null);
+  // The token of the same person has a separate allowance. No question or charge on retry.
+  const archived = await chat('archive', close, manager);
+  assert.ok(archived.archived_at);
+  assert.deepEqual(await chat('archive', boats, writer), archived);
+  await chat('add_member', { ...boats, user: 'helper' }, manager, 409);
+  const actions = (await team.channelActions()).slice(1);
+  assert.deepEqual(actions.map(a => [a.op, a.key, a.by_id, a.target_id, a.channel_id]), [
+    ['channel.remove_member', 'session', 1, 2, id], ['channel.archive', 'token', 1, 3, 3],
+  ]);
+  await server.expireRequests();
+  await chat('unarchive', boats);
+  const bot = { ...boats, user: 'helper' };
+  await chat('add_member', bot);
+  await team.boatsHook();
+  assert.deepEqual((await ask('remove_member', bot)).lines,
+    ['@helper, out of #new-boats', 'Its webhook stops until somebody adds the bot again.']);
+  await server.socketFixture('extra session');
+  await server.faultAt('expire after preview');
+  await chat('archive', close, session('extra'), 401);
+  await server.faultAt('replace before commit');
+  await chat('archive', close, admin, 404);
+  await team.replaceStamp((await server.info('harbour')).incarnation);
+  await server.faultAt('rename before commit');
+  await chat('archive', { ...boats, sure: true }, admin, 409);
+  await server.faultAt(null);
+  assert.equal((await chat('show', { channel: 3 })).archived_at, null);
+  await server.faultAt('after Commit');
+  await chat('archive', close, admin, 503);
+  await server.faultAt(null);
+  assert.ok((await chat('archive', archive.input)).archived_at);
+  assert.equal((await team.channelActions()).filter(a => a.op === 'channel.archive').length, 2);
+  const plans = { channel: 'plans' };
+  assert.deepEqual((await ask('leave', plans, member)).lines,
+    ['#plans. Nobody else is in it. Once you leave, nobody can read it any more.']);
+  await server.faultAt('deactivate before commit');
+  await chat('leave', { ...plans, sure: true }, member, 404);
+  await server.faultAt(null);
+  console.log('PASS: channel confirmation, fixed ids, rollback, private removal, lost replies and per-key destructive limits');
+}
+
 async function edits(mf, call) {
   const room = `${site}/harbour/api/v1/events?since=12`;
   const readers = await Promise.all([admin, member].map(who => openSocket(mf, room, who)));
@@ -435,7 +563,7 @@ async function replay(mf, call, server) {
     assert.deepEqual(await list({ since }, member), page(12, [], 100, false, true));
   }
   await users(call);
-  for (const op of ['update', 'join', 'unarchive']) {
+  for (const op of ['update', 'join', 'unarchive', 'leave', 'archive', 'add_member', 'remove_member']) {
     await call(`harbour/channel.${op}`, general, workspaceToken, 403);
   }
   await server.revokeToken();
@@ -601,7 +729,7 @@ export async function routing(run) {
     const { server, call, create, team } = await fixture(mf);
     const bucket = await mf.getR2Bucket('FILES');
     await sending(mf, call, server);
-    await team(1).deactivate();
+    await confirming(mf, call, server, team(1));
     await call('harbour/user.list', {}, member, 404);
     const former = await call('harbour/user.show', { user: 'ben' });
     assert.ok(former.deactivated_at);

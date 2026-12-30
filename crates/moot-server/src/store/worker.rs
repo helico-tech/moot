@@ -29,8 +29,8 @@ pub use actions::{Actor, actions, links_made};
 use bind::{Bind, params};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
-    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
-    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
+    remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq};
 pub use files::{

@@ -41,7 +41,6 @@ impl Actor {
 }
 
 impl Change {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn of(mut self, owner: i64) -> Self {
         self.owner = Some(owner);
         self

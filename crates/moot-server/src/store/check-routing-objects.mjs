@@ -18,7 +18,16 @@ export class CheckServer extends Server {
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
+      if (op === 'Commit') {
+        const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'rename before commit') await team.renameBoats();
+        if (this.fault === 'deactivate before commit') await team.deactivate();
+        if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
+      }
       const reply = await send(id, message);
+      if (op === 'Call' && this.fault === 'expire after preview') {
+        this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', this.extra);
+      }
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
@@ -192,6 +201,18 @@ export class CheckServer extends Server {
       try { await this.db.repair(this.send); return true; } catch { return false; }
     });
   }
+  allowances(prime) {
+    const sql = this.ctx.storage.sql;
+    const { id } = sql.exec('SELECT id FROM sessions WHERE account_id = 11').one();
+    if (prime) {
+      const now = Date.now();
+      for (const [kind, debt] of [['session', 5000], ['session_destroys', 290000]]) {
+        sql.exec('INSERT OR REPLACE INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?, ?, ?, ?)',
+          kind, id, now + debt, now);
+      }
+    }
+    return Object.fromEntries(sql.exec('SELECT kind, full_at FROM rate_buckets WHERE owner = ?', id).raw());
+  }
   expireRequests() { this.ctx.storage.sql.exec('UPDATE rate_buckets SET full_at = 1, charged_at = 0'); }
   async armNow() {
     await this.ctx.storage.put('repairAt', 0);
@@ -284,7 +305,17 @@ export class CheckWorkspace extends Workspace {
       (1, 'one.txt', 'text/plain', 1, 'one', 91), (1, 'two.txt', 'text/plain', 2, 'two', 92),
       (2, 'three.txt', 'text/plain', 3, 'three', 93)`);
   }
+  managerDeadline() {
+    return this.ctx.storage.sql.exec(`SELECT full_at FROM rate_buckets JOIN tokens ON owner = tokens.id
+      WHERE kind = 'token_destroys' AND name = 'manager'`).toArray()[0]?.full_at ?? null;
+  }
+  async boatsHook() {
+    this.ctx.storage.sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
+      VALUES ('incoming', 'boats', 3, 3, ?, 1, ?)`, await hash('not-a-real-hook'), Date.now());
+  }
+  renameBoats() { this.ctx.storage.sql.exec("UPDATE channels SET name = 'renamed-boats' WHERE id = 3"); }
   failNextAction() {
+    const count = this.channelActions().length;
     const { storage } = this.ctx;
     let fail = true;
     this.db?.free();
@@ -292,7 +323,7 @@ export class CheckWorkspace extends Workspace {
       sql: storage.sql,
       transactionSync: work => storage.transactionSync(() => {
         const result = work();
-        if (fail && this.channelActions().length) {
+        if (fail && this.channelActions().length > count) {
           fail = false;
           throw new Error('Interrupted after the action, before commit');
         }

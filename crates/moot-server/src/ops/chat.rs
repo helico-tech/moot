@@ -1,13 +1,15 @@
 //! Conversations, who can write in them, and each reader's place.
 use std::collections::BTreeSet;
 
+use crate::identity::Caller;
 use crate::input::{Page, invalid};
 use crate::membership::{enter, seen};
 use crate::store::{self, Actor, Door, Out, Sent, Transaction};
 use crate::text;
 use moot_api::{
-    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
-    MarkRead, Member, Membership, NewChannelKind, OneChannel, OneChat, OpenDm, SetNotify, Time, UpdateChannel, UserRef,
+    ApiError, ArchiveChannel, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody,
+    LeaveChannel, List, ListChannels, ListMembers, MarkRead, May, Member, Membership, NewChannelKind, OneChannel,
+    OneChat, OneMember, OpenDm, Role, SetNotify, Time, UpdateChannel, User, UserKind, UserRef,
 };
 
 pub fn create(
@@ -251,4 +253,205 @@ pub fn typing(tx: &Transaction, me: i64, input: OneChat) -> store::Result<(Event
     can_write(tx, channel_id, me)?;
     let others = store::members(tx, channel_id, 0, u32::MAX)?.into_iter().map(|one| one.user_id);
     Ok((EventBody::Typing { channel_id, user_id: me }, others.filter(|id| *id != me).collect()))
+}
+
+/// What somebody can archive.
+fn closable(tx: &Transaction, channel: &ChannelRef, caller: &Caller) -> store::Result<(Channel, String)> {
+    let (channel, name) = named(tx, channel, caller.id)?;
+    runs(&channel, &name, caller)?;
+    if channel.id == store::workspace(tx)?.general_channel_id {
+        let text = format!("Everyone starts in #{name}. It stays open.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).into());
+    }
+    Ok((channel, name))
+}
+
+/// Whom somebody can put in a channel, and which. They read all of its past at once, and taking them out does not take that back: so a
+/// private one is not for a token that only writes.
+fn addable(tx: &Transaction, input: &OneMember, caller: &Caller) -> store::Result<(Channel, String, User)> {
+    let (channel, name) = named(tx, &input.channel, caller.id)?;
+    can_write(tx, channel.id, caller.id)?;
+    if channel.kind == ChannelKind::Private && caller.may < May::Manage {
+        return Err(caller.token_may_not().into());
+    }
+    let user = store::user(tx, &input.user)?;
+    if user.deactivated_at.is_some() {
+        return Err(ApiError::new(ErrorCode::Conflict, format!("{} is deactivated.", user.name)).into());
+    }
+    Ok((channel, name, user))
+}
+
+/// Whom somebody can take out of a channel, and which. Themselves is the same as `channel.leave`.
+fn removable(tx: &Transaction, input: &OneMember, caller: &Caller) -> store::Result<(Channel, String, User)> {
+    let (channel, name) = named(tx, &input.channel, caller.id)?;
+    let user = store::user(tx, &input.user)?;
+    if user.id != caller.id {
+        runs(&channel, &name, caller)?;
+    }
+    can_be_left(tx, channel.id, &name, user.id)?;
+    Ok((channel, name, user))
+}
+
+/// What the rows that hurt somebody say of themselves: contract.md, section 1, "Asking first".
+pub mod asks {
+    use super::*;
+    use crate::preview::{Asked, thousands};
+
+    pub fn archive(tx: &Transaction, caller: &Caller, input: ArchiveChannel) -> store::Result<Asked> {
+        let (channel, name) = closable(tx, &input.channel, caller)?;
+        let people = if channel.member_count == 1 { "person" } else { "people" };
+        let line = format!("#{name}, {} {people}", thousands(channel.member_count));
+        let open = channel.archived_at.is_none();
+        Asked::new(ArchiveChannel { channel: ChannelRef::Id(channel.id), ..input }, open.then(|| vec![line]))
+    }
+
+    /// Everybody can come back into a public one by themselves.
+    pub fn leave(tx: &Transaction, caller: &Caller, input: LeaveChannel) -> store::Result<Asked> {
+        let me = caller.id;
+        let (channel, name) = named(tx, &input.channel, me)?;
+        can_be_left(tx, channel.id, &name, me)?;
+        Asked::new(LeaveChannel { channel: ChannelRef::Id(channel.id), ..input }, leaving(&channel, &name))
+    }
+
+    /// What it means to go oneself. `None`: they can come back, or are not in it.
+    fn leaving(channel: &Channel, name: &str) -> Option<Vec<String>> {
+        let hurts = channel.kind == ChannelKind::Private && channel.me.is_some();
+        let line = match channel.member_count {
+            ..=1 => format!("#{name}. Nobody else is in it. Once you leave, nobody can read it any more."),
+            _ => format!("#{name}. You can come back only when someone adds you."),
+        };
+        hurts.then(|| vec![line])
+    }
+
+    /// Everybody can read a public one already.
+    pub fn add_member(tx: &Transaction, caller: &Caller, input: OneMember) -> store::Result<Asked> {
+        let (channel, name, user) = addable(tx, &input, caller)?;
+        let hurts = channel.kind == ChannelKind::Private && store::member(tx, channel.id, user.id)?.is_none();
+        let lines = if hurts {
+            let reads = match store::message_count(tx, channel.id)? {
+                0 => "They can then read what is written in it.".into(),
+                1 => "They can then read the one message in it.".into(),
+                n => format!("They can then read all {} messages in it.", thousands(n)),
+            };
+            Some(vec![format!("@{}, into #{name}. {reads}", user.handle)])
+        } else {
+            None
+        };
+        Asked::new(member(&channel, &user, input.sure), lines)
+    }
+
+    pub fn remove_member(tx: &Transaction, caller: &Caller, input: OneMember) -> store::Result<Asked> {
+        let (channel, name, user) = removable(tx, &input, caller)?;
+        let lines = if user.id == caller.id {
+            leaving(&channel, &name)
+        } else {
+            let is_in = store::member(tx, channel.id, user.id)?.is_some();
+            let posts = store::posts_by_webhook(tx, channel.id, user.id)?;
+            let stops = posts.then(|| "Its webhook stops until somebody adds the bot again.".into());
+            let line = format!("@{}, out of #{name}", user.handle);
+            is_in.then(|| std::iter::once(line).chain(stops).collect())
+        };
+        Asked::new(member(&channel, &user, input.sure), lines)
+    }
+
+    fn member(channel: &Channel, user: &User, sure: bool) -> OneMember {
+        OneMember { channel: ChannelRef::Id(channel.id), user: UserRef::Id(user.id), sure }
+    }
+}
+
+pub fn archive(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: ArchiveChannel,
+    actor: Actor,
+    now: Time,
+) -> store::Result<Channel> {
+    let (channel, _) = closable(tx, &input.channel, caller)?;
+    if channel.archived_at.is_some() {
+        return Ok(channel);
+    }
+    store::archive(tx, channel.id, Some(now))?;
+    out.note(actor.on("channel", channel.id).in_channel(channel.id));
+    tell(tx, out, channel.id, |channel| EventBody::ChannelArchived { channel })?;
+    store::channel_for(tx, channel.id, caller.id)
+}
+
+pub fn leave(tx: &Transaction, out: &mut Out, caller: &Caller, input: LeaveChannel) -> store::Result<Done> {
+    let me = caller.id;
+    let (channel, name) = named(tx, &input.channel, me)?;
+    exit(tx, out, channel.id, &name, me, me)?;
+    Ok(Done {})
+}
+
+pub fn add_member(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: OneMember,
+    now: Time,
+) -> store::Result<Member> {
+    let (channel, _, user) = addable(tx, &input, caller)?;
+    if let Some(member) = store::member(tx, channel.id, user.id)? {
+        return Ok(member);
+    }
+    enter(tx, out, channel.id, user.id, caller.id, now)?;
+    Ok(Member { user_id: user.id, joined_at: now })
+}
+
+pub fn remove_member(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: OneMember,
+    actor: Actor,
+) -> store::Result<Done> {
+    let (channel, name, user) = removable(tx, &input, caller)?;
+    exit(tx, out, channel.id, &name, user.id, caller.id)?;
+    if !out.events.is_empty() {
+        out.note(actor.on("user", user.id).of(user.id).in_channel(channel.id));
+    }
+    Ok(Done {})
+}
+
+/// Takes somebody out of a channel. Who is not in it stays out of it, and nobody hears of that.
+fn exit(
+    tx: &Transaction,
+    out: &mut Out,
+    channel_id: i64,
+    name: &str,
+    user_id: i64,
+    by_user_id: i64,
+) -> store::Result<()> {
+    can_be_left(tx, channel_id, name, user_id)?;
+    if store::member(tx, channel_id, user_id)?.is_none() {
+        return Ok(());
+    }
+    store::remove_member(tx, channel_id, user_id)?;
+    let channel = store::channel(tx, channel_id)?;
+    out.events.push(Sent {
+        channel_id: Some(channel_id),
+        user_id: Some(user_id),
+        body: EventBody::MemberLeft { channel, user_id, by_user_id },
+    });
+    Ok(())
+}
+
+/// Fails for the channel that everyone is in. A bot did not start there, so it can be taken out again.
+fn can_be_left(tx: &Transaction, channel_id: i64, name: &str, user_id: i64) -> store::Result<()> {
+    if channel_id == store::workspace(tx)?.general_channel_id
+        && store::user(tx, &UserRef::Id(user_id))?.kind != UserKind::Bot
+    {
+        let text = format!("Everyone starts in #{name}. Nobody can leave it.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).into());
+    }
+    Ok(())
+}
+
+/// Fails for who is no admin and did not make the channel.
+fn runs(channel: &Channel, name: &str, caller: &Caller) -> Result<(), ApiError> {
+    if caller.role == Role::Member && channel.created_by != caller.id {
+        return Err(caller.refusal(format!("Only an admin can do this, or the person who made #{name}.")));
+    }
+    Ok(())
 }

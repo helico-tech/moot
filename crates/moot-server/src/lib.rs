@@ -27,6 +27,8 @@ pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
 pub mod mentions;
+#[path = "ops/preview.rs"]
+pub mod preview;
 #[path = "ops/row.rs"]
 pub mod row;
 pub mod secrets;

@@ -21,7 +21,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{Command, Names, Principal},
+    workspace::{CallResult, Checked, Command, Names, Principal},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -280,6 +280,29 @@ impl Server {
         json(one)
     }
 
+    /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
+    /// workspace before spending its shared allowance. No SQLite transaction spans the RPC.
+    async fn commit(&self, key: &Key, asks: &Asks, op: row::Row, checked: Checked) -> Result<Value> {
+        if op.on_top != Some(Limit::Destroys) || op.needs_a_person() || op.id == "channel.add_member" {
+            return Err(unavailable());
+        }
+        let me = asks.account()?;
+        let session = me.session()?.id;
+        let now = Clock.now();
+        self.db.read(|tx| {
+            let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
+            if current.id != me.id || current.uid != me.uid || current.session_id() != Some(session) {
+                return Err(identity::sign_in_first().into());
+            }
+            if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
+                return Err(identity::no_workspace().into());
+            }
+            Ok(())
+        })?;
+        self.db.charge_destroys(asks, now)?;
+        self.call(key, Command::Commit { uid: me.uid, session, op: op.id.into(), checked }).await
+    }
+
     async fn request(&self, request: Request, approved: bool) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
         self.admit(request, approved).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
@@ -309,7 +332,7 @@ impl Server {
                 content_type: request.content_type,
                 body: request.body,
             };
-            let answer = self.call::<Result<Value>>(&key, command).await;
+            let answer = self.call::<Result<CallResult>>(&key, command).await;
             // A missing workspace or membership has no user bucket. Only a lookup refusal
             // falls back to the session, never a handler's own not_found response.
             if matches!(op.limit, Limit::Messages | Limit::Searches)
@@ -317,7 +340,11 @@ impl Server {
             {
                 self.db.charge(&asks, Limit::Others, Clock.now())?;
             }
-            let answer = answer?;
+            let answer = match answer? {
+                Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::Charge(checked)) => self.commit(&key, &asks, op, checked).await,
+                Err(error) => Err(error),
+            };
             self.touch(&asks);
             // Presence lives on Server. Only collect it after Workspace admits this reader.
             let mut answer = answer?;
