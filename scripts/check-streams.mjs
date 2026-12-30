@@ -516,6 +516,40 @@ async function partialRepair(mf, fixture, post) {
   console.log('PASS: a restore cut short by another workspace gets a full repair turn after eviction');
 }
 
+async function delayedRequest(mf, fixture, post) {
+  await fixture('seed');
+  for (const address of ['harbour', 'bikes']) await post('workspace.create', { address, name: address }, owner);
+  const healthy = await openSocket(mf, url.replace('harbour', 'bikes'), owner);
+  await caughtUp(healthy, 5);
+  await fixture('delay reply:Call');
+  const note = { channel: 'general', text: 'Once', nonce: 'once' };
+  await post('message.send', note, owner, 503);
+  await frame(healthy, 'ping', 5);
+  await fixture('release reply');
+  const sent = await post('message.send', note, owner);
+  const events = await post('event.list', { since: 5 }, owner);
+  assert.deepEqual(events.items.map(item => item.data.message), [sent]);
+
+  const observer = await openSocket(mf, url, owner);
+  await caughtUp(observer, events.seq);
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  await fixture('give writer');
+  await post('presence.set', { state: 'active' }, writer);
+  await presence(observer, [1]);
+  await fixture('interrupt before revoke');
+  await post('token.revoke', { sure: true }, writer, 503);
+  assert.equal(await fixture('interrupted'), 'true');
+  await fixture('delay reply:TokenWorks');
+  await hibernateServer(mf, 'CheckServer');
+  assert.equal(await fixture('interrupted'), 'false');
+  await frame(healthy, 'ping', 5);
+  await fixture('release reply');
+  await presence(observer, []);
+  assert.deepEqual((await post('client.boot', {}, writer)).active_user_ids, []);
+  for (const reader of [healthy, observer]) reader.socket.close();
+  console.log('PASS: lost ordinary and cold departure replies cannot block unrelated heartbeats or restore a stale word');
+}
+
 async function delayedRepair(mf, fixture, post) {
   await fixture('seed');
   for (const address of ['harbour', 'bikes', 'boats']) await post('workspace.create', { address, name: address }, owner);
@@ -539,6 +573,7 @@ export async function streams(config, resourcePersistencePath) {
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-fairness`, fairness);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-replay`, replayPressure);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-pressure`, pressure);
+  await checkStreams(config, `${resourcePersistencePath}-request`, delayedRequest);
   await checkStreams(config, `${resourcePersistencePath}-repair`, delayedRepair);
   await checkStreams(config, `${resourcePersistencePath}-partial`, partialRepair);
   await checkStreams(config, `${resourcePersistencePath}-members`, membershipChanges);

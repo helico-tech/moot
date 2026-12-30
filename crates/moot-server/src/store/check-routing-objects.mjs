@@ -82,16 +82,42 @@ export class CheckServer extends Server {
     };
     // Keep heartbeat alarms out of the per-commit fanout count, including after eviction.
     if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
-    const send = this.send;
-    this.streams.send = (id, message) => {
-      this.readers.push(JSON.parse(message)[1].Listen.length);
-      return send(id, message);
+    const handoff = this.handoff;
+    this.handoff = async (id, message) => {
+      const answer = await handoff(id, message);
+      const hold = storage.kv.get('delay-reply');
+      if (!hold && !this.fault) return answer;
+      const command = JSON.parse(message)[1];
+      if (this.fault === 'slow create') this.now += command === 'Probe' ? 1200 : 900;
+      if (this.fault === 'slow publication' && command.Call?.stream?.Publish) this.now += 2100;
+      if (hold && command[hold]) {
+        storage.kv.delete('delay-reply');
+        const reader = this.streams.readers().find(reader => reader.state.next.key.address === 'bikes');
+        reader.socket.serializeAttachment({ ...reader.state, due: 0 });
+        await storage.setAlarm(Date.now() + 100);
+        const gate = Promise.withResolvers();
+        this.delayed = gate;
+        const timer = setTimeout(() => { this.overran = true; gate.resolve(); }, 6000);
+        try { await gate.promise; } finally { clearTimeout(timer); }
+      }
+      return answer;
     };
+    const sequence = this.sequence;
+    this.sequence = deadline => {
+      const send = sequence(deadline);
+      return (id, message) => {
+        const command = JSON.parse(message)[1];
+        const op = typeof command === 'string' ? command : Object.keys(command)[0];
+        if (command.Listen) this.readers.push(command.Listen.length);
+        else if (deadline === undefined) this.lookup = `${id}:${op}`;
+        else this.repairLookup = `${id}:${op}`;
+        return send(id, message);
+      };
+    };
+    const send = this.send;
     this.send = async (id, message, deadline) => {
       const [key, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
-      if (deadline === undefined) this.lookup = `${id}:${op}`;
-      else this.repairLookup = `${id}:${op}`;
       if (command.Call?.op === 'file.upload') {
         const { stream, initial, staged, oversized, body } = command.Call;
         if (oversized && body !== null) throw new Error('Retained oversized body');
@@ -327,6 +353,16 @@ export class CheckServer extends Server {
       if (!(await storage.get('repairAt') > now)) throw new Error('No retry delay');
       return JSON.stringify([attempts, cursor(), this.info('bikes').dirty, this.info('boats').dirty]);
     }
+    if (step.startsWith('delay reply:')) this.ctx.storage.kv.put('delay-reply', step.split(':')[1]);
+    if (step === 'release reply') {
+      if (!this.delayed || this.overran) throw new Error('Unbounded handoff');
+      const before = this.streams.changed.size;
+      this.delayed.resolve();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (this.streams.changed.size !== before || this.streams.publications.size || this.streams.said || this.streams.typing) {
+        throw new Error('Late reply changed Server');
+      }
+    }
     if (step === 'delay repair') {
       const { storage } = this.ctx;
       storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address IN ('bikes', 'boats')");
@@ -537,7 +573,7 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      const [status, body] = JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send, () => this.arm()));
+      const [status, body] = JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.sequence(), () => this.arm()));
       return [status, JSON.parse(body)];
     });
   }
@@ -574,6 +610,23 @@ export class CheckServer extends Server {
     if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) return;
     this.ctx.storage.kv.delete('deliver-repair');
     await super.alarm();
+  }
+  async legacyAlarm() {
+    const { storage } = this.ctx;
+    await storage.delete('repairAt');
+    const earlier = Date.now() + 10_000;
+    await storage.setAlarm(earlier);
+    await this.arm();
+    const kept = await storage.getAlarm() === earlier && await storage.get('repairAt') === earlier;
+    const clock = Date.now;
+    Date.now = () => earlier;
+    try { await super.alarm(); } finally { Date.now = clock; }
+    const repaired = this.info('harbour').ready === 1;
+    await storage.delete('repairAt');
+    await storage.deleteAlarm();
+    await this.streams.wakeAt(earlier);
+    await this.arm();
+    return [kept, repaired, await storage.getAlarm() === earlier && await storage.get('repairAt') > earlier];
   }
   async armNow() {
     await this.ctx.storage.put('repairAt', 0);

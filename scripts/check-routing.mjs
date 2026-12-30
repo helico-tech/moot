@@ -2030,9 +2030,8 @@ async function competingCleanup(_, mf) {
   await server.seed();
   await create('harbour');
   const ws = team(1);
-  const upload = () => call('harbour/file.upload', { name: 'loose', content: 'aGk=' });
-  await upload();
-  const due = await ws.wake();
+  const due = Date.now() + 86_400_000;
+  await ws.fillBatch(due - 86_400_000);
   await ws.expiryBacklog(due, 65);
   const earlier = due - 10_000;
   await ws.wakeAt(earlier);
@@ -2041,10 +2040,13 @@ async function competingCleanup(_, mf) {
   assert.equal((await ws.sweep(earlier)).alarm, due);
   await ws.faultAt('delete');
   const batch = await ws.sweep(due);
-  assert.deepEqual([batch.links, batch.people, batch.alarm], [1, 1, due + 1000]);
-  assert.equal(JSON.parse(await ws.cleanup()).pending, 1);
+  assert.deepEqual([batch.links, batch.people, batch.alarm], [1, 1, due + 100]);
+  assert.equal(JSON.parse(await ws.cleanup()).pending, 50);
   await ws.faultAt(null);
-  const last = await ws.sweep(batch.alarm);
+  const uploads = await ws.sweep(batch.alarm);
+  assert.deepEqual([uploads.links, uploads.people, uploads.alarm], [1, 1, due + 1000]);
+  assert.equal(JSON.parse(await ws.cleanup()).loose, 0);
+  const last = await ws.sweep(uploads.alarm);
   assert.deepEqual([last.links, last.people, last.alarm], [0, 0, due + 60_000]);
   assert.equal((await ws.sweep(last.alarm)).alarm, null);
   assert.equal(JSON.parse(await ws.cleanup()).pending, 0);
@@ -2067,7 +2069,61 @@ async function competingCleanup(_, mf) {
   console.log('PASS: a late R2 drain records removal but leaves Forget to a fresh repair turn without listing twice');
 }
 
+async function rawCalls(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  await ws.seedWriter();
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const count = async () => (await call('harbour/token.list', {})).items[0].last_hour;
+  assert.equal(await count(), 0);
+  const address = (await call('harbour/file.upload', { name: 'note' }, writer)).upload_url;
+  assert.equal(await count(), 1);
+  await post(mf, address, 'keyed');
+  assert.equal(await count(), 2);
+  await post(mf, files + '?name=note', 'direct', writer);
+  assert.equal(await count(), 3);
+  await ws.primeAllowance('uploads', 1, 60_000);
+  await post(mf, files + '?name=note', 'limited', writer, 429);
+  assert.equal(await count(), 3);
+  console.log('PASS: token calls count issuance and admitted keyed and direct raw uploads, not rechecks or uploader refusal');
+
+  await ws.expireUploads();
+  const late = (await call('harbour/file.upload', { name: 'late' }, writer)).upload_url;
+  const now = Date.now();
+  await server.at(now);
+  await held(server, 'hold put', () => post(mf, late, 'once', {}, 503), async () => {
+    await server.at(now + 5000); // storage does not spend the next gated handoff budget
+    await server.faultAt('slow publication');
+  });
+  await server.at(null);
+  await server.faultAt(null);
+  await post(mf, late, 'twice', {}, 410);
+  assert.equal(JSON.parse(await ws.cleanup()).files, 3);
+  assert.equal(await count(), 5);
+  console.log('PASS: raw inspection gets a fresh turn after R2, timed out publication consumes the claim once');
+}
+
+async function upgradedAlarm(_, mf) {
+  const { server, create } = await fixture(mf);
+  await server.seed();
+  const now = Date.now();
+  await server.at(now);
+  await server.faultAt('slow create');
+  await create('harbour', 503); // Probe took 1200 ms, then Initialize took 900 ms.
+  assert.equal(await server.lastLookup(), '1:Initialize');
+  assert.equal((await server.info('harbour')).ready, 0);
+  await server.faultAt(null);
+  await server.at(null);
+  assert.deepEqual(await server.legacyAlarm(), [true, true, true]);
+  assert.equal((await server.info('harbour')).ready, 1);
+  console.log('PASS: cumulative handoff deadline, unmarked repair survives a new arm, heartbeat alone creates no repair');
+}
+
 export async function routing(run) {
+  await run(rawCalls, 'raw-calls');
+  await run(upgradedAlarm, 'upgraded-alarm');
   await run(liveUploads, 'live-uploads');
   await run(competingCleanup, 'competing-cleanup');
   await fileTransfers(check => run(check, 'transfers'));
@@ -2695,7 +2751,10 @@ export async function workspacePurge(run) {
       assert.ok(await bucket.head(first.prefix + 'old'));
       await server.armAt(earlier);
     } finally { await server.release(); }
-    await until(async () => !await server.info('first'), 'purge did not finish');
+    await until(async () => (await server.info('first'))?.files_gone !== 0, 'purge did not drain');
+    assert.equal(await server.alarmTime(), earlier);
+    if (await server.info('first')) assert.equal(await server.runRepair(), true);
+    assert.equal(await server.info('first'), undefined);
     assert.equal(await first.ws.state(), null);
     assert.equal(await bucket.head(first.prefix + 'old'), null);
     assert.equal(await server.alarmTime(), earlier);

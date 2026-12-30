@@ -390,6 +390,7 @@ impl Database {
                     db.charge(&asks, row.limit, now)?;
                 }
                 if initial
+                    && stream.is_none()
                     && granted.is_none()
                     && let Some(token) = caller.token()
                 {
@@ -405,6 +406,9 @@ impl Database {
                     // As on native, count a raw attempt before token rights and header checks.
                     if matches!(*step, Stream::Start { .. }) {
                         db.charge_upload(caller, now)?;
+                        if let Some(token) = caller.token() {
+                            calls.record(db, caller.id, token, now);
+                        }
                     }
                     access::key_opens(&asks, &row, None)?;
                     let answer = streamed_upload(db, key, caller.id, *step, staged.map(|s| *s));

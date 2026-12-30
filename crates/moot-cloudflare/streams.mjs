@@ -48,10 +48,10 @@ function attached(socket) {
 }
 
 export class Streams {
-  constructor(ctx, db, send) {
+  constructor(ctx, db, sequence) {
     this.ctx = ctx;
     this.db = db;
-    this.send = send;
+    this.sequence = sequence;
     this.changed = new Set();
     this.publications = new Map();
     this.presence = new Presence(db);
@@ -76,8 +76,10 @@ export class Streams {
       const earlier = current != null && (alarm === undefined || current > alarm) ? current : Infinity;
       // Before sockets were added an existing alarm had no separate directory marker.
       const due = alarm !== undefined && (force || saved === undefined || (saved !== null && saved <= alarm));
-      let repair = saved;
-      if (arm !== undefined) repair = Math.min(arm, saved ?? Infinity);
+      // Capture the pre-stream alarm before a new arm or heartbeat can displace it.
+      // A fresh object with no such alarm records null, not its first heartbeat.
+      let repair = saved === undefined ? current : saved;
+      if (arm !== undefined) repair = Math.min(arm, repair ?? Infinity);
       if (due) repair = alarm + 60_000;
       if (finish !== undefined) repair = finish;
       const next = Math.min(at, repair ?? Infinity, finish === undefined ? earlier : Infinity);
@@ -90,15 +92,9 @@ export class Streams {
     });
   }
 
-  // One read-only handoff per batch, even for a whole room. Never leave Server's gate waiting
-  // for a stalled reader lookup. A late reply cannot enqueue anything after this turn.
-  async read(input, since) {
-    let timer;
-    try {
-      const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 2000); });
-      const replies = this.db.stream(this.send, JSON.stringify(input), JSON.stringify(since));
-      return JSON.parse(await Promise.race([replies, timeout]));
-    } finally { clearTimeout(timer); }
+  // Only the underlying handoff can time out. Rust always finishes inside this turn.
+  async read(input, since, send) {
+    return JSON.parse(await this.db.stream(send, JSON.stringify(input), JSON.stringify(since)));
   }
 
   async open(request, site, workspace, since) {
@@ -109,11 +105,12 @@ export class Streams {
     this.ctx.acceptWebSocket(socket);
     try {
       await this.wakeAt(this.now() + heartbeat);
-      let [page] = await this.read(message, since);
+      const send = this.sequence();
+      let [page] = await this.read(message, since, send);
       const readers = this.readers(socket);
       if (page.next && this.full(readers, page.next)) socket.close(4429, 'too many streams');
       else {
-        if (page.more) [page] = await this.read([page.next]);
+        if (page.more) [page] = await this.read([page.next], undefined, send);
         const opening = { state: { next: page.next } };
         if (page.next) this.presence.snapshot([...readers, opening], null, this.now(), false);
         const sent = this.deliver(socket, page, opening);
@@ -274,7 +271,7 @@ export class Streams {
       const group = waiting.filter(item => sameKey(item.state.next.key, first)).slice(0, maxReaders);
       if (group.length < waiting.length) earliest = now;
       const requests = group.map(({ state }) => state.check ? { ...state.next, check: true } : state.next);
-      const pages = await this.read(requests).catch(() => null);
+      const pages = await this.read(requests, undefined, this.sequence()).catch(() => null);
       let withdrew = false;
       for (const [i, { state }] of group.entries()) {
         const close = pages?.[i]?.close;

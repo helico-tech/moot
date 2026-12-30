@@ -164,7 +164,9 @@ impl Incoming {
     }
 
     /// Only after the last byte do we know which existing object may be shared.
-    pub async fn inspect(&mut self, metadata: String) -> Reply {
+    // Each admission after R2 has its own Server turn. Never reuse the first turn's deadline.
+    pub async fn inspect(&mut self, metadata: String, binding: js_sys::Function) -> Reply {
+        self.server.binding = binding;
         let file: Stored = serde_json::from_str(&metadata).map_err(|_| JsValue::UNDEFINED)?;
         if !(1..=upload::DEFAULT_LIMIT).contains(&file.size)
             || self.length.is_some_and(|n| n != file.size)
@@ -188,7 +190,8 @@ impl Incoming {
         Ok(Array::of1(&checked).into())
     }
 
-    pub async fn publish(&mut self, shared: bool) -> Reply {
+    pub async fn publish(&mut self, shared: bool, binding: js_sys::Function) -> Reply {
+        self.server.binding = binding;
         let (file, plan) = self.stored.take().ok_or(JsValue::UNDEFINED)?;
         let coming = self.coming.clone().map_err(|_| JsValue::UNDEFINED)?;
         self.request.stream = Some(Box::new(Stream::Publish { coming, head: file.head, size: file.size }));

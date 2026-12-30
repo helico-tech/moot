@@ -197,17 +197,17 @@ async function turn(ctx, work) {
   return result.value;
 }
 
-// Share the budget across all handoffs in one repair turn. Start each timer under
-// the current gate. Only the raw remote call may outlive that gate, never its caller.
-const repairBudget = 2000;
-async function repairReply(deadline, call) {
+// One absolute deadline per handoff sequence. Only the raw Workspace RPC can outlive
+// the gate. Rust and the code applying the reply must finish before the next turn.
+const handoffBudget = 2000;
+async function workspaceReply(deadline, call) {
   const left = deadline - Date.now();
-  if (left <= 0 || left > repairBudget) throw new Error('Repair interrupted');
+  if (left <= 0 || left > handoffBudget) throw new Error('Workspace unavailable');
   let timer;
   try {
     const timeout = new Promise((_, reject) => { timer = setTimeout(reject, left); });
     const reply = await Promise.race([call(), timeout]);
-    if (Date.now() >= deadline) throw new Error('Repair interrupted');
+    if (Date.now() >= deadline) throw new Error('Workspace unavailable');
     return reply;
   } finally { clearTimeout(timer); }
 }
@@ -296,16 +296,16 @@ export class Server extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
-    this.streams = new Streams(ctx, this.db, this.send);
+    this.streams = new Streams(ctx, this.db, () => this.sequence());
     // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
     this.departure = ctx.storage.kv.get('departure');
     if (this.departure) ctx.blockConcurrencyWhile(() => this.recoverDeparture());
   }
 
-  async recoverDeparture() {
+  async recoverDeparture(send = this.sequence()) {
     const source = this.departure;
-    const phase = await this.db.probe_departure(source, this.send);
+    const phase = await this.db.probe_departure(source, send);
     this.finishDeparture(source, phase);
   }
 
@@ -328,10 +328,11 @@ export class Server extends DurableObject {
 
   handoff = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
 
+  sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
+
   send = async (id, message, deadline) => {
     try {
-      const result = deadline === undefined ? await this.handoff(id, message) :
-        await repairReply(deadline, () => this.handoff(id, message));
+      const result = await workspaceReply(deadline, () => this.handoff(id, message));
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
@@ -388,11 +389,12 @@ export class Server extends DurableObject {
 
   async #request(message, body) {
     const first = await turn(this.ctx, async () => {
+      const send = this.sequence();
       const active = room => {
         const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
         return JSON.stringify(snapshot.active(JSON.parse(room)));
       };
-      if (this.departure) await this.recoverDeparture();
+      if (this.departure) await this.recoverDeparture(send);
       const withdraw = (source, phase) => {
         if (phase === 'inactive') {
           const [key, user] = JSON.parse(source);
@@ -405,9 +407,9 @@ export class Server extends DurableObject {
         }
         this.finishDeparture(source, phase);
       };
-      try { return await this.#remember(this.db.request(message, this.send, active, withdraw, () => this.arm())); }
+      try { return await this.#remember(this.db.request(message, send, active, withdraw, () => this.arm())); }
       finally {
-        if (this.departure) await this.recoverDeparture();
+        if (this.departure) await this.recoverDeparture(send);
         await this.streams.flush();
       }
     });
@@ -440,7 +442,7 @@ export class Server extends DurableObject {
         }
         const staged = JSON.stringify({ plan, ...file });
         // Re-run the unchanged request, including auth, routing, membership and token rights.
-        const result = await turn(this.ctx, () => this.db.finish_file(message, this.send, staged));
+        const result = await turn(this.ctx, () => this.db.finish_file(message, this.sequence(), staged));
         if (typeof result === 'string') return result;
         if (result[0] !== 'discard') throw new Error('Invalid publication reply');
         if (file.name !== plan.checked) await this.#discard(plan.key, file);
@@ -453,7 +455,7 @@ export class Server extends DurableObject {
   #stage(key) {
     return async (name, digest) => {
       const message = JSON.stringify([key, { Stage: { name, digest } }]);
-      const { Ok: intent, Err: refusal } = JSON.parse(await this.send(String(key.id), message));
+      const { Ok: intent, Err: refusal } = JSON.parse(await this.send(String(key.id), message, Date.now() + handoffBudget));
       // Only the workspace gate returns not_found. A missing or lost reply is not a refusal.
       if (refusal?.code === 'not_found') throw new StageRefused();
       if (!Number.isSafeInteger(intent) || intent < 1) throw new Error('Upload unavailable');
@@ -464,7 +466,7 @@ export class Server extends DurableObject {
   async #discard(key, { name, intent }) {
     if (!await discardFresh(this.env.FILES, key, name)) return;
     const message = JSON.stringify([key, { Discarded: { name, intent } }]);
-    try { await this.send(String(key.id), message); } catch { /* The alarm can repeat this removal. */ }
+    try { await this.send(String(key.id), message, Date.now() + handoffBudget); } catch { /* The alarm can repeat this removal. */ }
   }
 
   async #upload(key, incoming, body) {
@@ -480,14 +482,14 @@ export class Server extends DurableObject {
     let discard = true;
     try {
       const metadata = JSON.stringify({ ...file, head: [...file.head] });
-      const result = await turn(this.ctx, () => incoming.inspect(metadata));
+      const result = await turn(this.ctx, () => incoming.inspect(metadata, this.sequence()));
       if (typeof result === 'string') return result;
       const [checked] = result;
       const shared = checked !== null && await shareable(bucket, key, checked, file);
       // Once publication starts we can lose its reply. The fresh name is safe to remove
       // only if we published a different object or got a definite refusal.
       discard = shared;
-      const published = await turn(this.ctx, () => incoming.publish(shared));
+      const published = await turn(this.ctx, () => incoming.publish(shared, this.sequence()));
       if (typeof published === 'string') return published;
       if (published[0] !== 'discard') throw new Error('Invalid publication reply');
       discard = true;
@@ -500,7 +502,7 @@ export class Server extends DurableObject {
   async #download(message, plan) {
     const [source, delivery, error] = JSON.parse(plan);
     const checked = JSON.stringify(source);
-    const confirm = bytes => turn(this.ctx, () => this.#remember(this.db.finish_file(message, this.send, checked, bytes)));
+    const confirm = bytes => turn(this.ctx, () => this.#remember(this.db.finish_file(message, this.sequence(), checked, bytes)));
     const bucket = this.env.FILES;
     if (!delivery) {
       // Room for incoming bytes, the Wasm copy, and the encoded answer and its serialization.
@@ -554,10 +556,10 @@ export class Server extends DurableObject {
       const { earlier, repair, due } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
       let result = { failed: false, sealed: [], delay: null };
       let next = repair;
-      const deadline = now + repairBudget;
+      const deadline = now + handoffBudget;
       if (due) {
         try {
-          result = JSON.parse(await this.db.repair((id, message) => this.send(id, message, deadline), deadline));
+          result = JSON.parse(await this.db.repair(this.sequence(deadline), deadline));
           if (result.delay !== null) next = result.delay ? now + result.delay : null;
         } catch { result.failed = true; }
       }
@@ -577,7 +579,7 @@ export class Server extends DurableObject {
       // Leave the retry in place: a new earlier alarm may also have arrived during I/O.
       await turn(this.ctx, () => {
         // If R2 used the remaining budget, record the drain but leave Forget to the retry.
-        return this.db.files_removed((id, message) => this.send(id, message, deadline), JSON.stringify(key));
+        return this.db.files_removed(this.sequence(deadline), JSON.stringify(key));
       });
       return true;
     } catch { return false; } // The next alarm resumes from the last durable step.
@@ -611,36 +613,56 @@ function wake(storage, now, deadlines, consuming = false) {
     const current = await tx.getAlarm();
     const saved = await tx.get('deadlines');
     const state = { ...saved };
-    if (current !== null && current !== state.membership && current !== state.uploads) state.other = current;
-    if (consuming && state.other <= now) delete state.other;
-    for (const [task, at] of Object.entries(deadlines)) {
-      const prior = consuming && state[task] <= now ? Infinity : state[task] ?? Infinity;
-      if (at === null) delete state[task];
-      else if (at === 'guard') state[task] = Math.min(prior, now + minute);
-      else if (at > now) state[task] = at;
-      else state[task] = Math.min(prior, now + (task === 'membership' ? 1000 : 100));
+    if (current !== null && current !== state.membership && current !== state.uploads && current !== state.guard) {
+      state.other = current;
     }
-    const next = Math.min(state.membership ?? Infinity, state.uploads ?? Infinity, state.other ?? Infinity);
+    if (consuming) {
+      for (const task of ['membership', 'uploads', 'other', 'guard']) {
+        if (state[task] <= now) delete state[task];
+      }
+    }
+    // A fallback after a failed turn is not a paced continuation. An earlier retry
+    // must still discover the batch that rolled back.
+    if (!deadlines) state.guard = Math.min(state.guard ?? Infinity, now + minute);
+    else {
+      delete state.guard;
+      for (const [task, at] of Object.entries(deadlines)) {
+        if (at === null) delete state[task];
+        else if (at > now) state[task] = at;
+        else state[task] = Math.min(state[task] ?? Infinity, now + (task === 'membership' ? 1000 : 100));
+      }
+    }
+    const next = Math.min(state.membership ?? Infinity, state.uploads ?? Infinity,
+      state.other ?? Infinity, state.guard ?? Infinity);
     if (next !== (current ?? Infinity)) {
       if (next === Infinity) await tx.deleteAlarm();
       else await tx.setAlarm(next);
     }
     if (next === Infinity) {
       if (saved) await tx.delete('deadlines');
-    } else if (saved?.membership !== state.membership || saved?.uploads !== state.uploads || saved?.other !== state.other) {
+    } else if (saved?.membership !== state.membership || saved?.uploads !== state.uploads ||
+               saved?.other !== state.other || saved?.guard !== state.guard) {
       await tx.put('deadlines', state);
+    }
+    // A due guard means the write may have committed without a new plan. Check
+    // both tasks then, and discover any missing deadline on an older database.
+    if (consuming) {
+      const retry = saved?.guard <= now;
+      return {
+        membership: retry || saved?.membership == null || saved.membership <= now,
+        uploads: retry || saved?.uploads == null || saved.uploads <= now,
+      };
     }
   });
 }
 
-const guard = { membership: 'guard', uploads: 'guard' };
 async function schedule(workspace, cleanup) {
   const now = workspace.now();
-  const membership = membershipExpiry(workspace, now, cleanup);
+  const membership = membershipExpiry(workspace, now, cleanup?.membership);
   const plan = take => JSON.parse(workspace.db.upload_plan(BigInt(now), take));
   let batch = plan(false);
   if (batch && (!owns(workspace, batch.key.id) || batch.key.id === 0)) throw new Error('Wrong object');
-  if (cleanup && batch?.wake != null && batch.wake <= now) batch = plan(true);
+  if (cleanup?.uploads && batch?.wake != null && batch.wake <= now) batch = plan(true);
   await wake(workspace.ctx.storage, now, { membership, uploads: batch?.wake ?? null });
   await workspace.ctx.storage.sync();
   workspace.planned = true;
@@ -661,9 +683,9 @@ export class Workspace extends DurableObject {
   async alarm() {
     const batch = await turn(this.ctx, async () => {
       if (!this.db && isEmpty(this.ctx.storage)) return;
-      await wake(this.ctx.storage, this.now(), guard, true);
+      const due = await wake(this.ctx.storage, this.now(), null, true);
       this.db ??= open(this.ctx.storage, 'workspace');
-      return schedule(this, true);
+      return schedule(this, due);
     });
     if (!batch?.removals.length) return;
     const db = this.db;
@@ -672,7 +694,7 @@ export class Workspace extends DurableObject {
     await turn(this.ctx, async () => {
       if (db !== this.db) return;
       db.uploads_removed(JSON.stringify(batch.key), JSON.stringify(batch.removals), BigInt(this.now()));
-      await schedule(this, false);
+      await schedule(this);
     });
   }
 
@@ -699,7 +721,7 @@ export class Workspace extends DurableObject {
         command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account) ||
         command.Stage || command.Discarded || command.Call?.staged || removesFiles(command.Commit?.op) ||
         change?.Profile?.changes_avatar);
-      if (changing) await wake(storage, this.now(), guard);
+      if (changing) await wake(storage, this.now());
       this.db ??= open(storage, 'workspace');
       let reply, signal, count, check;
       try { [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls); }
@@ -711,12 +733,12 @@ export class Workspace extends DurableObject {
         (!command.Listen || result.Ok.some(answer => answer?.Admitted));
       const attached = command.Call?.op === 'message.send' && result.Ok?.Ok?.Answer?.files?.length;
       if (changing || attached || (!this.planned && admitted && key.id !== 0 && !forgetting)) {
-        try { await schedule(this, false); }
+        try { await schedule(this); }
         catch {
           this.planned = false;
           // Never turn a committed result into a retry. Writes already armed recovery.
           if (!changing) {
-            try { await wake(storage, this.now(), guard); } catch { /* Retry after the next admission. */ }
+            try { await wake(storage, this.now()); } catch { /* Retry after the next admission. */ }
           }
         }
       }
