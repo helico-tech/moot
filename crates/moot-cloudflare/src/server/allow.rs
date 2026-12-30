@@ -7,9 +7,9 @@ use moot_server::{
     credentials, directory,
     identity::{self, Asks, SignedIn},
     input,
-    passkeys::{self, Site},
+    passkeys::{self, Site, Whose},
     preview::{self, Asked},
-    questions::{self, By, Question, Seen},
+    questions::{self, By, Question, Seen, State},
     row::Row,
     secrets, session,
     store::lifecycle,
@@ -17,7 +17,52 @@ use moot_server::{
 };
 use serde_json::Value;
 
+/// A confirmed credential change, not a cookie rotation. Changing management rights
+/// ends approvals but does not revoke the token's ordinary access.
+#[derive(Clone, Copy)]
+pub(super) enum Revoked<'a> {
+    Session(i64),
+    AccountToken { account: i64, id: i64 },
+    Management(i64),
+    EverywhereElse(&'a SignedIn),
+}
+
+impl Revoked<'_> {
+    fn session(self, id: i64, belongs: impl FnOnce(&SignedIn) -> bool) -> bool {
+        match self {
+            Self::Session(ended) => id == ended,
+            Self::EverywhereElse(me) => belongs(me) && Some(id) != me.session_id(),
+            _ => false,
+        }
+    }
+
+    fn question(self, one: &Question) -> bool {
+        let ended = |id| self.session(id, |me| one.uid == me.uid);
+        if matches!(one.state, State::Going(id) if ended(id)) {
+            return true; // Only the browser that pressed Allow could finish it.
+        }
+        match one.by {
+            By::Session(id) => ended(id),
+            By::AccountToken { account, id, .. } => match self {
+                Self::AccountToken { account: owner, id: token } => account == owner && id == token,
+                Self::Management(owner) => account == owner,
+                Self::EverywhereElse(me) => account == me.id,
+                Self::Session(_) => false,
+            },
+            By::Token { .. } => false,
+        }
+    }
+}
+
 impl Server {
+    /// Call synchronously after commit, before leaving this Server turn.
+    pub(super) fn retire(&self, revoked: Revoked<'_>) {
+        let links = self.access.questions.retire(Clock.now(), |one| revoked.question(one));
+        if !links.is_empty() || matches!(revoked, Revoked::Session(_) | Revoked::EverywhereElse(_)) {
+            self.access.attempts.retire(&links, |whose, id| revoked.session(id, |me| whose == Whose::Account(me.id)));
+        }
+    }
+
     pub(super) fn requester(&self, asks: &Asks, request: &Request) -> Requester<'_> {
         let bearer = request.bearer().map(secrets::hash);
         Requester {

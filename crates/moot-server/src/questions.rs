@@ -166,6 +166,23 @@ impl Questions {
         self.until.get()
     }
 
+    /// Only unanswered questions can end with their requester. A running operation can
+    /// revoke its own requester and must still be able to leave its answer.
+    #[cfg(target_arch = "wasm32")]
+    pub fn retire(&self, now: Time, ended: impl Fn(&Question) -> bool) -> std::collections::HashSet<[u8; 32]> {
+        self.with(now, |all| {
+            let mut links = std::collections::HashSet::new();
+            all.retain(|one| {
+                if matches!(one.state, State::Open | State::Going(_)) && ended(one) {
+                    links.insert(one.link);
+                    return false;
+                }
+                true
+            });
+            links
+        })
+    }
+
     /// Keeps a new one. `address`: where people open moot. The error says where somebody answers it.
     pub fn ask(&self, address: &str, new: New, now: Time) -> Result<ApiError, ApiError> {
         let (link, secret) = (secrets::secret()?, secrets::secret()?);

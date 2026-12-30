@@ -86,6 +86,45 @@ export async function providerBrowser(config, resourcePersistencePath) {
     for (let i = 0; i < 100 && !(await providerState()).paused; ++i) await wait(10);
     assert.ok((await providerState()).paused);
   }
+  async function duringDiscovery() {
+    for (const change of ['revoke', 'logout', 'disconnect', 'rollback', 'lost']) {
+      await deploy('pause-discovery', resourcePersistencePath + '-discovery-' + change);
+      await server.seed();
+      await server.connectProvider();
+      const program = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
+      let step;
+      if (change === 'revoke') {
+        const { error } = await (await post('account.sign_in_link', {}, '', 403, program)).json();
+        const secret = new URL(error.open_url).hash.slice(1);
+        step = await started(await post('provider.again', { secret }, ana), ana);
+        await post('provider.again', { secret }, ana); // A second, unstarted proof depends on the same question.
+      } else if (change === 'logout') {
+        step = await begin(ana);
+        await begin(ana);
+      } else {
+        // Ben can replace the earlier issuer. A disconnect in the same session invalidates this generation.
+        await server.providerPasskey('moot.example', 12);
+        step = await started(await post('provider.start', {}, ben), ben);
+      }
+      const pending = follow(step.start, step.browser, change === 'rollback' ? null : late);
+      await waitForExchange();
+      if (change === 'revoke') await post('account.revoke_token', { sure: true }, '', 200, program);
+      else if (change === 'logout') await post('auth.logout', {}, ana);
+      else {
+        if (change !== 'disconnect') await server.failCommit(change === 'rollback' ? 'before' : 'after');
+        await post('provider.disconnect', {}, ben, change === 'disconnect' ? 200 : 500);
+      }
+      await server.resumeProvider();
+      const { location } = await pending;
+      if (change === 'rollback') {
+        assert.ok(location.startsWith('https://id.example/authorize?'));
+        assert.ok(await server.memoryUntil() > Date.now());
+      } else {
+        assert.equal(await server.memoryUntil(), 0);
+      }
+    }
+    console.log('PASS: provider discovery rechecks requester, session and connection generation after revocation, rollback and lost commit reply');
+  }
   async function management() {
     await deploy('on', resourcePersistencePath + '-management');
     await server.seed();
@@ -208,12 +247,16 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal(result.outcome, 'done');
     const made = await call(link, { question: first.question }, '', 200, program);
     assert.ok(made.url.startsWith(site + '/link#') && !JSON.stringify(result).includes(made.url));
+    const waitingProof = await go(again, approved, '7', 'ok', second.secret);
     const revoked = await go(again, approved, '7', 'pause', second.secret);
     const awaiting = back(revoked, late);
     await waitForExchange();
     await post('account.revoke_token', { sure: true }, '', 200, program);
     await server.resumeProvider();
     await awaiting;
+    const beforeReplay = (await providerState()).calls.length;
+    await back(waitingProof, late);
+    assert.equal((await providerState()).calls.length, beforeReplay);
     await post('allow.show', { secret: second.secret }, approved, 410);
     console.log('PASS: provider Allow proof is for one question and session, requires a new preview and fails closed on requester revocation');
 
@@ -541,6 +584,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
       if (fault === 'timeout') assert.ok(state.aborted);
     }
     console.log('PASS: private provider transport, HTTPS destinations, manual redirects, bounded bodies, deadline through body reads and sanitized failures');
+    await duringDiscovery();
     await management();
   } finally { await mf?.dispose(); }
 }

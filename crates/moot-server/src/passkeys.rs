@@ -238,6 +238,27 @@ impl Attempts {
         0
     }
 
+    /// A passkey registration belongs to a session, not to a question until finish.
+    #[cfg(target_arch = "wasm32")]
+    pub fn retire(&self, links: &std::collections::HashSet<[u8; 32]>, ended: impl Fn(Whose, i64) -> bool) {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner).retain(|one| {
+            let (session, link) = match &one.what {
+                What::Allow { question, session, .. } => (Some(*session), Some(question)),
+                What::Another { session, .. } => (Some(*session), None),
+                What::ToProvider { aim, browser } | What::AtProvider { aim, browser, .. } => {
+                    let link = match aim {
+                        Aim::Connect { question, .. } => question.as_ref().map(|one| &one.link),
+                        Aim::Again { question, .. } => question.as_ref(),
+                        _ => None,
+                    };
+                    (browser.session_id, link)
+                }
+                _ => return true,
+            };
+            !session.is_some_and(|id| ended(one.whose, id)) && !link.is_some_and(|link| links.contains(link))
+        });
+    }
+
     pub fn connecting(&self, account: i64, now: Time) -> Result<ConnectionGeneration, ApiError> {
         let mut active = self.connections.lock().unwrap_or_else(PoisonError::into_inner);
         if active.len() >= ATTEMPTS && !active.contains_key(&account) {
@@ -251,7 +272,7 @@ impl Attempts {
         Ok(ConnectionGeneration(Arc::downgrade(active.entry(account).or_default())))
     }
 
-    pub(crate) fn disconnected(&self, account: i64) {
+    pub fn disconnected(&self, account: i64) {
         self.connections.lock().unwrap_or_else(PoisonError::into_inner).remove(&account);
     }
 

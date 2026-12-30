@@ -10,7 +10,7 @@ use moot_server::{
     Clock, credentials,
     identity::{self, Asks, ProviderIdentity, SignedIn},
     oidc::{self, Aim, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why},
-    passkeys::{self, ConnectionGeneration, Site, What},
+    passkeys::{self, ConnectionGeneration, Site, What, Whose},
     questions::{Question, State},
     secrets,
     session::{self, Opening},
@@ -143,12 +143,9 @@ impl Provider {
                     return Err(Why::Late);
                 };
                 *page = aim.page();
-                let url = self
-                    .protocol
-                    .authorize(site, aim, browser, &access.attempts, request.whose(&asks), &Clock)
-                    .await
-                    .map_err(failure)?;
-                Ok(Next::Authorize(url))
+                let ready = self.protocol.discover(site, now).await.map_err(failure)?;
+                let whose = request.whose(&asks);
+                Ok(Next::Authorize(Box::new(Discovered { ready, aim, browser, whose, me: asks.account })))
             }
             "/oidc/callback" => {
                 let Some(What::AtProvider { aim, nonce, verifier, .. }) = take("state") else {
@@ -166,8 +163,29 @@ impl Provider {
 }
 
 enum Next {
-    Authorize(String),
+    Authorize(Box<Discovered>),
     Verified(Box<Verified>),
+}
+
+struct Discovered {
+    ready: oidc::Authorization,
+    aim: Aim,
+    browser: Browser,
+    whose: Whose,
+    me: Option<SignedIn>,
+}
+
+impl Discovered {
+    /// Discovery ran outside the gate. Never queue a new callback for a retired step.
+    fn authorize(self, server: &Server) -> Result<String, Why> {
+        let now = Clock.now();
+        let me = self.me.as_ref();
+        if !self.aim.current() || !server.db.read(|tx| same_session(tx, me, now)).map_err(|_| Why::Failed)? {
+            return Err(Why::Late);
+        }
+        server.check_question(&self.aim, me, now)?;
+        self.ready.authorize(self.aim, self.browser, &server.access.attempts, self.whose, &Clock).map_err(failure)
+    }
 }
 
 struct Verified {
@@ -179,7 +197,20 @@ struct Verified {
 }
 
 impl Server {
-    /// Questions can be cancelled or lose their requester while the provider answers.
+    /// Check the same question and state after discovery and after the code exchange.
+    fn check_question(&self, aim: &Aim, me: Option<&SignedIn>, now: Time) -> Result<(), Why> {
+        let live = |link| self.live_question(link, me.ok_or(Why::Late)?, now);
+        let active = match aim {
+            Aim::Connect { question: Some(question), session, .. } => {
+                let one = live(&question.link)?;
+                one.op.id == "provider.connect" && matches!(one.state, State::Going(id) if id == *session)
+            }
+            Aim::Again { question: Some(link), .. } => matches!(live(link)?.state, State::Open),
+            _ => true,
+        };
+        active.then_some(()).ok_or(Why::Late)
+    }
+
     fn live_question(&self, link: &[u8; 32], me: &SignedIn, now: Time) -> Result<Question, Why> {
         let one = self.access.questions.by_link(link, &me.uid, now).ok_or(Why::Late)?;
         self.may_still_ask(&one).map_err(|_| Why::Late)?;
@@ -210,12 +241,7 @@ impl Verified {
     ) -> Result<(), Why> {
         let me = self.current(server, session, now)?;
         server.fresh(&me, std::slice::from_ref(site), now).map_err(|_| Why::Late)?;
-        if let Some(question) = question {
-            let live = server.live_question(&question.link, &me, now)?;
-            if live.op.id != "provider.connect" || !matches!(live.state, State::Going(id) if id == session) {
-                return Err(Why::Late);
-            }
-        }
+        server.check_question(&self.aim, Some(&me), now)?;
         server
             .db
             .write(
@@ -235,11 +261,7 @@ impl Verified {
 
     fn again(&self, server: &Server, site: &Site, session: i64, link: Option<[u8; 32]>, now: Time) -> Result<(), Why> {
         let me = self.current(server, session, now)?;
-        if let Some(link) = link
-            && !matches!(server.live_question(&link, &me, now)?.state, State::Open)
-        {
-            return Err(Why::Late);
-        }
+        server.check_question(&self.aim, Some(&me), now)?;
         let sites = std::slice::from_ref(site);
         let (cookie, opening) = Opening::prepare(&self.asks, self.agent.clone(), now).map_err(|_| Why::Failed)?;
         server
@@ -345,7 +367,7 @@ impl ProviderRedirect {
     pub fn finish(self) -> Promise {
         future_to_promise(async move {
             let result = match self.next {
-                Ok(Next::Authorize(url)) => Ok(url),
+                Ok(Next::Authorize(ready)) => ready.authorize(&self.server),
                 Ok(Next::Verified(answer)) => answer.finish(&self.server, &self.site).await,
                 Err(why) => Err(why),
             };

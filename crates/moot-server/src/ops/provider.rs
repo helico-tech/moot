@@ -55,6 +55,11 @@ pub async fn disconnect(server: &Server, cx: &Cx, _: OnlyQuestion) -> Result<Don
     let attempts = server.attempts.clone();
     Ok(server
         .accounts
-        .write(move |tx, out| credentials::disconnect(tx, out, &attempts, &me, here.as_deref(), now))
+        .write(move |tx, out| {
+            if credentials::disconnect(tx, out, &me, here.as_deref(), now)? {
+                attempts.disconnected(me.id);
+            }
+            Ok(Done {})
+        })
         .await?)
 }

@@ -94,7 +94,7 @@ pub enum Aim {
 }
 
 impl Aim {
-    pub(crate) fn current(&self) -> bool {
+    pub fn current(&self) -> bool {
         !matches!(self, Self::Connect { generation, .. } if !generation.current())
     }
 
@@ -185,12 +185,17 @@ impl Why {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Browser {
     tie: [u8; 32],
-    session: Option<(i64, [u8; 32])>,
+    account: Option<(i64, [u8; 32])>,
+    pub(crate) session_id: Option<i64>,
 }
 
 impl Browser {
     pub fn new(secret: &str, me: Option<&SignedIn>) -> Self {
-        Self { tie: secrets::hash(secret), session: me.map(|me| (me.id, me.hash)) }
+        Self {
+            tie: secrets::hash(secret),
+            account: me.map(|me| (me.id, me.hash)),
+            session_id: me.and_then(SignedIn::session_id),
+        }
     }
 }
 
@@ -234,6 +239,44 @@ pub enum Error {
     Cancelled,
     Failed(&'static str, &'static str),
     Unreachable(&'static str, &'static str, Option<i64>),
+}
+
+pub struct Authorization {
+    client: Client,
+    site: Site,
+}
+
+impl Authorization {
+    /// Keep nonce and verifier in the one-use attempt. Only its key becomes the state in the URL.
+    pub fn authorize(
+        self,
+        aim: Aim,
+        browser: Browser,
+        attempts: &Attempts,
+        whose: Whose,
+        clock: &Clock,
+    ) -> Result<String, Error> {
+        let nonce = Nonce::new(secrets::secret().map_err(Error::Attempt)?);
+        let verifier = PkceCodeVerifier::new(secrets::secret().map_err(Error::Attempt)?);
+        let challenge = PkceCodeChallenge::from_code_verifier_sha256(&verifier);
+        let (who, when) = (matches!(aim, Aim::Connect { .. } | Aim::Again { .. }), matches!(aim, Aim::Again { .. }));
+        let what = What::AtProvider { aim, browser, nonce: nonce.clone(), verifier };
+        // Now, and not as of when it was asked: the provider may have taken a while.
+        let state = attempts.add(whose, &self.site, what, clock.now()).map_err(Error::Attempt)?;
+        let mut to = self
+            .client
+            .authorize_url(CoreAuthenticationFlow::AuthorizationCode, || CsrfToken::new(state), || nonce)
+            .set_pkce_challenge(challenge);
+        if who {
+            // Not whoever is signed in there anyway: on a computer that others use too that can be somebody else.
+            to = to.add_prompt(CoreAuthPrompt::Login).set_max_age(Duration::ZERO);
+        }
+        if when {
+            // Google says when it asked them only to who asks for it like this.
+            to = to.add_extra_param("claims", r#"{"id_token":{"auth_time":{"essential":true}}}"#);
+        }
+        Ok(to.url().0.into())
+    }
 }
 
 /// One configured issuer. Clones share discovery and key rotation, not attempts.
@@ -300,7 +343,11 @@ impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
         Ok(client.set_auth_type(how).set_redirect_uri(back))
     }
 
-    /// Keep nonce and verifier in the one-use attempt. Only its key becomes the state in the URL.
+    /// Discover without committing browser state. The Worker takes its Server turn afterwards.
+    pub async fn discover(&self, site: &Site, now: Time) -> Result<Authorization, Error> {
+        Ok(Authorization { client: self.client(self.known(now).await?, site)?, site: site.clone() })
+    }
+
     pub async fn authorize(
         &self,
         site: &Site,
@@ -310,26 +357,8 @@ impl<H: for<'a> AsyncHttpClient<'a, Error = io::Error>> Protocol<H> {
         whose: Whose,
         clock: &Clock,
     ) -> Result<String, Error> {
-        let client = self.client(self.known(clock.now()).await?, site)?;
-        let nonce = Nonce::new(secrets::secret().map_err(Error::Attempt)?);
-        let verifier = PkceCodeVerifier::new(secrets::secret().map_err(Error::Attempt)?);
-        let challenge = PkceCodeChallenge::from_code_verifier_sha256(&verifier);
-        let (who, when) = (matches!(aim, Aim::Connect { .. } | Aim::Again { .. }), matches!(aim, Aim::Again { .. }));
-        let what = What::AtProvider { aim, browser, nonce: nonce.clone(), verifier };
-        // Now, and not as of when it was asked: the provider may have taken a while.
-        let state = attempts.add(whose, site, what, clock.now()).map_err(Error::Attempt)?;
-        let mut to = client
-            .authorize_url(CoreAuthenticationFlow::AuthorizationCode, || CsrfToken::new(state), || nonce)
-            .set_pkce_challenge(challenge);
-        if who {
-            // Not whoever is signed in there anyway: on a computer that others use too that can be somebody else.
-            to = to.add_prompt(CoreAuthPrompt::Login).set_max_age(Duration::ZERO);
-        }
-        if when {
-            // Google says when it asked them only to who asks for it like this.
-            to = to.add_extra_param("claims", r#"{"id_token":{"auth_time":{"essential":true}}}"#);
-        }
-        Ok(to.url().0.into())
+        let ready = self.discover(site, clock.now()).await?;
+        ready.authorize(aim, browser, attempts, whose, clock)
     }
 
     /// After consuming the state and checking the browser, exchange the code and check the signed answer.

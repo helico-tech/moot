@@ -1,7 +1,7 @@
 //! The same ways in and freshness checks on both hosts. A session is not a permanent approval.
 use crate::identity::{OpenSession, ProviderIdentity, SignedIn, With, still_there};
 use crate::oidc::Why;
-use crate::passkeys::{Attempts, ConnectionGeneration, New, Site};
+use crate::passkeys::{ConnectionGeneration, New, Site};
 use crate::preview::Asked;
 use crate::session::{Opening, has_passkey};
 use crate::store::{self, Out, Transaction};
@@ -80,21 +80,21 @@ pub fn ask_disconnect(
     }
 }
 
+/// A true result requires invalidating connection attempts under the same writer.
 pub fn disconnect(
     tx: &Transaction,
     out: &mut Out,
-    attempts: &Attempts,
     me: &SignedIn,
     here: Option<&str>,
     now: Time,
-) -> store::Result<Done> {
+) -> store::Result<bool> {
     still_there(tx, me, now)?;
-    if can_disconnect(tx, me, here)? {
-        store::disconnect_from_provider(tx, me.id)?;
-        only_here(tx, out, me)?;
-        attempts.disconnected(me.id);
+    if !can_disconnect(tx, me, here)? {
+        return Ok(false);
     }
-    Ok(Done {})
+    store::disconnect_from_provider(tx, me.id)?;
+    only_here(tx, out, me)?;
+    Ok(true)
 }
 
 /// Never by a number: in a workspace the same person has another one.

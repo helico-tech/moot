@@ -64,9 +64,9 @@ export class CheckServer extends Server {
     if (age) sql.exec('UPDATE sessions SET last_used_at = ? WHERE hash = ?', Date.now() - day, digest);
     return JSON.stringify(sql.exec('SELECT id, account_id, verified_at FROM sessions WHERE hash = ?', digest).one());
   }
-  providerPasskey(host = 'moot.example') {
+  providerPasskey(host = 'moot.example', account = 11) {
     this.ctx.storage.sql.exec(`INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
-      VALUES (11, ?, '{}', ?, 'Test', 1, 1)`, new TextEncoder().encode(host).buffer, host);
+      VALUES (?, ?, '{}', ?, 'Test', 1, 1)`, account, new TextEncoder().encode(host).buffer, host);
   }
   async staleProviderSession(cookie) {
     this.ctx.storage.sql.exec('UPDATE sessions SET verified_at = ? WHERE hash = ?', Date.now() - day, await hash(cookie.split('=')[1]));
@@ -124,6 +124,19 @@ export class CheckServer extends Server {
   async link(token, expires) {
     this.ctx.storage.sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, 1, ?, ?)`,
       await hash(token), Date.now(), expires);
+  }
+  // Reads throw to roll back. Interrupt only the first successful write, on either side of commit.
+  failCommit(when) {
+    const storage = this.ctx.storage;
+    const transact = storage.transactionSync.bind(storage);
+    storage.transactionSync = work => {
+      transact(() => {
+        work();
+        delete storage.transactionSync;
+        if (when === 'before') throw Error('Rollback');
+      });
+      throw Error('Lost reply');
+    };
   }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }

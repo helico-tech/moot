@@ -1,12 +1,12 @@
 //! Browser effects stay in this Server turn. Neither the cookie nor the key crosses into a workspace.
-use super::{Command, Request, Result, Server, json, unavailable};
+use super::{Command, Request, Result, Revoked, Server, json, unavailable};
 use moot_api::{
     Account, AskProvider, DeletePasskey, Done, Finish, FinishPasskey, KeepPasskey, MakeSignInLink, MyWorkspace,
     Nothing, RevokeSession, ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseProvider, UseSignInLink,
 };
 use moot_server::{
     Clock, VERSION, credentials,
-    identity::{Asks, FRESH, SignedIn},
+    identity::{Asks, FRESH, SignedIn, With},
     input, oidc,
     passkeys::{self, Person, Site, What, Whose},
     row::{self, Row},
@@ -154,10 +154,26 @@ impl Server {
                 self.provider()?;
                 input::read::<moot_api::OnlyQuestion>(input)?;
                 let me = asks.account()?;
-                json(self.db.write(
-                    |tx, out| credentials::disconnect(tx, out, &self.access.attempts, me, Some(site.host()), now),
+                let mut changed = false;
+                let result = self.db.write(
+                    |tx, out| {
+                        changed = credentials::disconnect(tx, out, me, Some(site.host()), now)?;
+                        Ok(())
+                    },
                     |_| {},
-                )?)
+                );
+                // A failed commit may have lost its receipt. Keep the generation only
+                // if the original connection is still there, never on an uncertain read.
+                if changed
+                    && (result.is_ok() || !matches!(self.db.read(|tx| store::connected_to(tx, me.id)), Ok(Some(_))))
+                {
+                    self.access.attempts.disconnected(me.id);
+                }
+                result?;
+                if changed {
+                    self.retire(Revoked::EverywhereElse(me));
+                }
+                json(Done {})
             }
             "auth.use_link" => {
                 let UseSignInLink { token } = input::read(input)?;
@@ -194,7 +210,9 @@ impl Server {
             "auth.revoke_session" => {
                 let which: RevokeSession = input::read(input)?;
                 let me = asks.account()?;
-                if self.db.write(|tx, out| session::revoke(tx, out, me, which.session_id, now), |_| {})? {
+                let current = self.db.write(|tx, out| session::revoke(tx, out, me, which.session_id, now), |_| {})?;
+                self.retire(Revoked::Session(which.session_id));
+                if current {
                     let _ = self.cookie.set(String::new());
                 }
                 json(Done {})
@@ -249,15 +267,22 @@ impl Server {
             "passkey.delete" => {
                 let me = asks.account()?;
                 let input: DeletePasskey = input::read(input)?;
-                json(self.db.write(
+                let done = self.db.write(
                     |tx, out| credentials::remove(tx, out, me, Some(site.host()), input.passkey_id, now),
                     |_| {},
-                )?)
+                )?;
+                self.retire(Revoked::EverywhereElse(me));
+                json(done)
             }
             "auth.logout" => {
                 input::read::<Nothing>(input)?;
                 let me = asks.account()?;
-                if self.db.write(|tx, out| session::logout(tx, out, me), |_| {})? {
+                let current = self.db.write(|tx, out| session::logout(tx, out, me), |_| {})?;
+                self.retire(match &me.with {
+                    With::Session(session) => Revoked::Session(session.id),
+                    With::Token(key) => Revoked::AccountToken { account: me.id, id: key.id },
+                });
+                if current {
                     let _ = self.cookie.set(String::new());
                 }
                 json(Done {})

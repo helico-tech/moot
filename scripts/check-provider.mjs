@@ -98,6 +98,10 @@ export class TestProvider {
     return '/oidc/callback?' + new URLSearchParams({ state: p.state, code, iss: issuer });
   }
 
+  pause() {
+    return new Promise(resolve => { this.resume = () => { this.resume = null; resolve(); }; });
+  }
+
   fetch = async request => {
     const { method, url, headers, signal } = request;
     this.calls.push(new URL(url).pathname);
@@ -106,6 +110,7 @@ export class TestProvider {
     const redirect = () => Response.redirect('https://elsewhere.example/', 302);
     if (method === 'GET' && request.body === null && !headers.has('authorization')) {
       if (url === `${issuer}/.well-known/openid-configuration`) {
+        if (this.fault === 'pause-discovery') await this.pause();
         if (this.fault === 'redirect') return redirect();
         if (this.fault === 'exception') throw Error('not-a-real-secret');
         if (this.fault === 'timeout') return new Response(new ReadableStream({ start: c => {
@@ -139,7 +144,7 @@ export class TestProvider {
       return Response.json({ error: 'invalid_grant' }, { status: 400 });
     }
     if (asked.test === 'redirect') return redirect();
-    if (asked.test === 'pause') await new Promise(resolve => { this.resume = () => { this.resume = null; resolve(); }; });
+    if (asked.test === 'pause') await this.pause();
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: issuer, sub: asked.subject ?? (asked.test === 'unknown' ? '8' : '7'), aud: 'moot', iat: now, exp: now + 60,
       nonce: asked.nonce, auth_time: asked.test === 'missing' ? undefined : now };

@@ -140,6 +140,67 @@ async function approvals({ call, check, post, session, sign, create, server, dep
     assert.equal((await call(show, q.page)).outcome, 'no');
   };
   const input = { name: '  My   laptop ' };
+  // No other attempt or answer can hide a lease left behind by a revoked requester.
+  assert.equal(await server.memoryUntil(), 0);
+  const ending = await token('Revoked before approval');
+  const pendingApproval = await ask(issue, input, ending.headers);
+  const assertion = await press(pendingApproval);
+  const revokeToken = 'account.revoke_token', target = { token_id: ending.id, sure: true };
+  await call(revokeToken, { token_id: ending.id }, 400);
+  await call('account.set_admin', { account: 'owner', server_admin: true }); // No change to grants.
+  await server.failCommit('before');
+  await call(revokeToken, target, 500);
+  samePrivate((await pendingApproval.poll(403)).error, pendingApproval.error);
+  assert.equal(await server.memoryUntil(), pendingApproval.error.expires_at);
+  await call(revokeToken, target);
+  assert.equal(await server.memoryUntil(), 0);
+  await call(answer, assertion, 410);
+  await call(show, pendingApproval.page, 410);
+  const leaving = await token('Leaving during a browser step');
+  const step = await ask(make, {}, leaving.headers);
+  await allow(step, 'go');
+  await check(200, 'auth.logout', {}, leaving.headers);
+  assert.equal(await server.memoryUntil(), 0);
+  await call(show, step.page, 410);
+  for (const logout of [true, false]) {
+    const browser = await another();
+    const session_id = (await check(200, 'auth.list_sessions', {}, browser)).items.find(one => one.current).id;
+    const own = (await check(403, make, {}, browser)).error;
+    await check(200, 'passkey.start', {}, browser);
+    assert.equal(await server.memoryUntil(), own.expires_at);
+    if (logout) await check(200, 'auth.logout', {}, browser);
+    else await call('auth.revoke_session', { session_id });
+    assert.equal(await server.memoryUntil(), 0);
+    await call(show, { secret: new URL(own.open_url).hash.slice(1) }, 410);
+  }
+  // An Open question can still be answered elsewhere; Going belongs to the one proving browser.
+  const elsewhere = await another();
+  const started = await ask(make, {});
+  const goElsewhere = await post(answer, await press(started, elsewhere), elsewhere);
+  assert.equal((await goElsewhere.json()).outcome, 'go');
+  const rotatedThere = { ...elsewhere, cookie: goElsewhere.headers.get('set-cookie').split(';')[0] };
+  const stillOpen = await ask(issue, input, other.headers);
+  await press(stillOpen, rotatedThere);
+  await check(200, 'auth.logout', {}, rotatedThere);
+  await started.poll(410);
+  samePrivate((await stillOpen.poll(403)).error, stillOpen.error);
+  assert.equal(await server.memoryUntil(), stillOpen.error.expires_at);
+  const collecting = await token('Collect after revocation');
+  const doneBefore = await ask(issue, input, collecting.headers);
+  await allow(doneBefore);
+  const kept = await server.memoryUntil();
+  assert.ok(kept > doneBefore.error.expires_at);
+  await wait(5); // Make the pending and completed deadlines distinguishable.
+  const later = await ask(issue, input, collecting.headers);
+  assert.ok(later.error.expires_at > kept);
+  await call(revokeToken, { token_id: collecting.id, sure: true });
+  assert.equal(await server.memoryUntil(), kept);
+  await call(show, later.page, 410);
+  const collected = await doneBefore.poll();
+  await call(revokeToken, { token_id: collected.token.id, sure: true });
+  assert.equal(await server.memoryUntil(), kept);
+  console.log('PASS: revocation releases unanswered approvals and dependent challenges only after commit; completed answers keep their deadline');
+
   const q = await ask(issue, input), otherQ = await ask(issue, input);
   assert.equal(await server.memoryUntil(), otherQ.error.expires_at);
   assert.ok(q.again.question !== otherQ.again.question, 'Distinct calls must receive distinct questions');
