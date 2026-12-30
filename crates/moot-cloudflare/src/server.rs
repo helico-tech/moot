@@ -13,7 +13,7 @@ use moot_server::store::{
     self, Kind, Store,
     lifecycle::{self, Entry, Key, Projection},
 };
-use moot_server::{Clock, access, directory, input, membership::Person, row, secrets};
+use moot_server::{Clock, access, directory, input, membership::Person, row, secrets, workspace_tokens::Target};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::rc::Rc;
@@ -70,6 +70,14 @@ impl Request {
         }
         Ok(cookie)
     }
+}
+
+/// Only ids may cross the interruption boundary. Keep the existing membership marker readable.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Departure {
+    Member(lifecycle::Membership),
+    Token(Target),
 }
 
 struct Server {
@@ -350,20 +358,9 @@ impl Server {
             )?;
         }
         // A bot cannot speak for presence. Its token sockets revalidate on every page.
-        let leaving = departure.filter(|_| copy.is_some());
-        if let Some(member) = leaving {
-            self.departure(key, member, "begin")?;
-        }
+        let leaving = departure.filter(|_| copy.is_some()).map(Departure::Member);
         let command = Command::Directory { principal, pending, of_an_account };
-        let reply = self.call::<Result<Value>>(key, command).await;
-        if let Some(member) = leaving {
-            let keep = match &reply {
-                Ok(result) => result.is_err(),
-                Err(_) => self.same_member(key, member).await,
-            };
-            self.departure(key, member, if keep { "keep" } else { "forget" })?;
-        }
-        let answer = reply??;
+        let answer = self.commit_change(key, command, leaving).await?;
         if let Some(copy) = copy {
             // Success is final. A partial copy cannot settle another pending change.
             let _ = self.db.write(
@@ -386,8 +383,8 @@ impl Server {
         Ok(answer)
     }
 
-    fn departure(&self, key: &Key, member: impl Serialize, phase: &str) -> Result<()> {
-        let source = serde_json::to_string(&(key, member)).map_err(|_| unavailable())?;
+    fn departure(&self, key: &Key, target: impl Serialize, phase: &str) -> Result<()> {
+        let source = serde_json::to_string(&(key, target)).map_err(|_| unavailable())?;
         self.withdraw
             .as_ref()
             .ok_or_else(unavailable)?
@@ -396,8 +393,33 @@ impl Server {
         Ok(())
     }
 
-    async fn same_member(&self, key: &Key, member: lifecycle::Membership) -> bool {
-        matches!(self.call::<bool>(key, Command::SameMember(member)).await, Ok(true))
+    // An unanswered probe can cost the ephemeral word, but cannot end a working stream.
+    async fn probe_departure(&self, key: &Key, target: Departure) -> &'static str {
+        let probe = match target {
+            Departure::Member(member) => Command::SameMember(member),
+            Departure::Token(token) => Command::TokenWorks(token),
+        };
+        match self.call::<bool>(key, probe).await {
+            Ok(true) => "keep",
+            Ok(false) => "ended",
+            Err(_) => "forget",
+        }
+    }
+
+    async fn commit_change(&self, key: &Key, command: Command, leaving: Option<Departure>) -> Result<Value> {
+        if let Some(target) = leaving {
+            self.departure(key, target, "begin")?;
+        }
+        let reply = self.call::<Result<Value>>(key, command).await;
+        if let Some(target) = leaving {
+            let phase = match &reply {
+                Ok(Ok(_)) => "ended",
+                Ok(Err(_)) => "keep",
+                Err(_) => self.probe_departure(key, target).await,
+            };
+            self.departure(key, target, phase)?;
+        }
+        reply? // A lost reply is never success, regardless of the probe.
     }
 
     /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
@@ -421,26 +443,9 @@ impl Server {
         if matches!(principal, Principal::Session { .. }) {
             self.db.charge_destroys(asks, now)?;
         }
-        let target = checked.revoking;
+        let leaving = checked.revoking.map(Departure::Token);
         let command = Command::Commit { principal, op: op.id.into(), checked };
-        let reply = self.call::<Result<Value>>(key, command).await;
-        if let Some(target) = target {
-            // A lost reply is never success. If even the read fails, forget only this
-            // ephemeral claim. A definite refusal, or a token that still works, keeps it.
-            let withdraw = match &reply {
-                Ok(result) => result.is_ok(),
-                Err(_) => !matches!(self.call::<bool>(key, Command::TokenWorks(target)).await, Ok(true)),
-            };
-            if withdraw {
-                let source = serde_json::to_string(&(key, target)).map_err(|_| unavailable())?;
-                self.withdraw
-                    .as_ref()
-                    .ok_or_else(unavailable)?
-                    .call1(&JsValue::UNDEFINED, &source.into())
-                    .map_err(|_| unavailable())?;
-            }
-        }
-        reply?
+        self.commit_change(key, command, leaving).await
     }
 
     async fn request(&self, request: Request, approved: bool) -> Result<Value> {
@@ -658,13 +663,13 @@ impl Database {
         self.dispatch(message, binding, None, None, true)
     }
 
-    /// Recheck a deactivation interrupted before Server could clean up socket attachments.
-    pub fn same_member(&self, source: &str, binding: Function) -> Promise {
+    /// Recheck a departure interrupted before Server could clean up socket attachments.
+    pub fn probe_departure(&self, source: &str, binding: Function) -> Promise {
         let server = Server { db: self.0.clone(), binding, active: None, withdraw: None };
-        let target = serde_json::from_str::<(Key, lifecycle::Membership)>(source);
+        let target = serde_json::from_str::<(Key, Departure)>(source);
         future_to_promise(async move {
-            let (key, member) = target.map_err(|_| JsValue::UNDEFINED)?;
-            Ok(server.same_member(&key, member).await.into())
+            let (key, target) = target.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(server.probe_departure(&key, target).await.into())
         })
     }
 

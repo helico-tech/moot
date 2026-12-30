@@ -104,18 +104,35 @@ export class Streams {
 
   // Scrub every copy before clearing the durable interruption marker. Do not rely on a
   // delivery batch: the user may have no socket, or a socket still waiting to resume.
-  forgetMember(key, user) {
+  withdraw(key, { user, token, epoch }, ended) {
     this.changed.add(String(key.id));
-    this.presence.say({ key, user, active: false });
+    const readers = [], closing = [];
     for (const socket of this.ctx.getWebSockets()) {
       const state = attached(socket);
-      if (!state || !sameKey(state.next.key, key)) continue;
-      const said = state.next.user === user ? undefined : state.said;
-      const spare = state.spare && JSON.parse(state.spare).filter(word => word[0] !== user);
-      const saved = spare?.length ? JSON.stringify(spare) : undefined;
-      if (state.said !== said || state.spare !== saved) {
-        socket.serializeAttachment({ ...state, said, spare: saved });
-      }
+      if (!state) continue;
+      const { next } = state;
+      const here = sameKey(next.key, key);
+      const own = here && next.user === user;
+      if (socket.readyState !== WebSocket.OPEN) {
+        // A pending close event can restore a word during the reconnect grace period.
+        if (!here) continue;
+        const said = own && (token == null || state.said?.token === token) ? undefined : state.said;
+        const spare = state.spare && JSON.parse(state.spare).filter(word => word[0] !== user ||
+          (token != null && word[3] !== token));
+        const saved = spare?.length ? JSON.stringify(spare) : undefined;
+        if (state.said !== said || state.spare !== saved) socket.serializeAttachment({ ...state, said, spare: saved });
+      } else if (ended && own && (token != null ? next.login.Token === token :
+          epoch == null || next.membership.epoch <= epoch)) {
+        // Rescue other people's spare words before retiring this reader. It must not
+        // count towards a later membership's presence, stream limit or storage.
+        if (!this.presence.started) this.presence.restore(state);
+        closing.push({ socket, state });
+      } else readers.push({ socket, state });
+    }
+    this.presence.snapshot(readers, { key, user, active: false, revoked: token }, Date.now(), false);
+    for (const { socket, state } of closing) {
+      socket.serializeAttachment({ ...state, said: undefined, spare: undefined });
+      socket.close(4401, state.next.login.Token != null ? 'signed out' : 'deactivated');
     }
   }
 

@@ -364,7 +364,8 @@ impl Database {
             }
             Command::SameMember(original) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                Ok(lifecycle::active_membership(tx, original.user)? == original)
+                Ok(!store::is_deactivated(tx, original.user)?
+                    && lifecycle::active_membership(tx, original.user)? == original)
             })?),
             Command::TokenWorks(target) => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;

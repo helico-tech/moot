@@ -86,7 +86,7 @@ export class Server extends DurableObject {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
     this.streams = new Streams(ctx, this.db, this.send);
-    // Only one deactivation can be in flight under Server's gate. On a cold start,
+    // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
     this.departure = ctx.storage.kv.get('departure');
     if (this.departure) ctx.blockConcurrencyWhile(() => this.recoverDeparture());
@@ -94,15 +94,15 @@ export class Server extends DurableObject {
 
   async recoverDeparture() {
     const source = this.departure;
-    const keep = await this.db.same_member(source, this.send);
-    this.finishDeparture(source, keep);
+    const phase = await this.db.probe_departure(source, this.send);
+    this.finishDeparture(source, phase);
   }
 
-  finishDeparture(source, keep) {
+  finishDeparture(source, phase) {
     if (this.departure !== source) throw new Error('Unexpected departure');
-    if (!keep) {
-      const [key, { user }] = JSON.parse(source);
-      this.streams.forgetMember(key, user);
+    if (phase !== 'keep') {
+      const [key, target] = JSON.parse(source);
+      this.streams.withdraw(key, target, phase === 'ended');
     }
     this.ctx.storage.kv.delete('departure');
     this.departure = undefined;
@@ -175,17 +175,14 @@ export class Server extends DurableObject {
       const withdraw = (source, phase) => {
         if (phase === 'inactive') {
           const [key, user] = JSON.parse(source);
-          return this.streams.forgetMember(key, user);
+          return this.streams.withdraw(key, { user }, true);
         }
         if (phase === 'begin') {
           this.ctx.storage.kv.put('departure', source);
           this.departure = source;
           return;
         }
-        if (phase) return this.finishDeparture(source, phase === 'keep');
-        const [key, { user, token }] = JSON.parse(source);
-        this.streams.changed.add(String(key.id));
-        this.streams.said = { key, user, revoked: token };
+        this.finishDeparture(source, phase);
       };
       try { return await this.db.request(message, this.send, active, withdraw); }
       finally {

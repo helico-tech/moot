@@ -23,9 +23,10 @@ export class CheckServer extends Server {
         throw new Error('Interrupted');
       }
       const move = command.Directory?.pending.change.Member;
-      if (move?.account && !move.returning && move.active) {
+      const leaving = command.Commit?.checked.revoking ?? (move?.account && !move.returning && move.active);
+      if (leaving) {
         const source = this.ctx.storage.kv.get('departure');
-        if (source !== JSON.stringify([key, move.active])) throw new Error('Missing departure marker');
+        if (source !== JSON.stringify([key, leaving])) throw new Error('Missing departure marker');
       }
       if (move?.account || command.Directory?.pending.change.Rename) {
         const { storage } = this.ctx;
@@ -63,6 +64,7 @@ export class CheckServer extends Server {
     if (step === 'team') await team.seed();
     if (step === 'lose join') await team.loseJoin();
     if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'eligible') return String(this.streams.readers().length);
     if (step === 'looking') {
       const { key } = this.streams.readers()[0].state.next;
       return JSON.stringify(this.looking(key, Date.now()).sort());
@@ -96,12 +98,12 @@ export class CheckServer extends Server {
       };
     }
     if (step === 'resume members') await this.resumeMembers();
-    if (step === 'interrupt departure' || step === 'interrupt before departure') {
+    if (/^interrupt (before )?(departure|revoke)$/.test(step)) {
       // Leave both the durable marker and the attachments exactly as at dispatch.
       this.finishDeparture = () => { this.departure = undefined; };
       this.streams.flush = async () => {};
-      if (step === 'interrupt departure') await team.loseDirectory();
-      else this.fault = 'before Directory';
+      const op = step.endsWith('revoke') ? 'Commit' : 'Directory';
+      this.fault = `${step.includes('before') ? 'before' : 'after'} ${op}`;
     }
     if (step === 'interrupted') return String(Boolean(this.ctx.storage.kv.get('departure')));
     if (step === 'close member') {

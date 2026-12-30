@@ -151,7 +151,8 @@ async function membershipChanges(mf, fixture, post) {
   await presence(observer, [2]);
   const program = await openSocket(mf, url, writer);
   const grant = await openSocket(mf, url, bot);
-  for (const stream of [program, grant]) await caughtUp(stream, before.seq, [2]);
+  const independent = await openSocket(mf, url, other); // same bot, made by the owner
+  for (const stream of [program, grant, independent]) await caughtUp(stream, before.seq, [2]);
   await say(writer);
   await hibernateServer(mf, 'CheckServer');
   await fixture('fail member copy');
@@ -163,6 +164,8 @@ async function membershipChanges(mf, fixture, post) {
   assert.equal(debt.token_destroys - initial.token_destroys, 10_000);
   assert.deepEqual((await frame(observer, 'user.deactivated', before.seq + 1)).user, out);
   await presence(observer, []);
+  assert.deepEqual((await frame(independent, 'user.deactivated', before.seq + 1)).user, out);
+  await presence(independent, []);
   assert.equal(await fixture('looking'), '[]');
   assert.deepEqual(await mine(), []);
   await boot(member, 404);
@@ -196,6 +199,7 @@ async function membershipChanges(mf, fixture, post) {
   assert.deepEqual((await boot(member)).me.user, back);
   for (const who of [writer, bot]) await boot(who, 401);
   assert.deepEqual((await frame(observer, 'user.updated', before.seq + 2)).user, back);
+  assert.deepEqual((await frame(independent, 'user.updated', before.seq + 2)).user, back);
   const history = await post('event.list', { since: before.seq }, member);
   assert.deepEqual(history.items.map(e => e.data.user), [out, back]);
   const restored = await state();
@@ -229,8 +233,17 @@ async function membershipChanges(mf, fixture, post) {
   assert.equal(await fixture('looking'), '[]');
   await reactivate(2);
   await say(member);
+  const disconnected = async () => {
+    assert.deepEqual((await boot()).active_user_ids, []);
+    assert.equal(await fixture('looking'), '[2]');
+    assert.equal(await fixture('eligible'), '1'); // only the observer can count or store words
+  };
+  await disconnected(); // the old reader still has not had a delivery turn
   await fixture('resume members');
-  assert.equal(await fixture('looking'), '[2]'); // the old close cannot erase a newer claim
+  for (let wake = 0; wake < 2; wake++) {
+    await hibernateServer(mf, 'CheckServer');
+    await disconnected(); // the new word survives on the observer, without lighting a dot
+  }
   await repair();
   await say(owner);
   await say(member); // the owner carries this disconnected user's spare
@@ -251,9 +264,17 @@ async function membershipChanges(mf, fixture, post) {
   await repair();
   assert.equal((await boot(member)).me.user.handle, 'ben-new');
   assert.deepEqual((await boot()).active_user_ids, [1]);
-  // None of the four sockets can receive a frame from the later membership.
+  await say(member);
+  const fresh = await openSocket(mf, url, member);
+  await caughtUp(fresh, (await boot()).seq, [1, 2]);
+  await reactivate(2); // a no-op must not withdraw the new stream or its word
+  await hibernateServer(mf, 'CheckServer');
+  assert.deepEqual((await boot()).active_user_ids, [1, 2]);
+  assert.equal(await fixture('eligible'), '2');
+  fresh.socket.close();
+  // None of the old sockets can receive a frame from a later membership.
   await Promise.all([close(old, 4401, 'deactivated'), close(program, 4401, 'signed out'),
-    close(grant, 4401, 'signed out'), close(stale, 4401, 'deactivated')]);
+    close(grant, 4401, 'signed out'), close(independent, 4401, 'signed out'), close(stale, 4401, 'deactivated')]);
   observer.socket.close();
   console.log('PASS: membership previews, no-ops, charging, audit, token grants, subscriptions, repair, epochs and interrupted presence withdrawal');
 }
@@ -325,6 +346,26 @@ async function checkStreams(config, resourcePersistencePath, check) {
     await say(member, 'busy', 400);
     // The member has no stream yet. The owner's attachment carries the token's
     // word, which suppresses a push but does not light a dot.
+    const interruptRevoke = async (before, looking, active) => {
+      await fixture(before ? 'interrupt before revoke' : 'interrupt revoke');
+      await revoke(writer, undefined, 503);
+      assert.equal(await fixture('interrupted'), 'true');
+      for (let wake = 0; wake < 2; wake++) {
+        await hibernateServer(mf, 'CheckServer');
+        assert.equal(await fixture('looking'), looking); // first read after eviction, before any stream flush
+        assert.equal(await fixture('interrupted'), 'false');
+        assert.deepEqual((await boot(owner)).active_user_ids, active);
+      }
+      await boot(writer, before ? 200 : 401);
+    };
+    await fixture('member writer');
+    await say(writer, 'active');
+    await say(owner, 'active');
+    for (const stream of [one, program]) await presence(stream, [1]);
+    await interruptRevoke(true, '[1,2]', [1]); // still a live token: keep the spare
+    await interruptRevoke(false, '[1]', [1]); // only this spare was withdrawn
+    await say(owner, 'away');
+    for (const stream of [one, program]) await presence(stream, []);
     await fixture('member writer');
     await say(writer, 'active');
     assert.equal(await fixture('looking'), '[2]');
@@ -406,6 +447,12 @@ async function checkStreams(config, resourcePersistencePath, check) {
     assert.deepEqual((await boot(owner)).active_user_ids, []);
     await boot(writer, 401);
     await revoke(owner, id, 404);
+    // All the owner’s sockets carry the same word. Recover before looking at either copy.
+    await fixture('give writer');
+    await say(writer, 'active');
+    for (const stream of all) await presence(stream, [1]);
+    await interruptRevoke(false, '[]', []);
+    for (const stream of all) await presence(stream, []);
     // First call in days: updating last_used_at between preview and commit would
     // change the very line being rechecked. This revoke must still succeed.
     await fixture('give writer');
@@ -417,26 +464,30 @@ async function checkStreams(config, resourcePersistencePath, check) {
     for (const stream of all) await presence(stream, []);
     assert.equal(await fixture('looking'), '[]');
     assert.deepEqual((await post('event.list', { since: 8 }, member)).items, []);
-    let revoked;
-    for (const later of [false, true]) {
+    const revoked = [];
+    for (const how of ['reader check', 'confirmed', 'interrupted']) {
       const id = Number(await fixture('give writer'));
       const writes = await openSocket(mf, url, writer);
       await caughtUp(writes, 8);
       await say(writer, 'active');
       for (const stream of [...all, writes]) await presence(stream, [1]);
-      if (later) await say(owner, 'active');
+      if (how !== 'reader check') await say(owner, 'active');
       await hibernateServer(mf, 'CheckServer');
-      if (later) {
-        assert.deepEqual(await revoke(owner, id), {});
-        revoked = writes;
-        await hibernateServer(mf, 'CheckServer');
-        assert.equal(await fixture('looking'), '[1]');
+      if (how !== 'reader check') {
+        if (how === 'interrupted') await interruptRevoke(false, '[1]', [1]);
+        else {
+          assert.deepEqual(await revoke(owner, id), {});
+          await hibernateServer(mf, 'CheckServer');
+          assert.equal(await fixture('looking'), '[1]');
+        }
+        revoked.push(writes);
+        assert.equal(await fixture('eligible'), '3'); // preserve the later session and its streams
         await assert.rejects(one.next(40), /timed out/);
         await say(owner, 'away');
       } else await fixture('end writer'); // also catch revocation discovered by a reader check
       for (const stream of all) await presence(stream, []);
     }
-    console.log('PASS: token withdrawal on wake, spare words, lost commit replies, latest claim and push suppression');
+    console.log('PASS: token withdrawal on wake, interrupted revocations, spare words, lost commit replies, latest claim and push suppression');
     const typing = (channel, who, status) => post('typing.start', { channel }, who, status);
     await typing('plans', member, 404);
     await typing('general', token, 403);
@@ -478,7 +529,7 @@ async function checkStreams(config, resourcePersistencePath, check) {
     assert.equal(await fixture('readers'), '1', 'over capacity: identify but never read history');
     await post('workspace.create', { address: 'broken', name: 'Broken' }, fresh);
     assert.equal(await fixture('repair failure'), '2:19', 'only the old generation closes; current readers keep getting pings');
-    await Promise.all([close(revoked, 4401, 'signed out'),
+    await Promise.all([...revoked.map(socket => close(socket, 4401, 'signed out')),
       close(excess, 4429, 'too many streams'), close(reset, 1000, 'reset'), close(bad, 4400, 'bad since'),
       close(absent, 4401, 'deactivated'), close(invalid, 4401, 'signed out'),
       close(one, 1001, 'new cookie'), close(program, 4401, 'signed out'), close(other, 4401, 'signed out')]);
