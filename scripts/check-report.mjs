@@ -148,6 +148,7 @@ export async function reports(run) {
   await history(check => run(check, 'history'));
   await flood(check => run(check, 'flood'));
   await failures(check => run(check, 'failures'));
+  await recovery(check => run(check, 'recovery'));
   console.log('PASS: private client.report, exact built UI paths, redaction, repeat keys, browser-only admission and account windows across eviction');
 }
 
@@ -304,6 +305,40 @@ async function flood(run) {
     assert.deepEqual([cap.keys, cap.others, cap.lines, cap.problems], [1000, 1, 1, 50]);
   });
   console.log('PASS: 50 most recent problems, 60 lines per minute, bounded alarm batches, overflow and 1000 repeat keys');
+}
+
+async function recovery(run) {
+  await run(async mf => {
+    const { server, send } = await fixture(mf);
+    await server.seed();
+    await server.reportMode('info');
+    for (const kind of ['crash', 'asset']) {
+      assert.ok((await send({ ...sample, kind })).record);
+      assert.equal((await send({ ...sample, kind })).record, null);
+    }
+    await server.expireRequests();
+    await server.expireReports();
+    await server.corruptRepeats();
+    // A real failure deleting one bad row must roll back even the valid count before it.
+    await server.diagnosticFault('discard');
+    const retry = await alarm(server, 60_000);
+    assert.deepEqual([retry.keys, retry.others, retry.repeats, retry.lines], [33, 1, 33, 2]);
+    assert.deepEqual(await counts(server), []);
+    await server.diagnosticFault(null);
+    const first = await alarm(server);
+    assert.deepEqual([first.keys, first.others, first.repeats, first.lines], [3, null, 2, 1]);
+    assert.equal(first.wake, first.seen + 1000);
+    const lines = await counts(server);
+    const second = await alarm(server);
+    assert.deepEqual([second.keys, second.repeats, second.lines], [2, 0, 2]);
+    lines.push(...await counts(server));
+    assert.deepEqual(lines.map(line => [line.kind, line.count]), [['crash', 1], ['asset', 1]]);
+    assert.doesNotMatch(JSON.stringify(lines), /not-a-real/);
+    const idle = await alarm(server, 600_000);
+    assert.deepEqual([idle.keys, idle.lines, idle.elapsed, idle.wake], [0, null, null, null]);
+    assert.deepEqual(await counts(server), []);
+  });
+  console.log('PASS: malformed repeats are discarded in bounded batches without blocking valid counts or idle cleanup');
 }
 
 async function failures(run) {

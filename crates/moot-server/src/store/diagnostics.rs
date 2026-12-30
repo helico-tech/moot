@@ -1,7 +1,7 @@
 //! The Server keeps bounded problem history independently of the level. Log lines leave only after commit.
 use moot_api::{Number, Problem, Time};
 
-use super::{Error, Kind, OptionalExtension, QueryResult, Result, Store, Transaction, params};
+use super::{Error, Kind, OptionalExtension, QueryResult, Result, Row, Store, Transaction, params};
 use crate::log::{self, APP, Report, Saved};
 use crate::secrets;
 
@@ -154,6 +154,21 @@ fn hold(tx: &Transaction, digest: &[u8; 32], fields: &str, now: Time) -> Result<
     Ok(true)
 }
 
+/// Discard quiet or malformed holds before reserving a line. A failed storage read still aborts the batch.
+fn repeat_line(row: &Row, others: bool, assets: &[&'static str], now: Time) -> QueryResult<Option<String>> {
+    let count: i64 = row.get(5)?;
+    if count == 0 || row.get::<_, String>(1)? != APP.event {
+        return Ok(None);
+    }
+    let since = Time(row.get(3)?);
+    let counted = |saved| log::counted(saved, assets, count as u64, since, now);
+    Ok(match (others, row.optional_text(6)?) {
+        (true, None) => counted(None),
+        (false, Some(fields)) => serde_json::from_str(&fields).ok().and_then(|saved| counted(Some(saved))),
+        _ => None,
+    })
+}
+
 fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<String>, Option<Time>)> {
     if !tx.prepare_cached("SELECT 1 FROM diagnostic_clock")?.exists([])? {
         return Ok((Vec::new(), None));
@@ -169,16 +184,12 @@ fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<Stri
     let mut lines = Vec::new();
     while let Some(row) = selected.next()? {
         let id: i64 = row.get(0)?;
-        let count: i64 = row.get(5)?;
-        if count == 0 {
+        let others: bool = row.get(2)?;
+        let Some(line) = repeat_line(&row, others, assets, now)? else {
             tx.execute("DELETE FROM diagnostic_repeats WHERE rowid = ?1", [id])?;
             continue;
-        }
-        if row.get::<_, String>(1)? != APP.event {
-            return Err(Error::Value);
-        }
+        };
         // As on native, the one overflow count has its own allowance.
-        let others: bool = row.get(2)?;
         if !others && !reserve(tx, elapsed)? {
             tx.execute(
                 "UPDATE diagnostic_repeats SET due = (SELECT ends FROM diagnostic_budgets WHERE event = ?1)
@@ -187,8 +198,7 @@ fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<Stri
             )?;
             continue;
         }
-        let saved = if others { None } else { Some(row.json(6)?) };
-        lines.push(log::counted(saved, assets, count as u64, Time(row.get(3)?), now).ok_or(Error::Value)?);
+        lines.push(line);
         let wait = (row.get::<_, i64>(4)? * 10).min(60 * MINUTE);
         tx.execute(
             "UPDATE diagnostic_repeats SET since = ?1, wait_ms = ?2, due = ?3, repeats = 0, fields = NULL

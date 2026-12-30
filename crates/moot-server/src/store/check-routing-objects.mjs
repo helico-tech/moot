@@ -73,6 +73,18 @@ export class CheckServer extends Server {
       ends = (SELECT elapsed + 60000 FROM diagnostic_clock)`);
     this.ctx.storage.sql.exec('UPDATE diagnostic_repeats SET due = (SELECT elapsed FROM diagnostic_clock)');
   }
+  corruptRepeats() {
+    const sql = this.ctx.storage.sql;
+    // Put a full batch of bad rows between two real, due repeats.
+    sql.exec(`UPDATE diagnostic_repeats SET due = CASE json_extract(fields, '$.kind') WHEN 'crash' THEN 0 ELSE 33 END`);
+    sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 32)
+      INSERT INTO diagnostic_repeats
+      SELECT CASE i WHEN 3 THEN 'not-a-real-event' ELSE 'app.failed' END,
+        CASE i WHEN 4 THEN x'' ELSE CAST(printf('%032d', i) AS BLOB) END, since, 60000, i, 1,
+        CASE i WHEN 1 THEN '{not-a-real-secret' WHEN 2 THEN NULL WHEN 3 THEN fields
+          ELSE json_set(fields, '$.page', 'not-a-real-secret') END
+      FROM n, diagnostic_repeats WHERE due = 0`);
+  }
   corruptProblem() {
     this.ctx.storage.sql.exec(`UPDATE diagnostic_problems SET fields = json_set(fields, '$.page', 'not-a-real-secret')
       WHERE seq = (SELECT min(seq) FROM diagnostic_problems)`);
@@ -102,7 +114,8 @@ export class CheckServer extends Server {
       sql: { exec(statement, ...values) {
         if (statement.includes('diagnostic_')) {
           changed = true;
-          if (fault === 'unavailable' || (fault === 'full' && statement.includes('UPDATE diagnostic_repeats'))) {
+          if (fault === 'unavailable' || (fault === 'full' && statement.includes('UPDATE diagnostic_repeats')) ||
+            (fault === 'discard' && statement.includes('DELETE FROM diagnostic_repeats'))) {
             throw Error('not-a-real-secret');
           }
         }
