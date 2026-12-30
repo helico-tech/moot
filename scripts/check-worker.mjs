@@ -13,6 +13,16 @@ import { Miniflare } from 'miniflare';
 const migrations = '../../crates/moot-server/migrations';
 const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
   .filter(name => name.endsWith('.sql')).length;
+// These fixtures deliberately follow this lane's append order, not the filenames' numerical order.
+function beforeLimits(kind, addresses) {
+  const common = readdirSync(join(migrations, kind)).filter(name => name.endsWith('.sql')).sort();
+  const host = kind === 'server'
+    ? ['0001_directory', '0008_push', '0003_limits', '0004_bucket_clock']
+    : ['0001_identity', '0004_webhook_retry', '0006_push', '0002_limits', '0003_bucket_clock'];
+  if (addresses) host.push('0005_special_limits', '0006_public_limits', '0007_address_clock');
+  return [...common.map(name => readFileSync(join(migrations, kind, name), 'utf8')),
+    ...host.map(name => readFileSync(join(migrations, 'worker', kind, name + '.sql'), 'utf8'))];
+}
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
@@ -224,6 +234,18 @@ try {
       assert.equal((await state(db)).version, version(kind));
       assert.equal(await db.migrate(kind), version(kind));
     }
+    for (const [kind, addresses] of [['workspace', false], ['server', false], ['server', true]]) {
+      const db = object(addresses ? 'address-debt' : `${kind}-debt`);
+      const files = beforeLimits(kind, addresses);
+      const debt = await db.seedDebt(kind, files, addresses);
+      assert.equal(await db.migrate(kind, 'commit'), failed);
+      assert.equal((await state(db)).version, files.length);
+      assert.equal(await db.debt(addresses), debt);
+      assert.equal(await db.migrate(kind), version(kind));
+      assert.equal(await db.debt(addresses), debt);
+      if (addresses) assert.equal(await db.addressRules(), true);
+      assert.equal(await db.hookLimits(kind, false), true);
+    }
     const team = object('writers');
     assert.equal(await team.values(), true);
     assert.equal(await team.nameOfTeam(), '');
@@ -248,6 +270,9 @@ try {
     }
   });
   await run(async object => {
+    for (const kind of ['workspace', 'server']) assert.equal(await object(`${kind}-debt`).hookLimits(kind, true), true);
+    assert.equal(await object('address-debt').hookLimits('server', true), true);
+    console.log('PASS: populated bucket upgrades and rollback, address constraints and indexes, isolated webhook limits and exact refill after eviction');
     const team = object('writers');
     published.push(...await writers(team, published.length));
     let cursor = 0;

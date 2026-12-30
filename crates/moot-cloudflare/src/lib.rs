@@ -67,6 +67,14 @@ impl Database {
         push::verify(ready, moot_server::Clock.now()).is_some()
     }
 
+    pub fn upgraded_limits(&self) -> bool {
+        self.0.upgraded_limits().is_ok()
+    }
+
+    pub fn webhook_limits(&self, resumed: bool) -> bool {
+        moot_server::store::checks::webhooks::limits(&self.0, resumed).is_ok()
+    }
+
     pub fn webhook_step(&self, step: &str) -> bool {
         use moot_server::store::checks;
         matches!(self.0.write(|tx, out| checks::webhooks::run(tx, out, step), |_| {}), Ok(true))

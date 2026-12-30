@@ -287,3 +287,54 @@ async fn webhook_queries_survive_reopening() {
         assert!(db.write(move |tx, out| run(tx, out, step)).await.unwrap(), "{step}");
     }
 }
+
+/// The address group is Server-wide. A valid hook spends only its own Workspace allowance.
+#[cfg(target_arch = "wasm32")]
+pub fn limits(db: &store::Store, resumed: bool) -> Result<()> {
+    use crate::identity::address_group;
+    use moot_api::Limit;
+    use store::{AddressLimit, Kind};
+
+    let wrong = |host, at| {
+        let address = address_group([0x2001, 0xdb8, 0, 0, 0, 0, 0, host].into());
+        db.charge_address(AddressLimit::WrongWebhook, address, at)
+    };
+    let known = |hook, at| db.charge_hook(42, hook, at);
+    let server = db.kind() == Kind::Server;
+    let limit = if server { Limit::Others } else { Limit::Hook };
+    let take = |at| if server { wrong(if resumed { 2 } else { 1 }, at) } else { known(1, at) };
+    let refused = |at| matches!(take(Time(at)), Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(1));
+    if !resumed {
+        let at = Time(120_000);
+        for _ in 0..limit.size() {
+            take(at)?;
+        }
+        if !refused(at.0) {
+            return Err(Error::Value);
+        }
+        if server {
+            if !matches!(known(1, at), Err(Error::WrongSchema)) {
+                return Err(Error::Value);
+            }
+            let group = address_group([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1].into());
+            for kind in
+                [AddressLimit::Anonymous, AddressLimit::WrongToken, AddressLimit::WrongSession, AddressLimit::WrongSite]
+            {
+                db.charge_address(kind, group, at)?;
+            }
+            db.charge_address(AddressLimit::WrongWebhook, [192, 0, 2, 1].into(), at)?;
+        } else {
+            if !matches!(wrong(1, at), Err(Error::WrongSchema)) {
+                return Err(Error::Value);
+            }
+            known(2, at)?;
+        }
+    } else {
+        // Eviction and a clock reversal must not forgive the debt or extend the wait.
+        let refill = limit.every().as_millis() as i64;
+        if !refused(0) || !refused(refill - 1) || take(Time(refill)).is_err() || !refused(refill) {
+            return Err(Error::Value);
+        }
+    }
+    Ok(())
+}

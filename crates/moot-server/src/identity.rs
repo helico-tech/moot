@@ -1,6 +1,15 @@
 //! The identity and rights behind a cookie or token, independent of the host.
 use crate::store::{self, Transaction, Uid};
 use moot_api::{ApiError, ErrorCode, May, Role, Time};
+use std::net::IpAddr;
+
+/// A whole IPv6 /64 counts as one address for limits. Mapped IPv4 is still IPv4.
+pub fn address_group(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6((v6.to_bits() >> 64 << 64).into()),
+        v4 => v4,
+    }
+}
 
 /// Who somebody is at a provider. Nothing else that it says counts.
 #[derive(Clone)]

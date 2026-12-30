@@ -23,6 +23,18 @@ impl Kind {
                 include_str!("../../migrations/worker/server/0001_directory.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0008_push.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0003_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0004_bucket_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0005_special_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0006_public_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0007_address_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0011_webhook_limits.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -43,6 +55,12 @@ impl Kind {
                 include_str!("../../migrations/worker/workspace/0004_webhook_retry.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0006_push.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0002_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0003_bucket_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0005_special_limits.sql"),
             ],
         }
     }

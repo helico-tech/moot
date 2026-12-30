@@ -56,6 +56,54 @@ export class Fixture extends DurableObject {
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
 
+  seedDebt(kind, files, addresses) {
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      for (const file of files) sql.exec(`${file}\n;\nSELECT 1;`);
+      sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+      sql.exec('INSERT INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+      for (const key of kind === 'server' ? ['session', 'token', 'creator'] : ['token']) {
+        sql.exec(`INSERT INTO rate_buckets (kind, owner, full_at, charged_at) VALUES
+          (?, 1, 15100, 100), (?, 2, 15100, NULL)`, key, key);
+      }
+      if (addresses) {
+        for (const [i, key] of ['anonymous', 'session', 'site', 'token'].entries()) {
+          sql.exec('INSERT INTO address_buckets VALUES (?, ?, ?, ?)', key, new Uint8Array(32).fill(i).buffer, 15100 + i, 100 + i);
+        }
+        sql.exec('INSERT INTO report_clock VALUES (1, 123, 42)');
+        sql.exec(`INSERT INTO report_windows VALUES (1, '[1123]', 1123)`);
+      }
+    });
+    return this.debt(addresses);
+  }
+  debt(addresses) {
+    const sql = this.ctx.storage.sql;
+    const rows = statement => sql.exec(statement).toArray();
+    const debt = rows('SELECT * FROM rate_buckets INDEXED BY rate_buckets_full ORDER BY kind, owner');
+    if (addresses) {
+      for (const index of ['address_buckets_full', 'address_buckets_charged']) {
+        debt.push(...rows(`SELECT kind, hex(address), full_at, charged_at FROM address_buckets INDEXED BY ${index} ORDER BY kind`));
+      }
+      debt.push(...rows('SELECT * FROM report_clock'), ...rows('SELECT * FROM report_windows INDEXED BY report_windows_last'));
+    }
+    return JSON.stringify(debt);
+  }
+  addressRules() {
+    const sql = this.ctx.storage.sql;
+    for (const values of ["'unknown', zeroblob(32), 0, 0", "'webhook', zeroblob(31), 0, 0",
+      "'webhook', zeroblob(32), NULL, 0", "'webhook', zeroblob(32), 0, NULL",
+      "NULL, zeroblob(32), 0, 0", "'webhook', NULL, 0, 0",
+      "'webhook', zeroblob(32), 'wrong', 0", "'anonymous', zeroblob(32), 0, 0"]) {
+      try { sql.exec(`INSERT INTO address_buckets VALUES (${values})`); } catch { continue; }
+      return false;
+    }
+    return true;
+  }
+  hookLimits(kind, resumed) {
+    const db = open(this.ctx.storage, kind);
+    try { return (resumed || db.upgraded_limits()) && db.webhook_limits(resumed); } finally { db.free(); }
+  }
+
   migrate(kind, fault) {
     const storage = this.ctx.storage;
     try {
