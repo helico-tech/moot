@@ -118,10 +118,11 @@ export class Server extends DurableObject {
   send = async (id, message) => {
     try {
       const result = await this.env.WORKSPACES.getByName(id).receive(message);
-      if (result.changed) this.streams.changed.add(id);
+      if (result.recheck) this.streams.changed.add(id);
+      if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
         const { Typing, Presence } = JSON.parse(result.signal);
-        if (Typing) this.streams.typing = { id, ...Typing };
+        if (Typing) this.streams.typing = { key: result.key, ...Typing };
         if (Presence) this.streams.said = Presence;
       }
       return result.reply;
@@ -315,8 +316,10 @@ export class Workspace extends DurableObject {
         command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account));
       if (changing) await guardMembership(storage, this.membershipNow());
       this.db ??= open(storage, 'workspace');
-      const [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls);
-      const changed = this.db.take_changes() || Object.hasOwn(command, 'Advance');
+      let reply, signal, count, check;
+      try { [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls); }
+      finally { [count, check] = this.db.take_changes(); }
+      const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       const ok = Object.hasOwn(result, 'Ok');
       // An all-null Listen batch is a successful lookup, but admitted no reader.
@@ -333,7 +336,7 @@ export class Workspace extends DurableObject {
           }
         }
       }
-      if (!ok) return { reply, changed };
+      if (!ok) return { reply, recheck, count, key };
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;
@@ -348,7 +351,7 @@ export class Workspace extends DurableObject {
         this.db = undefined;
         this.membershipPlanned = false;
       }
-      return { reply, changed, signal };
+      return { reply, recheck, count, key: count || signal ? key : undefined, signal };
     });
   }
 }

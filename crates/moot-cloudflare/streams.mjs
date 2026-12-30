@@ -5,18 +5,34 @@ import { Presence } from './presence.mjs';
 const heartbeat = 15_000;
 const version = 2; // each subscription carries the membership it opened with
 const maxReaders = 64;
+const maxLag = 1024;
+const lowWater = 64 * 1024;
+const writeTimeout = 10_000;
 
 function sameKey(a, b) {
   return a.id === b.id && a.address === b.address && a.stamp === b.stamp && a.generation === b.generation;
 }
 
-function put(socket, frame) {
-  if (socket.bufferedAmount > 1024 * 1024) {
-    socket.close(4408, 'too slow');
-    return false;
+// Allow one bounded page above the low-water mark. Never stop partway through it:
+// the attachment records a whole page, and workerd drains only after we yield.
+function pressure(socket, state, now) {
+  const prior = state.drain;
+  const bytes = socket.bufferedAmount;
+  if (bytes <= lowWater) {
+    delete state.drain;
+    return;
   }
-  socket.send(frame);
-  return true;
+  if (prior && now >= prior.since && now < prior.retry) return;
+  const progress = !prior || now < prior.since || bytes < prior.bytes;
+  const since = progress ? now : prior.since;
+  const delay = progress ? 100 : Math.min(1000, prior.delay * 2);
+  state.drain = { bytes, since, delay, retry: Math.min(now + delay, since + writeTimeout),
+    check: prior?.check ?? (state.ready ? state.due : now + heartbeat) };
+}
+
+function nextWake(state) {
+  if (state.drain && !state.check) return Math.min(state.drain.retry, state.drain.check);
+  return state.pending ?? state.due;
 }
 
 function restart(socket) {
@@ -37,7 +53,18 @@ export class Streams {
     this.db = db;
     this.send = send;
     this.changed = new Set();
+    this.publications = new Map();
     this.presence = new Presence(db);
+  }
+
+  now() { return Date.now(); }
+
+  // Count only broadcasts actually reported by this incarnation of Workspace. A lost
+  // reply can undercount; neither a wakeup nor the distance to the log tip is evidence.
+  publish(key, count) {
+    const previous = this.publications.get(key.id);
+    if (previous && sameKey(previous.key, key)) previous.count += count;
+    else this.publications.set(key.id, { key, count });
   }
 
   async wakeAt(at) {
@@ -63,16 +90,16 @@ export class Streams {
     const [client, socket] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(socket);
     try {
-      await this.wakeAt(Date.now() + heartbeat);
+      await this.wakeAt(this.now() + heartbeat);
       let [page] = await this.read(message, since);
       const readers = this.readers(socket);
       if (page.next && this.full(readers, page.next)) socket.close(4429, 'too many streams');
       else {
         if (page.more) [page] = await this.read([page.next]);
         const opening = { state: { next: page.next } };
-        if (page.next) this.presence.snapshot([...readers, opening], null, Date.now(), false);
-        this.deliver(socket, page, opening);
-        if (page.more) await this.wakeAt(Date.now());
+        if (page.next) this.presence.snapshot([...readers, opening], null, this.now(), false);
+        const sent = this.deliver(socket, page, opening);
+        if (sent && (page.more || sent.drain)) await this.wakeAt(nextWake(sent));
         if (page.next && readers.some(r => r.state.ready && r.list.tag !== r.state.told)) {
           await this.wakeAt(await this.flush(true));
         }
@@ -86,9 +113,9 @@ export class Streams {
     // ten seconds in which a reconnect should not make everyone see it leave.
     const state = attached(socket);
     if (!this.presence.started && (state?.said || state?.spare)) {
-      this.presence.snapshot([...this.readers(socket), { state }], null, Date.now(), false);
+      this.presence.snapshot([...this.readers(socket), { state }], null, this.now(), false);
     }
-    const { wake } = this.presence.snapshot(this.readers(socket), null, Date.now(), false);
+    const { wake } = this.presence.snapshot(this.readers(socket), null, this.now(), false);
     if (wake !== Infinity) await this.wakeAt(wake);
   }
 
@@ -129,7 +156,7 @@ export class Streams {
         closing.push({ socket, state });
       } else readers.push({ socket, state });
     }
-    this.presence.snapshot(readers, { key, user, active: false, revoked: token }, Date.now(), false);
+    this.presence.snapshot(readers, { key, user, active: false, revoked: token }, this.now(), false);
     for (const { socket, state } of closing) {
       socket.serializeAttachment({ ...state, said: undefined, spare: undefined });
       socket.close(4401, state.next.login.Token != null ? 'signed out' : 'deactivated');
@@ -144,53 +171,80 @@ export class Streams {
     return false;
   }
 
-  deliver(socket, { next, close, frames, more }, { state, list }) {
+  deliver(socket, { next, close, frames, more }, { state, list }, typing) {
     // No await between the final check and enqueuing the page. A close never grants the right to read.
-    for (const frame of frames) if (!put(socket, frame)) return;
+    for (const frame of frames) socket.send(frame);
     if (close) { socket.close(...close); return; }
-    const now = Date.now();
+    const now = this.now();
     let ready = state.ready ?? false, due = state.due ?? now, told = state.told;
     if (!more && told !== list.tag) {
-      if (!put(socket, list.frame)) return;
+      socket.send(list.frame);
       told = list.tag;
     }
     if (!more && (!ready || due <= now || due > now + heartbeat)) {
-      if (!put(socket, this.db.ping(BigInt(next.seq)))) return;
+      socket.send(this.db.ping(BigInt(next.seq)));
       ready = true;
       due = now + heartbeat;
     }
-    socket.serializeAttachment({ version, next, ready, due, told, said: state.said, spare: state.spare, pending: more ? now : null });
+    if (!more && typing) socket.send(typing);
+    // Every non-final page advances. Conservatively forget lag on progress, even if
+    // some of the publications were beyond this page. Never accumulate it over a replay.
+    const sent = { version, next, ready, due, told, said: state.said, spare: state.spare, pending: more ? now : null };
+    if (more && state.observed) sent.observed = state.observed;
+    pressure(socket, sent, now);
+    socket.serializeAttachment(sent);
+    return sent;
+  }
+
+  // A stalled socket keeps its cursor and its place, not a page or typing frame.
+  // Recheck access immediately on invalidation, periodically and before any slow close.
+  pending(reader, now, all, typing, to) {
+    const { socket, state, list } = reader, { key } = state.next;
+    const publication = this.publications.get(key.id);
+    const count = publication && sameKey(key, publication.key) ? publication.count : 0;
+    const typed = typing && sameKey(key, typing.key);
+    reader.hears = typed && state.ready && to.has(state.next.user);
+    const check = all || this.changed.has(String(key.id));
+    const due = state.due <= now || state.due > now + heartbeat;
+    const previous = state.drain;
+    if (state.pending == null && (reader.hears || check || count || list.tag !== state.told || due)) {
+      state.pending = Math.min(now, state.due);
+    }
+    if (state.pending == null && !previous) return false;
+    pressure(socket, state, now);
+    const drain = state.drain;
+    // Suppress repeated observations of the same undelivered presence list.
+    const presence = state.ready && (state.observed ?? state.told) !== list.tag;
+    if (presence) state.observed = list.tag;
+    const added = count + (typed ? 1 : 0) + (presence ? 1 : 0);
+    if (added) state.lag = Math.min(maxLag + 1, (state.lag ?? 0) + added);
+    reader.lagged = state.lag > maxLag;
+    reader.timedOut = drain && now - drain.since >= writeTimeout;
+    if (reader.lagged || reader.timedOut || (drain && (check || drain.check <= now))) {
+      state.check = true;
+      state.pending ??= now;
+    }
+    socket.serializeAttachment(state);
+    return state.check || (state.pending != null && !drain);
   }
 
   // A commit wakes readers, but sends no payload directly. Ask Workspace for only what remains
   // visible since the last page. A lost commit reply is covered by the same check at heartbeat.
   async flush(alarm = false) {
-    const all = this.db.take_changes();
+    const [, all] = this.db.take_changes();
     const typing = this.typing, said = this.said;
     this.typing = this.said = undefined;
-    if (!all && !alarm && !this.changed.size && !typing && !said) return;
+    if (!all && !alarm && !this.changed.size && !this.publications.size && !typing && !said) return;
     const to = new Set(typing?.users);
-    const waiting = [], now = Date.now();
+    const waiting = [], now = this.now();
     const readers = this.readers();
     let { wake: earliest } = this.presence.snapshot(readers, said, now, all);
     for (const reader of readers) {
-      const { socket, state, list } = reader;
-      const id = String(state.next.key.id);
-      // Typing is valid for this turn only. Never hold a frame for a deferred reader:
-      // they may no longer be in that channel on the next turn.
-      const hears = typing?.id === id && state.ready && to.has(state.next.user);
-      if (state.pending == null && (hears || all || list.tag !== state.told || this.changed.has(id) ||
-          state.due <= now || state.due > now + heartbeat)) {
-        state.pending = Math.min(now, state.due);
-        socket.serializeAttachment(state);
-      }
-      if (state.pending != null) {
-        reader.hears = hears;
-        waiting.push(reader);
-      }
-      else earliest = Math.min(earliest, state.due);
+      if (this.pending(reader, now, all, typing, to)) waiting.push(reader);
+      else earliest = Math.min(earliest, nextWake(reader.state));
     }
     this.changed.clear();
+    this.publications.clear();
     if (waiting.length) {
       // A deferred reader keeps its old priority across eviction. A reader with another page
       // goes to the back, so neither a hot room nor a long replay can starve the next one.
@@ -198,7 +252,8 @@ export class Streams {
       const first = waiting[0].state.next.key;
       const group = waiting.filter(item => sameKey(item.state.next.key, first)).slice(0, maxReaders);
       if (group.length < waiting.length) earliest = now;
-      const pages = await this.read(group.map(item => item.state.next)).catch(() => null);
+      const requests = group.map(({ state }) => state.check ? { ...state.next, check: true } : state.next);
+      const pages = await this.read(requests).catch(() => null);
       let withdrew = false;
       for (const [i, { state }] of group.entries()) {
         const close = pages?.[i]?.close;
@@ -208,18 +263,25 @@ export class Streams {
         this.presence.snapshot(readers, null, now, false);
         earliest = now; // tell readers outside this batch too
       }
-      for (const [i, { socket, state, hears, list }] of group.entries()) {
+      for (const [i, reader] of group.entries()) {
+        const { socket, state } = reader;
         try {
+          const page = pages?.[i];
           if (!pages) restart(socket);
-          else if (pages[i]) {
-            this.deliver(socket, pages[i], { state, list });
-            if (hears && !pages[i].more && !pages[i].close && socket.readyState === WebSocket.OPEN) {
-              put(socket, typing.frame);
+          else if (page) {
+            if (page.close || !state.check) this.deliver(socket, page, reader, reader.hears && typing.frame);
+            else if (reader.lagged) socket.close(4408, 'too slow');
+            // No abrupt abort on a hibernating WebSocket. Use the existing retryable interruption.
+            else if (reader.timedOut) restart(socket);
+            else {
+              delete state.check;
+              if (state.drain) state.drain.check = now + heartbeat;
+              socket.serializeAttachment(state);
             }
           }
           if (socket.readyState !== WebSocket.OPEN) continue;
           const after = attached(socket);
-          if (after) earliest = Math.min(earliest, after.pending ?? after.due);
+          if (after) earliest = Math.min(earliest, nextWake(after));
         } catch { restart(socket); }
       }
     }

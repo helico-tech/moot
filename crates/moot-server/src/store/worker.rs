@@ -132,7 +132,7 @@ pub struct Store {
     kind: Kind,
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
-    changed: Cell<bool>,
+    changes: Cell<(u32, bool)>,
     run: Function,
     exec: Function,
 }
@@ -140,14 +140,14 @@ pub struct Store {
 impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
-        let store = Self { kind, turn: RefCell::new(()), changed: Cell::new(false), run, exec };
+        let store = Self { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec };
         store.transaction(false, |tx| migrate(tx, kind))?;
         Ok(store)
     }
 
-    /// Coalesce committed events and access changes until the object hands back its turn.
-    pub fn take_changes(&self) -> bool {
-        self.changed.take()
+    /// Count live publications, not transactions. Credential changes also require an immediate check.
+    pub fn take_changes(&self) -> (u32, bool) {
+        self.changes.take()
     }
 
     pub fn kind(&self) -> Kind {
@@ -186,7 +186,8 @@ impl Store {
             other => other?,
         };
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
-            self.changed.set(true);
+            let (count, check) = self.changes.get();
+            self.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
             publish(item);
         }
         Ok(value)

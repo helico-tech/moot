@@ -279,6 +279,107 @@ async function membershipChanges(mf, fixture, post) {
   console.log('PASS: membership previews, no-ops, charging, audit, token grants, subscriptions, repair, epochs and interrupted presence withdrawal');
 }
 
+// Test pressure independently of the size and speed of the local network buffers.
+async function pressure(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  const slow = await openSocket(mf, url, owner);
+  await caughtUp(slow, 5);
+  const state = async () => JSON.parse(await fixture('pressure'));
+  const pause = () => fixture('queued:200000');
+  const tick = elapsed => fixture(`tick:${elapsed}`);
+  await fixture('readers');
+  const original = await pause();
+  await post('invite.join', { url: `${site}/harbour/invite#not-a-real-invite` }, member);
+  assert.deepEqual(await state(), [5, 3, 100]); // three live publications in a single transaction
+  assert.equal(await tick(99), '1');
+  assert.equal(await tick(100), '200');
+  assert.equal(await fixture('readers'), ''); // no read just to find out we still cannot write
+  await hibernateServer(mf, 'CheckServer');
+  assert.notEqual(await pause(), original);
+  assert.deepEqual(await state(), [5, 3, 200]);
+  const quick = await openSocket(mf, url, member);
+  await caughtUp(quick, 8);
+  await fixture('readers');
+  await post('typing.start', { channel: 'general' }, member);
+  await post('presence.set', { state: 'active' }, member);
+  await presence(quick, [2]);
+  const send = text => post('message.send', { channel: 'general', text }, member);
+  const message = await send('On time');
+  assert.deepEqual((await frame(quick, 'message.created', 9)).message, message);
+  assert.equal(await fixture('readers'), '1,1');
+  assert.deepEqual(await state(), [5, 6, 200]); // typing, one new presence list and a message
+  await fixture('give writer');
+  await post('token.revoke', { sure: true }, { authorization: 'Bearer moot_not-a-real-presence-token' });
+  assert.equal(await fixture('readers'), '2'); // access check, not permission to move the blocked cursor
+  assert.deepEqual(await state(), [5, 7, 200]);
+  await fixture('queued:1');
+  await tick(300);
+  await frame(slow, 'user.created', 6);
+  await frame(slow, 'member.joined', 7);
+  assert.deepEqual((await frame(slow, 'message.created', 9)).message, message);
+  await presence(slow, [2]);
+  assert.deepEqual(await state(), [9, 0, 0]);
+  await send('No deferred typing');
+  for (const reader of [slow, quick]) await frame(reader, 'message.created', 10);
+
+  const revoked = await openSocket(mf, url, token);
+  await caughtUp(revoked, 10, [2]);
+  await pause();
+  await fixture('published:1024');
+  assert.deepEqual(await state(), [10, 1024, 100]);
+  await fixture('remove token'); // reauthorization takes precedence over the same lag
+  await fixture('published:1');
+  assert.equal(await fixture('eligible'), '1');
+  const stalled = await openSocket(mf, url, owner);
+  await caughtUp(stalled, 10, [2]);
+  await pause();
+  await fixture('published:1');
+  await fixture('readers');
+  await fixture('queued:150000');
+  assert.equal(await tick(9000), '100'); // measurable progress restarts the no-progress deadline
+  assert.equal(await tick(18_999), '1');
+  assert.equal(await fixture('eligible'), '2');
+  assert.equal(await tick(19_000), '14999'); // only the other reader's heartbeat remains
+  assert.equal(await fixture('eligible'), '1');
+  assert.equal(await fixture('readers'), '2,1'); // heartbeat recheck, then one final authorization
+  await frame(quick, 'ping', 10);
+  quick.socket.close();
+  await Promise.all([close(slow, 4408, 'too slow'), close(revoked, 4401, 'signed out'),
+    close(stalled, 1001, 'restarting')]);
+  console.log('PASS: paced queue, authorized resume after hibernation, live lag and separate write interruption');
+}
+
+async function replayPressure(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  await post('invite.join', { url: `${site}/harbour/invite#not-a-real-invite` }, member);
+  await fixture('long history');
+  const reader = await openSocket(mf, url + '?since=8', owner);
+  async function page(first, last) {
+    for (let seq = first; seq <= last; seq++) await frame(reader, 'old.event', seq);
+  }
+  await page(9, 508);
+  // The queue crosses the threshold during this page. Send all of it or none of it.
+  await fixture('queued:burst');
+  assert.equal(await fixture('published:700'), '100');
+  await page(509, 1008);
+  assert.equal(await fixture('pressure'), '[1008,0,100]');
+  // Another 700 live notices while history is still in progress must not add to the first 700.
+  assert.equal(await fixture('published:700'), '100');
+  assert.equal(await fixture('pressure'), '[1008,700,100]');
+  await fixture('queued:1');
+  await fixture('tick:100');
+  await page(1009, 1508);
+  await fixture('tick:101');
+  await page(1509, 1510);
+  await caughtUp(reader, 1510);
+  reader.socket.close();
+  console.log('PASS: historical replay, whole-page pressure boundary and progress through live publications');
+}
+
 // Fifty connections, not fifty users. All three groups see the same public messages,
 // but only the owner may see the private one between them.
 async function fanout(mf, fixture, post) {
@@ -302,11 +403,15 @@ async function fanout(mf, fixture, post) {
   assert.equal(await fixture('inspect'), '50');
   const before = await fixture('instance');
   await hibernateServer(mf, 'CheckServer');
-  const first = await post('message.send', { channel: 'general', text: 'First' }, member);
+  async function send(channel, text, who) {
+    const message = await post('message.send', { channel, text }, who);
+    assert.equal(await fixture('readers'), '50', `one Workspace read for ${text}`);
+    return message;
+  }
+  const first = await send('general', 'First', member);
   assert.notEqual(await fixture('instance'), before);
-  const privateNote = await post('message.send', { channel: 'plans', text: 'Only for Ana' }, owner);
-  const last = await post('message.send', { channel: 'general', text: 'Last' }, third);
-  assert.equal(await fixture('readers'), '50,50,50', 'one Workspace read per commit');
+  const privateNote = await send('plans', 'Only for Ana', owner);
+  const last = await send('general', 'Last', third);
   // The next non-log frame marks the end, so a duplicate last event would fail too.
   await post('presence.set', { state: 'active' }, owner);
   for (const [who] of groups) {
@@ -324,7 +429,10 @@ async function fanout(mf, fixture, post) {
 export async function streams(config, resourcePersistencePath) {
   crowded();
   looking();
-  await checkStreams(config, `${resourcePersistencePath}-fanout`, fanout);
+  const env = { ...config.env, TEST_STREAM_TIME: { type: 'text', value: String(Date.now() + 3_600_000) } };
+  await checkStreams({ ...config, env }, `${resourcePersistencePath}-fanout`, fanout);
+  await checkStreams({ ...config, env }, `${resourcePersistencePath}-replay`, replayPressure);
+  await checkStreams({ ...config, env }, `${resourcePersistencePath}-pressure`, pressure);
   await checkStreams(config, `${resourcePersistencePath}-members`, membershipChanges);
   await checkStreams(config, resourcePersistencePath);
 }

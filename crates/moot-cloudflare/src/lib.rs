@@ -21,8 +21,9 @@ impl Database {
         self.0.version()
     }
 
-    pub fn take_changes(&self) -> bool {
-        self.0.take_changes()
+    pub fn take_changes(&self) -> js_sys::Array {
+        let (count, check) = self.0.take_changes();
+        js_sys::Array::of2(&count.into(), &check.into())
     }
 
     pub fn empty(exec: Function) -> Result<bool, JsError> {

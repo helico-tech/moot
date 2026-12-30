@@ -104,7 +104,7 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
             }
             Reader::Token { id, user } => {
                 let Some(used) = store::listening(tx, id, user, now)? else { return Ok(None) };
-                if used.is_none_or(|at| at.0 <= before.0) {
+                if after.is_some() && used.is_none_or(|at| at.0 <= before.0) {
                     touch = Some(id);
                 }
                 (user, Some(id))
@@ -150,6 +150,9 @@ struct Subscription {
     user: i64,
     login: Login,
     seq: i64,
+    // A blocked socket must still notice revocation. Never read or advance history for that check.
+    #[serde(default, skip_serializing)]
+    check: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -234,7 +237,7 @@ impl Server {
                     }
                     Login::Token(id) => Reader::Token { id, user: sub.user },
                 };
-                requests.push((reader, Some(sub.seq)));
+                requests.push((reader, (!sub.check).then_some(sub.seq)));
                 waiting.push((index, sub));
             }
             Ok(())
@@ -245,7 +248,11 @@ impl Server {
             for ((index, sub), page) in waiting.into_iter().zip(pages) {
                 results[index] = Some(match page {
                     Some(page) if page.membership == sub.membership && page.user == sub.user => {
-                        batch(sub.key, sub.login, page)?
+                        if sub.check {
+                            Batch { next: Some(sub), ..Batch::default() }
+                        } else {
+                            batch(sub.key, sub.login, page)?
+                        }
                     }
                     // A later membership can have its own, newer presence declaration.
                     Some(_) => Batch { superseded: true, ..end(Close::DEACTIVATED) },
@@ -262,7 +269,7 @@ fn batch(key: Key, login: Login, page: Page) -> Result<Batch> {
     if page.reset {
         return Ok(Batch { frames: vec![event(None, EventBody::Reset {})?], ..end(Close::RESET) });
     }
-    let next = Subscription { key, membership: page.membership, user: page.user, login, seq: page.seq };
+    let next = Subscription { key, membership: page.membership, user: page.user, login, seq: page.seq, check: false };
     Ok(Batch { frames: page.frames, next: Some(next), more: page.more, ..Batch::default() })
 }
 

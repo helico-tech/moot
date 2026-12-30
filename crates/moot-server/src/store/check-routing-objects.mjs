@@ -8,6 +8,8 @@ const day = 86_400_000;
 export class CheckServer extends Server {
   constructor(ctx, env) {
     super(ctx, env);
+    // Keep heartbeat alarms out of the per-commit fanout count, including after eviction.
+    if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
     const send = this.send;
     this.streams.send = (id, message) => {
       this.readers.push(JSON.parse(message)[1].Listen.length);
@@ -65,6 +67,32 @@ export class CheckServer extends Server {
     if (step === 'team') await team.seed();
     if (step === 'lose join') await team.loseJoin();
     if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'long history') await team.history(1510);
+    if (step === 'remove token') await team.revokeToken();
+    if (step.startsWith('queued:')) {
+      // Override only the transport reading. Keep the actual socket, cursor and access checks.
+      const bytes = Number(step.split(':')[1]);
+      for (const { socket, state } of this.streams.readers()) {
+        if (state.next.user !== 1) continue;
+        let first = true;
+        Object.defineProperty(socket, 'bufferedAmount', { configurable: true, get() {
+          if (step !== 'queued:burst') return bytes;
+          if (!first) return 2_000_000;
+          first = false;
+          return 1;
+        } });
+      }
+    }
+    if (step === 'pressure') {
+      const { state } = this.streams.readers().find(reader => reader.state.next.user === 1);
+      return JSON.stringify([state.next.seq, state.lag ?? 0, state.drain?.delay ?? 0]);
+    }
+    if (step.startsWith('tick:') || step.startsWith('published:')) {
+      const [action, amount] = step.split(':');
+      if (action === 'tick') this.streams.now = () => Number(this.env.TEST_STREAM_TIME) + Number(amount);
+      else this.streams.publish(this.streams.readers()[0].state.next.key, Number(amount));
+      return String((await this.streams.flush(true)) - this.streams.now());
+    }
     if (step === 'eligible') return String(this.streams.readers().length);
     if (step === 'looking') {
       const { key } = this.streams.readers()[0].state.next;
@@ -488,10 +516,10 @@ export class CheckWorkspace extends Workspace {
     }
     return result;
   }
-  history() {
+  history(last = 510) {
     this.ctx.storage.sql.exec(`INSERT INTO events (seq, at, type, channel_id, payload)
-      WITH RECURSIVE n(i) AS (SELECT 9 UNION ALL SELECT i + 1 FROM n WHERE i < 510)
-      SELECT i, i, 'old.event', CASE WHEN i = 509 THEN 2 ELSE NULL END, '{}' FROM n`);
+      WITH RECURSIVE n(i) AS (SELECT 9 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      SELECT i, i, 'old.event', CASE WHEN i = 509 THEN 2 ELSE NULL END, '{}' FROM n`, last);
   }
   addToPlans(id) {
     this.ctx.storage.sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (?, 2, ?)', id, Date.now());
