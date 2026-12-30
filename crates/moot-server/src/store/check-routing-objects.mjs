@@ -757,6 +757,18 @@ export class CheckServer extends Server {
     this.release();
     return this.join;
   }
+  watchRefreshBudget(size) {
+    const sql = this.ctx.storage.sql, exec = sql.exec.bind(sql);
+    sql.exec = (statement, ...args) => {
+      if (statement.startsWith('UPDATE sessions SET last_used_at')) {
+        delete sql.exec;
+        // Probe while the session update is executing, not after returning the answer.
+        this.refreshReserved = this.fits(50 * 1024 * 1024 - size + 1).then(fits => !fits);
+      }
+      return exec(statement, ...args);
+    };
+  }
+  refreshInBudget() { return this.refreshReserved; }
   holdBuffers(size) { return withUploadBuffers(size, () => this.hold()); }
   async fits(size) {
     try { return await withUploadBuffers(size, () => true); } catch { return false; }

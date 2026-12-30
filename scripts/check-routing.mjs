@@ -2402,6 +2402,19 @@ async function fileCookies(_, mf) {
   await send('file.download', { file_id: file.id, inline: true }, true);
   await age();
   await send('file.download', { file_id: file.id }, true);
+  const picture = Buffer.alloc(1_000_000);
+  picture.write('\x89PNG\r\n\x1a\n', 'latin1');
+  const frame = await send(`${files}?name=frame.png`, picture, false);
+  const text = await send(`${files}?name=long.txt`, 'a'.repeat(40_001), false);
+  await age();
+  // Inline validation can still fail after the final Workspace check. Keep the refresh due.
+  await send('file.download', { file_id: text.id, inline: true }, false, 400);
+  await server.watchRefreshBudget(12 * picture.length);
+  const answer = await send('file.download', { file_id: frame.id, inline: true }, true);
+  assert.equal(await server.refreshInBudget(), true, 'Cookie refresh outlived the inline reservation');
+  assert.equal(answer.content, picture.toString('base64'));
+  assert.equal(await server.fits(50 * 1024 * 1024), true);
+  console.log('PASS: maximum inline picture refreshes its cookie before releasing the transfer budget');
   await age();
   await send('file.upload', { name: 'inline.txt', content: 'aGk=' }, true);
   const direct = `${files}?name=direct.txt`;

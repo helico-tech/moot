@@ -159,7 +159,7 @@ struct Server {
     active: Option<Function>,
     withdraw: Option<Function>,
     arm: Option<Function>,
-    defer_file_cookie: Option<Function>,
+    defer_upload_cookie: Option<Function>,
 }
 
 /// Only a confirmed Workspace seal can authorize a prefix drain. Keep the prearmed retry
@@ -185,7 +185,7 @@ impl Server {
             active: None,
             withdraw: None,
             arm: None,
-            defer_file_cookie: None,
+            defer_upload_cookie: None,
         })
     }
 
@@ -256,11 +256,17 @@ impl Server {
         if let Some(me) = &asks.account {
             let before = Time(now.0 - identity::HOUR);
             if me.used_at.is_none_or(|at| at.0 <= before.0) {
-                // A transfer can still be waiting for R2 when this turn ends. Only
-                // note browser use when the final response can carry its cookie.
                 let cookie = || request.session().ok().flatten().filter(|value| secrets::is_secret(value));
-                if matches!(request.op.as_str(), "file.upload" | "file.download") {
-                    if let (Some(defer), Some(value)) = (&self.defer_file_cookie, cookie()) {
+                // A download can finish in this turn. An upload may still need R2 cleanup.
+                // Keep only a candidate until we know the final answer succeeded.
+                if request.op == "file.download" {
+                    if let Some(value) = cookie() {
+                        let _ = self.cookie.set(value.into());
+                    }
+                    return;
+                }
+                if request.op == "file.upload" {
+                    if let (Some(defer), Some(value)) = (&self.defer_upload_cookie, cookie()) {
                         let _ = defer.call1(&JsValue::UNDEFINED, &value.into());
                     }
                     return;
@@ -809,7 +815,10 @@ impl Server {
             {
                 return Err(Self::changed_workspace(&asks, grant.is_some()));
             }
-            let touch = initial && request.bytes.is_none() && grant.is_none();
+            let touch = match op.id {
+                "file.download" => !initial && request.bytes.is_none(),
+                _ => initial && grant.is_none(),
+            };
             let direct = initial && grant.is_none() && matches!(request.stream.as_deref(), Some(Stream::Start { .. }));
             let command = Command::Call {
                 principal,
@@ -1082,7 +1091,12 @@ impl Database {
                             Ok(plan) if preparing => {
                                 Ok(js_sys::Array::of2(&"download".into(), &plan.to_string().into()).into())
                             }
-                            other => response(other),
+                            Ok(answer) => {
+                                // Encode once, before releasing the inline transfer reservation.
+                                let cookie = server.cookie.get().filter(|value| refresh_file(&server.db, value));
+                                encode(Ok(answer), cookie, None)
+                            }
+                            Err(error) => response(Err(error)),
                         };
                     }
                     if request.bytes.is_some() {
@@ -1110,6 +1124,20 @@ impl Server {
     fn reply(&self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
         encode(result, self.cookie.get(), self.tie.get())
     }
+}
+
+/// Only after a successful file operation, including any R2 cleanup. The browser
+/// may have signed out or rotated this session while Server released its turn.
+fn refresh_file(db: &Store, cookie: &str) -> bool {
+    let now = Clock.now();
+    db.write(
+        |tx, _| {
+            let Some(me) = store::session(tx, &secrets::hash(cookie), now)? else { return Ok(false) };
+            store::use_session(tx, me.session()?.id, now, Time(now.0 - identity::HOUR))
+        },
+        |_| {},
+    )
+    .unwrap_or(false)
 }
 
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
@@ -1175,31 +1203,20 @@ impl Database {
         active: Function,
         withdraw: Function,
         arm: Function,
-        defer_file_cookie: Function,
+        defer_upload_cookie: Function,
     ) -> Promise {
         let server = Server::new(self, binding).map(|mut server| {
             server.active = Some(active);
             server.withdraw = Some(withdraw);
             server.arm = Some(arm);
-            server.defer_file_cookie = Some(defer_file_cookie);
+            server.defer_upload_cookie = Some(defer_upload_cookie);
             server
         });
         self.dispatch(message, server, None, None)
     }
 
-    /// Only after a successful file operation, including any R2 cleanup. The browser
-    /// may have signed out or rotated this session while Server released its turn.
     pub fn refresh_file(&self, cookie: &str) -> bool {
-        let now = Clock.now();
-        self.0
-            .write(
-                |tx, _| {
-                    let Some(me) = store::session(tx, &secrets::hash(cookie), now)? else { return Ok(false) };
-                    store::use_session(tx, me.session()?.id, now, Time(now.0 - identity::HOUR))
-                },
-                |_| {},
-            )
-            .unwrap_or(false)
+        refresh_file(&self.0, cookie)
     }
 
     pub fn finish_file(

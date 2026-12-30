@@ -564,7 +564,7 @@ export class Server extends DurableObject {
   }
 
   async #request(message, body) {
-    let fileCookie;
+    let uploadCookie;
     const first = await turn(this.ctx, async () => {
       const request = this.#check(message);
       const send = this.sequence();
@@ -592,7 +592,7 @@ export class Server extends DurableObject {
       };
       try {
         if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
-        const reply = await this.db.request(message, send, active, withdraw, arm, cookie => { fileCookie = cookie; });
+        const reply = await this.db.request(message, send, active, withdraw, arm, cookie => { uploadCookie = cookie; });
         if (request.op !== 'server.info') return reply;
         // Receipt from the object that committed the configuration, not the ingress version.
         const fields = JSON.parse(reply);
@@ -607,14 +607,14 @@ export class Server extends DurableObject {
       }
     });
     const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first);
-    if (!fileCookie) return reply;
+    if (!uploadCookie) return reply;
     const wire = JSON.parse(reply);
     if (wire[0] !== 200) return reply;
     // A shared upload can still wait for cleanup after publication. A failed
     // refresh must neither lose that receipt nor restore an older credential.
-    const current = await turn(this.ctx, () => this.db.refresh_file(fileCookie)).catch(() => false);
+    const current = await turn(this.ctx, () => this.db.refresh_file(uploadCookie)).catch(() => false);
     if (!current) return reply;
-    wire[2] = fileCookie;
+    wire[2] = uploadCookie;
     return JSON.stringify(wire);
   }
 
