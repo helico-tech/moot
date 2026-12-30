@@ -206,6 +206,28 @@ function handoffTime(deadline) {
   return left;
 }
 
+// Order both the change and any later handoff that can settle its repair or departure.
+// Ordinary requests and stream reads must not turn into durable counter writes.
+function ordered(command) {
+  return command === 'Probe' || command === 'VerifyPurge' || command === 'Forget' ||
+    !!(command.Initialize || command.Advance || command.Reconcile || command.Join || command.Directory ||
+      command.SameMember || command.TokenWorks || command.Commit?.op === 'token.revoke');
+}
+
+function lastOrder(kv) {
+  const value = kv.get('handoffOrder');
+  if (value === undefined) return 0;
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid handoff order');
+  return value;
+}
+
+function nextOrder(kv) {
+  const next = lastOrder(kv) + 1;
+  if (!Number.isSafeInteger(next)) throw new Error('Handoff order exhausted');
+  kv.put('handoffOrder', next);
+  return next;
+}
+
 async function workspaceReply(deadline, call) {
   const left = handoffTime(deadline);
   if (left > handoffBudget) throw new Error('Workspace unavailable');
@@ -332,13 +354,16 @@ export class Server extends DurableObject {
     return presence.looking(key, now, only);
   };
 
-  handoff = (id, message, deadline) => this.env.WORKSPACES.getByName(id).receive(message, deadline);
+  handoff = (id, message, deadline, order) => this.env.WORKSPACES.getByName(id).receive(message, deadline, order);
 
   sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
 
   send = async (id, message, deadline) => {
     try {
-      const result = await workspaceReply(deadline, () => this.handoff(id, message, deadline));
+      const result = await workspaceReply(deadline, () => {
+        const order = ordered(JSON.parse(message)[1]) ? nextOrder(this.ctx.storage.kv) : undefined;
+        return this.handoff(id, message, deadline, order);
+      });
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
@@ -678,6 +703,9 @@ async function schedule(workspace, cleanup) {
 }
 
 export class Workspace extends DurableObject {
+  // An empty object has no durable high-water mark, including after deleteAll.
+  // Only the very next dispatch after a negative probe may initialize it.
+  #reservation;
   now = () => Date.now();
 
   tokenCalls = (user, value) => {
@@ -706,7 +734,7 @@ export class Workspace extends DurableObject {
     });
   }
 
-  receive(message, deadline) {
+  receive(message, deadline, order) {
     return turn(this.ctx, async () => {
       // A newer projection may have cleared Server's repair mark while this RPC waited.
       handoffTime(deadline);
@@ -715,12 +743,26 @@ export class Workspace extends DurableObject {
       const storage = this.ctx.storage;
       const creating = Object.hasOwn(command, 'Initialize');
       const forgetting = command === 'Forget';
+      const sequenced = ordered(command);
+      if (sequenced) {
+        const probe = this.#reservation;
+        if (!key.id || !Number.isSafeInteger(order) || order <= lastOrder(storage.kv) || (probe && order <= probe.order)) {
+          throw new Error('Stale handoff');
+        }
+        this.#reservation = undefined;
+        if (creating && (probe?.order !== order - 1 || probe.key !== JSON.stringify(key))) {
+          throw new Error('Missing probe');
+        }
+      }
       // A lookup, restore or purge must not create a missing database.
       const empty = !this.db && isEmpty(storage);
       if (empty && !creating && key.id !== 0) {
         // Forget is issued only after the directory recorded successful removal of all files.
         if (forgetting) return { reply: JSON.stringify({ Ok: null }) };
-        if (command === 'Probe') return { reply: JSON.stringify({ Ok: false }) };
+        if (command === 'Probe') {
+          this.#reservation = { key: JSON.stringify(key), order };
+          return { reply: JSON.stringify({ Ok: false }) };
+        }
         throw new Error('Missing workspace');
       }
       // Only a private confirmed command can introduce earlier cleanup. Merely sending a
@@ -736,11 +778,14 @@ export class Workspace extends DurableObject {
       // No await from here through the command's synchronous transaction and callbacks.
       handoffTime(deadline);
       this.db ??= open(storage, 'workspace');
+      // Keep the fence outside the command's SQL transaction, even for rolled-back reads.
+      if (sequenced) storage.kv.put('handoffOrder', order);
       let reply, signal, count, check;
       try { [reply, signal] = this.db.receive(message, push, this.tokenCalls); }
       finally { [count, check] = this.db.take_changes(); }
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
+      if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };
       const ok = Object.hasOwn(result, 'Ok');
       const admitted = ok && result.Ok?.Ok !== 'NoMembership' && !result.Ok?.Err &&
         (!command.Listen || result.Ok.some(answer => answer?.Admitted));

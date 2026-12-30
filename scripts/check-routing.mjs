@@ -2112,19 +2112,29 @@ async function handoffFence(_, mf) {
   const ws = team(1);
   await ws.seed();
   const mine = async () => (await call('account.show', {}, member)).workspaces.map(w => w.address);
-  for (const committed of [false, true]) {
+  for (const fault of ['skew', 'repair', 'expired', 'receipt']) {
+    const committed = fault === 'receipt', skew = fault === 'skew' || fault === 'repair';
+    const start = Date.now();
+    if (skew) await server.at(start);
     await server.faultAt(committed ? 'delay receipt' : 'delay join');
     await call('invite.join', link, member, 503);
     assert.equal(await server.isHeld(), 1);
     assert.equal((await server.info('harbour')).dirty, 1);
     // A different request can publish a full projection before the old RPC finishes.
-    await call('invite.join', link, admin);
+    if (skew) {
+      await server.at(start + 2010);
+      await ws.freezeAdmission(start + 1990); // Workspace still accepts the original deadline.
+    }
+    if (fault === 'repair') assert.equal(await server.runRepair(), true);
+    else await call('invite.join', link, admin);
     const projected = await server.info('harbour');
     assert.equal(projected.dirty, 0);
     assert.equal(projected.memberships, committed ? 2 : 1);
     const before = await ws.state();
     const delivered = await server.releaseJoin();
-    assert.equal(await ws.state(), before);
+    await ws.freezeAdmission(null);
+    await server.at(null);
+    assert.equal(await ws.state(), before, fault);
     assert.equal(delivered, committed);
     const after = await server.info('harbour');
     assert.deepEqual([after.dirty, after.memberships], [0, projected.memberships]);
@@ -2133,7 +2143,106 @@ async function handoffFence(_, mf) {
   }
   await call('invite.join', link, member);
   assert.equal(JSON.parse(await ws.state()).used, 1);
-  console.log('PASS: an expired join cannot change a clean projection; a lost receipt keeps the committed join');
+  console.log('PASS: skewed clocks cannot undo a clean join or repair projection; a lost receipt keeps the committed join');
+}
+
+async function projectionOrder(run) {
+  const start = Date.now();
+  const open = async mf => {
+    const { server, call, create, team } = await fixture(mf);
+    const ws = team(1);
+    await server.at(start);
+    await ws.freezeAdmission(start);
+    return { server, call, create, ws, team };
+  };
+  let mark;
+  await run(async (_, mf) => {
+    const { server, create, ws } = await open(mf);
+    await server.seed();
+    await server.faultAt('defer Initialize');
+    await create('harbour', 503);
+    assert.equal(await server.order(), 2);
+    assert.equal(await ws.order(), 0);
+    assert.equal(await ws.state(), null);
+  });
+  await run(async (_, mf) => {
+    const { server, call, ws } = await open(mf);
+    // Restart lost the empty object's one-use reservation. Repair must probe again.
+    assert.equal(await server.releaseDeferred(), false);
+    assert.equal(await ws.state(), null);
+    assert.equal(await ws.order(), 0);
+    await server.faultAt('older probe');
+    assert.equal(await server.runRepair(), true);
+    assert.equal(await ws.order(), 5); // fresh Probe, Initialize and Reconcile
+    await ws.seed();
+    await server.faultAt('defer Join');
+    await call('invite.join', link, member, 503);
+    assert.equal(await server.runRepair(), true);
+    assert.equal((await server.info('harbour')).dirty, 0);
+    mark = await server.order();
+    assert.equal(mark, 8); // Join followed by Advance and Reconcile
+    assert.equal(await ws.order(), mark);
+  });
+  await run(async (_, mf) => {
+    const { server, call, create, ws, team } = await open(mf);
+    assert.equal(await server.order(), mark);
+    assert.equal(await ws.order(), mark);
+    assert.equal(await server.releaseDeferred(), false);
+    assert.equal(JSON.parse(await ws.state()).used, 0);
+    assert.deepEqual((await call('account.show', {}, member)).workspaces, []);
+    await call('invite.show', link, member);
+    await call('harbour/channel.show', general);
+    await call('harbour/presence.set', { state: 'active' });
+    const reader = await openSocket(mf, `${site}/harbour/api/v1/events`, admin);
+    assert.equal(JSON.parse((await reader.next()).data).type, 'presence');
+    reader.socket.close();
+    assert.equal(await server.order(), mark);
+    assert.equal(await ws.order(), mark);
+    console.log('PASS: durable handoff order across restart, no fence writes on ordinary reads, presence or streams');
+
+    await server.order(mark - 1); // a rolled-back counter cannot reuse a settled number
+    await call('invite.join', link, member, 503);
+    assert.equal(JSON.parse(await ws.state()).used, 0);
+    await call('invite.join', link, member);
+    const bot = await ws.seedBot('helper');
+    await ws.faultAt('rollback profile');
+    await call('harbour/user.update', { user: bot, name: 'Never' }, admin, 500);
+    await ws.faultAt(null);
+    assert.equal(await ws.order(), mark + 2); // independent of the SQL rollback
+    for (const [command, op, input, who] of [
+      ['Directory', 'user.deactivate', { user: 2, sure: true }, admin],
+      ['Commit', 'token.revoke', { sure: true }, workspaceToken],
+    ]) {
+      const before = await server.order();
+      await server.faultAt(`defer ${command}`);
+      await call(`harbour/${op}`, input, who, 503);
+      assert.equal(await ws.order(), before + 2); // SameMember or TokenWorks settled the departure
+      assert.equal(await server.releaseDeferred(), false);
+    }
+    await call('harbour/channel.show', general, member);
+    await call('harbour/channel.show', general, workspaceToken);
+    console.log('PASS: reused orders and delayed departures fail closed after rollback and revalidation');
+
+    await server.faultAt('defer Initialize');
+    await create('bikes', 503);
+    const bikes = team(2);
+    await bikes.freezeAdmission(start);
+    assert.equal(await server.runRepair(), true);
+    assert.equal((await server.remove('bikes'))[0], 200);
+    await server.age('bikes', 15, false);
+    assert.equal(await server.runRepair(), true);
+    assert.equal(await server.info('bikes'), undefined);
+    assert.equal(await server.releaseDeferred(), false);
+    assert.equal(await bikes.state(), null);
+    assert.equal(await bikes.order(), 0);
+    await server.order(Number.MAX_SAFE_INTEGER);
+    const before = await ws.order();
+    await call('invite.join', link, admin, 503);
+    assert.equal(await ws.order(), before);
+    await call('harbour/channel.show', general);
+    assert.equal(await server.order(), Number.MAX_SAFE_INTEGER);
+    console.log('PASS: a stale Initialize cannot recreate purged data, no tombstone, exhausted counters never wrap');
+  });
 }
 
 async function slowGuard(_, mf) {
@@ -2182,6 +2291,7 @@ export async function routing(run) {
   await run(rawCalls, 'raw-calls');
   await run(upgradedAlarm, 'upgraded-alarm');
   await run(handoffFence, 'handoff-fence');
+  await projectionOrder(check => run(check, 'projection-order'));
   await run(slowGuard, 'slow-guard');
   await run(liveUploads, 'live-uploads');
   await run(competingCleanup, 'competing-cleanup');
@@ -2795,7 +2905,7 @@ export async function workspacePurge(run) {
     try {
       // Direct RPCs to both owners and an unrelated operation must still run.
       assert.equal(await first.ws.sealed(), true);
-      assert.equal(await first.ws.lateOpen(), false);
+      assert.equal(await server.lateOpen('first'), false);
       assert.equal((await server.info('first')).files_gone, 0);
       assert.ok(await server.alarmTime() > earlier);
       await call('open/channel.show', general);

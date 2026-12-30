@@ -83,17 +83,27 @@ export class CheckServer extends Server {
     // Keep heartbeat alarms out of the per-commit fanout count, including after eviction.
     if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
     const handoff = this.handoff;
-    this.handoff = async (id, message, deadline) => {
+    this.handoff = async (id, message, deadline, order) => {
+      if (this.fault?.startsWith('defer ') && JSON.parse(message)[1][this.fault.slice(6)]) {
+        this.fault = null;
+        storage.kv.put('deferred', [id, message, deadline, order]);
+        throw new Error('Unanswered handoff');
+      }
+      if (this.fault === 'older probe' && JSON.parse(message)[1].Initialize) {
+        const [key] = JSON.parse(message);
+        const late = await handoff(id, JSON.stringify([key, 'Probe']), deadline, order - 2).catch(() => null);
+        if (late) throw new Error('Older probe replaced a reservation');
+      }
       if ((this.fault === 'delay join' || this.fault === 'delay receipt') && JSON.parse(message)[1].Join) {
         const before = this.fault === 'delay join';
         const gate = this.hold();
-        const dispatch = () => handoff(id, message, deadline);
+        const dispatch = () => handoff(id, message, deadline, order);
         const pending = before ? gate.then(dispatch) : dispatch().then(async answer => { await gate; return answer; });
         this.join = pending.then(() => true, () => false);
         this.ctx.waitUntil(this.join);
         return pending;
       }
-      const answer = await handoff(id, message, deadline);
+      const answer = await handoff(id, message, deadline, order);
       const hold = storage.kv.get('delay-reply');
       if (!hold && !this.fault) return answer;
       const command = JSON.parse(message)[1];
@@ -348,9 +358,9 @@ export class CheckServer extends Server {
       const clock = Date.now, handoff = this.handoff, attempts = [];
       let now = clock();
       Date.now = () => now;
-      this.handoff = async (id, message, deadline) => {
+      this.handoff = async (id, message, deadline, order) => {
         if (cursor() !== Number(id)) throw new Error('Missing crash rotation before dispatch');
-        const result = await handoff(id, message, deadline);
+        const result = await handoff(id, message, deadline, order);
         if (JSON.parse(message)[1].Advance) {
           attempts.push(id);
           if (id === '2') { now += 1800; throw new Error('Lost reply'); }
@@ -383,8 +393,8 @@ export class CheckServer extends Server {
       // Hold the real reply after commit. Release only after the gate has returned.
       const handoff = this.handoff, calls = [];
       let release, timer, overran = false;
-      this.handoff = async (id, message, deadline) => {
-        const result = await handoff(id, message, deadline);
+      this.handoff = async (id, message, deadline, order) => {
+        const result = await handoff(id, message, deadline, order);
         if (id === '1') return result;
         if (await storage.getAlarm() !== earlier) throw new Error('Prearm displaced an earlier alarm');
         calls.push(id);
@@ -522,6 +532,17 @@ export class CheckServer extends Server {
       else gate.resolve();
     }
   }
+  order(value) {
+    if (value !== undefined) this.ctx.storage.kv.put('handoffOrder', value);
+    return this.ctx.storage.kv.get('handoffOrder') ?? 0;
+  }
+  async releaseDeferred() {
+    const { kv } = this.ctx.storage;
+    const args = kv.get('deferred');
+    if (!args) throw new Error('No deferred handoff');
+    kv.delete('deferred');
+    return this.handoff(...args).then(() => true, () => false);
+  }
   releaseJoin() {
     this.release();
     return this.join;
@@ -580,6 +601,13 @@ export class CheckServer extends Server {
         return result;
       }),
     }, 'server');
+  }
+  async lateOpen(address) {
+    const { id, incarnation: stamp, generation } = this.info(address);
+    const key = { id, address, stamp, generation: generation + 1 };
+    const message = JSON.stringify([key, { Advance: { closed: false } }]);
+    const result = await this.ctx.blockConcurrencyWhile(() => this.sequence()(String(id), message));
+    return Object.hasOwn(JSON.parse(result), 'Ok');
   }
   async remove(address) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -773,6 +801,7 @@ export class CheckWorkspace extends Workspace {
     });
   }
   faultAt(fault) { this.fault = fault; this.alarmWrites = 0; }
+  order() { return this.ctx.storage.kv.get('handoffOrder') ?? 0; }
   alarmAttempts() { return this.alarmWrites; }
   async forgetWake() {
     await this.ctx.storage.deleteAlarm();
@@ -968,7 +997,7 @@ export class CheckWorkspace extends Workspace {
   freezeAdmission(at) { this.admission = at; }
 
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
-  async receive(message, deadline) {
+  async receive(message, deadline, order) {
     if (this.fault) {
       const { Commit: commit, Directory: directory } = JSON.parse(message)[1];
       if (directory?.pending.change.Profile) {
@@ -1012,10 +1041,10 @@ export class CheckWorkspace extends Workspace {
     if (this.admission) {
       const original = Date.now;
       Date.now = () => this.admission;
-      try { return await super.receive(message, deadline); }
+      try { return await super.receive(message, deadline, order); }
       finally { Date.now = original; }
     }
-    const result = await super.receive(message, deadline);
+    const result = await super.receive(message, deadline, order);
     if (this.lose && JSON.parse(message)[1][this.lose]) {
       this.lose = null;
       throw new Error('Lost reply after commit');
@@ -1033,12 +1062,6 @@ export class CheckWorkspace extends Workspace {
       }
     }
     return result;
-  }
-  async lateOpen() {
-    const key = this.ctx.storage.sql.exec(`SELECT server_id AS id, address, incarnation AS stamp,
-      generation + 1 AS generation FROM workspace`).one();
-    const result = await super.receive(JSON.stringify([key, { Advance: { closed: false } }]), Date.now() + 2000);
-    return Object.hasOwn(JSON.parse(result.reply), 'Ok');
   }
   sealed() {
     return this.ctx.storage.sql.exec('SELECT closed AND purging AS sealed FROM workspace').one().sealed === 1;
