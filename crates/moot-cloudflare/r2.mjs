@@ -1,8 +1,14 @@
 // Only the workspace owner supplies the identity, stored name and checked byte interval.
-function path({ id, stamp }, name) {
-  if (!Number.isSafeInteger(id) || id <= 0 || typeof stamp !== 'string' || !/^[\w-]{43}$/.test(stamp) ||
-      typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(name)) throw new Error('unavailable');
-  return `workspaces/${id}/${stamp}/${name}`;
+function prefixOf({ id, stamp }) {
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof stamp !== 'string' || !/^[\w-]{43}$/.test(stamp)) {
+    throw new Error('unavailable');
+  }
+  return `workspaces/${id}/${stamp}/`;
+}
+
+function path(workspace, name) {
+  if (typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(name)) throw new Error('unavailable');
+  return prefixOf(workspace) + name;
 }
 
 class UploadError extends Error {}
@@ -286,4 +292,18 @@ export async function discardFresh(bucket, workspace, name) {
 // One bounded call for a batch already fenced in the Workspace transaction.
 export function removeUploads(bucket, workspace, removals) {
   return bounded(bucket.delete(removals.map(({ name }) => path(workspace, name))));
+}
+
+// Only for a sealed workspace. Restart at the first page after any interruption, even
+// a lost delete reply. A late list cannot start a delete after its deadline.
+export async function purgePage(bucket, sealed) {
+  const prefix = prefixOf(sealed);
+  const page = await bounded(bucket.list({ prefix, limit: 500 }));
+  if (typeof page?.truncated !== 'boolean' || !Array.isArray(page.objects) || page.objects.length > 500) {
+    throw new Error('unavailable');
+  }
+  const names = page.objects.map(object => object.key);
+  if (names.some(name => typeof name !== 'string' || !name.startsWith(prefix))) throw new Error('unavailable');
+  if (names.length) await bounded(bucket.delete(names));
+  return !page.truncated;
 }

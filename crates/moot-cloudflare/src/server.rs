@@ -105,6 +105,15 @@ struct Server {
     binding: Function,
 }
 
+/// Only a confirmed Workspace seal can authorize a prefix drain. Keep the prearmed retry
+/// when any repair failed or the batch still has R2 work outside the directory turn.
+#[derive(Default, Serialize)]
+struct Repairs {
+    failed: bool,
+    sealed: Vec<Key>,
+    delay: Option<u32>,
+}
+
 /// The flag belongs to this publication only, not to the earlier inspection RPC.
 type Publication<'a> = (Box<Staged>, &'a mut bool);
 
@@ -202,7 +211,7 @@ impl Server {
         Ok(())
     }
 
-    async fn repair(&self) -> Result<u32> {
+    async fn repair(&self) -> Result<Repairs> {
         let now = Clock.now();
         let (floor, pending) = self.db.write(
             |tx, _| {
@@ -211,21 +220,23 @@ impl Server {
             },
             |_| {},
         )?;
-        let mut failed = false;
+        let mut repairs = Repairs::default();
         for one in pending {
-            self.db.write(|tx, _| lifecycle::attempting(tx, one.key.id), |_| {})?;
-            // One unavailable workspace must not prevent the others from recovering.
-            if self.repair_one(one, now, floor).await.is_err() {
-                failed = true;
+            // An unavailable workspace must not strand the other sealed prefixes.
+            match self.repair_one(one, now, floor).await {
+                Ok(Some(key)) => repairs.sealed.push(key),
+                Ok(None) => {}
+                Err(_) => repairs.failed = true,
             }
         }
-        if failed {
-            return Err(unavailable());
+        if !repairs.failed && repairs.sealed.is_empty() {
+            repairs.delay = Some(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?);
         }
-        Ok(self.db.read(|tx| lifecycle::next_wake(tx, now, floor))?)
+        Ok(repairs)
     }
 
-    async fn repair_one(&self, one: Entry, now: Time, floor: Time) -> Result<()> {
+    async fn repair_one(&self, one: Entry, now: Time, floor: Time) -> Result<Option<Key>> {
+        self.db.write(|tx, _| lifecycle::attempting(tx, one.key.id), |_| {})?;
         if !one.ready || one.dirty {
             self.sync(&one).await?;
         }
@@ -233,11 +244,17 @@ impl Server {
         if one.deleted.is_some() && self.db.write(|tx, _| lifecycle::begin_purge(tx, key, now, floor), |_| {})? {
             if !one.files_gone {
                 self.call::<()>(key, Command::VerifyPurge).await?;
-                self.db.write(|tx, _| lifecycle::files_removed(tx, key), |_| {})?;
+                return Ok(Some(one.key));
             }
-            self.call::<()>(key, Command::Forget).await?;
-            self.db.write(|tx, _| lifecycle::finish_purge(tx, key), |_| {})?;
+            // A retry after files_removed, including a lost Forget reply, needs no listing.
+            self.forget(key).await?;
         }
+        Ok(None)
+    }
+
+    async fn forget(&self, key: &Key) -> Result<()> {
+        self.call::<()>(key, Command::Forget).await?;
+        self.db.write(|tx, _| lifecycle::finish_purge(tx, key), |_| {})?;
         Ok(())
     }
 
@@ -597,7 +614,24 @@ impl Database {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
-            server.repair().await.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            let plan = server.repair().await.map_err(|_| JsValue::UNDEFINED)?;
+            serde_json::to_string(&plan).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+        })
+    }
+
+    /// Only after the last page. Recheck the entire key and the purging flag in the same
+    /// write that authorizes Forget, before the next RPC can reach the Workspace.
+    pub fn files_removed(&self, binding: Function, sealed: &str) -> Promise {
+        let server = Server { db: self.0.clone(), binding };
+        let key = serde_json::from_str::<Key>(sealed);
+        future_to_promise(async move {
+            let key = key.map_err(|_| JsValue::UNDEFINED)?;
+            if server.db.kind() != Kind::Server {
+                return Err(JsValue::UNDEFINED);
+            }
+            server.db.write(|tx, _| lifecycle::files_removed(tx, &key), |_| {}).map_err(|_| JsValue::UNDEFINED)?;
+            server.forget(&key).await.map_err(|_| JsValue::UNDEFINED)?;
+            Ok(JsValue::UNDEFINED)
         })
     }
 }

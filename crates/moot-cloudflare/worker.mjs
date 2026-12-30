@@ -2,7 +2,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { MemoryLease } from './memory.mjs';
 import {
-  StageRefused, discardFresh, downloadInline, downloadStream, present, removeUploads, shareable, stageInline, upload, withUploadBuffers,
+  StageRefused, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
+  stageInline, upload, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
@@ -214,6 +215,7 @@ export class Server extends DurableObject {
   memory = new MemoryLease();
   #downloads = new Map();
   #uploads = new Map();
+  #purging = new Set();
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -230,7 +232,9 @@ export class Server extends DurableObject {
   async arm() {
     const storage = this.ctx.storage;
     const next = Date.now() + minute;
-    if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
+    const previous = await storage.getAlarm();
+    if ((previous ?? Infinity) > next) await storage.setAlarm(next);
+    return previous;
   }
 
   async request(message, body) {
@@ -373,14 +377,38 @@ export class Server extends DurableObject {
     }
   }
 
-  alarm() {
-    return turn(this.ctx, async () => {
+  async alarm() {
+    const { purges } = await this.repair();
+    // Do not keep another alarm (including the heartbeat) waiting for R2.
+    for (const work of purges) this.ctx.waitUntil(work);
+  }
+
+  repair = async () => {
+    const plan = await turn(this.ctx, async () => {
       const storage = this.ctx.storage;
-      await storage.setAlarm(Date.now() + minute);
-      const delay = await this.db.repair(this.send);
-      if (delay) await storage.setAlarm(Date.now() + delay);
-      else await storage.deleteAlarm();
+      const previous = await this.arm();
+      const plan = JSON.parse(await this.db.repair(this.send));
+      if (plan.delay !== null) {
+        const next = Math.min(previous ?? Infinity, plan.delay ? Date.now() + plan.delay : Infinity);
+        if (next === Infinity) await storage.deleteAlarm();
+        else await storage.setAlarm(next);
+      }
+      await storage.sync();
+      return plan;
     });
+    return { failed: plan.failed, purges: plan.sealed.map(key => this.#purge(key)) };
+  };
+
+  async #purge(key) {
+    if (this.#purging.has(key.id)) return false;
+    this.#purging.add(key.id);
+    try {
+      if (!await purgePage(this.env.FILES, key)) return false;
+      // Leave the retry in place: a new earlier alarm may also have arrived during I/O.
+      await turn(this.ctx, () => this.db.files_removed(this.send, JSON.stringify(key)));
+      return true;
+    } catch { return false; } // The next alarm resumes from the last durable step.
+    finally { this.#purging.delete(key.id); }
   }
 }
 
@@ -476,13 +504,6 @@ export class Workspace extends DurableObject {
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
       if (changing) await scheduleUploads(this, false);
       if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
-      if (command === 'VerifyPurge') {
-        // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
-        const prefix = `workspaces/${key.id}/${key.stamp}/`;
-        const page = await this.env.FILES.list({ prefix, limit: 500 });
-        if (page.objects.length) await this.env.FILES.delete(page.objects.map(item => item.key));
-        if (page.truncated) throw new Error('More files to remove');
-      }
       if (forgetting) {
         await storage.deleteAlarm();
         await storage.deleteAll();

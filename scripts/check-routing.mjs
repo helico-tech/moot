@@ -1120,3 +1120,129 @@ export async function uploadCleanup(run) {
     console.log('PASS: bounded loose expiry frees quota, a lost delete retries without postponing a backlog, real alarm goes idle');
   });
 }
+
+export async function workspacePurge(run) {
+  const until = async (check, reason) => {
+    const stop = Date.now() + 5000;
+    while (!await check() && Date.now() < stop) await wait(10);
+    assert.ok(await check(), reason);
+  };
+  await run(async (_, mf) => {
+    const { call, create, team, server } = await fixture(mf);
+    const bucket = await mf.getR2Bucket('FILES');
+    const close = async address => {
+      const { id } = await create(address);
+      assert.equal((await server.remove(address))[0], 200);
+      await server.age(address, 15, false);
+      return { ws: team(id), prefix: `workspaces/${id}/${(await server.info(address)).incarnation}/` };
+    };
+    await server.seed();
+    await create('open');
+    const first = await close('first');
+    await bucket.put(first.prefix + 'old', 'private');
+    await server.faultAt('hold list');
+    await server.armNow();
+    await until(() => server.isHeld(), 'real alarm did not start a listing');
+    const earlier = Date.now() + 30_000;
+    try {
+      // Direct RPCs to both owners and an unrelated operation must still run.
+      assert.equal(await first.ws.sealed(), true);
+      assert.equal(await first.ws.lateOpen(), false);
+      assert.equal((await server.info('first')).files_gone, 0);
+      assert.ok(await server.alarmTime() > earlier);
+      await call('open/channel.show', general);
+      await call('workspace.restore', { address: 'first' }, admin, 503);
+      await create('first', 409);
+      await server.faultAt('after Initialize');
+      await create('pending', 503);
+      await server.faultAt(null);
+      await server.armNow();
+      await until(async () => (await server.info('pending')).ready, 'a stalled list blocked the next alarm');
+      assert.equal(await server.isHeld(), 1);
+      assert.ok(await bucket.head(first.prefix + 'old'));
+      await server.armNow(earlier);
+    } finally { await server.release(); }
+    await until(async () => !await server.info('first'), 'purge did not finish');
+    assert.equal(await first.ws.state(), null);
+    assert.equal(await bucket.head(first.prefix + 'old'), null);
+    assert.equal(await server.alarmTime(), earlier);
+    console.log('PASS: real purge alarm releases both gates, another alarm repairs a workspace and an earlier wake survives');
+
+    const second = await close('second');
+    const third = await close('third');
+    await bucket.put(second.prefix + 'held', 'private');
+    await bucket.put(third.prefix + 'old', 'private');
+    const stale = await held(server, 'hold delete', () => server.runRepair(), async () => {
+      assert.equal(await second.ws.sealed(), true);
+      await call('open/channel.show', general);
+      await until(async () => !await server.info('third'), 'a held delete blocked another prefix');
+      await server.changeGeneration('second', 1);
+    });
+    assert.equal(stale, false);
+    assert.equal((await server.info('second')).files_gone, 0);
+    assert.equal(await second.ws.sealed(), true);
+    await server.changeGeneration('second', -1);
+    assert.equal(await server.runRepair(), true);
+    assert.equal(await second.ws.state(), null);
+    console.log('PASS: independent sealed prefixes drain concurrently and a stale completion cannot authorize Forget');
+
+    const pages = await close('pages');
+    const foreign = pages.prefix.replace(/\/$/, '-other/old');
+    await bucket.put(foreign, 'other');
+    for (let i = 0; i < 500; i += 20) {
+      await Promise.all(Array.from({ length: 20 }, (_, j) => bucket.put(pages.prefix + (i + j), 'private')));
+    }
+    await bucket.put(pages.prefix + 'last', 'private');
+    const left = async () => (await bucket.list({ prefix: pages.prefix })).objects.length;
+    for (const fault of ['before VerifyPurge', 'after VerifyPurge', 'before list', 'after list', 'before delete']) {
+      await server.faultAt(fault);
+      assert.equal(await server.runRepair(), false, fault);
+      assert.equal(await left(), 501);
+      assert.equal((await server.info('pages')).files_gone, 0);
+      assert.equal(await server.armed(), true);
+    }
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), false);
+    assert.equal(await left(), 1);
+    assert.equal(await pages.ws.sealed(), true);
+    assert.equal((await server.info('pages')).files_gone, 0);
+    await server.faultAt('after delete');
+    assert.equal(await server.runRepair(), false);
+    assert.equal(await left(), 0);
+    assert.equal((await server.info('pages')).files_gone, 0);
+    assert.ok(await bucket.head(foreign));
+    await server.faultAt('before Forget');
+    assert.equal(await server.runRepair(), false);
+    assert.equal((await server.info('pages')).files_gone, 1);
+    assert.equal(await pages.ws.sealed(), true);
+    await server.faultAt('after Forget');
+    assert.equal(await server.runRepair(), false);
+    assert.equal(await pages.ws.state(), null);
+    assert.equal((await server.info('pages')).files_gone, 1);
+    await call('workspace.restore', { address: 'pages' }, admin, 503);
+    console.log('PASS: bounded 500-object purge pages, exact scope and retries before and after seal, list, delete and Forget');
+  });
+  await run(async (_, mf) => {
+    const { create, server, team } = await fixture(mf);
+    await server.faultAt('before list'); // no new authorization or listing after a lost Forget
+    assert.equal(await server.runRepair(), true);
+    assert.equal(await server.info('pages'), undefined);
+    await server.faultAt(null);
+    const { id } = await create('pages');
+    const prefix = `workspaces/${id}/${(await server.info('pages')).incarnation}/`;
+    const bucket = await mf.getR2Bucket('FILES');
+    await bucket.put(prefix + 'old', 'old');
+    assert.equal((await server.remove('pages'))[0], 200);
+    await server.age('pages', 15, false);
+    await server.faultAt('before Probe');
+    await create('unavailable', 503);
+    assert.equal(await server.runRepair(), false);
+    assert.equal((await server.info('unavailable')).ready, 0);
+    assert.equal(await server.info('pages'), undefined);
+    assert.equal(await team(id).state(), null);
+    assert.equal(await bucket.head(prefix + 'old'), null);
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), true);
+    console.log('PASS: restart resumes a lost Forget without re-listing and an unrelated repair failure cannot strand a sealed prefix');
+  });
+}

@@ -8,7 +8,7 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { discardFresh, downloadStream, read, shareable, stageInline as inline, upload as write, withUploadBuffers } from './r2.mjs';
+  import { discardFresh, downloadStream, purgePage, read, shareable, stageInline as inline, upload as write, withUploadBuffers } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
 
   const stage = async () => 1;
@@ -76,6 +76,22 @@ const worker = `
     async fetch(request, { FILES }) {
       if (request.headers.has('inline-pressure')) return inlinePressure();
       if (request.headers.has('pressure')) return pressure(FILES);
+      if (request.headers.has('purge-stall')) {
+        const list = Promise.withResolvers(), remove = Promise.withResolvers();
+        const page = { objects: [{ key: '${prefix}old' }], truncated: false };
+        let deletes = 0;
+        const drain = get => purgePage({ list: get, delete: () => { deletes++; return remove.promise; } }, workspace)
+          .catch(error => error.message);
+        const results = await Promise.all([
+          drain(() => list.promise), drain(() => page),
+          drain(() => ({ ...page, objects: [{ key: 'workspaces/11/other/private' }] })),
+          drain(() => ({ objects: [] })),
+        ]);
+        list.resolve(page);
+        remove.resolve();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return Response.json({ results, deletes });
+      }
       if (request.headers.has('multipart-stall')) {
         const trace = [], held = Promise.withResolvers(), complete = Promise.withResolvers();
         const stall = () => new Promise(() => {});
@@ -284,7 +300,14 @@ try {
   // Both sources stop delivering bytes after a real part. Empty chunks at 8s and 16s
   // must not move the 30s deadline. A reset would outlast the 40s client deadline.
   const start = performance.now();
-  await Promise.all(['stall', 'empty-chunks', 'inline', 'multipart'].map(async fault => {
+  await Promise.all(['stall', 'empty-chunks', 'inline', 'multipart', 'purge'].map(async fault => {
+    if (fault === 'purge') {
+      const reply = await send(null, { 'purge-stall': 'yes' }, 40_000);
+      assert.deepEqual(await reply.json(), { results: Array(4).fill('unavailable'), deletes: 1 });
+      assert.ok(performance.now() - start >= 29_000);
+      console.log('PASS: bounded purge list and delete, a late or out-of-scope listing never starts deletion');
+      return;
+    }
     if (fault === 'multipart') {
       const reply = await send(null, { 'multipart-stall': 'yes' }, 40_000);
       assert.deepEqual(await reply.json(), { trace: ['abort', 'begin', 'complete', 'late', 'part'], errors: Array(4).fill('unavailable') });

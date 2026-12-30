@@ -28,8 +28,19 @@ export class CheckServer extends Server {
           abort: () => upload.abort(),
         };
       },
-      list: (...args) => bucket.list(...args),
-      delete: (...args) => bucket.delete(...args),
+      list: async options => {
+        if (this.fault === 'hold list') await this.hold();
+        if (this.fault === 'before list') throw new Error('Storage unavailable');
+        const page = await bucket.list(options);
+        if (this.fault === 'after list') throw new Error('Lost list reply');
+        return page;
+      },
+      delete: async keys => {
+        if (this.fault === 'hold delete' && keys[0].endsWith('/held')) await this.hold();
+        if (this.fault === 'before delete') throw new Error('Storage unavailable');
+        await bucket.delete(keys);
+        if (this.fault === 'after delete') throw new Error('Lost delete reply');
+      },
       get: async (...args) => {
         if (this.holdGets > 0) {
           this.holdGets--;
@@ -145,7 +156,7 @@ export class CheckServer extends Server {
   lastLookup() { return this.lookup; }
   info(address) {
     const sql = this.ctx.storage.sql;
-    const [row] = sql.exec(`SELECT id, ready, dirty, purging, incarnation, generation,
+    const [row] = sql.exec(`SELECT id, ready, dirty, purging, files_gone, incarnation, generation,
       (SELECT count(*) FROM actions WHERE op = 'workspace.create' AND target_id = w.id) AS actions,
       (SELECT count(*) FROM memberships WHERE workspace_id = w.id) AS memberships
       FROM workspaces w WHERE address = ?`, address).toArray();
@@ -166,11 +177,16 @@ export class CheckServer extends Server {
     sql.exec('UPDATE cleanup_clock SET soonest = ?, seen = ?', now - day, jumped ? now - 2 * day : now);
   }
   async runRepair() {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      try { await this.db.repair(this.send); return true; } catch { return false; }
-    });
+    try {
+      const { failed, purges } = await this.repair();
+      return (await Promise.all(purges)).every(Boolean) && !failed;
+    } catch { return false; }
   }
-  async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
+  changeGeneration(address, step) {
+    this.ctx.storage.sql.exec('UPDATE workspaces SET generation = generation + ? WHERE address = ?', step, address);
+  }
+  async armNow(at = Date.now()) { await this.ctx.storage.setAlarm(at); }
+  async alarmTime() { return this.ctx.storage.getAlarm(); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   forget(id) { this.ctx.storage.sql.exec('DELETE FROM sessions WHERE account_id = ?', id); }
 }
@@ -254,6 +270,15 @@ export class CheckWorkspace extends Workspace {
       }
     }
     return reply;
+  }
+  async lateOpen() {
+    const key = this.ctx.storage.sql.exec(`SELECT server_id AS id, address, incarnation AS stamp,
+      generation + 1 AS generation FROM workspace`).one();
+    const result = await super.receive(JSON.stringify([key, { Advance: { closed: false } }]));
+    return Object.hasOwn(JSON.parse(result), 'Ok');
+  }
+  sealed() {
+    return this.ctx.storage.sql.exec('SELECT closed AND purging AS sealed FROM workspace').one().sealed === 1;
   }
   inspectShows(enabled) { this.inspect = enabled; }
   inspectedBytes() { return this.inspected; }
