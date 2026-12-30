@@ -11,10 +11,10 @@ const teamOf = async mf => {
   return id => teams.getByName(String(id));
 };
 
-async function until(team, test) {
+async function until(team, test, read = () => team.hookState()) {
   const stop = Date.now() + 5000;
   while (Date.now() < stop) {
-    const state = await team.hookState();
+    const state = await read();
     if (test(state)) return state;
     await wait(20);
   }
@@ -517,6 +517,8 @@ export async function webhookAlarms(run) {
     await parallel.seedHooks(66, Date.now(), 2);
     await parallel.holdFirst();
     await parallel.armHooks();
+    // The raw fixture alarm has no tracked deadline until the first delivery turn.
+    await until(parallel, held => held.length > 0, () => parallel.heldHooks());
     const fast = await until(parallel, s => s.hooks[1].cursor_seq === 6);
     assert.equal(fast.hooks[0].cursor_seq, 1);
     assert.equal(fast.posted, 3);
