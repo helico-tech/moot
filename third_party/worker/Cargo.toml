@@ -1,0 +1,4 @@
+# Keep tools run from nested worktrees from looking for a containing application workspace.
+[workspace]
+resolver = "3"
+members = ["webauthn-rs", "webauthn-rs-core"]

@@ -246,9 +246,13 @@ pub fn workspaces_of(tx: &Transaction, account_id: i64) -> Result<Vec<i64>> {
 
 /// The addresses of those that are open, by name.
 pub(super) fn addresses_of(tx: &Transaction, account_id: i64) -> Result<Vec<String>> {
-    let sql = "SELECT w.address FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
-               WHERE m.account_id = ?1 AND w.deleted_at IS NULL ORDER BY w.address";
-    let mut all = tx.prepare_cached(sql)?;
+    // A restore is not visible until the workspace acknowledges its generation.
+    let opened = if cfg!(target_arch = "wasm32") { "AND NOT w.opening AND NOT w.purging" } else { "" };
+    let sql = format!(
+        "SELECT w.address FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+               WHERE m.account_id = ?1 AND w.ready AND w.deleted_at IS NULL {opened} ORDER BY w.address"
+    );
+    let mut all = tx.prepare_cached(&sql)?;
     Ok(all.query_map([account_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 

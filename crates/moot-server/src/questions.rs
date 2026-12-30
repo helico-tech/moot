@@ -1,15 +1,15 @@
 //! What a program asked for and a person has to say yes to: contract.md, section 1, "A person says yes". In memory only, because what is
 //! kept here can be a secret. After a restart all are over. What a question means is in `ops/allow.rs`.
 
+use std::collections::VecDeque;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use moot_api::{About, ApiError, AskedHow, AskedWith, ErrorCode, Time};
 use serde_json::Value;
 
-use crate::auth;
-use crate::ops::{Row, invalid};
 use crate::store::Uid;
+use crate::{input::invalid, row::Row, secrets};
 
 /// How long a question is open, and how long its answer is there once somebody pressed Allow or No.
 const OPEN: i64 = 10 * 60_000;
@@ -33,6 +33,39 @@ pub enum By {
         hash: [u8; 32],
         account: i64,
     },
+}
+
+/// A restored Worker workspace has a different incarnation or generation, even at the same address.
+#[cfg(target_arch = "wasm32")]
+pub type WorkspaceKey = crate::store::lifecycle::Key;
+#[cfg(not(target_arch = "wasm32"))]
+pub type WorkspaceKey = i64;
+
+#[derive(Clone)]
+pub struct Workspace {
+    pub key: WorkspaceKey,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub address: std::sync::Arc<str>,
+    #[cfg(target_arch = "wasm32")]
+    pub role: moot_api::Role,
+    #[cfg(target_arch = "wasm32")]
+    pub membership: crate::store::lifecycle::Membership,
+    /// A role change is for this account, even if a different one takes its handle or user id.
+    #[cfg(target_arch = "wasm32")]
+    pub role_target: Option<Uid>,
+}
+
+impl Workspace {
+    pub fn address(&self) -> &str {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            &self.address
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            &self.key.address
+        }
+    }
 }
 
 /// Where it stands.
@@ -73,11 +106,12 @@ pub struct Question {
     pub from: IpAddr,
     pub op: Row,
     /// The id of the workspace, and its address. `None`: it is about the server.
-    pub workspace: Option<(i64, Arc<str>)>,
+    pub workspace: Option<Workspace>,
     /// What came, with the defaults filled in.
     typed: Value,
     /// The same with ids in the place of names.
     pub input: Value,
+    pub target_id: Option<i64>,
     pub about: About,
     pub asked_at: Time,
     pub expires_at: Time,
@@ -87,7 +121,7 @@ pub struct Question {
     /// The session that showed at the login provider, for this question, who it is.
     pub proved: Option<i64>,
     /// For who has nothing to show: with a passkey it stands in the attempt.
-    pub seen: Option<Seen>,
+    pub(crate) seen: VecDeque<(i64, Seen)>,
 }
 
 /// All of it that whoever asks has to say.
@@ -99,9 +133,10 @@ pub struct New {
     pub how: AskedHow,
     pub from: IpAddr,
     pub op: Row,
-    pub workspace: Option<(i64, Arc<str>)>,
+    pub workspace: Option<Workspace>,
     pub typed: Value,
     pub input: Value,
+    pub target_id: Option<i64>,
     pub about: About,
 }
 
@@ -143,24 +178,54 @@ impl Question {
 }
 
 #[derive(Default)]
-pub struct Questions(Mutex<Vec<Question>>);
+pub struct Questions {
+    all: Mutex<Vec<Question>>,
+    #[cfg(target_arch = "wasm32")]
+    until: std::cell::Cell<i64>,
+}
 
 impl Questions {
     /// Looks at those that are not over, and at no other.
     fn with<T>(&self, now: Time, look: impl FnOnce(&mut Vec<Question>) -> T) -> T {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         all.retain(|one| now.0 < one.ends.0);
-        look(&mut all)
+        let result = look(&mut all);
+        // Answers have their own deadline. Don't scan questions on unrelated requests.
+        #[cfg(target_arch = "wasm32")]
+        self.until.set(all.iter().map(|one| one.ends.0).max().unwrap_or(0));
+        result
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn memory_until(&self) -> i64 {
+        self.until.get()
+    }
+
+    /// Only unanswered questions can end with their requester. A running operation can
+    /// revoke its own requester and must still be able to leave its answer.
+    #[cfg(target_arch = "wasm32")]
+    pub fn retire(&self, now: Time, ended: impl Fn(&Question) -> bool) -> std::collections::HashSet<[u8; 32]> {
+        self.with(now, |all| {
+            let mut links = std::collections::HashSet::new();
+            all.retain(|one| {
+                if matches!(one.state, State::Open | State::Going(_)) && ended(one) {
+                    links.insert(one.link);
+                    return false;
+                }
+                true
+            });
+            links
+        })
     }
 
     /// Keeps a new one. `address`: where people open moot. The error says where somebody answers it.
     pub fn ask(&self, address: &str, new: New, now: Time) -> Result<ApiError, ApiError> {
-        let (link, secret) = (auth::secret()?, auth::secret()?);
+        let (link, secret) = (secrets::secret()?, secrets::secret()?);
         let ends = Time(now.0 + OPEN);
-        let New { uid, by, bearer, asked_with, how, from, op, workspace, typed, input, about } = new;
+        let New { uid, by, bearer, asked_with, how, from, op, workspace, typed, input, target_id, about } = new;
         let question = Question {
-            link: auth::hash(&link),
-            secret: auth::hash(&secret),
+            link: secrets::hash(&link),
+            secret: secrets::hash(&secret),
             open_url: format!("{address}/account/allow#{link}"),
             uid,
             by,
@@ -172,13 +237,14 @@ impl Questions {
             workspace,
             typed,
             input,
+            target_id,
             about,
             asked_at: now,
             expires_at: ends,
             ends,
             state: State::Open,
             proved: None,
-            seen: None,
+            seen: VecDeque::new(),
         };
         let answer = question.needs_person(&secret);
         self.with(now, |all| {
@@ -199,7 +265,7 @@ impl Questions {
 
     /// The one that this secret belongs to, for the key that asked it and for no other.
     pub fn asked(&self, question: &str, by: Option<By>, bearer: Option<[u8; 32]>, now: Time) -> Option<Question> {
-        let secret = auth::hash(question);
+        let secret = secrets::hash(question);
         let theirs = |one: &&Question| match by {
             Some(by) => one.by == by,
             // Their token has ended meanwhile, and what it asked for can be why.
@@ -215,8 +281,12 @@ impl Questions {
 
     /// The one that a link leads to, for the person whose yes it needs and for nobody else.
     pub fn behind(&self, link: &str, uid: &Uid, now: Time) -> Option<Question> {
-        let link = auth::hash(link);
-        self.with(now, |all| all.iter().find(|one| one.link == link && one.uid == *uid).cloned())
+        self.by_link(&secrets::hash(link), uid, now)
+    }
+
+    /// Look up the current state by the hash kept for a provider callback.
+    pub fn by_link(&self, link: &[u8; 32], uid: &Uid, now: Time) -> Option<Question> {
+        self.with(now, |all| all.iter().find(|one| one.link == *link && one.uid == *uid).cloned())
     }
 
     /// Changes one that is still there.
@@ -224,26 +294,50 @@ impl Questions {
         self.with(now, |all| all.iter_mut().find(|one| one.link == *link).map(how))
     }
 
-    /// Lets one person's press do it: whoever comes second finds it answered. Gives whether this was the first.
-    pub fn start(&self, link: &[u8; 32], next: State, now: Time) -> bool {
-        let first = self.change(link, now, |one| {
-            let is_first = matches!(one.state, State::Open | State::Going(_));
-            if is_first {
-                // What is being done is not over before it is done.
-                one.ends = if matches!(next, State::Running) { Time(now.0 + OPEN) } else { one.ends };
-                one.state = next;
+    /// Claim the state we actually saw. A competing press cannot take a browser's next step,
+    /// even if both started with valid proofs while the question was still open.
+    pub(crate) fn claim(&self, question: &Question, now: Time) -> Result<(), ApiError> {
+        self.change(&question.link, now, |one| {
+            match (&question.state, &one.state) {
+                (State::Open, State::Open) => {}
+                (State::Going(ours), State::Going(current)) if ours == current => {}
+                _ => return Err(page_over()),
             }
-            is_first
-        });
-        first.unwrap_or_default()
+            one.state = State::Running;
+            one.ends = Time(now.0 + OPEN);
+            Ok(())
+        })
+        .ok_or_else(page_over)?
     }
 
-    /// Nothing was done, and nobody gets more time for it.
-    pub fn reopen(&self, link: &[u8; 32], now: Time) {
-        self.change(link, now, |one| {
-            one.state = State::Open;
-            one.ends = one.expires_at;
+    /// A page can withdraw an unanswered request, but only the press holding the claim
+    /// can give up a running one before dispatch. Neither can erase an answer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn end_request(&self, link: &[u8; 32], claimed: bool, now: Time) {
+        self.with(now, |all| {
+            all.retain(|one| {
+                one.link != *link || one.state.is_answered() || matches!(one.state, State::Running) != claimed
+            });
         });
+    }
+
+    /// Reopening after a failed lookup or changed preview must not extend the original deadline.
+    pub(crate) fn resume(&self, link: &[u8; 32], next: State, now: Time) -> Result<(), ApiError> {
+        self.with(now, |all| {
+            let (at, one) = all
+                .iter_mut()
+                .enumerate()
+                .find(|(_, one)| one.link == *link && matches!(one.state, State::Running))
+                .ok_or_else(page_over)?;
+            if now.0 >= one.expires_at.0 {
+                // The Running claim outlived the question. Drop it now, even if the clock moves back.
+                all.remove(at);
+                return Err(page_over());
+            }
+            one.ends = one.expires_at;
+            one.state = next;
+            Ok(())
+        })
     }
 
     /// The answer, for another 10 minutes from now.

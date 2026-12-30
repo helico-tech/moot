@@ -34,7 +34,7 @@ pub(super) async fn prepare(server: &Server, request: Request, addresses: Rc<Add
     let login = request.login();
     let site = request.site.clone();
     let prepared = server
-        .request(request, false, None, None)
+        .request(request, None, None)
         .await
         .and_then(|value| serde_json::from_value(value).map_err(|_| unavailable()));
     match prepared {
@@ -113,7 +113,7 @@ pub(super) async fn start(
     };
     let length = headers.length.map(|n| n.parse().unwrap_or(u64::MAX));
     request.stream = Some(Box::new(Stream::Start { length }));
-    let (owner, quota): (Owner, Result<()>) = match server.request(request.clone(), false, None, grant.clone()).await {
+    let (owner, quota): (Owner, Result<()>) = match server.request(request.clone(), None, grant.clone()).await {
         Ok(value) => serde_json::from_value(value).map_err(|_| JsValue::UNDEFINED)?,
         Err(error) => return response(Err(error)),
     };
@@ -181,7 +181,7 @@ impl Incoming {
             size: file.size,
             digest: file.sha256.clone(),
         }));
-        let plan: UploadPlan = match self.server.request(self.request.clone(), false, None, self.grant.clone()).await {
+        let plan: UploadPlan = match self.server.request(self.request.clone(), None, self.grant.clone()).await {
             Ok(value) => serde_json::from_value(value).map_err(|_| JsValue::UNDEFINED)?,
             Err(error) => return response(Err(error)),
         };
@@ -213,7 +213,7 @@ pub(super) async fn publish(
 ) -> Reply {
     let mut unkeyed = false;
     let dispatched = used.unwrap_or(&mut unkeyed);
-    let answer = server.request(request, false, Some((staged, dispatched)), grant).await;
+    let answer = server.request(request, Some((staged, dispatched)), grant).await;
     let refusal = match answer {
         Ok(Value::Null) => unavailable(),
         Err(error) if !*dispatched => error,

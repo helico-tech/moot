@@ -292,9 +292,10 @@ fn batch(key: Key, login: Login, page: Page) -> Result<Batch> {
 impl Database {
     /// A fresh upgrade or a version-checked hibernation attachment, never a message from a socket.
     pub fn stream(&self, binding: Function, input: &str, query: Option<String>) -> Promise {
-        let server = Server::new(self.0.clone(), binding);
+        let server = Server::new(self, binding);
         let input = input.to_owned();
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             let batch = async {
                 if server.db.kind() != Kind::Server {
                     return Err(unavailable());

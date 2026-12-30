@@ -7,17 +7,27 @@ import {
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { Streams } from './streams.mjs';
-import { download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
+import { address_setting, ServerSettings, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
 const removesFiles = op => op === 'file.delete' || op === 'message.delete';
-function answer(status, body) {
-  const headers = { 'cache-control': 'no-store', 'content-type': 'application/json' };
+const address = address_setting();
+function sessionCookie(headers, session) {
+  if (session == null) return;
+  headers.append('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
+  if (!session) headers.set('clear-site-data', '"cache"');
+}
+function answer(status, body, session, deployment, tie) {
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  if (deployment) headers.set('moot-deployment', deployment);
+  sessionCookie(headers, session);
+  if (tie) headers.append('set-cookie', `__Host-moot_oidc=${tie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300; Secure`);
   const retry = status >= 400 ? JSON.parse(body).error?.retry_after : null;
-  if (retry != null) headers['retry-after'] = String(retry);
+  if (retry != null) headers.set('retry-after', String(retry));
+  headers.set('content-type', 'application/json');
   return new Response(body, { status, headers });
 }
 const failure = (status, code, message) => answer(status, JSON.stringify({ error: { code, message } }));
@@ -77,7 +87,7 @@ async function timedText(source) {
 
 // The assets binding sees only the configured root, never the file URL or credentials.
 async function appShell(env) {
-  const root = env.MOOT_URL + '/';
+  const root = env[address] + '/';
   const asset = await env.ASSETS.fetch(new Request(root, { redirect: 'manual' }));
   if (asset.status === 200 && !asset.redirected && (!asset.url || asset.url === root) &&
       !asset.headers.has('location') && !asset.headers.has('content-range') &&
@@ -104,10 +114,74 @@ function finish(ctx, pending) {
   return pending;
 }
 
+// Only the protocol builds these requests. Neither browser headers nor a public RPC can supply a destination.
+function https(url) {
+  const parsed = new URL(url);
+  return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.hash;
+}
+
+// A private Fetch adapter for the Server constructor. No binding is installed by default.
+function providerHttp(send) {
+  return async (method, url, headers, body) => {
+    if (!https(url) || !(method === 'POST' || (method === 'GET' && !body.length))) throw Error('Invalid destination');
+    const controller = new AbortController();
+    const read = async () => {
+      const request = new Request(url, { method, headers, body: method === 'POST' ? body : undefined,
+        redirect: 'manual', signal: controller.signal });
+      const response = await send(request);
+      if (response.redirected || (response.status >= 300 && response.status < 400)) throw Error('Redirect');
+      const max = 1024 * 1024;
+      if (Number(response.headers.get('content-length')) > max) throw Error('Too large');
+      let size = 0;
+      // Bound the buffer even if the answer arrives one byte at a time.
+      let bytes = new Uint8Array(4096);
+      if (response.body) {
+        for await (const chunk of response.body) {
+          const end = size + chunk.byteLength;
+          if (end > max) throw Error('Too large');
+          if (end > bytes.length) {
+            const grown = new Uint8Array(Math.min(max, Math.max(end, bytes.length * 2)));
+            grown.set(bytes);
+            bytes = grown;
+          }
+          bytes.set(chunk, size);
+          size = end;
+        }
+      }
+      return [response.status, response.headers.get('content-type'), bytes.subarray(0, size)];
+    };
+    let timer;
+    try {
+      const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Timeout')), 10_000); });
+      return await Promise.race([read(), deadline]);
+    } catch {
+      controller.abort();
+      throw Error('Provider unavailable');
+    } finally { clearTimeout(timer); }
+  };
+}
+
+function redirect(to, session) {
+  const headers = new Headers({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', location: to });
+  sessionCookie(headers, session);
+  return new Response(null, { status: 303, headers });
+}
+
+async function providerRedirect(env, url, browser) {
+  const fields = url.pathname === '/oidc/start' ? ['attempt'] : ['state', 'code', 'error', 'iss'];
+  const said = Object.fromEntries(fields.filter(key => url.searchParams.has(key)).map(key => [key, url.searchParams.get(key)]));
+  const message = JSON.stringify({ ...browser, op: url.pathname, body: JSON.stringify(said) });
+  const result = await env.SERVER.getByName('server').redirect(message);
+  if (result !== null) return redirect(...JSON.parse(result));
+  // The provider may have been removed while the browser was away. Never render a page at the code URL.
+  if (url.pathname === '/oidc/callback' && url.search) return redirect('/login?provider=late');
+  return new Response(null, { status: 404 });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.protocol !== 'https:' || url.origin !== env.MOOT_URL) return new Response(null, { status: 404 });
+    if (url.protocol !== 'https:' || url.origin !== env[address]) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
     const get = name => request.headers.get(name);
     if (match?.[1] && match[2] === 'events' && request.method === 'GET') {
@@ -115,7 +189,7 @@ export default {
         return failure(400, 'invalid', 'Open this address as a WebSocket.');
       }
       if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
-          (get('origin') !== env.MOOT_URL || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
+          (get('origin') !== env[address] || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
         return failure(403, 'forbidden', 'This request came from another site.');
       }
       // Do not forward identity, lookup or routing headers supplied by the caller.
@@ -125,7 +199,13 @@ export default {
       }
       return env.SERVER.getByName('server').fetch(url.href, { headers });
     }
+    let creating;
     try {
+      const browser = { site: env[address], cookie: get('cookie'), address: get('cf-connecting-ip'),
+        user_agent: get('user-agent')?.slice(0, 600) };
+      if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
+        return await providerRedirect(env, url, browser);
+      }
       if (request.method === 'GET' || request.method === 'HEAD') {
         const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
         if (!file) return new Response(null, { status: 404 });
@@ -140,7 +220,7 @@ export default {
         let id;
         try { id = decodeURIComponent(file[2]); } catch { id = ''; }
         const bytes = { id, key, head, range: get('range'), if_range: get('if-range'), if_none_match: get('if-none-match') };
-        const message = JSON.stringify({ site: env.MOOT_URL, workspace: file[1], op: 'file.download', bytes,
+        const message = JSON.stringify({ site: env[address], workspace: file[1], op: 'file.download', bytes,
           authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
         const result = await env.SERVER.getByName('server').request(message);
         const response = typeof result === 'string' ? answer(...JSON.parse(result)) : result;
@@ -160,7 +240,7 @@ export default {
         const last = name => url.searchParams.getAll(name).at(-1);
         const key = last('key');
         const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
-        const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: 'file.upload', raw,
+        const message = JSON.stringify({ site: env[address], workspace: match[1], op: 'file.upload', raw,
           authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
           origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
         const send = () => env.SERVER.getByName('server').request(message, request.body);
@@ -171,9 +251,10 @@ export default {
       const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(() => request))) : await text(request);
       // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
       if (body === null && !fileWrite) return failure(413, 'too_large', 'The request is too large.');
-      const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2],
+      if (match[1]) creating = match[2];
+      const message = JSON.stringify({ ...browser, workspace: match[1], op: match[2],
         ...(body === null ? { oversized: true } : { body }),
-        authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
+        authorization: get('authorization'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const send = () => env.SERVER.getByName('server').request(message);
       if (!fileCall) return answer(...JSON.parse(await send()));
@@ -182,6 +263,11 @@ export default {
       const pending = withUploadBuffers(2 * ((body?.length ?? 0) + message.length), send);
       return answer(...JSON.parse(await finish(ctx, pending)));
     } catch {
+      if (request.method === 'GET' && url.pathname === '/oidc/callback') return redirect('/login?provider=failed');
+      // Collection can still recover an answer held by Server. A new request could repeat the write.
+      if (creating === 'invite.create') return failure(503, 'unavailable', 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.');
+      if (creating === 'user.set_role') return failure(503, 'unavailable', 'The role may have changed. If you have a question, send it again. Check the person’s role before asking again.');
+      if (creating === 'token.create') return failure(503, 'unavailable', 'The token may have been created. If you have a question, send it again. Check your tokens and revoke any unwanted token before asking for another.');
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
     }
   },
@@ -211,7 +297,9 @@ function handoffTime(deadline) {
 function ordered(command) {
   return command === 'Probe' || command === 'VerifyPurge' || command === 'Forget' ||
     !!(command.Initialize || command.Advance || command.Reconcile || command.Join || command.Directory ||
-      command.SameMember || command.TokenWorks || command.Commit?.op === 'token.revoke');
+      command.SameMember || command.TokenWorks || command.Commit?.op === 'token.revoke' ||
+      command.Create || command.CheckRoleLoss || command.ConfirmToken || command.UndoToken ||
+      command.HandleOfBot || command.MayJoin || command.Commit?.op === 'invite.revoke');
 }
 
 function lastOrder(kv) {
@@ -321,9 +409,14 @@ export class Server extends DurableObject {
   #uploads = new Map();
   #purging = new Set();
 
-  constructor(ctx, env) {
+  #cold = true;
+
+  constructor(ctx, env, sendProvider) {
     super(ctx, env);
+    this.deployment = env.VERSION?.id ?? '';
+    const settings = new ServerSettings(env, sendProvider && providerHttp(sendProvider));
     this.db = open(ctx.storage, 'server');
+    this.db.configure(settings, this.deployment);
     this.streams = new Streams(ctx, this.db, () => this.sequence());
     // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
     // resolve it before any reader, push check or new declaration can restore a word.
@@ -361,7 +454,7 @@ export class Server extends DurableObject {
   send = async (id, message, deadline) => {
     try {
       const result = await workspaceReply(deadline, () => {
-        const order = ordered(JSON.parse(message)[1]) ? nextOrder(this.ctx.storage.kv) : undefined;
+        const order = id !== '0' && ordered(JSON.parse(message)[1]) ? nextOrder(this.ctx.storage.kv) : undefined;
         return this.handoff(id, message, deadline, order);
       });
       if (result.recheck) this.streams.changed.add(id);
@@ -382,7 +475,7 @@ export class Server extends DurableObject {
   fetch(request) {
     const url = new URL(request.url);
     const match = /^\/([^/]+)\/api\/v1\/events$/.exec(url.pathname);
-    if (!match || url.origin !== this.env.MOOT_URL || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+    if (!match || url.origin !== this.env[address] || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response(null, { status: 404 });
     }
     return turn(this.ctx, () => this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since')));
@@ -408,9 +501,61 @@ export class Server extends DurableObject {
     finally { this.memory.holdUntil(this.db.memory_until()); }
   }
 
-  async arm() {
+  async arm(access = false) {
     const next = Date.now() + minute;
-    await this.streams.wakeAt(next, { arm: next });
+    return this.streams.wakeAt(next, access ? { armAccess: next } : { arm: next });
+  }
+
+  // Only replace the temporary access guard. Preserve a pre-existing heartbeat or repair.
+  async #plan(wake) {
+    try {
+      const access = Math.min(wake.previous ?? Infinity, this.db.next_wake(false) ?? Infinity);
+      const arm = this.#cold ? this.db.next_wake(true) : undefined;
+      await this.streams.wakeAt(wake.earlier, { arm, access: access === Infinity ? null : access });
+      this.#cold = false;
+    } catch { /* Leave the durable retry in place. */ }
+  }
+
+  #check(message) {
+    const request = JSON.parse(message);
+    if (request.site !== this.env[address] || this.ctx.id.toString() !== this.env.SERVER.idFromName('server').toString()) {
+      throw Error('Wrong server');
+    }
+    return request;
+  }
+
+  async redirect(message) {
+    const { op } = this.#check(message);
+    if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
+    // Take the state once, then let other calls run during discovery and code exchange.
+    let send;
+    const redirect = await this.#remember(this.db.provider_redirect(message, (...args) => send(...args)));
+    if (redirect === null && !this.#cold) return null;
+    return turn(this.ctx, async () => {
+      if (redirect === null) {
+        // A disabled provider can still be the first visit after a schema upgrade.
+        if (this.#cold) await this.#plan(await this.arm(true));
+        return null;
+      }
+      let wake;
+      if (this.#cold || op === '/oidc/callback') {
+        try { wake = await this.arm(true); } catch { return JSON.stringify([redirect.failed(), null]); }
+      }
+      const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
+      let reply;
+      send = this.sequence(); // The handoff budget starts after the provider wait.
+      try { reply = await redirect.finish(() => this.arm()); }
+      finally {
+        this.memory.holdUntil(this.db.memory_until());
+        if (wake) await this.#plan(wake);
+        await this.streams.flush();
+      }
+      const [to] = JSON.parse(reply);
+      if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
+        return JSON.stringify([unreachable, null]);
+      }
+      return reply;
+    });
   }
 
   async request(message, body) {
@@ -419,7 +564,9 @@ export class Server extends DurableObject {
   }
 
   async #request(message, body) {
+    let uploadCookie;
     const first = await turn(this.ctx, async () => {
+      const request = this.#check(message);
       const send = this.sequence();
       const active = room => {
         const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
@@ -438,13 +585,40 @@ export class Server extends DurableObject {
         }
         this.finishDeparture(source, phase);
       };
-      try { return await this.#remember(this.db.request(message, send, active, withdraw, () => this.arm())); }
-      finally {
-        if (this.departure) await this.recoverDeparture(send);
-        await this.streams.flush();
+      let wake;
+      const arm = async access => {
+        if (access) wake ??= await this.arm(true);
+        else await this.arm();
+      };
+      try {
+        if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
+        const reply = await this.db.request(message, send, active, withdraw, arm, cookie => { uploadCookie = cookie; });
+        if (request.op !== 'server.info') return reply;
+        // Receipt from the object that committed the configuration, not the ingress version.
+        const fields = JSON.parse(reply);
+        if (fields[0] === 200) fields[3] = this.deployment;
+        return JSON.stringify(fields);
+      } finally {
+        try {
+          if (wake) await this.#plan(wake);
+          if (this.departure) await this.recoverDeparture(send);
+          await this.streams.flush();
+        } finally { this.memory.holdUntil(this.db.memory_until()); }
       }
     });
-    if (typeof first === 'string') return first;
+    const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first);
+    if (!uploadCookie) return reply;
+    const wire = JSON.parse(reply);
+    if (wire[0] !== 200) return reply;
+    // A shared upload can still wait for cleanup after publication. A failed
+    // refresh must neither lose that receipt nor restore an older credential.
+    const current = await turn(this.ctx, () => this.db.refresh_file(uploadCookie)).catch(() => false);
+    if (!current) return reply;
+    wire[2] = uploadCookie;
+    return JSON.stringify(wire);
+  }
+
+  async #transfer(message, body, first) {
     if (first[0] === 'stream') {
       const [, plan, incoming] = first;
       const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () => {
@@ -583,19 +757,26 @@ export class Server extends DurableObject {
     const plan = await turn(this.ctx, async () => {
       const storage = this.ctx.storage;
       const now = Date.now();
-      // A retry for both tasks survives a failed handoff or an interrupted stream flush.
-      const { earlier, repair, due } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
-      let result = { failed: false, sealed: [], delay: null };
+      // Each task keeps its own retry. Discover an older database on the first delivery.
+      const { earlier, repair, due, accessDue, access } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
+      let nextAccess = access;
+      if (accessDue) {
+        try { nextAccess = this.db.expire_access(this.sequence()) ?? null; }
+        catch { nextAccess = now + minute; }
+        finally { this.memory.holdUntil(this.db.memory_until()); }
+        if (nextAccess !== null && nextAccess < now + 5000) await this.streams.wakeAt(nextAccess);
+      }
+      let result = { failed: false, sealed: [] };
       let next = repair;
       const deadline = now + handoffBudget;
       if (due) {
         try {
           result = JSON.parse(await this.db.repair(this.sequence(deadline), deadline));
-          if (result.delay !== null) next = result.delay ? now + result.delay : null;
+          if (!result.failed && !result.sealed.length) next = result.next;
         } catch { result.failed = true; }
       }
       const live = await this.streams.flush(true);
-      await this.streams.wakeAt(Math.min(earlier, live), { finish: next });
+      await this.streams.wakeAt(Math.min(earlier, live), { finish: next, access: nextAccess });
       await storage.sync();
       return { ...result, deadline };
     });
@@ -743,7 +924,7 @@ export class Workspace extends DurableObject {
       const storage = this.ctx.storage;
       const creating = Object.hasOwn(command, 'Initialize');
       const forgetting = command === 'Forget';
-      const sequenced = ordered(command);
+      const sequenced = key.id !== 0 && ordered(command);
       if (sequenced) {
         const probe = this.#reservation;
         if (!key.id || !Number.isSafeInteger(order) || order <= lastOrder(storage.kv) || (probe && order <= probe.order)) {
@@ -769,7 +950,7 @@ export class Workspace extends DurableObject {
       // file removes a loose reference, so it only needs a replan after a successful write.
       const change = command.Directory?.pending.change;
       const member = change?.Member;
-      const changing = key.id !== 0 && (command.Advance || command.Commit?.op === 'token.revoke' ||
+      const changing = key.id !== 0 && (command.Advance || command.Create || command.UndoToken || command.Commit?.op === 'token.revoke' ||
         command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account) ||
         command.Stage || command.Discarded || command.Call?.staged || removesFiles(command.Commit?.op) ||
         change?.Profile?.changes_avatar);

@@ -67,12 +67,18 @@ export class Streams {
     else this.publications.set(key.id, { key, count });
   }
 
-  // One alarm for directory repair and all readers. Only a completed alarm turn can
+  // One alarm for access expiry, directory repair and all readers. Only a completed alarm turn can
   // remove the fallback. Preserve an earlier wake even on a manual or interrupted turn.
-  wakeAt(at, { arm, alarm, force, finish } = {}) {
+  wakeAt(at, { arm, armAccess, access, alarm, force, finish } = {}) {
     return this.ctx.storage.transaction(async tx => {
       const current = await tx.getAlarm();
       const saved = await tx.get('repairAt');
+      const previous = await tx.get('accessAt');
+      const accessDue = alarm !== undefined && (force || previous === undefined || (previous !== null && previous <= alarm));
+      let expiry = previous;
+      if (armAccess !== undefined) expiry = Math.min(armAccess, expiry ?? Infinity);
+      if (accessDue) expiry = alarm + 60_000;
+      if (access !== undefined) expiry = access;
       const earlier = current != null && (alarm === undefined || current > alarm) ? current : Infinity;
       // Before sockets were added an existing alarm had no separate directory marker.
       const due = alarm !== undefined && (force || saved === undefined || (saved !== null && saved <= alarm));
@@ -82,13 +88,15 @@ export class Streams {
       if (arm !== undefined) repair = Math.min(arm, repair ?? Infinity);
       if (due) repair = alarm + 60_000;
       if (finish !== undefined) repair = finish;
-      const next = Math.min(at, repair ?? Infinity, finish === undefined ? earlier : Infinity);
+      const next = Math.min(at, repair ?? Infinity, expiry ?? Infinity,
+        finish === undefined && access === undefined ? earlier : Infinity);
       if (next !== (current ?? Infinity)) {
         if (next === Infinity) await tx.deleteAlarm();
         else await tx.setAlarm(next);
       }
       if (repair !== saved) await tx.put('repairAt', repair);
-      return { earlier, repair, due };
+      if (expiry !== previous) await tx.put('accessAt', expiry);
+      return { earlier, repair, due, previous, accessDue, access: expiry };
     });
   }
 

@@ -565,7 +565,41 @@ async function delayedRepair(mf, fixture, post) {
   console.log('PASS: delayed Workspace replies preserve the earlier alarm, retry cursor and healthy heartbeats');
 }
 
+// Only durable session state and socket attachments survive each forced sleep.
+async function sessionChanges(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  const link = await post('account.sign_in_link', {}, owner);
+  const observer = await openSocket(mf, url, token);
+  await caughtUp(observer, 5);
+  const old = await openSocket(mf, url, owner);
+  await caughtUp(old, 5);
+  await post('presence.set', { state: 'active' }, owner);
+  await presence(old, [1]);
+  await presence(observer, [1]);
+  await hibernateServer(mf, 'CheckServer');
+  const renewed = await mf.dispatchFetch(`${site}/api/v1/auth.use_link`, { method: 'POST',
+    headers: { ...owner, 'content-type': 'application/json' },
+    body: JSON.stringify({ token: new URL(link.url).hash.slice(1) }) });
+  assert.equal(renewed.status, 200);
+  await renewed.json();
+  const fresh = { origin: site, cookie: renewed.headers.get('set-cookie').split(';')[0] };
+  await close(old, 1001, 'new cookie');
+  await post('client.boot', {}, owner, 401);
+  const current = await openSocket(mf, url, fresh);
+  await caughtUp(current, 5, [1]); // The presence declaration belongs to this same session id.
+  await hibernateServer(mf, 'CheckServer');
+  await post('auth.logout', {}, fresh);
+  await close(current, 4401, 'signed out');
+  await presence(observer, []);
+  assert.equal(await fixture('looking'), '[]');
+  observer.socket.close();
+  console.log('PASS: real link renewal and logout wake sleeping sockets, preserve then withdraw session presence');
+}
+
 export async function streams(config, resourcePersistencePath) {
+  await checkStreams(config, `${resourcePersistencePath}-sessions`, sessionChanges);
   crowded();
   looking();
   const env = { ...config.env, TEST_STREAM_TIME: { type: 'text', value: String(Date.now() + 3_600_000) } };
@@ -721,14 +755,14 @@ async function checkStreams(config, resourcePersistencePath, check) {
     // A session that spoke without a socket must take its own claim away on logout.
     await fixture('extra session');
     await say(session('extra'), 'active');
-    await fixture('end extra');
+    await post('auth.logout', {}, session('extra'));
     assert.equal(await fixture('looking'), '[]');
     for (const stream of all) await presence(stream, []);
     // But not a later claim by another client of that account.
     await fixture('extra session');
     await say(session('extra'), 'active');
     await say(owner, 'active');
-    await fixture('end extra');
+    await post('auth.logout', {}, session('extra'));
     for (const stream of all) await presence(stream, [1]);
     await fixture('age presence');
     for (const stream of all) await presence(stream, []);

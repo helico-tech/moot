@@ -1,4 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { accessExpiry } from './check-access-expiry.mjs';
+import { login } from './check-login.mjs';
+import { providerBrowser } from './check-provider-browser.mjs';
 import { fileDelete, filePages, messageDelete, profileRetry, profileUpdate, routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import { streams } from './check-streams.mjs';
 import { reconnect } from './check-reconnect.mjs';
@@ -15,6 +18,7 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
+  import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
   import { openapi, scope } from './moot_cloudflare.js';
   export default {
@@ -108,7 +112,7 @@ const worker = `
         return withUploadBuffers(budget, () => Response.json(results));
       }
       const ids = await request.json();
-      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
+      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), provider: await provider() });
     }
   };
 `;
@@ -118,13 +122,14 @@ const config = {
     mainModule: 'check.mjs',
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
-      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'streams.mjs': { type: 'esm', contents: readFileSync('streams.mjs', 'utf8') },
       'presence.mjs': { type: 'esm', contents: readFileSync('presence.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
+      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
+      'check-provider.mjs': { type: 'esm', contents: readFileSync('check-provider.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
       'moot_cloudflare.js': { type: 'esm', contents: readFileSync('moot_cloudflare.js', 'utf8') },
       'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
@@ -157,8 +162,12 @@ async function upgrades(object) {
   const integrated = [...workspace, 'workspace/0013_upload_quota.sql', 'worker/workspace/0007_membership_epoch.sql',
     'worker/workspace/0008_upload_cleanup.sql', 'worker/workspace/0002_limits.sql', 'worker/workspace/0003_bucket_clock.sql',
     'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql', 'workspace/0015_bot_renames.sql'];
-  for (const [kind, prefix] of [['server', server], ['server', [...server, ...files('worker/server', 4).slice(1)]],
-    ['workspace', workspace], ['workspace', integrated]]) {
+  const directory = [...server, 'worker/server/0003_limits.sql', 'worker/server/0004_bucket_clock.sql',
+    'worker/server/0005_special_limits.sql'];
+  const live = [...integrated, 'worker/workspace/0010_invite_index.sql', 'worker/workspace/0009_membership_expiry.sql'];
+  assert.deepEqual([directory.length, live.length], [9, 23]);
+  for (const [kind, prefix] of [['server', server], ['server', directory], ['workspace', workspace],
+    ['workspace', integrated], ['workspace', live]]) {
     const db = object(`upgrade-${kind}-${prefix.length}`);
     await db.prefix(kind, prefix.map(sql));
     const before = await state(db);
@@ -181,7 +190,9 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
   });
   assert.equal(response.status, 200);
-  const { document, scopes } = await response.json();
+  const { document, scopes, provider } = await response.json();
+  assert.equal(provider, true);
+  console.log('PASS: local OIDC discovery, one-use state, PKCE, token exchange and signed ID token checks');
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
@@ -301,6 +312,9 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await accessExpiry(config, join(dir, 'expiry'), migrations);
+  await providerBrowser(config, join(dir, 'provider'));
+  await login(config, join(dir, 'login'));
   await workspacePurge(check => run(check, join(dir, 'purge')));
   await uploadCleanup(check => run(check, join(dir, 'cleanup')));
   await uploadLimits(check => run(check, join(dir, 'upload-limits')));

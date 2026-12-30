@@ -816,6 +816,23 @@ mod questions {
         assert_eq!(tokens(&s).await, 0);
     }
 
+    #[tokio::test]
+    async fn claiming_a_browser_step_does_not_extend_its_deadline() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let asked = ada.needs_a_yes("passkey.create", nothing()).await;
+        s.clock().advance(9 * MINUTE);
+        let page = json!({"secret": secret_of(&asked)});
+        ada.call("allow.show", page.clone()).await;
+        let yes = json!({"secret": secret_of(&asked), "allow": true});
+        assert_eq!(ada.call("allow.answer", yes).await["outcome"], "go");
+        s.clock().advance(MINUTE);
+        is(ada.fails("allow.show", page).await, 410, PAGE_OVER);
+        let no = json!({"secret": secret_of(&asked), "allow": false});
+        is(ada.fails("allow.answer", no).await, 410, PAGE_OVER);
+        is_at(ada.fails("passkey.create", again(&nothing(), &asked)).await, 410, "gone", OVER);
+    }
+
     /// Between the page and the button, and before the page.
     #[tokio::test]
     async fn what_the_operation_refuses_both_hear() {
@@ -852,6 +869,80 @@ mod questions {
         // Where nothing would change nobody has to say yes.
         assert_eq!(program.call("user.set_role", json!({"user": "mia", "role": "admin"})).await["id"], mia.id);
         assert_eq!(s.ask("SELECT json_array(role) FROM users WHERE handle = 'ben'").await, json!(["member"]));
+    }
+
+    #[tokio::test]
+    async fn a_role_already_granted_is_done_at_review() {
+        let s = TestServer::start().await;
+        let (_, mia, program) = mia(&s).await;
+        let ben = s.member("ben").await;
+        let input = json!({"user": "@ben", "role": "admin"});
+        let asked = program.needs_a_yes("user.set_role", input.clone()).await;
+        let page = json!({"secret": secret_of(&asked)});
+        let made = s.owner().call("user.set_role", input.clone()).await;
+        assert_eq!(made["id"], ben.id);
+        s.clock().advance(9 * MINUTE);
+        let shown = mia.call("allow.show", page.clone()).await;
+        assert_eq!(shown["outcome"], "done");
+        assert_eq!(shown["expires_at"], asked["expires_at"]);
+        assert!(shown["start"].is_null() && shown["prove"].is_null() && shown["needs_passkey"] == false);
+        assert_eq!(mia.call("allow.show", page.clone()).await, shown);
+        is(mia.fails("allow.answer", json!({"secret": secret_of(&asked), "allow": false})).await, 410, PAGE_OVER);
+        let poll = again(&input, &asked);
+        assert_eq!(program.call("user.set_role", poll.clone()).await, made);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions WHERE op = 'user.set_role'").await, 1);
+        s.clock().advance(9 * MINUTE);
+        assert_eq!(program.call("user.set_role", poll.clone()).await, made);
+        s.clock().advance(MINUTE);
+        is_at(program.fails("user.set_role", poll).await, 410, "gone", OVER);
+    }
+
+    #[tokio::test]
+    async fn losing_management_after_an_already_granted_role_keeps_both_answers() {
+        let s = TestServer::start().await;
+        let (key, mia, program) = mia(&s).await;
+        let input = json!({"user": s.member("ben").await.id, "role": "admin"});
+        let review = program.needs_a_yes("user.set_role", input.clone()).await;
+        let decision = program.needs_a_yes("user.set_role", input.clone()).await;
+        let pressed = yes(&mia, &key, &decision).await;
+        let made = s.owner().call("user.set_role", input.clone()).await;
+        let shown = mia.call("allow.show", json!({"secret": secret_of(&review)})).await;
+        assert_eq!(shown["outcome"], "done");
+        assert_eq!(mia.sign_in("allow.answer", pressed).await.0["outcome"], "done");
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions WHERE op = 'user.set_role'").await, 1);
+        s.owner().call("user.set_role", json!({"user": mia.id, "role": "member"})).await;
+        for asked in [review, decision] {
+            assert_eq!(program.call("user.set_role", again(&input, &asked)).await, made);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reused_handle_is_never_the_account_that_was_asked_about() {
+        for already in [false, true] {
+            let s = TestServer::start().await;
+            let (_, _, olga) = another(&s.owner(), "Mine").await;
+            let program = olga.with_server_token(May::Manage).await;
+            s.outside("ben", false).await;
+            s.outside("eve", already).await;
+            let input = json!({"account": "ben", "server_admin": true});
+            let asked = program.needs_a_yes("account.set_admin", input.clone()).await;
+            s.server
+                .accounts
+                .write(|tx, _| {
+                    tx.execute("UPDATE accounts SET handle = 'benny' WHERE handle = 'ben'", [])?;
+                    tx.execute("UPDATE accounts SET handle = 'ben', name = 'ben' WHERE handle = 'eve'", [])?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            let shown = olga.call("allow.show", json!({"secret": secret_of(&asked)})).await;
+            assert_eq!(shown["outcome"], "refused");
+            assert!(shown["start"].is_null() && shown["prove"].is_null());
+            let error = program.fails("account.set_admin", again(&input, &asked)).await;
+            assert_eq!(error.status, 409);
+            assert_eq!(shown["message"], error.message);
+            assert_eq!(count(&s, "SELECT json(count(*)) FROM actions WHERE op = 'account.set_admin'").await, 0);
+        }
     }
 
     #[tokio::test]
@@ -943,6 +1034,8 @@ mod questions {
             s.app.store.write(move |tx, _| Ok(tx.execute_batch(sql)?)).await.unwrap();
             if code == "gone" {
                 is(mia.fails("allow.answer", pressed).await, 410, PAGE_OVER);
+                let no = json!({"secret": secret_of(&asked), "allow": false});
+                is(mia.fails("allow.answer", no).await, 410, PAGE_OVER);
                 is(mia.fails("allow.show", json!({"secret": secret_of(&asked)})).await, 410, PAGE_OVER);
             } else {
                 let told = mia.sign_in("allow.answer", pressed).await.0;
@@ -1399,8 +1492,8 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
 
     // The role alone.
     let (hal, input) = (s.outside("hal", true).await, json!({"name": "Harbour", "address": "harbour"}));
-    let e =
-        meanwhile(&s.server.accounts, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = 0").await;
+    let e = meanwhile(&s.server.accounts, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = FALSE")
+        .await;
     is(e, 403, "Only a server admin can do this.");
     assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 3);
 }
@@ -1591,7 +1684,7 @@ mod tokens_of_the_server {
             ("DELETE FROM tokens", 401, "Sign in to go on."),
             ("UPDATE tokens SET last_used_at = 1", 401, "Sign in to go on."),
             ("UPDATE tokens SET manage_until = 1", 403, "This token may not do that. Make one that can"),
-            ("UPDATE accounts SET server_admin = 0", 403, "Only a server admin can do this."),
+            ("UPDATE accounts SET server_admin = FALSE", 403, "Only a server admin can do this."),
         ] {
             let root = s.outside("root", true).await.with_server_token(May::Manage).await;
             let e = meanwhile(&s.server.accounts, &root, "workspace.create", input.clone(), sql).await;
@@ -1627,9 +1720,13 @@ mod tokens_of_the_server {
         assert_eq!(tokens["count"], 1);
         mia.call("account.revoke_token", json!({"token_id": tokens["items"][0]["id"]})).await;
         for one in &asked {
+            let no = json!({"secret": secret_of(one), "allow": false});
+            assert_eq!(mia.fails("allow.answer", no).await.status, 410);
             let e = mia.fails("allow.show", json!({"secret": secret_of(one)})).await;
             is(e, 410, "This question is over. Ask again from where you came.");
         }
+        let retry = json!({"session_id": ids[0], "question": asked[0]["question"]});
+        is(thief.fails("auth.revoke_session", retry).await, 401, "Sign in to go on.");
         is(thief.fails("auth.revoke_session", json!({"session_id": ids[0]})).await, 401, "Sign in to go on.");
         assert!(works(&mia).await && works(&other).await);
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0);
@@ -1739,11 +1836,18 @@ async fn the_answers_do_not_say_who_there_is() {
     let ada = s.member("ada").await;
     let start = ada.call("passkey.start", nothing()).await;
     let (mut key, _) = Passkey::make(&start, &origin(&ada));
-    let known = s.nobody().fails("auth.finish", show(&s.nobody(), &key).await).await;
-    key.user = vec![7; 16];
-    let unknown = s.nobody().fails("auth.finish", show(&s.nobody(), &key).await).await;
-    assert_eq!(known, unknown);
-    is(known, 401, UNKNOWN);
+    let browser = s.nobody();
+    for user in [key.user.clone(), vec![7; 16]] {
+        key.user = user;
+        let input = show(&browser, &key).await;
+        let response = browser.raw(browser.request(Method::POST, "/api/v1/auth.finish").json(&input)).await;
+        assert_eq!(response.status(), 401);
+        assert!(!response.headers().contains_key("set-cookie"));
+        let number = response.headers()["x-request-id"].to_str().unwrap().to_string();
+        let mut body = response.json::<Value>().await.unwrap();
+        assert_eq!(body["error"]["request"].take(), number);
+        assert_eq!(body, json!({"error": moot_api::ApiError::new(moot_api::ErrorCode::Unauthorized, UNKNOWN)}));
+    }
 }
 
 /// testing.md, section 9.5: a browser sends all its cookies of `localhost` to every port there.

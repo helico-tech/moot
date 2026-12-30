@@ -137,6 +137,32 @@ from outside past that. The actions that need both databases
 ([contract](contract.md#when-a-write-needs-both-databases)) are calls from one object to another, in the same order; an alarm of
 `Server` does the repair that the binary does at each start.
 
+**While somebody signs in or answers a question.** `Server` keeps passkey and login provider attempts, approval
+questions and their answers in memory only. One timer keeps it awake through ordinary idle periods. It ends with the
+last item: each attempt has five minutes, a question has ten minutes and its answer has another ten. Checking again
+never extends those times. No alarm wakes a sleeping object for this.
+
+Cloudflare can charge for that active time, even while the browser is away. Repeated starts can keep `Server` active.
+The timer cannot prevent eviction, a restart or a deployment from losing these steps. Start sign-in again. For a lost
+answer check what happened before asking again: an approved change may already have taken effect.
+
+**When a workspace role changes.** `Workspace` saves the role, token changes, audit entry and `user.updated`
+together. `Server` ends that person's unanswered management questions for this workspace after a confirmed change.
+A lost reply is not permission to repeat the write. Check the same workspace generation, account, user, role and
+remaining management grants. If the check fails, keep the questions but check authority again before acting.
+Account identifiers and grant checks stay between the objects, never in the public preview, user or event.
+
+The remaining host integrations must use that same boundary:
+
+- **Live events (06):** charge the outside request at `PrepareApproval`, not the internal calls. Publish the saved
+  event after commit. On demotion to member, recheck the person's sockets and those of the bots named by `Out.check`
+  before sending more data. If a commit may have happened but the list was lost, force a fresh grant check for bot
+  readers in this workspace, including on wake. Do not treat a failed lookup as a sign-out or send while uncertain.
+- **Files (07):** recheck grants for those bots before more bytes go out, also after a lost reply. End access for
+  removed tokens, not for a person's otherwise valid token that can now write but no longer manage.
+- **Delivery (08):** check that the maker is still an active admin or owner before accepting an incoming webhook or
+  sending an outgoing one, including retries. Use the committed event for delivery, never the approval request.
+
 **Install.** The [official button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) points to the
 [prebuilt release](release.md#cloudflare-distribution). The owner needs a Cloudflare account with [R2 enabled](https://developers.cloudflare.com/r2/get-started/)
 and GitHub or GitLab. Cloudflare copies the template to the owner's account and provisions the bindings. No local tools,
@@ -163,6 +189,21 @@ administrator at redemption. Bind a short expiry to activation, not to the first
 across eviction and redeployment. Never reactivate an old key. Audit recovery without recording the key. Neither mechanism
 adds a standing password. Rate-limit attempts, compare secrets in constant time and keep them out of source, logs, query
 strings and browser history. The binary keeps its existing commands.
+
+For both keys generate 32 random bytes and use unpadded base64url (43 characters). Never reuse the random part.
+For rescue set the dashboard secret to `handle:activation:random`. The handle is that of an existing server admin.
+Activation is the UTC Unix millisecond at which the operator generates the key, **before** editing the deployment.
+It expires ten minutes later even if nobody opens moot. Paste just the random part into the masked field at `/link`,
+not into the address bar. An admin or handle change retires the key. Setup takes just the random part at `/setup`.
+
+**Confirm deployment changes.** Bind Worker version metadata as `VERSION`. After deploying the rescue key, open
+`/link` in a fresh tab without a fragment. Check that the **Deployment** line under the rescue field shows the
+intended Worker version ID. It comes from `Moot-Deployment` on the `server.info` response.
+The Server object sends this receipt after it commits the settings, even if the key is invalid. The receipt is not
+proof that a key works. After use or cancellation, remove the secret, deploy and repeat the check against the **new**
+version ID. A missing or mismatched receipt is inconclusive. A dashboard edit followed by a rollback before moot saw
+the edit is not a completed retirement. Do not roll back until removal is confirmed. Once the Server has seen a new
+version, a retired or used rescue key stays dead, including after a rollback.
 
 **Upgrades and data.** The owner explicitly applies a release to the existing installation in the browser. Preserve object
 identities, R2 bindings, settings, secrets, domains, sessions and data. Migrate each object transactionally before use.
