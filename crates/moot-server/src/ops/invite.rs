@@ -1,6 +1,6 @@
 use moot_api::{
-    Account, ApiError, CreateInvite, Done, ErrorCode, FinishPasskey, Invite, InviteLink, InviteShown, List,
-    MyWorkspace, NewInvite, Nothing, RevokeInvite, Role, Start, StartInvite, Time, ToProvider, UserRef,
+    Account, ApiError, CreateInvite, Done, FinishPasskey, Invite, InviteLink, InviteShown, List, MyWorkspace,
+    NewInvite, Nothing, RevokeInvite, Start, StartInvite, ToProvider,
 };
 
 use serde_json::Value;
@@ -9,99 +9,45 @@ use url::Url;
 use super::{Cx, account, invalid};
 use crate::auth::{Opening, Way, add_person};
 use crate::log::event;
-use crate::membership;
 use crate::passkeys::Whose;
 use crate::provider::{self, Aim};
 use crate::session::{Invited, free_handle};
-use crate::store::{self, Handles, Transaction, Uid};
-use crate::{App, Server, auth};
-
-/// How many can be open at the same time.
-const MOST: u32 = 100;
-const DAY: i64 = 86_400_000;
+use crate::store::{self, Handles, Uid};
+use crate::{App, Server, auth, invitations, membership};
 
 pub async fn create(app: &App, cx: &Cx, input: CreateInvite, actor: store::Actor) -> Result<NewInvite, ApiError> {
-    let me = cx.caller()?.id;
-    let address = cx.browser.address.as_deref();
-    let address = address.ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
-    let (token, now) = (auth::secret()?, app.clock.now());
-    let url = format!("{address}/{}/invite#{token}", app.address);
-    let (hash, expires_at) = (auth::hash(&token), Time(now.0 + i64::from(input.days) * DAY));
-    let invite = app.store.write(move |tx, out| {
-        // Whoever was taken out since they asked would have one that was not there to be cancelled.
-        if store::is_deactivated(tx, me)? {
-            return Err(auth::no_workspace().into());
-        }
-        room(tx, now)?;
-        let invite = store::add_invite(tx, &hash, me, now, expires_at, input.max_uses)?;
-        out.note(actor.on("invite", invite.id));
-        Ok(invite)
-    });
-    Ok(NewInvite { invite: invite.await?, url })
-}
-
-fn room(tx: &Transaction, now: Time) -> store::Result<()> {
-    if store::open_invites(tx, None, now)?.len() >= MOST as usize {
-        let text = format!("There are already {MOST} open invites. Revoke one first.");
-        return Err(ApiError::new(ErrorCode::Conflict, text).into());
-    }
-    Ok(())
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+    let site = cx
+        .browser
+        .address
+        .clone()
+        .ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
+    Ok(app.store.write(move |tx, out| invitations::create(tx, out, &caller, input, actor, now, &site)).await?)
 }
 
 pub async fn list(app: &App, cx: &Cx, _: Nothing) -> Result<List<Invite>, ApiError> {
-    let (of, now) = (whose(cx)?, app.clock.now());
-    let items = app.store.read(move |tx| store::open_invites(tx, of, now)).await?;
-    // There are never more than fit on one page.
-    Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+    Ok(app.store.read(move |tx| invitations::list(tx, &caller, now)).await?)
 }
 
 pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite, actor: store::Actor) -> Result<Done, ApiError> {
-    let (of, now) = (whose(cx)?, app.clock.now());
-    app.store
-        .write(move |tx, out| {
-            if store::revoke_invite(tx, input.invite_id, of, now)? {
-                out.note(actor.on("invite", input.invite_id));
-            }
-            Ok(())
-        })
-        .await?;
-    Ok(Done {})
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+    Ok(app.store.write(move |tx, out| invitations::revoke(tx, out, &caller, input, actor, now)).await?)
 }
 
 pub mod asks {
     use super::*;
-    use crate::ops::question::{Asked, thousands};
-    use crate::time;
+    use crate::preview::Asked;
 
     pub async fn create(app: &App, _: &Cx, input: CreateInvite) -> Result<Asked, ApiError> {
         let now = app.clock.now();
-        app.store.read(move |tx| room(tx, now)).await?;
-        let people = if input.max_uses == 1 { "1 person".into() } else { format!("{} people", input.max_uses) };
-        let days = if input.days == 1 { "1 day".into() } else { format!("{} days", input.days) };
-        Ok(Asked::new(input, Some(vec![format!("{people}, for {days}")]))?)
+        Ok(app.store.read(move |tx| invitations::asks::create(tx, input, now)).await?)
     }
 
-    /// One that no longer works lets nobody in already.
     pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Asked, ApiError> {
-        let (of, now) = (whose(cx)?, app.clock.now());
-        let asked = app.store.read(move |tx| {
-            let open = store::invite(tx, input.invite_id, of, now)?;
-            let lines = open.map(|invite| {
-                let by = store::user(tx, &UserRef::Id(invite.created_by))?.handle;
-                let (uses, most) = (thousands(invite.uses), thousands(invite.max_uses));
-                let until = time::day(invite.expires_at, now);
-                Ok::<_, store::Error>(vec![format!("made by @{by}, {uses} of {most} used, works until {until}")])
-            });
-            Asked::new(input, lines.transpose()?)
-        });
-        Ok(asked.await?)
+        let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+        Ok(app.store.read(move |tx| invitations::asks::revoke(tx, &caller, input, now)).await?)
     }
-}
-
-/// Whose invites somebody sees and may cancel: their own. `None`: everyone's, for an admin.
-fn whose(cx: &Cx) -> Result<Option<i64>, ApiError> {
-    let caller = cx.caller()?;
-    Ok((caller.role == Role::Member).then_some(caller.id))
 }
 
 /// An invite link of this server, with its workspace and its secret: contract.md, section 4, "invite, on the server". No error has the

@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 /// What a call would do, looked up before it does it.
+#[cfg_attr(target_arch = "wasm32", derive(Serialize, serde::Deserialize))]
 pub struct Asked {
     /// With ids in the place of handles and names: what runs is what a person was told of.
     pub input: Value,

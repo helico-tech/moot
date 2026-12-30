@@ -77,7 +77,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         how: cx.browser.how,
         from: cx.address.ip,
         op: *op,
-        workspace: app.map(|app| (app.id, app.address.clone())),
+        workspace: app.map(|app| questions::Workspace { key: app.id, address: app.address.clone() }),
         about: about(app, op, found.lines.unwrap_or_default(), &found.input).await?,
         input: found.input,
         typed,
@@ -132,7 +132,7 @@ async fn may_still_ask(server: &Server, question: &Question) -> Result<(), ApiEr
         (by @ By::Session(_), _) | (by @ By::AccountToken { .. }, None) => {
             server.accounts.read(move |tx| approval::may_still_ask(tx, by, now)).await?
         }
-        (By::Token { hash, workspace, .. }, Some((_, address))) => {
+        (By::Token { hash, workspace, .. }, Some(questions::Workspace { address, .. })) => {
             let app = server.at(address);
             // By its hash: the id of one that is gone can be that of a new one.
             let token = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, now)).await?;
@@ -147,7 +147,7 @@ async fn may_still_ask(server: &Server, question: &Question) -> Result<(), ApiEr
 async fn at_the_page(server: &Server, cx: &Cx, me: &SignedIn, question: &Question) -> Result<(Place, Cx), ApiError> {
     let (place, caller) = match &question.workspace {
         None => (Place::Server(server.clone()), None),
-        Some((id, address)) => {
+        Some(questions::Workspace { key: id, address }) => {
             let app = server.at(address);
             if app.id != *id {
                 return Err(questions::page_over());

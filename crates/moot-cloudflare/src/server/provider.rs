@@ -177,13 +177,12 @@ struct Discovered {
 
 impl Discovered {
     /// Discovery ran outside the gate. Never queue a new callback for a retired step.
-    fn authorize(self, server: &Server) -> Result<String, Why> {
-        let now = Clock.now();
+    async fn authorize(self, server: &Server) -> Result<String, Why> {
         let me = self.me.as_ref();
-        if !self.aim.current() || !server.db.read(|tx| same_session(tx, me, now)).map_err(|_| Why::Failed)? {
+        server.check_question(&self.aim, me, Clock.now()).await?;
+        if !self.aim.current() || !server.db.read(|tx| same_session(tx, me, Clock.now())).map_err(|_| Why::Failed)? {
             return Err(Why::Late);
         }
-        server.check_question(&self.aim, me, now)?;
         self.ready.authorize(self.aim, self.browser, &server.access.attempts, self.whose, &Clock).map_err(failure)
     }
 }
@@ -198,22 +197,26 @@ struct Verified {
 
 impl Server {
     /// Check the same question and state after discovery and after the code exchange.
-    fn check_question(&self, aim: &Aim, me: Option<&SignedIn>, now: Time) -> Result<(), Why> {
-        let live = |link| self.live_question(link, me.ok_or(Why::Late)?, now);
+    async fn check_question(&self, aim: &Aim, me: Option<&SignedIn>, now: Time) -> Result<(), Why> {
         let active = match aim {
             Aim::Connect { question: Some(question), session, .. } => {
-                let one = live(&question.link)?;
+                let one = self.live_question(&question.link, me.ok_or(Why::Late)?, now).await?;
                 one.op.id == "provider.connect" && matches!(one.state, State::Going(id) if id == *session)
             }
-            Aim::Again { question: Some(link), .. } => matches!(live(link)?.state, State::Open),
+            Aim::Again { question: Some(link), .. } => {
+                matches!(self.live_question(link, me.ok_or(Why::Late)?, now).await?.state, State::Open)
+            }
             _ => true,
         };
         active.then_some(()).ok_or(Why::Late)
     }
 
-    fn live_question(&self, link: &[u8; 32], me: &SignedIn, now: Time) -> Result<Question, Why> {
+    async fn live_question(&self, link: &[u8; 32], me: &SignedIn, now: Time) -> Result<Question, Why> {
         let one = self.access.questions.by_link(link, &me.uid, now).ok_or(Why::Late)?;
-        self.may_still_ask(&one).map_err(|_| Why::Late)?;
+        self.may_still_ask(&one).await.map_err(|_| Why::Late)?;
+        if Clock.now().0 >= one.expires_at.0 {
+            return Err(Why::Late);
+        }
         Ok(one)
     }
 }
@@ -241,7 +244,6 @@ impl Verified {
     ) -> Result<(), Why> {
         let me = self.current(server, session, now)?;
         server.fresh(&me, std::slice::from_ref(site), now).map_err(|_| Why::Late)?;
-        server.check_question(&self.aim, Some(&me), now)?;
         server
             .db
             .write(
@@ -261,7 +263,6 @@ impl Verified {
 
     fn again(&self, server: &Server, site: &Site, session: i64, link: Option<[u8; 32]>, now: Time) -> Result<(), Why> {
         let me = self.current(server, session, now)?;
-        server.check_question(&self.aim, Some(&me), now)?;
         let sites = std::slice::from_ref(site);
         let (cookie, opening) = Opening::prepare(&self.asks, self.agent.clone(), now).map_err(|_| Why::Failed)?;
         server
@@ -288,6 +289,7 @@ impl Verified {
     }
 
     async fn finish(self, server: &Server, site: &Site) -> Result<String, Why> {
+        server.check_question(&self.aim, self.asks.account.as_ref(), Clock.now()).await?;
         let now = Clock.now();
         match &self.aim {
             Aim::Connect { generation, session, to, question } => {
@@ -365,7 +367,7 @@ impl ProviderRedirect {
     pub fn finish(self) -> Promise {
         future_to_promise(async move {
             let result = match self.next {
-                Ok(Next::Authorize(ready)) => ready.authorize(&self.server),
+                Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await,
                 Ok(Next::Verified(answer)) => answer.finish(&self.server, &self.site).await,
                 Err(why) => Err(why),
             };

@@ -1,5 +1,6 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
 mod allow;
+mod invite;
 mod login;
 pub(super) mod provider;
 
@@ -351,16 +352,14 @@ impl Server {
 
     async fn delete(&self, address: &str, me: &SignedIn, actor: store::Actor) -> Result<Value> {
         let now = Clock.now();
-        let one = self.db.write(
+        let (one, _) = self.write_credentials(
             |tx, out| {
                 let floor = lifecycle::heartbeat(tx, now)?;
                 let (one, changed) = directory::delete(tx, out, me, actor, address, now, floor)?;
-                if changed {
-                    lifecycle::transition(tx, one.id)?;
-                }
-                Ok(one)
+                let closed = changed.then(|| lifecycle::transition(tx, one.id)).transpose()?;
+                Ok((one, closed))
             },
-            |_| {},
+            |(_, closed)| closed.clone().map(Revoked::Closed),
         )?;
         json(self.sync_deleted(one).await)
     }
@@ -416,6 +415,9 @@ impl Server {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            if op.id == "invite.create" {
+                return self.ask_invite(&asks, op, &request, key, principal).await;
+            }
             let command = Command::Call {
                 principal,
                 site: request.site.clone(),
@@ -479,7 +481,7 @@ impl Server {
         let site = || passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable);
         match op.id {
             _ if op.needs_a_person() => return self.meant(asks, op, input, request).await,
-            "allow.show" => return json(self.show(asks, &site()?, input::read(input)?)?),
+            "allow.show" => return json(self.show(asks, &site()?, input::read(input)?).await?),
             "allow.answer" => return json(self.answer(asks, &site()?, input::read(input)?, request).await?),
             "passkey.start" | "provider.start" => self.fresh(asks.account()?, &[site()?], Clock.now())?,
             _ => {}

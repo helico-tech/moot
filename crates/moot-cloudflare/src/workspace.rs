@@ -1,12 +1,14 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use moot_api::{ApiError, May, OneChat, Scope, Time};
+mod allow;
+pub use allow::{Authority, Inviter};
+use moot_api::{ApiError, CreateInvite, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, input, row};
+use moot_server::{Clock, access, input, invitations, row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -18,6 +20,22 @@ use crate::server::{json, unavailable};
 pub enum Principal {
     Session { uid: Uid, id: i64, used_at: Option<Time> },
     Bearer([u8; 32]),
+}
+
+impl Principal {
+    fn identify(&self, tx: &store::Transaction, key: &Key, page: Option<&str>, now: Time) -> store::Result<Asks> {
+        lifecycle::gate(tx, key, false)?;
+        let caller = match self {
+            Self::Session { uid, id, used_at } => {
+                let (user, role) = store::user_of_account(tx, uid)?.ok_or_else(identity::no_workspace)?;
+                Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
+            }
+            Self::Bearer(hash) => {
+                store::token_caller(tx, key.id, page, hash, now)?.ok_or_else(identity::sign_in_first)?
+            }
+        };
+        Ok(Asks { account: None, caller: Some(caller) })
+    }
 }
 
 /// The same account handles used by native repair. JSON object keys cannot be byte arrays.
@@ -52,6 +70,10 @@ pub enum Command {
     MayJoin { hash: [u8; 32], handle: String },
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
+    CheckScope,
+    PrepareInvite { principal: Principal, site: String, valid: bool },
+    CheckInvite { authority: Authority, input: Option<CreateInvite> },
+    CreateInvite { authority: Authority, session: i64, input: CreateInvite, site: String },
     VerifyPurge,
     Forget,
 }
@@ -87,11 +109,13 @@ impl Database {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
-                    Command::Call { principal: Principal::Session { uid, .. }, .. } => {
+                    Command::Call { principal: Principal::Session { uid, .. }, .. }
+                    | Command::PrepareInvite { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
                         Err(identity::no_workspace().into())
                     }
-                    Command::Call { principal: Principal::Bearer(hash), .. } => {
+                    Command::Call { principal: Principal::Bearer(hash), .. }
+                    | Command::PrepareInvite { principal: Principal::Bearer(hash), .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Err(identity::sign_in_first().into())
                     }
@@ -170,26 +194,26 @@ impl Database {
                 },
                 |_| {},
             )?),
+            Command::CheckScope => json(db.read(|tx| lifecycle::gate(tx, &key, false))?),
+            Command::PrepareInvite { principal, site, valid } => {
+                json(self.inviter(&key, principal, &site, valid, now)?)
+            }
+            Command::CheckInvite { authority, input } => json(db.read(|tx| {
+                authority.check(tx, &key, now)?;
+                // An unavailable requester ends the question. A refusal of the target is its answer.
+                Ok(input.map(|input| invitations::asks::create(tx, input, now).map_err(ApiError::from)))
+            })?),
+            Command::CreateInvite { authority, session, input, site } => {
+                json(authority.create(self, &key, session, input, &site, now)?)
+            }
             Command::Call { principal, site, op, content_type, body } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let caller = db.read(|tx| {
-                    lifecycle::gate(tx, &key, false)?;
-                    match principal {
-                        Principal::Session { uid, id, used_at } => {
-                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(identity::no_workspace)?;
-                            Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
-                        }
-                        Principal::Bearer(hash) => {
-                            let page = format!("{site}/{}/settings/tokens", key.address);
-                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?
-                                .ok_or_else(identity::sign_in_first)?)
-                        }
-                    }
-                })?;
-                let asks = Asks { account: None, caller: Some(caller) };
+                let page = matches!(principal, Principal::Bearer(_))
+                    .then(|| format!("{site}/{}/settings/tokens", key.address));
+                let asks = db.read(|tx| principal.identify(tx, &key, page.as_deref(), now))?;
                 access::admit(&asks, row.who)?;
                 let input = input::json(content_type.as_deref(), body.as_bytes());
                 access::key_opens(&asks, &row, input.as_ref().ok())?;

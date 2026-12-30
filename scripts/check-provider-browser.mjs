@@ -192,6 +192,65 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await post('auth.list_sessions', {}, next, 401);
     console.log('PASS: 51st session retires only the evicted session’s question and passkey attempt, including rollback and lost receipt');
   }
+  async function approveInvite() {
+    await deploy('on', resourcePersistencePath + '-invite-approval');
+    await server.seed();
+    await server.connectProvider();
+    await post('workspace.create', { name: 'Team', address: 'team' }, ana);
+    const team = (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
+    const ask = async label => {
+      const token = 'moot_not-a-real-' + label;
+      const id = await team.token(token, 'manage');
+      const program = { authorization: 'Bearer ' + token };
+      const create = (input, status) => post('invite.create', input, '', status, program, '/team');
+      const { error } = await (await create({}, 403)).json();
+      const page = { secret: new URL(error.open_url).hash.slice(1) };
+      return { id, page, poll: status => create({ question: error.question }, status) };
+    };
+    const step = async (q, current, test) => {
+      const path = '/account/allow';
+      const { start, browser } = await started(await post('provider.again', { ...q.page, to: path }, current), current);
+      const { location } = await follow(start, browser);
+      assert.ok(!decodeURIComponent(location).includes(q.page.secret));
+      const callback = await server.authorize(location, test, '7', 'provider.again');
+      return follow(callback, browser, test === 'pause' ? late : site + path, test !== 'pause');
+    };
+    const one = await ask('approved'), two = await ask('withdrawn');
+    const show = async (q, browser) => (await post('allow.show', q.page, browser)).json();
+    const yes = async (q, browser, status) => (await post('allow.answer', { ...q.page, allow: true }, browser, status)).json();
+    assert.equal((await show(one, ana)).prove, 'provider');
+    const current = cookie((await step(one, ana, 'ok')).response, session, 7776000);
+    await post('allow.show', one.page, ana, 401);
+    await yes(one, current, 409); // A new preview in the proving session is required.
+    assert.equal((await show(two, current)).prove, 'provider');
+    await yes(two, current, 403);
+    assert.equal((await show(one, current)).prove, null);
+    assert.equal((await yes(one, current, 200)).outcome, 'done');
+    const result = await (await one.poll(200)).json();
+    assert.ok(result.url.startsWith(site + '/team/invite#'));
+    const revoked = step(two, current, 'pause');
+    await waitForExchange();
+    await team.changeGrant(two.id, 'revoke');
+    await server.resumeProvider();
+    await revoked;
+    await post('allow.show', two.page, current, 410);
+    await two.poll(401);
+    const third = await ask('abandoned');
+    const leaving = step(third, current, 'pause');
+    await waitForExchange();
+    await post('auth.logout', {}, current);
+    await server.resumeProvider();
+    await leaving;
+    await post('allow.show', third.page, current, 401);
+    const other = await finish(await authorize());
+    assert.equal((await show(third, other)).prove, 'provider');
+    await yes(third, other, 403);
+    assert.deepEqual(JSON.parse(await team.invites()), [[1, 32, 1, 'session', null, one.id]]);
+    await deploy('on', resourcePersistencePath + '-invite-approval');
+    await one.poll(410);
+    await third.poll(410);
+    console.log('PASS: provider Workspace approval binds proof to the question and browser, rechecks revoked grant and logout after Fetch, loses questions and answers on restart');
+  }
   async function management() {
     await deploy('on', resourcePersistencePath + '-management');
     await server.seed();
@@ -654,6 +713,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await duringDiscovery();
     await lostRevocations();
     await sessionLimit();
+    await approveInvite();
     await management();
   } finally { await mf?.dispose(); }
 }

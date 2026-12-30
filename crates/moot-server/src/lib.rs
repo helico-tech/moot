@@ -22,6 +22,8 @@ pub mod membership;
 pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
+#[path = "ops/invitations.rs"]
+pub mod invitations;
 pub mod mentions;
 pub mod oidc;
 #[path = "ops/preview.rs"]

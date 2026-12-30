@@ -35,14 +35,15 @@ pub struct Requester<'a> {
     pub questions: &'a Questions,
     pub by: Option<By>,
     pub bearer: Option<[u8; 32]>,
-    pub workspace: Option<i64>,
+    pub workspace: Option<questions::WorkspaceKey>,
     pub now: Time,
 }
 
 impl Requester<'_> {
     pub fn asked(&self, op: &Row, question: &str) -> Option<Question> {
         let found = self.questions.asked(question, self.by, self.bearer, self.now)?;
-        let is_here = found.op.id == op.id && found.workspace.as_ref().map(|(id, _)| *id) == self.workspace;
+        let is_here =
+            found.op.id == op.id && found.workspace.as_ref().map(|place| &place.key) == self.workspace.as_ref();
         is_here.then_some(found)
     }
 
@@ -103,7 +104,7 @@ pub fn shown(question: &Question, me: &SignedIn) -> Result<AllowShown, ApiError>
         operation: question.op.id.into(),
         action: question.about.action.clone(),
         workspace_name: question.about.workspace.clone(),
-        workspace_address: question.workspace.as_ref().map(|(_, address)| address.to_string()),
+        workspace_address: question.workspace.as_ref().map(|place| place.address().to_string()),
         lines: question.about.lines.clone(),
         asked_with: question.asked_with.clone(),
         asked_how: question.how,
@@ -237,13 +238,13 @@ impl Questions {
         me: &SignedIn,
         secret: &str,
         op: &str,
-        workspace: Option<i64>,
+        workspace: Option<questions::WorkspaceKey>,
         now: Time,
     ) -> Result<Question, ApiError> {
         self.behind(secret, &me.uid, now)
             .filter(|one| {
                 one.op.id == op
-                    && one.workspace.as_ref().map(|(id, _)| *id) == workspace
+                    && one.workspace.as_ref().map(|place| &place.key) == workspace.as_ref()
                     && matches!(one.state, State::Going(session) if me.session_id() == Some(session))
             })
             .ok_or_else(questions::page_over)

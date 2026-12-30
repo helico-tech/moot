@@ -231,7 +231,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   await check(410, make, q.again, program.headers);
   await check(400, issue, { ...q.again, may: 'manage' }, program.headers);
   assert.equal((await check(404, 'provider.connect', {}, program.headers)).error.message, 'This server has no login provider.');
-  await check(503, 'invite.create', {}, await here(), '/first');
+  await check(503, 'token.create', { name: 'Unknown' }, await here(), '/first');
   const yes = { ...q.page, allow: true };
   assert.equal((await call(answer, yes, 403)).error.prove, 'passkey');
   const there = await another();
@@ -495,6 +495,207 @@ async function providerApproval({ call, check, page, sign, server, mf }) {
   assert.equal((await call('account.show')).connected, false);
   assert.equal((await call('passkey.list')).count, 1);
   console.log('PASS: Chromium passkey approval for a program to connect and disconnect, including collection after self-revocation');
+}
+
+// Use a clean workspace and a real passkey. Only the original program can collect a link.
+async function workspaceApproval({ call, check, post, session, sign, server, mf, deploy }) {
+  const op = 'invite.create', show = 'allow.show', answer = 'allow.answer';
+  const teams = await mf.getDurableObjectNamespace('WORKSPACES');
+  const team = teams.getByName('1');
+  const here = async () => ({ origin: original, cookie: `${name}=${(await session()).value}` });
+  const create = (headers, input = {}, status = 200, address = '/first') => check(status, op, input, headers, address);
+  const client = async (label, may = 'manage', workspace = team) => {
+    const token = 'moot_not-a-real-' + label;
+    const id = await workspace.token(token, may);
+    return { id, headers: { authorization: 'Bearer ' + token, 'user-agent': 'moot/local' } };
+  };
+  const program = await client('inviter'), other = await client('other');
+  const ask = async (who = program, input = {}, address = '/first') => {
+    const { error } = await create(who.headers, input, 403, address);
+    assert.ok(error.code === 'needs_person' && error.open_url.startsWith(original + '/account/allow#'));
+    const page = { secret: new URL(error.open_url).hash.slice(1) };
+    const again = { ...input, question: error.question };
+    const poll = (status = 200) => create(who.headers, again, status, address);
+    samePrivate((await poll(403)).error, error);
+    return { page, again, poll, error };
+  };
+  const press = async q => {
+    const shown = await call(show, q.page);
+    assert.equal(shown.prove, 'passkey');
+    return { ...q.page, allow: true, ...await sign(shown.start) };
+  };
+  const audit = async () => JSON.parse(await team.invites());
+  const link = async (made, days, uses) => {
+    assert.ok(made.url.startsWith(original + '/first/invite#') && /^[\w-]{43}$/.test(made.url.split('#')[1]));
+    assert.equal(made.invite.max_uses, uses);
+    assert.equal(made.invite.expires_at - made.invite.created_at, days * 86_400_000);
+    await call('invite.show', { url: made.url });
+  };
+  await create({}, {}, 401);
+  await create(await here(), {}, 404, '/nowhere');
+  await create({ ...await here(), origin: moved }, {}, 403);
+  await create({ ...await here(), authorization: 'Bearer moot_server_not-a-real-token-manage' }, {}, 401);
+  for (const may of ['read', 'write']) {
+    const restricted = await client(may, may);
+    const denied = await create({ ...await here(), ...restricted.headers }, { days: 0 }, 403);
+    assert.ok(denied.error.code === 'forbidden' && !denied.error.question);
+  }
+  await create(program.headers, { max_uses: 101 }, 400);
+  await create(program.headers, { days: 0 }, 400);
+  await create(program.headers, { site: moved }, 400);
+  await server.staleOwner();
+  assert.equal((await create(await here(), {}, 403)).error.prove, 'passkey');
+  await call('auth.finish', await sign());
+  await link(await create({ ...await here(), 'x-forwarded-host': 'elsewhere.example' }), 7, 10);
+  assert.deepEqual(await audit(), [[1, 32, 1, 'session', null, null]]);
+  const scoped = await client('scope');
+  const stale = await ask(scoped);
+  await press(stale);
+  await server.faultAt('after CheckInvite');
+  await call(show, stale.page, 503);
+  await server.faultAt(null);
+  samePrivate((await stale.poll(403)).error, stale.error);
+  assert.equal(await server.memoryUntil(), stale.error.expires_at);
+  await team.changeGrant(scoped.id, 'revoke');
+  await call(show, stale.page, 410);
+  assert.equal(await server.memoryUntil(), 0); // The dependent passkey attempt is gone too.
+
+  await call('workspace.create', { address: 'second', name: 'Second' });
+  const second = teams.getByName('2');
+  const twin = await client('inviter', 'manage', second); // Same id and hash but a different workspace.
+  const kept = await ask(program);
+  await wait(5);
+  const closing = await ask(twin, {}, '/second');
+  await press(closing);
+  assert.ok(closing.error.expires_at > kept.error.expires_at);
+  for (const fault of ['before', 'after']) {
+    await server.failCommit(fault, 'second');
+    await call('workspace.delete', { address: 'second' }, 500);
+    if (fault === 'before') {
+      assert.equal(await server.memoryUntil(), closing.error.expires_at);
+      samePrivate((await closing.poll(403)).error, closing.error);
+    }
+  }
+  assert.equal(await server.memoryUntil(), kept.error.expires_at);
+  await call(show, closing.page, 410);
+  samePrivate((await kept.poll(403)).error, kept.error);
+  await call('workspace.restore', { address: 'second' });
+  await closing.poll(410);
+  await call(answer, { ...kept.page, allow: false });
+  console.log('PASS: confirmed workspace closure or grant loss releases only its unanswered leases, not a rollback or lost read');
+
+  const q = await ask(program, { days: 1, max_uses: 1 }), no = await ask();
+  samePrivate(q.error.about, { action: 'Create a link that lets people in', workspace: 'First',
+    lines: ['1 person, for 1 day'], input: { days: 1, max_uses: 1 } });
+  const view = await call(show, no.page);
+  assert.deepEqual([view.operation, view.workspace_address, view.workspace_name, view.asked_how,
+    view.asked_with.workspace_address, view.asked_with.token_id, view.asked_with.name, view.lines],
+    [op, 'first', 'First', 'cli', 'first', program.id, 'check', ['10 people, for 7 days']]);
+  await create(other.headers, q.again, 410);
+  await create(await here(), q.again, 410);
+  await create(program.headers, { ...q.again, days: 2 }, 400);
+  await create(program.headers, { ...q.again, max_uses: 2 }, 400);
+  await check(410, show, q.page, { origin: original, cookie: `${name}=not-a-real-session-ana` });
+  await create(program.headers, q.again, 410, '/second');
+  await call(answer, { ...q.page, allow: true, ...await sign(view.start) }, 400);
+  samePrivate(await call(answer, { ...no.page, allow: false }), { outcome: 'no', message: null });
+  assert.equal((await no.poll(403)).error.code, 'forbidden');
+  const expired = await here(), assertion = await press(q);
+  await server.providerSession(expired.cookie, true); // Make this session due for the hourly touch.
+  await server.faultAt('expire approver');
+  const rejected = await post(answer, assertion, expired);
+  await server.faultAt(null);
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.headers.has('set-cookie'), false);
+  await create(expired, {}, 401);
+  assert.equal((await audit()).length, 1);
+  samePrivate((await q.poll(403)).error, q.error);
+  await call('auth.finish', await sign());
+  await call(answer, assertion, 400); // A new sign-in cannot reuse the previous browser's proof.
+  const before = await here(), proof = await press(q);
+  samePrivate(await call(answer, proof), { outcome: 'done', message: null });
+  await create(before, {}, 401);
+  await call(answer, proof, 410);
+  const made = await q.poll();
+  await link(made, 1, 1);
+  assert.ok(!JSON.stringify(await call(show, q.page)).includes(made.url));
+  await create(program.headers, q.again, 410, '/second');
+  await create(other.headers, q.again, 410);
+  await create(program.headers, { ...q.again, days: 3 }, 400);
+  const { incarnation } = await server.info('first');
+  await team.replaceStamp('different-incarnation');
+  await q.poll(404);
+  await team.replaceStamp(incarnation);
+  await team.changeGrant(program.id, 'expire');
+  samePrivate(await q.poll(), made);
+  await team.changeGrant(program.id, 'revoke');
+  samePrivate(await q.poll(), made);
+  await create(program.headers, {}, 401);
+  assert.deepEqual(await audit(), [[1, 32, 1, 'session', null, null], [2, 32, 1, 'session', null, program.id]]);
+  console.log('PASS: invite.create browser freshness, exact Allow preview, passkey proof, cancellation, trusted link, audit and scoped collection after revocation');
+
+  for (const change of ['revoke', 'expire', 'replace']) {
+    const requester = await client(change);
+    const pending = await ask(requester);
+    const proof = await press(pending);
+    await team.changeGrant(requester.id, change);
+    await call(answer, proof, 410);
+    await call(show, pending.page, 410);
+    await pending.poll(change === 'expire' ? 403 : 401);
+  }
+  for (const [fault, count] of [['before CreateInvite', 2], ['after CreateInvite', 3], ['revoke at commit', 3]]) {
+    const pending = await ask(await client(fault.split(' ')[0]));
+    const proof = await press(pending);
+    await server.faultAt(fault);
+    assert.equal((await call(answer, proof)).outcome, 'refused');
+    await server.faultAt(null);
+    await call(answer, proof, 410);
+    const status = fault === 'revoke at commit' ? 410 : 503;
+    samePrivate(await pending.poll(status), await pending.poll(status));
+    assert.equal((await audit()).length, count);
+  }
+  const race = await ask(other), one = await press(race), two = await press(race);
+  const headers = await here();
+  const responses = await Promise.all([one, two].map(proof => post(answer, proof, headers)));
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 401]);
+  await call('auth.finish', await sign());
+  const accepted = await race.poll();
+  samePrivate(await create(other.headers, { ...race.again, days: 7, max_uses: 10 }), accepted);
+  assert.equal((await audit()).length, 4);
+  console.log('PASS: Workspace grant replacement, expiry, revocation inside the handoff, competing proofs and lost invite replies never repeat a write');
+
+  const pending = await ask(other);
+  await call('workspace.delete', { address: 'first' });
+  await call(show, pending.page, 410);
+  await call('workspace.restore', { address: 'first' });
+  await call(show, pending.page, 410);
+  await pending.poll(410);
+  await race.poll(410);
+  const role = await ask(other);
+  await team.changeGrant(other.id, 'demote');
+  await call(show, role.page, 410);
+  await role.poll(410);
+  const member = await ask(other);
+  await team.deactivate(1);
+  await call(answer, { ...member.page, allow: false }, 410);
+  await create(await here(), {}, 404);
+  const uid = await ask(twin, {}, '/second');
+  const full = await ask(twin, {}, '/second'), shownFull = await ask(twin, {}, '/second');
+  const proofBeforeFull = await press(full);
+  for (let i = 0; i < 100; ++i) await second.invitation(`not-a-real-full-invite-${i}`);
+  // Reaching the invite limit refuses the operation, not the requester. Both hear the same refusal.
+  const refusal = await call(answer, proofBeforeFull);
+  assert.equal(refusal.outcome, 'refused');
+  assert.equal((await full.poll(409)).error.message, refusal.message);
+  assert.equal((await call(show, shownFull.page)).outcome, 'refused');
+  await shownFull.poll(409);
+  await second.changeGrant(twin.id, 'reassign');
+  await call(show, uid.page, 410);
+  await uid.poll(410);
+  assert.equal((await audit()).length, 4);
+  await deploy();
+  await uid.poll(410);
+  console.log('PASS: Workspace approval lifecycle generation, role, active membership and account UID stay bound through proof and collection');
 }
 
 export async function login(config, resourcePersistencePath) {
@@ -796,6 +997,15 @@ export async function login(config, resourcePersistencePath) {
     await call('setup.finish', await create(await call('setup.start', setup)));
     await server.seed();
     await approvals({ call, check, post, session, sign, create, server, deploy, clearKeys });
+
+    storage = join(resourcePersistencePath, 'workspace-approval');
+    await page.context().clearCookies();
+    await clearKeys();
+    await deploy();
+    await page.goto(site);
+    await call('setup.finish', await create(await call('setup.start', setup)));
+    await server.seed();
+    await workspaceApproval({ call, check, post, session, sign, server, mf, deploy });
 
     storage = join(resourcePersistencePath, 'provider-approval');
     await page.context().clearCookies();

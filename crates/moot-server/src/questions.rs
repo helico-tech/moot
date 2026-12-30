@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use moot_api::{About, ApiError, AskedHow, AskedWith, ErrorCode, Time};
 use serde_json::Value;
@@ -33,6 +33,34 @@ pub enum By {
         hash: [u8; 32],
         account: i64,
     },
+}
+
+/// A restored Worker workspace has a different incarnation or generation, even at the same address.
+#[cfg(target_arch = "wasm32")]
+pub type WorkspaceKey = crate::store::lifecycle::Key;
+#[cfg(not(target_arch = "wasm32"))]
+pub type WorkspaceKey = i64;
+
+#[derive(Clone)]
+pub struct Workspace {
+    pub key: WorkspaceKey,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub address: std::sync::Arc<str>,
+    #[cfg(target_arch = "wasm32")]
+    pub role: moot_api::Role,
+}
+
+impl Workspace {
+    pub fn address(&self) -> &str {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            &self.address
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            &self.key.address
+        }
+    }
 }
 
 /// Where it stands.
@@ -73,7 +101,7 @@ pub struct Question {
     pub from: IpAddr,
     pub op: Row,
     /// The id of the workspace, and its address. `None`: it is about the server.
-    pub workspace: Option<(i64, Arc<str>)>,
+    pub workspace: Option<Workspace>,
     /// What came, with the defaults filled in.
     typed: Value,
     /// The same with ids in the place of names.
@@ -99,7 +127,7 @@ pub struct New {
     pub how: AskedHow,
     pub from: IpAddr,
     pub op: Row,
-    pub workspace: Option<(i64, Arc<str>)>,
+    pub workspace: Option<Workspace>,
     pub typed: Value,
     pub input: Value,
     pub about: About,

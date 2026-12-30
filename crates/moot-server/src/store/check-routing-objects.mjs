@@ -20,8 +20,18 @@ export class CheckServer extends Server {
       if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
         throw Error('Private provider data in workspace RPC');
       }
+      if (['PrepareInvite', 'CheckInvite', 'CreateInvite'].includes(op) &&
+          (/not-a-real-|__Host-|"question":"|"credential"|"secret"/.test(message))) {
+        throw Error('Private approval data in workspace RPC');
+      }
+      if (op === 'CreateInvite' && this.fault === 'revoke at commit') {
+        await this.env.WORKSPACES.getByName(id).changeGrant(command.CreateInvite.authority.token[0], 'revoke');
+      }
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      if (op === 'CheckInvite' && this.fault === 'expire approver') {
+        this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 1', Date.now() - 90 * day);
+      }
       if (this.fault === 'expire server token' && op === 'Mine') this.ageUnusedToken(6);
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
@@ -127,19 +137,22 @@ export class CheckServer extends Server {
     this.ctx.storage.sql.exec(`INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?, 1, ?, ?)`,
       await hash(token), Date.now(), expires);
   }
-  // Reads throw to roll back. Interrupt only the first successful write, on either side of commit.
-  failCommit(when) {
+  // Reads throw to roll back. Interrupt the first matching write, on either side of commit.
+  failCommit(when, deleting = null) {
     const storage = this.ctx.storage;
     const transact = storage.transactionSync.bind(storage);
     storage.transactionSync = work => {
-      transact(() => {
+      const skipped = transact(() => {
         work();
+        // Skip the heartbeat before workspace.delete, not the deletion itself.
+        if (deleting && !storage.sql.exec('SELECT deleted_at FROM workspaces WHERE address = ?', deleting).one().deleted_at) return true;
         delete storage.transactionSync;
         if (when === 'unknown') {
           storage.transactionSync = () => { delete storage.transactionSync; throw Error('Readback failed'); };
         }
         if (when !== 'after') throw Error('Rollback');
       });
+      if (skipped) return true;
       throw Error('Lost reply');
     };
   }
@@ -186,8 +199,24 @@ export class CheckWorkspace extends Workspace {
       await hash('not-a-real-invite'), now, now + day);
   }
   async token(token, may) {
-    this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'check', ?, 1, ?)`,
-      await hash(token), may, Date.now());
+    const now = Date.now();
+    return this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'check', ?, ?, 1, ?) RETURNING id`, await hash(token), may, may === 'manage' ? now + day : null, now).one().id;
+  }
+  async changeGrant(id, change) {
+    const sql = this.ctx.storage.sql;
+    switch (change) {
+      case 'revoke': return void sql.exec('DELETE FROM tokens WHERE id = ?', id);
+      case 'expire': return void sql.exec('UPDATE tokens SET manage_until = ? WHERE id = ?', Date.now(), id);
+      case 'replace': return void sql.exec('UPDATE tokens SET hash = ? WHERE id = ?', await hash('moot_not-a-real-replacement'), id);
+      case 'demote': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 1");
+      case 'reassign': return void sql.exec('UPDATE users SET account = ? WHERE id = 1', new Uint8Array(16).fill(12).buffer);
+      default: throw Error('Unknown fixture');
+    }
+  }
+  invites() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT i.id, length(i.hash), a.by_id, a.key, a.token_id, a.asked_by
+      FROM invites i LEFT JOIN actions a ON a.op = 'invite.create' AND a.target_id = i.id ORDER BY i.id`).raw().toArray());
   }
   async invitation(token) {
     this.ctx.storage.sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',

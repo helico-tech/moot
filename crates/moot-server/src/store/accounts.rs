@@ -253,10 +253,10 @@ pub fn still_signed_in(tx: &Transaction, session: i64, now: Time) -> Result<bool
     Ok(tx.prepare_cached(sql)?.exists([session, now.0 - SESSION])?)
 }
 
-/// Notes that this session is used now, unless it was after `before`. Says whether it did.
+/// Note use at most once per hour. A session can expire between admission and this write.
 pub fn use_session(tx: &Transaction, id: i64, now: Time, before: Time) -> Result<bool> {
-    let sql = "UPDATE sessions SET last_used_at = ?2 WHERE id = ?1 AND last_used_at <= ?3";
-    Ok(tx.execute(sql, [id, now.0, before.0])? > 0)
+    let sql = "UPDATE sessions SET last_used_at = ?2 WHERE id = ?1 AND last_used_at <= ?3 AND last_used_at > ?4";
+    Ok(tx.execute(sql, [id, now.0, before.0, now.0 - SESSION])? > 0)
 }
 
 pub fn end_session(tx: &Transaction, id: i64) -> Result<()> {

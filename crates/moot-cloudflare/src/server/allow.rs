@@ -1,5 +1,5 @@
 //! The Server owns the whole approval turn, including any workspace deletion it authorizes.
-use super::{Request, Result, Server, unavailable};
+use super::{Request, Result, Server, login::same_session, unavailable};
 use moot_api::{AllowDone, AllowShown, AnswerAllow, Prove, Right, ShowAllow};
 use moot_server::{
     Clock, access,
@@ -17,49 +17,60 @@ use moot_server::{
 };
 use serde_json::Value;
 
-/// A credential change, not a cookie rotation. Changing management rights
+/// A change in authority, not a cookie rotation. Changing management rights
 /// ends approvals but does not revoke the token's ordinary access.
-#[derive(Clone, Copy)]
 pub(super) enum Revoked<'a> {
     Session(i64),
     AccountToken { account: i64, id: i64 },
     Management { account: i64, admin: bool },
     Passkey { me: &'a SignedIn, id: i64 },
     Provider(&'a SignedIn),
+    Closed(lifecycle::Key),
 }
 
 impl Revoked<'_> {
     /// Only called after the write body succeeded but the storage receipt was lost.
-    fn confirmed(self, tx: &Transaction) -> store::Result<bool> {
-        Ok(match self {
+    fn confirmed(&self, tx: &Transaction) -> store::Result<bool> {
+        Ok(match *self {
             Self::Session(id) => !store::session_exists(tx, id)?,
             Self::AccountToken { account, id } => !store::account_token_exists(tx, account, id)?,
             Self::Management { account, admin } => store::account(tx, account)?.server_admin == admin,
             Self::Passkey { me, id } => !store::passkeys(tx, me, None)?.iter().any(|key| key.id == id),
             Self::Provider(me) => store::connected_to(tx, me.id)?.is_none(),
+            Self::Closed(ref key) => lifecycle::current(tx, key)?.deleted.is_some(),
         })
     }
 
-    fn session(self, id: i64, belongs: impl FnOnce(&SignedIn) -> bool) -> bool {
-        match self {
+    fn session(&self, id: i64, belongs: impl FnOnce(&SignedIn) -> bool) -> bool {
+        match *self {
             Self::Session(ended) => id == ended,
             Self::Passkey { me, .. } | Self::Provider(me) => belongs(me) && Some(id) != me.session_id(),
             _ => false,
         }
     }
 
-    fn question(self, one: &Question) -> bool {
+    fn question(&self, one: &Question) -> bool {
+        if let Self::Closed(closed) = self {
+            // transition incremented the generation of exactly this incarnation.
+            return one.workspace.as_ref().is_some_and(|place| {
+                let key = &place.key;
+                key.id == closed.id
+                    && key.address == closed.address
+                    && key.stamp == closed.stamp
+                    && key.generation.checked_add(1) == Some(closed.generation)
+            });
+        }
         let ended = |id| self.session(id, |me| one.uid == me.uid);
         if matches!(one.state, State::Going(id) if ended(id)) {
             return true; // Only the browser that pressed Allow could finish it.
         }
         match one.by {
             By::Session(id) => ended(id),
-            By::AccountToken { account, id, .. } => match self {
+            By::AccountToken { account, id, .. } => match *self {
                 Self::AccountToken { account: owner, id: token } => account == owner && id == token,
                 Self::Management { account: owner, .. } => account == owner,
                 Self::Passkey { me, .. } | Self::Provider(me) => account == me.id,
-                Self::Session(_) => false,
+                Self::Session(_) | Self::Closed(_) => false,
             },
             By::Token { .. } => false,
         }
@@ -202,7 +213,15 @@ impl Server {
         Err(self.access.questions.ask(&site.address(), new, Clock.now())?)
     }
 
-    pub(super) fn may_still_ask(&self, question: &Question) -> Result<()> {
+    pub(super) async fn may_still_ask(&self, question: &Question) -> Result<()> {
+        if question.workspace.is_some() {
+            self.check_inviter(question, false).await.map(drop)
+        } else {
+            self.may_ask_here(question)
+        }
+    }
+
+    fn may_ask_here(&self, question: &Question) -> Result<()> {
         if question.workspace.is_some() || !self.db.read(|tx| approval::may_still_ask(tx, question.by, Clock.now()))? {
             return Err(questions::page_over());
         }
@@ -211,7 +230,7 @@ impl Server {
 
     pub(super) fn going(&self, me: &SignedIn, secret: &str, op: &str) -> Result<Question> {
         let question = self.access.questions.going(me, secret, op, None, Clock.now())?;
-        self.may_still_ask(&question)?;
+        self.may_ask_here(&question)?;
         Ok(question)
     }
 
@@ -220,15 +239,39 @@ impl Server {
         Ok(approval::proof(shows, me, question))
     }
 
-    pub(super) fn show(&self, asks: &Asks, site: &Site, input: ShowAllow) -> Result<AllowShown> {
+    /// A Workspace round trip can outlast the proving session, even under the Server gate.
+    pub(super) fn check_session(&self, me: &SignedIn) -> Result<()> {
+        if !self.db.read(|tx| same_session(tx, Some(me), Clock.now()))? {
+            return Err(identity::sign_in_first());
+        }
+        Ok(())
+    }
+
+    /// Keep a lost requester separate from a refused operation: only the latter is an answer.
+    async fn look_again(&self, asks: &Asks, site: &Site, question: &Question) -> Result<Result<Asked>> {
+        if question.workspace.is_some() {
+            self.check_inviter(question, true).await?.ok_or_else(unavailable)
+        } else {
+            self.may_ask_here(question)?;
+            Ok(self.look(asks, site, &question.op, question.input.clone()))
+        }
+    }
+
+    pub(super) async fn show(&self, asks: &Asks, site: &Site, input: ShowAllow) -> Result<AllowShown> {
         let (me, now, questions) = (asks.account()?, Clock.now(), &self.access.questions);
         let question = questions.behind(&input.secret, &me.uid, now).ok_or_else(questions::page_over)?;
         let mut shown = approval::shown(&question, me)?;
         if question.state.is_answered() {
             return Ok(shown);
         }
-        self.may_still_ask(&question)?;
-        let found = self.look(asks, site, &question.op, question.input.clone());
+        let found = self.look_again(asks, site, &question).await?;
+        if question.workspace.is_some() {
+            self.check_session(me)?;
+        }
+        let now = Clock.now();
+        if now.0 >= question.expires_at.0 {
+            return Err(questions::page_over());
+        }
         let Some(seen) = questions.review(&question, &mut shown, found, now)? else {
             return Ok(shown);
         };
@@ -253,7 +296,14 @@ impl Server {
     ) -> Result<AllowDone> {
         let (me, now, questions) = (asks.account()?, Clock.now(), &self.access.questions);
         let question = questions.open(&input, me, now)?;
-        self.may_still_ask(&question)?;
+        self.may_still_ask(&question).await?;
+        if question.workspace.is_some() {
+            self.check_session(me)?;
+        }
+        let now = Clock.now();
+        if now.0 >= question.expires_at.0 {
+            return Err(questions::page_over());
+        }
         if !input.allow {
             return questions.cancel(&question, now);
         }
@@ -292,11 +342,15 @@ impl Server {
         let questions = &self.access.questions;
         questions.begin(question, Clock.now())?;
         let asks = Asks { account: Some(me), caller: None };
-        let found = self.look(&asks, site, &question.op, question.input.clone());
+        let found = self.look_again(&asks, site, question).await.unwrap_or_else(Err);
         match questions.decide(question, asks.account()?, seen, found, Clock.now())? {
             Decision::Return(told) => Ok(told),
             Decision::Run(input) => {
-                let answer = self.run(&asks, question.op, input, request, question.asked_by()).await;
+                let answer = if question.workspace.is_some() {
+                    self.approved_invite(question, asks.account()?, input, request).await
+                } else {
+                    self.run(&asks, question.op, input, request, question.asked_by()).await
+                };
                 Ok(questions.finish(question, answer, Clock.now()))
             }
         }
