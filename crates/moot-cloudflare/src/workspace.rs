@@ -71,7 +71,7 @@ pub enum Command {
         site: String,
         content_type: Option<String>,
         body: String,
-        commit: Option<(i64, Time)>,
+        commit: Option<crate::push::Refresh>,
     },
     #[cfg(feature = "worker-checks")]
     Incoming {
@@ -211,13 +211,13 @@ impl Database {
                 if secret.is_some() {
                     return Err(unavailable());
                 }
-                let browser =
-                    push_protocol::check(&store::Subscription { user_id, session_id, endpoint, p256dh, auth })?;
-                let Some((expected, expires)) = commit else { return json(user_id) };
-                if expected != user_id {
-                    return Err(identity::no_workspace());
-                }
-                crate::push::keep(db, &key, &uid, user_id, expires, browser)?;
+                let new = store::Subscription { user_id, session_id, endpoint, p256dh, auth };
+                let Some(commit) = commit else {
+                    push_protocol::check(&new)?;
+                    let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
+                    return json((user_id, off));
+                };
+                crate::push::keep(db, &key, &uid, &new, commit)?;
                 json(Done {})
             }
             Command::Push(push) => crate::push::workspace(db, &key, push),

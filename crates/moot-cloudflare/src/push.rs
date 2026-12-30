@@ -35,6 +35,14 @@ pub enum Push {
     },
 }
 
+#[cfg(feature = "worker-checks")]
+#[derive(Serialize, Deserialize)]
+pub struct Refresh {
+    pub user: i64,
+    pub expires: Time,
+    pub ended: Option<push_expiry::Off>,
+}
+
 /// Commit a checked browser for the session that is keeping it. Approval, if
 /// required, belongs to Server and may only be completed after this returns.
 #[cfg(feature = "worker-checks")]
@@ -42,20 +50,23 @@ pub fn keep(
     db: &Store,
     key: &Key,
     uid: &store::Uid,
-    user: i64,
-    expires: Time,
-    browser: moot_server::push_protocol::Browser,
+    new: &store::Subscription,
+    refresh: Refresh,
 ) -> store::Result<usize> {
-    use moot_server::{Clock, identity};
+    use moot_server::{Clock, identity, push_protocol};
+    let browser = push_protocol::check(new)?;
     db.write(
         |tx, _| {
             store::lifecycle::gate(tx, key, false)?;
-            if store::user_of_account(tx, uid)?.map(|(id, _)| id) != Some(user) {
+            if refresh.user != new.user_id || store::user_of_account(tx, uid)?.map(|(id, _)| id) != Some(refresh.user) {
                 return Err(identity::no_workspace().into());
             }
             let now = Clock.now();
-            if now.0 >= expires.0 {
+            if now.0 >= refresh.expires.0 {
                 return Err(identity::sign_in_first().into());
+            }
+            if let Some(off) = refresh.ended {
+                off.remove(tx, new)?;
             }
             browser.keep(tx, now)
         },

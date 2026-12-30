@@ -94,6 +94,7 @@ export class CheckServer extends Server {
         pending = await this.pushes.arm(this.pushNow() + 60_000);
         if (this.fault === 'rotate') await this.renew(2, 'new', this.pushNow());
         if (this.fault === 'deactivate') await this.env.WORKSPACES.getByName('1').deactivate();
+        if (this.fault === 'move opt-out') await this.env.WORKSPACES.getByName('1').changePush('move opt-out');
       };
       const reply = await this.db.refresh(JSON.stringify(message), this.send, arm);
       if (pending !== undefined) {
@@ -439,6 +440,8 @@ export class CheckWorkspace extends Workspace {
   changePush(what) {
     const sql = this.ctx.storage.sql;
     switch (what) {
+      case 'move opt-out': return void sql.exec(`UPDATE push_subscriptions SET session_id =
+        (SELECT session_id FROM push_subscriptions WHERE NOT off LIMIT 1) WHERE off`);
       case 'rollback refresh': return void sql.exec(`CREATE TRIGGER refuse AFTER INSERT ON push_subscriptions
         BEGIN SELECT RAISE(ABORT, 'after subscription insert'); END`);
       case 'rollback expiry': return void sql.exec(`CREATE TRIGGER refuse AFTER DELETE ON push_subscriptions

@@ -1,10 +1,10 @@
 //! Local browser refresh. Only the Server may supply the session or authorize a write.
 use super::{Command, Database, Key, Request, Result, Server, response, unavailable};
+use crate::push::Refresh;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
 };
-use moot_api::Time;
 use moot_server::{
     Clock, identity,
     store::{self, Kind, lifecycle, push_expiry},
@@ -17,7 +17,7 @@ impl Server {
         let address = request.workspace.as_ref().filter(|_| request.op == "push.keep").ok_or_else(unavailable)?;
         let asks = self.identify(request, Clock.now())?;
         let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-        let command = |commit: Option<(i64, Time)>| -> Result<Command> {
+        let command = |commit: Option<Refresh>| -> Result<Command> {
             Ok(Command::Refresh {
                 principal: request.principal(&asks)?,
                 site: request.site.clone(),
@@ -27,9 +27,16 @@ impl Server {
             })
         };
         // Authenticate in Workspace before any alarm write can disclose its existence.
-        let user: i64 = self.call(&key, command(None)?).await?;
+        let (user, off): (i64, Option<push_expiry::Off>) = self.call(&key, command(None)?).await?;
         let me = asks.account()?;
         let session = me.session()?.id;
+        // The alarm may not have reached this browser yet. A different sign-in
+        // is not enough: only an ended session releases its own opt-out.
+        if let Some(old) = &off
+            && self.db.read(|tx| store::still_signed_in(tx, old.session, Clock.now()))?
+        {
+            return Err(store::pushes_off());
+        }
         let guard = arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
         JsFuture::from(guard).await.map_err(|_| unavailable())?;
         let now = Clock.now();
@@ -40,11 +47,16 @@ impl Server {
                 {
                     return Err(identity::sign_in_first().into());
                 }
+                if let Some(old) = &off
+                    && store::still_signed_in(tx, old.session, now)?
+                {
+                    return Err(store::pushes_off().into());
+                }
                 push_expiry::watch(tx, &key, session, now)
             },
             |_| {},
         )?;
-        let result = self.call(&key, command(Some((user, expires)))?).await;
+        let result = self.call(&key, command(Some(Refresh { user, expires, ended: off }))?).await;
         if Clock.now().0 < expires.0 {
             self.touch(&asks);
         }

@@ -10,6 +10,39 @@ use serde::{Deserialize, Serialize};
 
 const PAGE: usize = 32;
 
+/// Only the original session can keep a matching browser turned off. The row id
+/// alone is reusable; do not send the endpoint or browser keys back to Server.
+#[cfg(feature = "worker-checks")]
+#[derive(Serialize, Deserialize)]
+pub struct Off {
+    id: i64,
+    pub session: i64,
+}
+
+#[cfg(feature = "worker-checks")]
+impl Off {
+    pub fn matching(tx: &Transaction, new: &super::Subscription) -> Result<Option<Self>> {
+        let sql =
+            "SELECT id, session_id FROM push_subscriptions WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off";
+        Ok(tx
+            .query_row(sql, params![new.user_id, new.endpoint, new.auth], |r| {
+                Ok(Self { id: r.get(0)?, session: r.get(1)? })
+            })
+            .optional()?)
+    }
+
+    /// In the same transaction as add_subscription. If the opt-out changed,
+    /// the ordinary keep check still sees it and can refuse the refresh.
+    pub fn remove(self, tx: &Transaction, new: &super::Subscription) -> Result<()> {
+        tx.execute(
+            "DELETE FROM push_subscriptions WHERE id = ?1 AND session_id = ?2 AND user_id = ?3
+                    AND endpoint = ?4 AND auth = ?5 AND off",
+            params![self.id, self.session, new.user_id, new.endpoint, new.auth],
+        )?;
+        Ok(())
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Check {
     Scan { after: i64, through: Option<i64> },

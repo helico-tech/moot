@@ -2,6 +2,7 @@
 import { QuietAddresses, push_destination } from './moot_cloudflare.js';
 
 const minute = 60_000;
+const paced = (at, now) => at <= now ? now + 100 : at;
 
 export class Pushes {
   running = new Map();
@@ -42,7 +43,7 @@ export class Pushes {
 
   expiry(now) {
     const due = Number(this.server.db.push_expiry() ?? Infinity);
-    return due <= now ? now + 100 : due;
+    return paced(due, now);
   }
 
   // Only release our own prearm. A pending delivery or directory wake wins.
@@ -65,7 +66,10 @@ export class Pushes {
     await storage.setAlarm(guard);
     const expiry = Number(db.push_expiry() ?? Infinity);
     const delivery = this.enabled ? Number(db.push_wake() ?? Infinity) : Infinity;
-    const earlier = Math.min(future(expiry), future(delivery));
+    // A turn handles only one cleanup workspace. Until schedule confirms the
+    // remaining work, keep a short wake even for deadlines already due. SQL
+    // still fences a failed workspace behind its own minute-long retry.
+    const earlier = Math.min(paced(expiry, now), paced(delivery, now));
     if (earlier < guard) await storage.setAlarm(earlier);
     if (repair == null || repair <= now) {
       // A failed directory repair must not stall unrelated push queues.
@@ -112,7 +116,7 @@ export class Pushes {
   async schedule(now) {
     const { db, ctx } = this.server, storage = ctx.storage;
     const due = this.enabled ? Number(db.push_wake() ?? Infinity) : Infinity;
-    const at = Math.min(storage.kv.get('repair-alarm') ?? Infinity, this.expiry(now), due <= now ? now + 100 : due);
+    const at = Math.min(storage.kv.get('repair-alarm') ?? Infinity, this.expiry(now), paced(due, now));
     if (at === Infinity) await storage.deleteAlarm();
     else await storage.setAlarm(at);
   }

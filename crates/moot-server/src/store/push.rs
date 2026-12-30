@@ -95,6 +95,10 @@ pub fn set_push_key(tx: &Transaction, key: &[u8]) -> Result<()> {
     Ok(())
 }
 
+pub fn pushes_off() -> ApiError {
+    ApiError::new(ErrorCode::Gone, "Notifications were turned off on all your devices.")
+}
+
 /// One that is known already goes to whoever has it now. When somebody has too many, the oldest go.
 /// Gives how many of their active subscriptions ended for that.
 pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Result<usize> {
@@ -103,8 +107,7 @@ pub fn add_subscription(tx: &Transaction, new: &Subscription, now: Time) -> Resu
     let off = "SELECT EXISTS (SELECT 1 FROM push_subscriptions
                               WHERE user_id = ?1 AND endpoint = ?2 AND auth = ?3 AND off)";
     if tx.query_row(off, params![user_id, endpoint, auth], |r| r.get(0))? {
-        let text = "Notifications were turned off on all your devices.";
-        return Err(ApiError::new(ErrorCode::Gone, text).into());
+        return Err(pushes_off().into());
     }
     // Not an update: its new id makes it the newest.
     tx.execute("DELETE FROM push_subscriptions WHERE endpoint = ?1", [endpoint])?;

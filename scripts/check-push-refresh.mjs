@@ -84,6 +84,52 @@ export async function pushRefresh(run) {
     assert.equal(await ws.state(), original);
     console.log('PASS: private browser-only refresh, real validation, endpoint transfer, opt-out, 20 browser cap, rollback and lost replies');
   });
+  await run(async (_, mf) => {
+    const { call, create, server, ws, state, refresh } = await open(mf, now);
+    await server.seed();
+    await create('harbour');
+    await refresh(phone, ana);
+    await refresh(desk, ana);
+    await call('harbour/push.unsubscribe', {}, ana);
+    await server.pushRun(now += 60_000);
+    const other = session('other');
+    const replacement = await server.signIn(11, 'other', now);
+    await server.faultAt('refresh alarm');
+    assert.equal((await refresh(phone, other, 410)).code, 'gone', 'the original session is still live');
+    await server.faultAt(null);
+    const off = [[1, 1, 1, phone.endpoint], [1, 1, 1, desk.endpoint]];
+    assert.deepEqual(await ws.subscriptions(), off);
+    await server.retire(1);
+    await refresh(phone, other); // The original tombstone is still in Workspace.
+    const replaced = [1, replacement, 0, phone.endpoint];
+    assert.deepEqual(await ws.subscriptions(), [off[1], replaced]);
+    await server.faultAt('before expiry 1');
+    await server.pushRun(now += 100);
+    const retry = now + 60_000;
+    assert.equal((await state()).alarm, retry);
+    await server.faultAt(null);
+    await ws.changePush('rollback refresh');
+    await refresh(desk, other, 500);
+    assert.deepEqual(await ws.subscriptions(), [off[1], replaced], 'a failed keep rolls back removal of the off row');
+    await ws.changePush('allow');
+    await refresh(desk, other);
+    const active = [replaced, [1, replacement, 0, desk.endpoint]];
+    assert.deepEqual(await ws.subscriptions(), active);
+    assert.equal((await state()).alarm, retry);
+    await server.pushRun(now = retry);
+    assert.deepEqual(await ws.subscriptions(), active, 'retirement cannot delete either replacement');
+    assert.equal((await state()).watches, 1);
+    await call('harbour/push.unsubscribe', {}, other);
+    await server.renew(replacement, 'other', Date.now() - 90 * day);
+    const latest = await server.signIn(11, 'ana', now);
+    await refresh(phone, ana); // Expired but still present in sessions.
+    assert.deepEqual((await ws.subscriptions()).at(-1), [1, latest, 0, phone.endpoint]);
+    // Same row id, endpoint and keys, but a new opt-out during the handoff.
+    await server.faultAt('move opt-out');
+    await refresh(desk, ana, 410);
+    assert.deepEqual((await ws.subscriptions())[0], [1, latest, 1, desk.endpoint]);
+    console.log('PASS: live opt-out, signed-out and expired replacements before cleanup, rollback and delayed retirement');
+  }, 'off');
   let retry, newSession;
   await run(async (_, mf) => {
     const { call, create, team, ws, server, refresh, state } = await open(mf, now);
@@ -297,6 +343,47 @@ export async function pushRefresh(run) {
     assert.deepEqual(await team(10).subscriptions(), []);
     console.log('PASS: all ten open workspaces retire, earlier repair wake survives interrupted cleanup');
   }, 'ten');
+  for (const job of ['two-due', 'first-fails', 'co-due']) {
+    const delivery = job === 'co-due';
+    await run(async (_, mf) => {
+      const { server, ws, team, create, call, state, refresh } = await open(mf, now);
+      await server.seed();
+      await create('harbour');
+      await refresh(phone, ana);
+      if (delivery) {
+        await ws.seed();
+        await call('invite.join', { url: `${origin}/harbour/invite#not-a-real-invite` }, ben);
+        await refresh(desk);
+        await server.enablePush(now);
+      } else {
+        await create('boats');
+        await refresh(phone, ana, 200, 'boats');
+      }
+      await server.pushRun(now += 60_000); // No intervening directory wake.
+      if (delivery) await server.pushMessage('harbour', 'co-due');
+      await server.retire(1);
+      if (job === 'first-fails') await server.faultAt('before expiry 1');
+      assert.equal(await server.interruptExpiry(now += 100), true);
+      assert.equal((await state()).checked, '1');
+      assert.equal((await state()).alarm, now + 100, delivery ? 'co-due delivery' : 'second due workspace');
+      await server.pushRun(now += 100);
+      if (delivery) {
+        assert.equal(JSON.parse(await server.pushState()).sent.length, 1);
+        assert.equal(JSON.parse(await ws.pushRows()).rows.length, 0);
+      } else {
+        assert.deepEqual(await team(2).subscriptions(), []);
+        if (job === 'first-fails') {
+          const retry = now - 100 + 60_000;
+          assert.equal((await state()).alarm, retry);
+          await server.faultAt(null);
+          await server.pushRun(now = retry);
+          assert.deepEqual(await ws.subscriptions(), []);
+        }
+        assert.equal((await state()).alarm, null);
+      }
+    }, job);
+  }
+  console.log('PASS: interrupted cleanup keeps the short wake for a second due workspace and co-due delivery');
   await run(async (_, mf) => {
     const { server, ws, create, state, refresh } = await open(mf, Date.now() - 61_000);
     await server.seed();
