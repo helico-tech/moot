@@ -573,10 +573,6 @@ impl Database {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
-                    Command::Refresh { principal, .. } => {
-                        principal.recheck(tx, &key, None, now)?;
-                        Err(identity::no_workspace().into())
-                    }
                     Command::Call { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
                         Ok(no_membership()?)
@@ -589,11 +585,13 @@ impl Database {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Ok(Value::Bool(false))
                     }
-                    Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
+                    Command::Refresh { principal: Principal::Session { uid, .. }, .. }
+                    | Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
                         Err(identity::no_workspace().into())
                     }
                     Command::Call { principal: Principal::Bearer(hash), .. }
+                    | Command::Refresh { principal: Principal::Bearer(hash), .. }
                     | Command::PrepareApproval { principal: Principal::Bearer(hash), .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Err(identity::sign_in_first().into())
