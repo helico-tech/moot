@@ -4,7 +4,7 @@ use crate::Database;
 use crate::server::unavailable;
 use moot_api::{ApiError, AskedWith, CreateInvite, CreateToken, ErrorCode, May, Role, Time};
 use moot_server::{
-    access, approval,
+    access,
     identity::{self, Asks, Caller},
     invitations,
     preview::Asked,
@@ -58,6 +58,15 @@ impl Preview {
 pub enum Creation {
     Invite { input: CreateInvite, site: String },
     Token { input: CreateToken, hash: [u8; 32], seen: Option<questions::Seen> },
+}
+
+/// Only this explicit no-write reply lets Server reopen a question. Keep the existing
+/// object shape for successful creations; malformed results must never authorize a retry.
+#[derive(Serialize, Deserialize)]
+pub enum CreationOutcome {
+    PreviewChanged,
+    #[serde(untagged)]
+    Created(Value),
 }
 
 impl Creation {
@@ -139,7 +148,7 @@ impl Authority {
         session: i64,
         creation: Creation,
         now: Time,
-    ) -> store::Result<Value> {
+    ) -> store::Result<CreationOutcome> {
         let op = row::find(match creation {
             Creation::Invite { .. } => "invite.create",
             Creation::Token { .. } => "token.create",
@@ -165,13 +174,13 @@ impl Authority {
                         if requester.token().is_some()
                             && Some(workspace_tokens::ask_create(tx, caller, input.clone(), now)?.seen()) != seen
                         {
-                            return Err(approval::changed().into());
+                            return Ok(CreationOutcome::PreviewChanged);
                         }
                         serde_json::to_value(workspace_tokens::create(tx, out, caller, input, actor, now, &hash)?)?
                     }
                 };
                 issued = true;
-                Ok(made)
+                Ok(CreationOutcome::Created(made))
             },
             |_| {},
         )

@@ -28,6 +28,12 @@ export class CheckServer extends Server {
       if (command.Create && this.fault === 'revoke at commit') {
         await this.env.WORKSPACES.getByName(id).changeGrant(command.Create.authority.grant.Token[0], 'revoke');
       }
+      if (op === 'CreateToken' && this.fault === 'ordinary conflict') {
+        return JSON.stringify({ Err: { code: 'conflict', message: 'This changed since you looked. Look again.' } });
+      }
+      if (op === 'CreateToken' && this.fault === 'full at commit') {
+        await this.env.WORKSPACES.getByName(id).token('moot_not-a-real-final-slot', 'read');
+      }
       if (op === 'CreateToken' && this.fault === 'rename at commit') {
         await this.env.WORKSPACES.getByName(id).renameBot(command.Create.creation.Token.input.user, 'replaced');
       }
@@ -40,7 +46,7 @@ export class CheckServer extends Server {
       if (command.Create && this.fault === `malformed ${op}`) return JSON.stringify({ Ok: {} });
       if (op === 'CreateToken' && this.fault) {
         const team = this.env.WORKSPACES.getByName(id);
-        if (this.fault === 'clock after create') Date.now = () => this.at;
+        if (this.fault === 'clock after create' || (this.fault === 'rename at commit' && this.at)) Date.now = () => this.at;
         if (['manage deadline', 'idle deadline', 'no deadline'].includes(this.fault)) {
           await team.grantDeadline(command.Create.authority.grant.Token[0], this.fault, this.at);
         }
@@ -51,6 +57,7 @@ export class CheckServer extends Server {
         }
       }
       if (op === 'ConfirmToken' && ['manage deadline', 'idle deadline'].includes(this.fault)) Date.now = () => this.at;
+      if (this.fault === 'lost confirmation and undo' && ['ConfirmToken', 'UndoToken'].includes(op)) throw Error('Lost reply');
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };

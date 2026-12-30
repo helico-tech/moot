@@ -1,6 +1,6 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 mod allow;
-pub use allow::{Authority, Creation, Grant, Prepared, Preview};
+pub use allow::{Authority, Creation, CreationOutcome, Grant, Prepared, Preview};
 use moot_api::{ApiError, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -206,7 +206,7 @@ impl Database {
                 Ok(input.map(|input| input.look(tx, &caller, now).map_err(ApiError::from)))
             })?),
             Command::Create { authority, session, creation } => {
-                Ok(authority.create(self, &key, session, creation, now)?)
+                json(authority.create(self, &key, session, creation, now)?)
             }
             Command::ConfirmToken { authority, id, hash } => json(db.read(|tx| {
                 let requester = authority.check(tx, &key, now)?;

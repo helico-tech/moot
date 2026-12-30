@@ -860,6 +860,41 @@ async function workspaceTokens({ call, check, session, sign, server, mf, deploy 
     const assertion = await press(issue);
     return fault(at, () => call(answer, assertion), when);
   };
+  const renamed = await ask(issuer), prior = await state(), oldProof = await press(renamed);
+  const oldBrowser = await here();
+  await wait(10); // A renewed deadline would be observably different.
+  const mismatch = await fault('rename at commit', () => call(answer, oldProof, 409));
+  assert.equal(mismatch.error.code, 'conflict');
+  assert.equal(mismatch.error.message, 'This changed since you looked. Look again.');
+  assert.deepEqual(await state(), prior);
+  assert.equal(await server.memoryUntil(), renamed.error.expires_at);
+  samePrivate((await renamed.poll(403)).error, renamed.error);
+  await check(401, show, renamed.page, oldBrowser);
+  await call(answer, oldProof, 400);
+  const reviewed = await call(show, renamed.page);
+  assert.equal(reviewed.expires_at, renamed.error.expires_at);
+  samePrivate(reviewed.lines, ['“Ship orders”, for @replaced, may read']);
+  const confirm = { ...renamed.page, allow: true, ...await sign(reviewed.start) };
+  samePrivate(await call(answer, confirm), { outcome: 'done', message: null });
+  const accepted = await renamed.poll();
+  assert.equal(accepted.token.user_id, 6);
+  await channel(accepted);
+  samePrivate(await renamed.poll(), accepted);
+  assert.deepEqual((await state()).actions, [...prior.actions, [accepted.token.id, 6, 1, 'session', null, issuer.token.id]]);
+  await team.renameBot(6, 'stock');
+  console.log('PASS: transactional preview mismatch reopens the same question with its original deadline and requires a new passkey review');
+
+  const unchangedAfterReview = await state();
+  const conflict = await ask(issuer);
+  // Even the exact same public error text is not the typed no-write reply.
+  samePrivate(await complete(conflict, 'ordinary conflict'), { outcome: 'refused', message: mismatch.error.message });
+  assert.equal((await conflict.poll(409)).error.message, mismatch.error.message);
+  const late = await ask(issuer), lateProof = await press(late);
+  await wait(10); // Running is live, but there is no Open time left to resume.
+  await fault('rename at commit', () => call(answer, lateProof, 410), late.error.expires_at);
+  await team.renameBot(6, 'stock');
+  assert.deepEqual(await state(), unchangedAfterReview);
+
   const across = await ask(issuer, { ...manage, manage_days: 1 });
   await wait(10);
   assert.equal((await complete(across, 'clock after create', across.error.expires_at + 1)).outcome, 'done');
@@ -881,11 +916,6 @@ async function workspaceTokens({ call, check, session, sign, server, mf, deploy 
   await ended.poll(401);
   assert.deepEqual(await state(), before);
   await call('auth.finish', await sign());
-  const renamed = await ask(issuer);
-  assert.equal((await complete(renamed, 'rename at commit')).outcome, 'refused');
-  await renamed.poll(409);
-  await team.renameBot(6, 'stock');
-  assert.deepEqual(await state(), before);
   const expired = await ask(issuer);
   assert.equal((await complete(expired, 'expire after create')).outcome, 'refused');
   await expired.poll(410);
@@ -898,7 +928,7 @@ async function workspaceTokens({ call, check, session, sign, server, mf, deploy 
   await pending.poll(410);
   await call(show, page, 410);
   assert.deepEqual(await state(), before);
-  console.log('PASS: live Running claim outlasts Open; expired claim, ended session, late grant loss and changed bot never issue a token or leave an audit');
+  console.log('PASS: live Running claim outlasts Open; expired claim, ended session and late grant loss never issue a token or leave an audit');
 
   for (const at of ['manage deadline', 'idle deadline', 'no deadline']) {
     const requester = await direct({ ...manage, manage_days: 90 });
@@ -912,7 +942,7 @@ async function workspaceTokens({ call, check, session, sign, server, mf, deploy 
 
   const warning = 'The token may have been created. Check your tokens and revoke any unwanted token before asking again.';
   for (const [at, count] of [['before CreateToken', 0], ['after CreateToken', 1], ['malformed CreateToken', 1],
-    ['before UndoToken', 1], ['after UndoToken', 0], ['replace before undo', 1]]) {
+    ['before UndoToken', 1], ['after UndoToken', 0], ['replace before undo', 1], ['lost confirmation and undo', 0]]) {
     const issue = await ask(await direct(manage)), snapshot = await state();
     const page = await complete(issue, at);
     samePrivate(page, { outcome: 'refused', message: warning });
@@ -924,23 +954,40 @@ async function workspaceTokens({ call, check, session, sign, server, mf, deploy 
     assert.equal(after.actions.length - snapshot.actions.length, count);
     assert.deepEqual(after.tokens.slice(0, snapshot.tokens.length), snapshot.tokens);
   }
-  const clean = await state();
+  const requesting = await direct(manage), unchanged = await state();
+  for (const at of ['after ConfirmToken', 'before ConfirmToken']) {
+    const request = await ask(requesting);
+    const refused = await complete(request, at);
+    const result = await request.poll(500);
+    const message = 'No token was issued. Start a new request for approval.';
+    assert.ok(result.error.code === 'internal' && result.error.message === message && !result.secret);
+    samePrivate(refused, { outcome: 'refused', message });
+    const shown = await call(show, request.page);
+    samePrivate({ outcome: shown.outcome, message: shown.message }, refused);
+    samePrivate(await fault('after token request', () => request.poll(503)), lost);
+    samePrivate(await request.poll(500), result);
+    assert.deepEqual(await state(), unchanged);
+  }
+  console.log('PASS: a lost confirmation followed by confirmed undo is terminal for the approving page and program, not a cached 503');
   await fault('after ConfirmToken', () => direct(bot, 503));
-  assert.deepEqual(await state(), clean);
+  assert.deepEqual(await state(), unchanged);
   await team.loseWorkspaceReceipt();
   assert.ok((await direct(bot, 500)).error.message === warning);
   const outer = await fault('after token request', () => direct(bot, 503));
   samePrivate(outer, lost);
-  assert.equal((await state()).tokens.length, clean.tokens.length + 2);
+  assert.equal((await state()).tokens.length, unchanged.tokens.length + 2);
   console.log('PASS: unconfirmed token creation or guarded undo withholds credentials and never retries; lost outer responses give recovery advice');
 
   const full = await direct(manage), last = await ask(full, manage);
   const signature = await press(last);
   const n = (await state()).tokens.filter(([, owner]) => owner === 1).length;
-  for (let i = n; i < 50; i++) await direct({ name: 'Filler' });
-  const refusal = await call(answer, signature);
+  for (let i = n; i < 49; i++) await direct({ name: 'Filler' });
+  // Fill the last slot inside the handoff, after all previews succeeded. Not all conflicts reopen the question.
+  const refusal = await fault('full at commit', () => call(answer, signature));
   assert.equal(refusal.outcome, 'refused');
+  assert.equal(refusal.message, 'There are already 50 tokens. Revoke one first.');
   assert.equal((await last.poll(409)).error.message, refusal.message);
+  assert.equal((await call(show, last.page)).outcome, 'refused');
   await direct(manage, 409);
   await direct(bot);
   await team.changeGrant(full.token.id, 'demote');

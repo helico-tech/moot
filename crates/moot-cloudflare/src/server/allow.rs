@@ -1,5 +1,6 @@
 //! The Server owns the whole approval turn, including any workspace deletion it authorizes.
 use super::{Request, Result, Server, login::same_session, unavailable};
+use crate::workspace::CreationOutcome;
 use moot_api::{AllowDone, AllowShown, AnswerAllow, Prove, Right, ShowAllow};
 use moot_server::{
     Clock, access,
@@ -347,7 +348,13 @@ impl Server {
             Decision::Return(told) => Ok(told),
             Decision::Run(input) => {
                 let answer = if question.workspace.is_some() {
-                    self.approved_workspace(question, asks.account()?, input, site, seen).await
+                    match self.approved_workspace(question, asks.account()?, input, site, seen).await {
+                        Ok(CreationOutcome::PreviewChanged) => {
+                            return Err(questions.preview_changed(question, Clock.now()));
+                        }
+                        Ok(CreationOutcome::Created(answer)) => Ok(answer),
+                        Err(error) => Err(error),
+                    }
                 } else {
                     self.run(&asks, question.op, input, request, question.asked_by()).await
                 };

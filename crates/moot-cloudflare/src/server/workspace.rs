@@ -1,7 +1,7 @@
 //! A workspace token asks here. Its bearer, both question secrets and the proof stay in Server.
 use super::{Command, Key, Principal, Request, Result, Server, unavailable};
-use crate::workspace::{Authority, Creation, Grant, Prepared, Preview};
-use moot_api::{ErrorCode, NewInvite, NewToken, Time, Token};
+use crate::workspace::{Authority, Creation, CreationOutcome, Grant, Prepared, Preview};
+use moot_api::{ApiError, ErrorCode, NewInvite, NewToken, Time, Token};
 use moot_server::{
     Clock, approval,
     identity::{self, Asks, SignedIn},
@@ -106,7 +106,10 @@ impl Server {
         let found = self.check_approval(&key, authority, Some(preview)).await?.ok_or_else(unavailable)??;
         if let Grant::Session(_) = grant {
             let target = Preview::read(op, found.input)?;
-            return self.create_in_workspace(&key, authority, asks.account()?, target, &site, None).await;
+            return match self.create_in_workspace(&key, authority, asks.account()?, target, &site, None).await? {
+                CreationOutcome::Created(answer) => Ok(answer),
+                CreationOutcome::PreviewChanged => Err(unavailable()),
+            };
         }
         let new = questions::New {
             uid,
@@ -176,7 +179,7 @@ impl Server {
         input: Value,
         site: &Site,
         seen: Seen,
-    ) -> Result<Value> {
+    ) -> Result<CreationOutcome> {
         let (key, authority) = Authority::of(question).ok_or_else(questions::page_over)?;
         let target = Preview::read(question.op, input)?;
         self.create_in_workspace(key, authority, me, target, site, Some((question, seen))).await
@@ -190,7 +193,7 @@ impl Server {
         target: Preview,
         site: &Site,
         approval: Option<(&Question, Seen)>,
-    ) -> Result<Value> {
+    ) -> Result<CreationOutcome> {
         let session = me.session()?.id;
         let (question, seen) = approval.unzip();
         let live = || {
@@ -219,14 +222,18 @@ impl Server {
         };
         let unconfirmed = creation.unconfirmed();
         let command = Command::Create { authority, session, creation };
-        let made: Value = self.call(key, command).await.inspect_err(|error| {
+        let made: CreationOutcome = self.call(key, command).await.inspect_err(|error| {
             if error.code == ErrorCode::Gone {
                 self.retire_grant(key, authority);
             }
         })?;
+        let CreationOutcome::Created(made) = made else {
+            // Neither direct browser requests nor invitations sent a token preview to compare.
+            return if question.is_some() && token.is_some() { Ok(made) } else { Err(unconfirmed) };
+        };
         let Some((secret, hash)) = token else {
             let invite: NewInvite = serde_json::from_value(made).map_err(|_| unconfirmed.clone())?;
-            return serde_json::to_value(invite).map_err(|_| unconfirmed);
+            return serde_json::to_value(invite).map(CreationOutcome::Created).map_err(|_| unconfirmed);
         };
         let token: Token = serde_json::from_value(made).map_err(|_| unconfirmed.clone())?;
         // As on native, a token must not become a way to stay after losing access.
@@ -251,8 +258,15 @@ impl Server {
         if let Err(error) = checked {
             let undo = Command::UndoToken { id: token.id, hash };
             self.call::<()>(key, undo).await.map_err(|_| unconfirmed.clone())?;
+            // The program can collect only this answer, never retry a compensated write.
+            if question.is_some() && error.code.is_for_now() {
+                return Err(ApiError::new(
+                    ErrorCode::Internal,
+                    "No token was issued. Start a new request for approval.",
+                ));
+            }
             return Err(error);
         }
-        serde_json::to_value(NewToken { token, secret }).map_err(|_| unconfirmed)
+        serde_json::to_value(NewToken { token, secret }).map(CreationOutcome::Created).map_err(|_| unconfirmed)
     }
 }

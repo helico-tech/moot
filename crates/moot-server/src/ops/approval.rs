@@ -213,16 +213,21 @@ impl Questions {
     ) -> Result<Decision, ApiError> {
         match found {
             Ok(Asked { already: Some(already), .. }) => Ok(Decision::Return(self.finish(question, Ok(already), now))),
-            Ok(found) if found.seen() != seen => {
-                self.resume(&question.link, State::Open, now)?;
-                Err(changed())
-            }
+            Ok(found) if found.seen() != seen => Err(self.preview_changed(question, now)),
             Ok(_) if question.op.right == Some(Right::Browser) => {
                 self.resume(&question.link, State::Going(me.session()?.id), now)?;
                 Ok(Decision::Return(AllowDone { outcome: AllowOutcome::Go, message: None }))
             }
             Ok(found) => Ok(Decision::Run(found.input)),
             Err(e) => Ok(Decision::Return(self.finish(question, Err(e), now))),
+        }
+    }
+
+    /// A mismatch, even inside the write transaction, is a step error, not the operation's answer.
+    pub fn preview_changed(&self, question: &Question, now: Time) -> ApiError {
+        match self.resume(&question.link, State::Open, now) {
+            Ok(()) => changed(),
+            Err(over) => over,
         }
     }
 
@@ -312,7 +317,7 @@ fn told(answer: &Result<Value, ApiError>) -> AllowDone {
     }
 }
 
-pub fn changed() -> ApiError {
+fn changed() -> ApiError {
     ApiError::new(ErrorCode::Conflict, "This changed since you looked. Look again.")
 }
 
