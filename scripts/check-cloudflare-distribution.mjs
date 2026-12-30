@@ -59,6 +59,20 @@ try {
     assert.throws(() => released(note), /browser first/);
   }
   released(receipt);
+  // A local tag may already exist on a retry. The pre-check push must send only main,
+  // even when the release Mac normally follows all reachable annotated tags.
+  const origin = join(root, 'release.git');
+  git('init', '--bare', '--template=', '--initial-branch=main', origin);
+  git('remote', 'add', 'origin', origin);
+  const script = readFileSync(new URL('./release.sh', import.meta.url), 'utf8');
+  const pushes = script.trim().split('\n').map(line => line.trim()).filter(line => line.startsWith('git push '));
+  const push = ['push', '--quiet', '--no-follow-tags', 'origin'];
+  assert.deepEqual(pushes, ['main', '"refs/tags/$tag"', 'main'].map(ref => ['git', ...push, ref].join(' ')));
+  git('-c', 'push.followTags=true', ...push, 'main');
+  assert.ok(git('ls-remote', '--heads', 'origin').toString().includes(ref('main')));
+  assert.equal(git('ls-remote', '--tags', 'origin').length, 0, 'Main push published a tag before verification');
+  git('-c', 'push.followTags=true', ...push, `refs/tags/${first.tag}`);
+  assert.ok(git('ls-remote', '--tags', 'origin').toString().includes(`refs/tags/${first.tag}^{}`));
   const original = ref(first.tag);
   const initial = ref('main');
   assert.equal(ref(`${first.tag}^{commit}`), initial);

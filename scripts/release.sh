@@ -138,7 +138,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
     git commit --quiet -m "Release $version"
   fi
   trap - EXIT
-  git push --quiet origin main
+  git push --quiet --no-follow-tags origin main
 
   # ---- 6. Wait for CI: the tag comes after it, because it can never move
   step "waiting for CI"
@@ -156,7 +156,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
   else
     git tag --annotate "$tag" -m "moot $version"
   fi
-  git push --quiet origin "refs/tags/$tag"
+  git push --quiet --no-follow-tags origin "refs/tags/$tag"
 fi
 git fetch --quiet --tags origin
 commit="$(git rev-parse "refs/tags/$tag^{commit}")"
@@ -175,7 +175,7 @@ rm "$clone/Formula/moot.rb.bak"
 if ! git -C "$clone" diff --quiet; then
   git -C "$clone" --no-pager diff --stat
   git -C "$clone" commit --quiet -am "Update moot to $version"
-  git -C "$clone" push --quiet origin main
+  git -C "$clone" push --quiet --no-follow-tags origin main
 fi
 
 # ---- 10. Upgrade this Mac. The old server keeps running meanwhile
@@ -236,5 +236,5 @@ step "recording it"
 node scripts/progress.mjs release "$milestone" "$tag" brew
 node scripts/progress.mjs now ""
 git commit --quiet -m "Record the release of $version [skip ci]" -- work/progress.json
-git push --quiet origin main
+git push --quiet --no-follow-tags origin main
 printf '\nmoot %s is out.\n' "$version"
