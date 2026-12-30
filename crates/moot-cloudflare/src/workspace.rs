@@ -6,7 +6,7 @@ use moot_server::membership::{self, Person};
 use moot_server::store::{
     self, Handles, Kind, Store, Uid,
     lifecycle::{self, Key, Membership},
-    uploads,
+    upload_cleanup, uploads,
 };
 use moot_server::{Clock, access, addresses, attachments, download, input, row, upload};
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,7 @@ pub enum Prepared {
 pub struct Staged {
     pub plan: UploadPlan,
     pub name: String,
+    pub intent: Option<i64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -126,12 +127,41 @@ pub enum Command {
         stream: Option<Box<Stream>>,
         staged: Option<Box<Staged>>,
     },
+    Stage {
+        name: String,
+        digest: String,
+    },
+    Discarded {
+        name: String,
+        intent: i64,
+    },
     VerifyPurge,
     Forget,
 }
 
 #[wasm_bindgen]
 impl Database {
+    /// Claim in a synchronous turn. The only R2 work is outside it, after the next alarm is durable.
+    pub fn upload_plan(&self, now: i64, claim: bool) -> Result<String, JsError> {
+        let plan = |tx: &store::Transaction| upload_cleanup::plan(tx, Time(now), claim);
+        let result = if claim { self.0.write(|tx, _| plan(tx), |_| {}) } else { self.0.read(plan) };
+        result
+            .and_then(|plan| Ok(serde_json::to_string(&plan)?))
+            .map_err(|_| JsError::new("Upload cleanup unavailable"))
+    }
+
+    pub fn uploads_removed(&self, key: &str, removals: &str, now: i64) -> Result<(), JsError> {
+        self.0
+            .write(
+                |tx, _| {
+                    let removed: Vec<_> = serde_json::from_str(removals)?;
+                    upload_cleanup::finish(tx, &serde_json::from_str(key)?, &removed, Time(now))
+                },
+                |_| {},
+            )
+            .map_err(|_| JsError::new("Upload cleanup unavailable"))
+    }
+
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
     pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
         let result = serde_json::from_str(message)
@@ -281,6 +311,12 @@ impl Database {
                 }
                 json(answer)
             }
+            Command::Stage { name, digest } => {
+                json(db.write(|tx, _| upload_cleanup::stage(tx, &key, &name, &digest, now), |_| {})?)
+            }
+            Command::Discarded { name, intent } => {
+                json(db.write(|tx, _| upload_cleanup::consume(tx, &key, &name, intent), |_| {})?)
+            }
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;
                 Ok(Value::Null)
@@ -371,7 +407,7 @@ fn plan(db: &Store, key: Key, me: i64, size: u64, digest: String) -> Result<Uplo
 }
 
 fn publish(db: &Store, key: Key, me: i64, file: store::NewFile, staged: Staged) -> Result<Option<File>, ApiError> {
-    let Staged { plan, name } = staged;
+    let Staged { plan, name, intent } = staged;
     if key != plan.key || me != plan.membership.user {
         return Err(identity::no_workspace());
     }
@@ -389,7 +425,22 @@ fn publish(db: &Store, key: Key, me: i64, file: store::NewFile, staged: Staged) 
             if lifecycle::active_membership(tx, me)? != plan.membership {
                 return Err(identity::no_workspace().into());
             }
-            uploads::record(tx, me, &file, &object, Clock.now())
+            let fresh = if let uploads::Object::Fresh { name, .. } = &object {
+                let id = intent.ok_or(store::Error::Value)?;
+                if !upload_cleanup::staged(tx, &key, name, &file.sha256, id)? {
+                    return Ok(None);
+                }
+                Some((name, id))
+            } else {
+                None
+            };
+            let kept = uploads::record(tx, me, &file, &object, Clock.now())?;
+            if kept.is_some()
+                && let Some((name, id)) = fresh
+            {
+                upload_cleanup::consume(tx, &key, name, id)?;
+            }
+            Ok(kept)
         },
         |_| {},
     )?;

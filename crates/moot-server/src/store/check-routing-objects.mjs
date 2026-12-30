@@ -13,7 +13,21 @@ export class CheckServer extends Server {
     const bucket = env.FILES;
     const files = {
       head: (...args) => bucket.head(...args),
-      createMultipartUpload: (...args) => bucket.createMultipartUpload(...args),
+      createMultipartUpload: async key => {
+        const upload = await bucket.createMultipartUpload(key);
+        return {
+          uploadPart: async (...args) => {
+            if (this.fault === 'hold part') await this.hold();
+            return upload.uploadPart(...args);
+          },
+          complete: async parts => {
+            const object = await upload.complete(parts);
+            if (this.fault === 'lost complete') throw new Error('Private lost reply');
+            return object;
+          },
+          abort: () => upload.abort(),
+        };
+      },
       list: (...args) => bucket.list(...args),
       delete: (...args) => bucket.delete(...args),
       get: async (...args) => {
@@ -162,6 +176,68 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  constructor(ctx, env) {
+    const bucket = env.FILES;
+    super(ctx, { ...env, FILES: {
+      get: (...args) => bucket.get(...args), list: (...args) => bucket.list(...args),
+      delete: async keys => {
+        if (this.fault === 'hold delete') {
+          this.fault = null;
+          this.waiting = Promise.withResolvers();
+          await this.waiting.promise;
+        }
+        if (this.fault === 'delete') throw new Error('Storage unavailable');
+        await bucket.delete(keys);
+        if (this.fault === 'lost delete') throw new Error('Lost reply');
+      },
+    } });
+    this.uploadNow = () => this.now ?? Date.now();
+  }
+  faultAt(fault) { this.fault = fault; }
+  isHeld() { return !!this.waiting; }
+  release() { this.waiting.resolve(); this.waiting = null; }
+  at(now) { this.now = now; }
+  async sweep(now) {
+    this.now = now;
+    try { await this.alarm(); } finally { this.now = null; }
+  }
+  interruptPlan() {
+    // Lose the turn after the SQL commit, before the normal replan can set a wake.
+    const receive = this.db.receive.bind(this.db);
+    this.db.receive = (...args) => {
+      const result = receive(...args);
+      if (JSON.parse(args[0])[1].Stage) {
+        this.db.receive = receive;
+        throw new Error('Interrupted after commit');
+      }
+      return result;
+    };
+  }
+  async wakeAt(at) { await this.ctx.storage.setAlarm(at); }
+  async wake() { return this.ctx.storage.getAlarm(); }
+  cleanup() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT (SELECT count(*) FROM files) AS files,
+      (SELECT count(*) FROM loose_uploads) AS loose, (SELECT count(*) FROM upload_objects) AS live,
+      (SELECT count(*) FROM upload_cleanup WHERE state = 'staging') AS staged,
+      (SELECT count(*) FROM upload_cleanup WHERE state != 'staging') AS pending`).one());
+  }
+  // Synthetic sizes only. No unbounded body or actual gigabyte of test data.
+  fillBatch(at) {
+    const sql = this.ctx.storage.sql;
+    for (let i = 0; i < 51; i++) {
+      const name = i.toString(16).padStart(64, '0');
+      sql.exec('INSERT INTO upload_objects VALUES (?, ?)', name, name);
+      sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at)
+        VALUES (1, 'batch', 'text/plain', ?, ?, ?)`, i ? 1 : 999999950, name, at);
+    }
+  }
+  async dueNow() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('UPDATE files SET created_at = ?', now - day);
+    this.ctx.storage.sql.exec('UPDATE loose_uploads SET created_at = ?', now - day);
+    await this.ctx.storage.setAlarm(now);
+  }
+
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message) {
     const reply = await super.receive(message);

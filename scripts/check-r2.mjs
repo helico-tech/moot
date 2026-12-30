@@ -8,8 +8,12 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { discardFresh, downloadStream, read, shareable, stageInline, upload, withUploadBuffers } from './r2.mjs';
+  import { discardFresh, downloadStream, read, shareable, stageInline as inline, upload as write, withUploadBuffers } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
+
+  const stage = async () => 1;
+  const upload = (bucket, key, body, length = null, limit = 50_000_000) => write(bucket, key, body, length, limit, stage);
+  const stageInline = (...args) => inline(...args, stage);
 
   // Stall nine unknown lengths and two half parts in one isolate. Bound bytes, not people or requests.
   async function pressure(bucket) {
@@ -73,21 +77,23 @@ const worker = `
       if (request.headers.has('inline-pressure')) return inlinePressure();
       if (request.headers.has('pressure')) return pressure(FILES);
       if (request.headers.has('multipart-stall')) {
-        const trace = [], held = Promise.withResolvers();
+        const trace = [], held = Promise.withResolvers(), complete = Promise.withResolvers();
         const stall = () => new Promise(() => {});
         const send = async step => {
           const part = {
             uploadPart: step === 'part' ? stall : async () => ({ partNumber: 1 }),
-            complete: step === 'complete' ? stall : async () => { throw new Error('lost reply'); },
+            complete: step === 'complete' ? () => complete.promise : async () => { throw new Error('lost reply'); },
             abort() { trace.push(step); if (step === 'abort') return stall(); },
           };
-          const bucket = { createMultipartUpload: () => step === 'begin' ? held.promise : Promise.resolve(part) };
+          const bucket = { createMultipartUpload: () => step === 'begin' ? held.promise : Promise.resolve(part),
+            delete: () => { trace.push('late'); } };
           const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(${part})); c.close(); } });
           try { await upload(bucket, workspace, body, ${part}); return 'unexpected success'; }
           catch (error) { return error.message; }
         };
         const errors = await Promise.all(['begin', 'part', 'complete', 'abort'].map(send));
         held.resolve({ abort() { trace.push('begin'); } });
+        complete.resolve({ size: ${part} });
         await new Promise(resolve => setTimeout(resolve, 0));
         // The parallel source stalls can still hold parts. Check full recovery in inlinePressure below.
         return Response.json({ trace: trace.sort(), errors });
@@ -97,7 +103,8 @@ const worker = `
         const sha256 = await crypto.subtle.digest('SHA-256', Uint8Array.of(1));
         const digest = new Uint8Array(sha256).toHex();
         const object = body => ({ size: 1, checksums: { sha256 }, range: { offset: 0, length: 1 }, body });
-        let cancelled = false, lateCancelled = false;
+        let cancelled = false, lateCancelled = false, lateDeleted = false;
+        const put = Promise.withResolvers();
         const body = new ReadableStream({ pull: stall, cancel() { cancelled = true; } });
         const get = () => object(body);
         const stage = (bucket, key) => stageInline(bucket, workspace, key, 'AQ==', digest)
@@ -106,12 +113,13 @@ const worker = `
         const source = { key: workspace, name, file: { size: 1 }, digest };
         const late = downloadStream({ get: () => held.promise }, source, 0, 1)
           .then(() => 'unexpected success', error => error.message);
-        const results = await Promise.all([stage({ get: stall }, name), stage({ get }, name), stage({ put: stall }, null),
+        const results = await Promise.all([stage({ get: stall }, name), stage({ get }, name), stage({ put: () => put.promise, delete: () => { lateDeleted = true; } }, null),
           discardFresh({ delete: stall }, workspace, name), late]);
         // Complete the GET only after the acquisition deadline. No caller can consume it now.
+        put.resolve({ size: 1 });
         held.resolve(object(new ReadableStream({ cancel() { lateCancelled = true; } })));
         await new Promise(resolve => setTimeout(resolve, 0));
-        return Response.json({ results, cancelled, lateCancelled });
+        return Response.json({ results, cancelled, lateCancelled, lateDeleted });
       }
       if (request.headers.has('read')) {
         try {
@@ -208,7 +216,7 @@ try {
   const [a, b] = await Promise.all([upload(bytes), upload(bytes)]);
   for (const file of [a, b]) {
     assert.match(file.name, /^[0-9a-f]{64}$/);
-    assert.deepEqual(file, { name: file.name, size: bytes.length, length: bytes.length,
+    assert.deepEqual(file, { name: file.name, intent: 1, size: bytes.length, length: bytes.length,
       head: [...bytes.subarray(0, 12)], sha256: createHash('sha256').update(bytes).digest('hex') });
   }
   assert.notEqual(a.name, b.name);
@@ -279,18 +287,18 @@ try {
   await Promise.all(['stall', 'empty-chunks', 'inline', 'multipart'].map(async fault => {
     if (fault === 'multipart') {
       const reply = await send(null, { 'multipart-stall': 'yes' }, 40_000);
-      assert.deepEqual(await reply.json(), { trace: ['abort', 'begin', 'complete', 'part'], errors: Array(4).fill('unavailable') });
+      assert.deepEqual(await reply.json(), { trace: ['abort', 'begin', 'complete', 'late', 'part'], errors: Array(4).fill('unavailable') });
       assert.ok(performance.now() - start >= 29_000);
-      console.log('PASS: deadlines on multipart creation, parts, completion and abort, including late acquisition');
+      console.log('PASS: deadlines on multipart creation, parts, completion and abort, including late acquisition and late completion cleanup');
       return;
     }
     if (fault === 'inline') {
       const reply = await send(null, { 'inline-stall': 'yes' }, 40_000);
       assert.deepEqual(await reply.json(), {
-        results: ['unavailable', 'unavailable', 'unavailable', null, 'unavailable'], cancelled: true, lateCancelled: true,
+        results: ['unavailable', 'unavailable', 'unavailable', false, 'unavailable'], cancelled: true, lateCancelled: true, lateDeleted: true,
       });
       assert.ok(performance.now() - start >= 29_000);
-      console.log('PASS: bounded inline get, body comparison, put and refused-object removal, late GET body cancelled');
+      console.log('PASS: bounded inline operations, late GET body cancelled and late successful put removed');
       return;
     }
     const reply = await send(null, { fault, declared: part + 1 }, 40_000);

@@ -56,6 +56,7 @@ impl Drop for Claim {
 
 #[derive(Deserialize)]
 struct Stored {
+    intent: i64,
     name: String,
     sha256: String,
     size: u64,
@@ -165,7 +166,7 @@ impl Incoming {
         let coming = self.coming.clone().map_err(|_| JsValue::UNDEFINED)?;
         self.request.stream = Some(Box::new(Stream::Publish { coming, head: file.head, size: file.size }));
         let name = if shared { plan.checked.clone().ok_or(JsValue::UNDEFINED)? } else { file.name };
-        let staged = Box::new(Staged { plan, name });
+        let staged = Box::new(Staged { plan, name, intent: (!shared).then_some(file.intent) });
         let used = self.claim.as_mut().map(|one| &mut one.used);
         publish(&self.server, self.request.clone(), staged, self.grant.clone(), used).await
     }

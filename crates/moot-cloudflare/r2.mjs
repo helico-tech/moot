@@ -54,7 +54,7 @@ async function begin(bucket, key) {
   }
 }
 
-export async function upload(bucket, workspace, body, length = null, limit = 50_000_000) {
+export async function upload(bucket, workspace, body, length, limit, stage) {
   let reader, multipart, release;
   try {
     reader = body?.getReader();
@@ -101,16 +101,23 @@ export async function upload(bucket, workspace, body, length = null, limit = 50_
     if (!size) throw new UploadError('empty');
     await hash.close();
     const sha256 = await digest.digest;
-    let object;
-    if (multipart) {
-      if (used) parts.push(await bounded(multipart.uploadPart(parts.length + 1, part.subarray(0, used))));
-      object = await bounded(multipart.complete(parts));
-    } else {
-      object = await bounded(bucket.put(key, part.subarray(0, used), { sha256, onlyIf: new Headers({ 'if-none-match': '*' }) }));
-    }
+    if (multipart && used) parts.push(await bounded(multipart.uploadPart(parts.length + 1, part.subarray(0, used))));
     const hex = new Uint8Array(sha256).toHex();
+    // Parts alone cannot become visible. Only start the publication clock at the last byte.
+    const intent = await stage(name, hex);
+    const pending = multipart ? multipart.complete(parts) : bucket.put(key, part.subarray(0, used), {
+      sha256, onlyIf: new Headers({ 'if-none-match': '*' }),
+    });
+    let object;
+    try { object = await bounded(pending); }
+    catch (error) {
+      // A late success cannot reach publication. The durable fence covers lost replies
+      // and eviction; this also handles a put that outlives both alarm passes or purge.
+      pending.then(stored => stored && discardFresh(bucket, workspace, name)).catch(() => {});
+      throw error;
+    }
     verify(object, size, hex);
-    return { name, size, sha256: hex, head: head.subarray(0, size) };
+    return { name, intent, size, sha256: hex, head: head.subarray(0, size) };
   } catch (error) {
     reader?.cancel().catch(() => {});
     // A lost completion reply is ambiguous. Abort only this upload, never delete an object.
@@ -196,7 +203,7 @@ export async function downloadInline(bucket, source) {
   finally { reader.cancel().catch(() => {}); }
 }
 
-// A timed-out put can still complete. Never retry or delete on a timeout.
+// A timeout is not evidence that the remote operation stopped.
 async function bounded(operation) {
   let timer;
   try {
@@ -208,26 +215,26 @@ async function bounded(operation) {
 
 // Canonical base64 from the workspace. Count the decoded array and either a comparison
 // chunk or a Blob copy before allocating. A fresh upload reserves its own part as well.
-export function stageInline(bucket, workspace, checked, content, digest) {
+export function stageInline(bucket, workspace, checked, content, digest, stage) {
   const maximum = 3 * Math.ceil(content.length / 4);
-  return withUploadBuffers(2 * maximum, () => stageBytes(bucket, workspace, checked, Uint8Array.fromBase64(content), digest));
+  return withUploadBuffers(2 * maximum, () => stageBytes(bucket, workspace, checked, Uint8Array.fromBase64(content), digest, stage));
 }
 
 // Only an absent object (not a failed or short read) permits a new generation.
-async function stageBytes(bucket, workspace, checked, bytes, digest) {
+async function stageBytes(bucket, workspace, checked, bytes, digest, stage) {
   if (checked !== null) {
     const body = await acquire(bucket, workspace, checked, bytes.length, digest);
     if (body !== null) {
       const reader = body.getReader();
       try {
         await bounded(compare(reader, bytes));
-        return checked;
+        return { name: checked };
       } finally { reader.cancel().catch(() => {}); }
     }
   }
-  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length);
+  const staged = await upload(bucket, workspace, new Blob([bytes]).stream(), bytes.length, bytes.length, stage);
   if (staged.sha256 !== digest) throw new Error('unavailable');
-  return staged.name;
+  return { name: staged.name, intent: staged.intent };
 }
 
 async function compare(reader, bytes) {
@@ -271,6 +278,11 @@ async function verifyBytes(bucket, workspace, checked, size, sha256) {
 
 // A confirmed refusal never published this fresh, non-reused name.
 export async function discardFresh(bucket, workspace, name) {
-  try { await bounded(bucket.delete(path(workspace, name))); }
-  catch { /* Leave uncertain removal to the orphan sweep. */ }
+  try { await bounded(bucket.delete(path(workspace, name))); return true; }
+  catch { return false; } // Leave uncertain removal to the alarm.
+}
+
+// One bounded call for a batch already fenced in the Workspace transaction.
+export function removeUploads(bucket, workspace, removals) {
+  return bounded(bucket.delete(removals.map(({ name }) => path(workspace, name))));
 }

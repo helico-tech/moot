@@ -1,7 +1,9 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
 import { MemoryLease } from './memory.mjs';
-import { discardFresh, downloadInline, downloadStream, present, shareable, stageInline, upload, withUploadBuffers } from './r2.mjs';
+import {
+  discardFresh, downloadInline, downloadStream, present, removeUploads, shareable, stageInline, upload, withUploadBuffers,
+} from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
@@ -263,17 +265,32 @@ export class Server extends DurableObject {
     const transfer = withUploadBuffers(2 * (message.length + 2 * first[1].length), async () => {
       const [plan, content] = JSON.parse(first[1]);
       return withUploadSlot(this.#uploads, plan, async () => {
-        const name = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest);
-        const staged = JSON.stringify({ plan, name });
+        const file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key));
+        const staged = JSON.stringify({ plan, ...file });
         // Re-run the unchanged request, including auth, routing, membership and token rights.
         const result = await turn(this.ctx, () => this.db.request(message, this.send, staged));
         if (typeof result === 'string') return result;
         if (result[0] !== 'discard') throw new Error('Invalid publication reply');
-        if (name !== plan.checked) await discardFresh(this.env.FILES, plan.key, name);
+        if (file.name !== plan.checked) await this.#discard(plan.key, file);
         return result[1];
       });
     });
     return finish(this.ctx, transfer);
+  }
+
+  #stage(key) {
+    return async (name, digest) => {
+      const message = JSON.stringify([key, { Stage: { name, digest } }]);
+      const intent = JSON.parse(await this.send(String(key.id), message)).Ok;
+      if (!Number.isSafeInteger(intent) || intent < 1) throw new Error('Upload unavailable');
+      return intent;
+    };
+  }
+
+  async #discard(key, { name, intent }) {
+    if (!await discardFresh(this.env.FILES, key, name)) return;
+    const message = JSON.stringify([key, { Discarded: { name, intent } }]);
+    try { await this.send(String(key.id), message); } catch { /* The alarm can repeat this removal. */ }
   }
 
   async #upload(key, incoming, body) {
@@ -281,7 +298,7 @@ export class Server extends DurableObject {
     if (typeof headers === 'string') return headers;
     const bucket = this.env.FILES;
     let file;
-    try { file = await upload(bucket, key, body, ...headers); }
+    try { file = await upload(bucket, key, body, ...headers, this.#stage(key)); }
     catch (error) { return incoming.failure(error.message); }
     let discard = true;
     try {
@@ -299,7 +316,7 @@ export class Server extends DurableObject {
       discard = true;
       return published[1];
     } finally {
-      if (discard) await discardFresh(bucket, key, file.name);
+      if (discard) await this.#discard(key, file);
     }
   }
 
@@ -363,7 +380,69 @@ async function pushKey() {
   return Uint8Array.from(atob(d.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 }
 
+// One physical alarm. Keep the upload deadline separate so another task can wake sooner
+// or recover its later wake when the last upload goes away. Only an alarm consumes a wake.
+async function wake(storage, now, deadline, consuming = false) {
+  const current = await storage.getAlarm();
+  const state = storage.kv.get('deadlines') ?? {};
+  if (current !== null && current !== state.uploads) state.other = current;
+  if (consuming && state.other <= now) delete state.other;
+  state.uploads = deadline(state.uploads);
+  const next = Math.min(state.uploads ?? Infinity, state.other ?? Infinity);
+  if (next !== (current ?? Infinity)) {
+    if (next === Infinity) await storage.deleteAlarm();
+    else await storage.setAlarm(next);
+  }
+  storage.kv.put('deadlines', state);
+}
+
+async function guardUploads(workspace, consuming) {
+  const now = workspace.uploadNow();
+  await wake(workspace.ctx.storage, now, at => Math.min(
+    consuming && at <= now ? Infinity : at ?? Infinity, now + minute,
+  ), consuming);
+}
+
+async function scheduleUploads(workspace, claim) {
+  const now = workspace.uploadNow();
+  const plan = take => JSON.parse(workspace.db.upload_plan(BigInt(now), take));
+  let batch = plan(false);
+  if (batch && (!Number.isSafeInteger(batch.key.id) || batch.key.id <= 0 ||
+      workspace.ctx.id.toString() !== workspace.env.WORKSPACES.idFromName(String(batch.key.id)).toString())) {
+    throw new Error('Wrong object');
+  }
+  if (claim && batch?.wake != null && batch.wake <= now) batch = plan(true);
+  const at = batch?.wake ?? null;
+  await wake(workspace.ctx.storage, now, prior => {
+    if (at === null || at > now) return at;
+    // Pace a backlog, but never postpone a due batch on a new upload.
+    return Math.min(prior ?? Infinity, now + 100);
+  });
+  await workspace.ctx.storage.sync();
+  return batch;
+}
+
 export class Workspace extends DurableObject {
+  uploadNow = () => Date.now();
+
+  async alarm() {
+    const batch = await turn(this.ctx, async () => {
+      if (!this.db && isEmpty(this.ctx.storage)) return;
+      await guardUploads(this, true);
+      this.db ??= open(this.ctx.storage, 'workspace');
+      return scheduleUploads(this, true);
+    });
+    if (!batch?.removals.length) return;
+    const db = this.db;
+    try { await removeUploads(this.env.FILES, batch.key, batch.removals); }
+    catch { return; } // The claim already armed its retry.
+    await turn(this.ctx, async () => {
+      if (db !== this.db) return;
+      db.uploads_removed(JSON.stringify(batch.key), JSON.stringify(batch.removals), BigInt(this.uploadNow()));
+      await scheduleUploads(this, false);
+    });
+  }
+
   receive(message) {
     return turn(this.ctx, async () => {
       const [key, command] = JSON.parse(message);
@@ -380,8 +459,12 @@ export class Workspace extends DurableObject {
         if (command === 'Probe') return JSON.stringify({ Ok: false });
         throw new Error('Missing workspace');
       }
+      // First open may backfill loose uploads from an earlier schema.
+      const changing = !this.db || command.Stage || command.Discarded || command.Advance || command.Call?.staged;
+      if (changing) await guardUploads(this, false);
       this.db ??= open(storage, 'workspace');
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
+      if (changing) await scheduleUploads(this, false);
       if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.

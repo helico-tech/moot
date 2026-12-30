@@ -903,3 +903,169 @@ export async function routing(run) {
   });
   await run(idleFileAddresses);
 }
+
+export async function uploadCleanup(run) {
+  const day = 86_400_000, hour = 3_600_000;
+  const empty = { files: 0, loose: 0, live: 0, staged: 0, pending: 0 };
+  const input = text => ({ name: 'note', content: Buffer.from(text).toString('base64') });
+  let first, orphan, prefix;
+  await run(async (_, mf) => {
+    const { call, create, team, server } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    const ws = team(1);
+    const state = async () => JSON.parse(await ws.cleanup());
+    const bucket = await mf.getR2Bucket('FILES');
+    prefix = `workspaces/1/${(await server.info('harbour')).incarnation}/`;
+    const keys = async () => (await bucket.list({ prefix })).objects.map(o => o.key);
+    assert.equal(await ws.wake(), null);
+    await ws.interruptPlan();
+    await call('harbour/file.upload', input('no stage reply'), admin, 503);
+    const guard = await ws.wake();
+    assert.ok(guard && guard <= Date.now() + 60_000);
+    assert.deepEqual(await keys(), []);
+    assert.deepEqual(await state(), { ...empty, staged: 1 });
+    await ws.sweep(guard);
+    const earlier = Date.now() + 10 * 60_000;
+    await ws.wakeAt(earlier);
+    await server.faultAt('after Stage');
+    await call('harbour/file.upload', input('no write'), admin, 503);
+    assert.equal(await ws.wake(), earlier);
+    assert.deepEqual(await keys(), []);
+    assert.deepEqual(await state(), { ...empty, staged: 2 });
+    await ws.sweep(earlier);
+    assert.ok(await ws.wake() > earlier);
+    await server.faultAt('lost put');
+    await post(mf, files + '?name=lost', 'orphan', admin, 503);
+    [orphan] = await keys();
+    assert.ok(orphan);
+    await server.faultAt('after publication');
+    await call('harbour/file.upload', input('kept'), admin, 503);
+    await server.faultAt(null);
+    await wait(5);
+    first = (await call('harbour/file.upload', input('kept'))).file;
+    assert.deepEqual(await state(), { files: 2, loose: 2, live: 1, staged: 3, pending: 0 });
+    assert.ok(await ws.wake() <= Date.now() + hour);
+  });
+  await run(async (_, mf) => {
+    const { call, team, server } = await fixture(mf);
+    const ws = team(1);
+    const state = async () => JSON.parse(await ws.cleanup());
+    const bucket = await mf.getR2Bucket('FILES');
+    const keys = async () => (await bucket.list({ prefix })).objects.map(o => o.key);
+    const upload = async (text, status) => (await call('harbour/file.upload', input(text), admin, status)).file;
+    const now = Date.now();
+    const later = now + 3 * day;
+    await ws.wakeAt(later);
+    await ws.sweep(now + hour);
+    assert.equal(await bucket.head(orphan), null);
+    assert.deepEqual(await state(), { files: 2, loose: 2, live: 1, staged: 0, pending: 3 });
+    assert.equal(await (await mf.dispatchFetch(site + first.url, { headers: admin })).text(), 'kept');
+    await bucket.put(orphan, 'late completion');
+    await ws.sweep(first.created_at + day - 1);
+    assert.deepEqual(await state(), { files: 1, loose: 1, live: 1, staged: 0, pending: 3 });
+    assert.equal(await ws.wake(), first.created_at + day);
+    const old = (await keys()).find(key => key !== orphan);
+    await held(ws, 'hold delete', () => ws.sweep(first.created_at + day), async () => {
+      assert.deepEqual(await state(), { ...empty, pending: 4 });
+      await upload('kept'); // same digest, new object while the old removal is waiting
+      assert.equal((await keys()).length, 3);
+    });
+    assert.equal(await bucket.head(old), null);
+    await ws.sweep(now + day + hour);
+    assert.deepEqual(await keys(), []);
+    assert.deepEqual(await state(), empty);
+    assert.equal(await ws.wake(), later);
+    await ws.sweep(later);
+    assert.equal(await ws.wake(), null);
+    console.log('PASS: staging before R2, restart, lost publication and storage replies, two-pass removal, earliest alarm and concurrent reupload');
+
+    const bytes = Buffer.alloc(5 * 1024 * 1024 + 1, 97);
+    const body = await call('harbour/file.upload', { name: 'parts' });
+    await held(server, 'hold part', () => post(mf, body.upload_url, bytes, {}, 503), async () => {
+      await ws.sweep(body.expires_at + day); // still taking parts: no publication deadline yet
+      assert.deepEqual(await state(), empty);
+      assert.equal(await ws.wake(), null);
+      await server.faultAt('lost complete');
+    });
+    await server.faultAt(null);
+    assert.equal((await keys()).length, 1);
+    assert.deepEqual(await state(), { ...empty, staged: 1 });
+    await ws.sweep(Date.now() + 2 * hour);
+    assert.deepEqual(await keys(), []);
+    await ws.sweep(Date.now() + 2 * day);
+    assert.deepEqual(await state(), empty);
+    console.log('PASS: no publication deadline while taking parts, lost multipart completion retired by the workspace');
+
+    const grant = await call('harbour/file.upload', { name: 'delayed' });
+    await held(server, 'hold put', () => post(mf, grant.upload_url, 'delayed', {}, 503), async () => {
+      assert.deepEqual(await state(), { ...empty, staged: 1 });
+      const at = await ws.wake();
+      await ws.sweep(grant.expires_at + 1);
+      assert.equal((await keys()).length, 1);
+      assert.equal(await ws.wake(), at);
+      await ws.sweep(at);
+      assert.deepEqual(await keys(), []);
+    });
+    assert.deepEqual(await state(), { ...empty, pending: 1 });
+    await post(mf, grant.upload_url, 'delayed'); // confirmed fence refusal, not an ambiguous commit
+    await held(server, 'hold put', () => upload('slow inline', 503), async () => {
+      await ws.sweep(Date.now() + 2 * hour);
+    });
+    assert.deepEqual(await state(), { files: 1, loose: 1, live: 1, staged: 0, pending: 2 });
+    assert.equal((await server.remove('harbour'))[0], 200);
+    assert.equal(await ws.wake(), null);
+    await ws.sweep(now + 2 * day);
+    assert.equal((await keys()).length, 1);
+    await call('workspace.restore', { address: 'harbour' });
+    assert.ok(await ws.wake());
+    await ws.sweep(now + 2 * day);
+    assert.deepEqual(await keys(), []);
+    assert.deepEqual(await state(), empty);
+    console.log('PASS: generation fences stop delayed inline and raw publication after a clock jump, close pauses expiry, restore rearms');
+
+    await upload('old generation');
+    await held(ws, 'hold delete', () => ws.sweep(Date.now() + day), async () => {
+      assert.equal((await server.remove('harbour'))[0], 200);
+      await call('workspace.restore', { address: 'harbour' });
+      await upload('old generation');
+    });
+    assert.deepEqual(await state(), { files: 1, live: 1, loose: 1, pending: 1, staged: 0 });
+    assert.equal((await keys()).length, 1);
+    await ws.sweep(Date.now() + 2 * day);
+    assert.deepEqual(await state(), empty);
+
+    const start = Date.now();
+    await ws.fillBatch(start);
+    await upload('quota', 413);
+    await ws.faultAt('delete');
+    await ws.sweep(start + day);
+    assert.deepEqual(await state(), { ...empty, files: 1, loose: 1, live: 1, pending: 50 });
+    const backlog = await ws.wake();
+    assert.equal(backlog, start + day + 100);
+    await ws.at(backlog + 1);
+    const replacement = await upload('quota');
+    assert.ok(await ws.wake() <= backlog);
+    await ws.at(null);
+    await ws.faultAt('lost delete');
+    await ws.sweep(start + day + 1000);
+    assert.deepEqual(await state(), { ...empty, pending: 52 });
+    assert.equal(await ws.wake(), start + day + 60_000);
+    await ws.faultAt(null);
+    await ws.sweep(start + day + 61_000);
+    assert.deepEqual(await state(), { ...empty, pending: 2 });
+    await ws.sweep(start + day + 62_000);
+    assert.deepEqual(await state(), empty);
+    assert.equal(await ws.wake(), null);
+    await call('harbour/file.show', { file_id: replacement.id }, admin, 404);
+    await upload('actual alarm');
+    await ws.dueNow();
+    const stop = Date.now() + 5000;
+    while ((await state()).live && Date.now() < stop) await wait(10);
+    while ((await ws.wake()) !== null && Date.now() < stop) await wait(10);
+    assert.deepEqual(await state(), empty);
+    assert.deepEqual(await keys(), []);
+    assert.equal(await ws.wake(), null);
+    console.log('PASS: bounded loose expiry frees quota, a lost delete retries without postponing a backlog, real alarm goes idle');
+  });
+}

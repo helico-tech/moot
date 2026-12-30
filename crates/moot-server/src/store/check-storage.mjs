@@ -75,6 +75,13 @@ export class Fixture extends DurableObject {
           return result;
         }),
         sql: { exec(statement, ...values) {
+          if (fault === 'backfill' && statement.includes('CREATE TABLE loose_uploads')) {
+            storage.sql.exec(`INSERT INTO files(id, user_id, message_id, name, type, size, sha256, created_at) VALUES
+                (1, 1, 1, 'sent', 'text/plain', 1, 'shared', 10), (2, 1, NULL, 'avatar', 'image/png', 1, 'shared', 20),
+                (3, 1, NULL, 'loose', 'text/plain', 1, 'shared', 30);
+              UPDATE users SET avatar_file_id = 2 WHERE id = 1;
+              INSERT INTO upload_objects VALUES ('shared', 'kept'), ('unused', 'old')`);
+          }
           if (fault === 'sql' && statement.includes('CREATE TABLE push')) {
             return storage.sql.exec('CREATE TABLE partial(id INTEGER); invalid_private_sql');
           }
@@ -83,6 +90,11 @@ export class Fixture extends DurableObject {
       }, kind);
       try { return db.version; } finally { db.free(); }
     } catch (e) { return e.message; }
+  }
+
+  backfill() {
+    const rows = table => this.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
+    return JSON.stringify([rows('loose_uploads'), rows('upload_objects'), rows('upload_cleanup').map(r => r.object_key)]);
   }
 
   state() {

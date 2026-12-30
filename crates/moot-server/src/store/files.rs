@@ -163,7 +163,7 @@ pub(super) fn remove_files_of(tx: &Transaction, message_id: i64) -> Result<Vec<S
 }
 
 /// How long an upload waits for its message: a day.
-const LOOSE: i64 = 86_400_000;
+pub(super) const LOOSE: i64 = 86_400_000;
 
 /// What nobody sent. The same as above for their bytes.
 pub fn remove_loose_files(tx: &Transaction, now: Time) -> Result<Vec<String>> {

@@ -1,5 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
-import { routing } from './check-routing.mjs';
+import { routing, uploadCleanup } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,9 +121,9 @@ async function bindings(mf) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check) {
+async function run(check, root = dir) {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: dir, workers: [{ config }] });
+    resourcePersistencePath: root, workers: [{ config }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -159,6 +159,12 @@ try {
       assert.equal((await state(db)).version, version(kind));
       assert.equal(await db.migrate(kind), version(kind));
     }
+    const old = object('before-cleanup');
+    await old.seed('first');
+    assert.equal(await old.migrate('workspace', 'backfill'), version('workspace'));
+    assert.deepEqual(JSON.parse(await old.backfill()), [
+      [{ file_id: 3, created_at: 30 }], [{ sha256: 'shared', object_key: 'kept' }], ['old'],
+    ]);
     const team = object('writers');
     assert.equal(await team.values(), true);
     assert.equal(await team.nameOfTeam(), '');
@@ -194,9 +200,11 @@ try {
     for (const step of ['restart', 'attach', 'expire', 'delete', 'last', 'reupload']) {
       assert.equal(await uploads.uploadMetadata(step), 'ok', step);
     }
+    assert.equal(await uploads.uploadMetadata('rollback removal'), 'storage');
+    assert.equal(await uploads.uploadMetadata('last references'), 'ok');
     const [seq, more, frames] = JSON.parse(await uploads.replay(0));
     assert.deepEqual([seq, more, frames.map(text => JSON.parse(text).type)], [1, false, ['message.deleted']]);
-    console.log('PASS: shared upload quota, rollback, repair after lost reply, stale generation, visibility, expiry and retirement');
+    console.log('PASS: shared upload quota, rollback, repair, stale generation, expiry, upgrade and transactional retirement of files, messages and avatars');
     const team = object('writers');
     published.push(...await writers(team, published.length));
     let cursor = 0;
@@ -221,5 +229,6 @@ try {
     }
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
+  await uploadCleanup(check => run(check, join(dir, 'cleanup')));
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }

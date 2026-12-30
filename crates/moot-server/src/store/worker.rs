@@ -15,6 +15,7 @@ mod migrations;
 mod people;
 mod push;
 mod tokens;
+pub mod upload_cleanup;
 pub mod uploads;
 mod worker_row;
 mod workspaces;

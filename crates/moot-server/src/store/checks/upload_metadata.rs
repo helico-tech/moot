@@ -107,6 +107,44 @@ pub fn step(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {
             && retire_orphan(tx, "second")?
             && !retire_orphan(tx, "third")?
             && key(tx, "photo")?.as_deref() == Some("third")),
+        #[cfg(target_arch = "wasm32")]
+        "last references" | "rollback removal" => {
+            use store::upload_cleanup;
+            let queued = |name| {
+                tx.prepare("SELECT 1 FROM upload_cleanup WHERE object_key = ?1 AND state = 'retired'")?.exists([name])
+            };
+            // File removal must leave an attached copy alone. Removing that message then
+            // removes the mapping and queues the one exact name, even on a lost reply.
+            let message = store::add_message(tx, 1, 1, "", None, None, now)?;
+            let Some(extra) = copy(1, Object::Shared("third".into()))? else { return Ok(false) };
+            if !store::attach(tx, message, 1, &[extra.id])? {
+                return Ok(false);
+            }
+            let asks = Asks { caller: Some(caller(1)), account: None };
+            let actor = asks.actor("file.delete", Noting::ForOthers, None)?;
+            let input = DeleteFile { file_id: 6, only_unsent: true, sure: true };
+            let sha = attachments::delete(tx, out, &input, asks.caller()?, actor, now)?;
+            upload_cleanup::retire(tx, &[sha], now)?;
+            if queued("third")? || key(tx, "photo")?.as_deref() != Some("third") {
+                return Ok(false);
+            }
+            upload_cleanup::retire(tx, &store::delete_message(tx, message, now)?, now)?;
+            if step == "rollback removal" {
+                return Err(Error::Storage);
+            }
+            let Some(picture) = copy(1, fresh("fourth", None))? else { return Ok(false) };
+            store::set_avatar(tx, 1, Some(picture.id))?;
+            if tx.prepare("SELECT 1 FROM loose_uploads")?.exists([])? {
+                return Ok(false);
+            }
+            upload_cleanup::retire(tx, &store::set_avatar(tx, 1, None)?, now)?;
+            let Some(loose) = copy(1, fresh("fifth", None))? else { return Ok(false) };
+            let input = DeleteFile { file_id: loose.id, ..input };
+            let actor = asks.actor("file.delete", Noting::ForOthers, None)?;
+            let sha = attachments::delete(tx, out, &input, asks.caller()?, actor, now)?;
+            upload_cleanup::retire(tx, &[sha], now)?;
+            Ok(queued("third")? && queued("fourth")? && queued("fifth")? && key(tx, "photo")?.is_none())
+        }
         _ => Ok(false),
     }
 }
