@@ -4,7 +4,7 @@
 Type: grilling
 Label: wayfinder:grilling
 Status: open
-Blocked by: 07, 08, 13, 14, 15, 16
+Blocked by: 07, 08, 13, 14, 15, 16, 19
 ```
 
 - [How should writers update one live message?](07-live-writes.md)
@@ -13,10 +13,11 @@ Blocked by: 07, 08, 13, 14, 15, 16
 - [How can people author and preview documents without slowing down chat?](14-composer.md)
 - [What text represents a structured message outside the conversation?](15-text.md)
 - [What limits keep documents safe and chat responsive?](16-limits.md)
+- [What exactly can an author put in a versioned message document?](19-document-schema.md)
 
 ## Question
 
-Which existing operations and events can grow compatibly and which need new rows? Set inputs, outputs, errors, repeat behaviour, rights, author and channel checks and event audiences. Walk the same send, update, read, submit and delete examples through web, HTTP, CLI and MCP. Decide what existing incoming and outgoing webhooks support and what remains unchanged.
+Which existing operations and events can grow compatibly and which need new rows? Set inputs, outputs, errors, repeat behaviour, rights, author and channel checks and event audiences. Walk the same send, update, read, submit and delete examples through web, HTTP, CLI and MCP. Decide what existing incoming and outgoing webhooks support and what remains unchanged. How does a caller explicitly confirm a consequential choice on each surface, and how is a stale confirmation rejected without blocking an answer after an unrelated progress update?
 
 Trace a delayed write from before an interruption arriving after resume with unchanged content. How do lifecycle transitions guard against stale requests, including after receipts expire? Specify how a signal that the writer is still working differs from a document change.
 

@@ -13,6 +13,9 @@ The shared body of a **Message**, made of **Message components** in reading orde
 **Message component**:
 A part of a **Message document**, such as a Markdown passage, a progress indicator or a control. Some components contain others.
 
+**Component catalogue**:
+The kinds of **Message component** moot understands and the rules for combining them in a **Message document**.
+
 **Component occurrence**:
 One uninterrupted appearance of an identified **Message component**. Moving it preserves the occurrence; removing it and later reusing its identity starts another.
 
@@ -20,7 +23,7 @@ One uninterrupted appearance of an identified **Message component**. Moving it p
 A file that belongs to a **Message**, whether or not its **Message document** shows the file inline.
 
 **Local presentation**:
-How one reader has a **Message document** open, including expanded sections, focus and unfinished answers.
+How one reader has a **Message document** open, including expanded sections, filters, focus and unfinished answers.
 
 **Live message**:
 A **Message** whose author says when posting it that its content can change as work progresses. Updates can be interrupted, resumed or finished.
@@ -36,6 +39,9 @@ One version of a particular **Message document**. A **Correction** or **Live upd
 
 **Message question**:
 One request for an answer in a **Message document**. Several controls can offer answers to the same question, such as Approve and Cancel.
+
+**Question context**:
+A read-only part of the same **Message document** shown alongside a **Message question** to help the reader answer. It is not part of the **Submission**.
 
 **Question attempt**:
 One opening of a **Message question** for answers. Reopening the same question starts a new attempt.
