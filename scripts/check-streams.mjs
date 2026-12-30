@@ -321,13 +321,34 @@ async function pressure(mf, fixture, post) {
   assert.deepEqual((await frame(slow, 'message.created', 9)).message, message);
   await presence(slow, [2]);
   assert.deepEqual(await state(), [9, 0, 0]);
+  await fixture('queued:burst');
   await send('No deferred typing');
   for (const reader of [slow, quick]) await frame(reader, 'message.created', 10);
 
+  // The page is complete. Ana's own typing counts while blocked, but needs no delivery.
+  const type = () => post('typing.start', { channel: 'plans' }, owner);
+  await fixture('readers');
+  await type();
+  assert.deepEqual(await state(), [10, 1, 100]);
+  await fixture('queued:1');
+  await tick(400);
+  assert.equal(await fixture('readers'), '');
+  assert.deepEqual(await state(), [10, 0, 0]);
+  // A new notification can also be the first turn to observe the drain.
+  for (const resume of [type, () => fixture('published:1024')]) {
+    await fixture('queued:burst');
+    await fixture('published:1');
+    await type();
+    assert.deepEqual(await state(), [10, 1, 100]);
+    await fixture('queued:1');
+    await resume();
+    assert.deepEqual(await state(), [10, 0, 0]);
+  }
   const revoked = await openSocket(mf, url, token);
   await caughtUp(revoked, 10, [2]);
   await pause();
   await fixture('published:1024');
+  assert.equal(await fixture('eligible'), '3', 'the drained typing notice is no longer outstanding');
   assert.deepEqual(await state(), [10, 1024, 100]);
   await fixture('remove token'); // reauthorization takes precedence over the same lag
   await fixture('published:1');

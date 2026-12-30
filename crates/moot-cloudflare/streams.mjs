@@ -206,18 +206,21 @@ export class Streams {
     reader.hears = typed && state.ready && to.has(state.next.user);
     const check = all || this.changed.has(String(key.id));
     const due = state.due <= now || state.due > now + heartbeat;
-    const previous = state.drain;
-    if (state.pending == null && (reader.hears || check || count || list.tag !== state.told || due)) {
+    const idle = state.pending == null;
+    if (idle && (reader.hears || check || count || list.tag !== state.told || due)) {
       state.pending = Math.min(now, state.due);
     }
-    if (state.pending == null && !previous) return false;
+    if (state.pending == null && !state.drain) return false;
     pressure(socket, state, now);
     const drain = state.drain;
+    // Typing for others counts while blocked but leaves no page to clear it. On drain,
+    // retire it before counting any new work, never while an older page is still pending.
+    if (idle && !drain) delete state.lag;
     // Suppress repeated observations of the same undelivered presence list.
     const presence = state.ready && (state.observed ?? state.told) !== list.tag;
     if (presence) state.observed = list.tag;
     const added = count + (typed ? 1 : 0) + (presence ? 1 : 0);
-    if (added) state.lag = Math.min(maxLag + 1, (state.lag ?? 0) + added);
+    if (added && (drain || state.pending != null)) state.lag = Math.min(maxLag + 1, (state.lag ?? 0) + added);
     reader.lagged = state.lag > maxLag;
     reader.timedOut = drain && now - drain.since >= writeTimeout;
     if (reader.lagged || reader.timedOut || (drain && (check || drain.check <= now))) {
