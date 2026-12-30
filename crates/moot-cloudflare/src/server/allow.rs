@@ -214,7 +214,7 @@ impl Server {
             by,
             bearer: requester.bearer,
             asked_with,
-            how: approval::how(requester.bearer.is_some(), request.user_agent.as_deref()),
+            how: request.how(),
             from: request.address(),
             op,
             workspace: None,

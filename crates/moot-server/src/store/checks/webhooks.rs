@@ -16,6 +16,15 @@ const KEY: &str = "whsec_not/a/real/key/not/a/real/key/not/a/real/00=";
 const INCOMING: i64 = 1;
 const OUTGOING: i64 = 2;
 
+/// The private receiver accepts exactly this synthetic destination. Never connect to it.
+#[cfg(target_arch = "wasm32")]
+pub fn synthetic(hook: webhooks::Outgoing) -> Result<webhooks::CheckedOutgoing> {
+    if hook.url().as_str() != "https://hooks.example/receive" {
+        return Err(crate::input::invalid("Only the local test receiver is available.").at("url").into());
+    }
+    Ok(webhooks::CheckedOutgoing(hook))
+}
+
 pub fn run(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {
     match step {
         "create" => create(tx),

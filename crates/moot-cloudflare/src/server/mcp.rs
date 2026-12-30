@@ -113,13 +113,13 @@ impl Server {
                 // The enclosing Server turn passes this directly to the ordinary dispatcher.
                 // No raw route, cookie, grant or approval may come from the RPC envelope.
                 let request = serde_json::json!({"site": site, "workspace": head.workspace, "op": row.id,
-                    "authorization": head.authorization, "content_type": "application/json", "body": arguments.to_string()});
+                    "authorization": head.authorization, "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
                 let pending = PendingTool { call, number };
                 return Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into());
             }
         } else {
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
-                "authorization": head.authorization, "content_type": "application/json"}))
+                "authorization": head.authorization, "mcp": true, "content_type": "application/json"}))
             .map_err(|_| JsValue::UNDEFINED)?;
             let now = Clock.now();
             let result = if let Err(error) = self.db.charge(&access.asks, row.limit, now) {

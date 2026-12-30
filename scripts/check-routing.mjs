@@ -133,7 +133,7 @@ async function webhookOperations(call, team) {
     assert.equal(denied.error.open_url, `${site}/harbour/settings/tokens`);
     assert.equal(denied.error.about, null);
   }
-  await call('harbour/webhook.create', { kind: 'incoming', name: 'Other', channel: 'general' }, admin, 503);
+  await call('harbour/webhook.create', { kind: 'incoming', name: 'Other', channel: 'absent' }, admin, 404);
   await call(list, { sure: true }, admin, 400);
   for (const body of [{}, { webhook_id: '1' }, { ...incoming, sure: 1 }, { ...yes, question: 'wrong' }]) {
     assert.equal((await call(remove, body, manage, 400)).error.code, 'invalid');

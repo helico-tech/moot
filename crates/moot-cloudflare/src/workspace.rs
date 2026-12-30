@@ -1,5 +1,7 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 mod allow;
+#[cfg(feature = "worker-checks")]
+pub use allow::Delivery;
 pub use allow::{
     Authority, Grant, Mutation, MutationOutcome, PreparedApproval, Preview, Reviewed, RoleReceipt, RoleTarget,
     target_changed,

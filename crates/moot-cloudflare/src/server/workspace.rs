@@ -28,6 +28,8 @@ impl Preview {
         match op.id {
             #[cfg(feature = "worker-checks")]
             "push.subscribe" => Ok(Self::Subscribe(input::read(input)?)),
+            #[cfg(feature = "worker-checks")]
+            "webhook.create" => Ok(Self::Webhook(input::read(input)?)),
             "invite.create" => Ok(Self::Invite(input::read(input)?)),
             "token.create" => Ok(Self::Token(input::read(input)?)),
             "user.set_role" => Ok(Self::Role(input::read(input)?)),
@@ -148,7 +150,7 @@ impl Server {
             by: requester.by.ok_or_else(unavailable)?,
             bearer: requester.bearer,
             asked_with,
-            how: approval::how(requester.bearer.is_some(), request.user_agent.as_deref()),
+            how: request.how(),
             from: request.address(),
             op,
             workspace: Some(Workspace { key, membership, role, role_target }),
@@ -282,7 +284,27 @@ impl Server {
             }
         };
         live()?;
+        #[cfg(feature = "worker-checks")]
+        let mut webhook = None;
         let (mutation, token) = match target {
+            #[cfg(feature = "worker-checks")]
+            Preview::Webhook(input) => {
+                use crate::workspace::Delivery;
+                use moot_api::WebhookKind;
+                let (delivery, post_url, secret) = match input.kind {
+                    WebhookKind::Incoming => {
+                        // Hold the Server turn over the account handle snapshot and the bot write.
+                        let (url, hash) = moot_server::webhooks::post_url(Some(&site.address()), &key.address)?;
+                        (Delivery::Incoming { names: self.names()?, hash }, Some(url), None)
+                    }
+                    WebhookKind::Outgoing => {
+                        let signing_key = moot_server::secrets::signing_key()?;
+                        (Delivery::Outgoing { signing_key: signing_key.clone() }, None, Some(signing_key))
+                    }
+                };
+                webhook = Some((input.kind, post_url, secret));
+                (Mutation::Webhook { input, delivery, seen }, None)
+            }
             #[cfg(feature = "worker-checks")]
             Preview::Subscribe(_) => return Err(unavailable()),
             Preview::Role(input) => {
@@ -301,6 +323,7 @@ impl Server {
             Mutation::Role { target, .. } => Some(target),
             _ => None,
         };
+        let compared = question.is_some() && !matches!(mutation, Mutation::Invite { .. });
         let command = Command::Create { authority, session, creation: mutation };
         let made = self.call::<MutationOutcome>(key, command).await.inspect_err(|error| {
             if error.code == ErrorCode::Gone {
@@ -312,9 +335,18 @@ impl Server {
         }
         let made = made?;
         let MutationOutcome::Applied(made) = made else {
-            // Neither direct browser requests nor invitations sent a token preview to compare.
-            return if question.is_some() && token.is_some() { Ok(made) } else { Err(unconfirmed) };
+            return if compared { Ok(made) } else { Err(unconfirmed) };
         };
+        #[cfg(feature = "worker-checks")]
+        if let Some((kind, post_url, secret)) = webhook {
+            let webhook: moot_api::Webhook = serde_json::from_value(made).map_err(|_| unconfirmed.clone())?;
+            if webhook.kind != kind || webhook.created_by != authority.membership.user {
+                return Err(unconfirmed);
+            }
+            return serde_json::to_value(moot_api::NewWebhook { webhook, post_url, secret })
+                .map(MutationOutcome::Applied)
+                .map_err(|_| unconfirmed);
+        }
         let Some((secret, hash)) = token else {
             let invite: NewInvite = serde_json::from_value(made).map_err(|_| unconfirmed.clone())?;
             return serde_json::to_value(invite).map(MutationOutcome::Applied).map_err(|_| unconfirmed);

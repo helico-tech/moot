@@ -158,7 +158,7 @@ export class CheckServer extends Server {
       if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
         throw Error('Private provider data in workspace RPC');
       }
-      if (['CheckScope', 'PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'CreateRole', 'CheckRoleLoss', 'ConfirmToken', 'UndoToken'].includes(op) &&
+      if (['CheckScope', 'PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'CreateRole', 'CreateWebhook', 'Refresh', 'CheckRoleLoss', 'ConfirmToken', 'UndoToken'].includes(op) &&
           (/not-a-real-|__Host-|"question":"|"credential"|"secret"|moot_[\w-]{43}/.test(message))) {
         throw Error('Private approval data in workspace RPC');
       }

@@ -86,6 +86,9 @@ struct Request {
     fetch_site: Option<String>,
     content_type: Option<String>,
     user_agent: Option<String>,
+    #[cfg(feature = "worker-checks")]
+    #[serde(default)]
+    mcp: bool,
     address: Option<String>,
     body: Option<String>,
     #[serde(default)]
@@ -113,6 +116,14 @@ impl Request {
 
     fn bearer(&self) -> Option<&str> {
         self.authorization.as_deref().and_then(bearer)
+    }
+
+    fn how(&self) -> moot_api::AskedHow {
+        #[cfg(feature = "worker-checks")]
+        if self.mcp {
+            return moot_api::AskedHow::Mcp;
+        }
+        approval::how(self.bearer().is_some(), self.user_agent.as_deref())
     }
 
     fn address(&self) -> IpAddr {
