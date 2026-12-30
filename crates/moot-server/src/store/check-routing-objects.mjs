@@ -304,7 +304,9 @@ export class CheckServer extends Server {
     const health = this.health && JSON.parse(message).op === 'server.check'
       ? { upload: this.health.upload, visited: [], measured: 0, pages: 0 } : null;
     const at = health ? this.clock?.[1] : undefined;
-    const read = health && checkReads(['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined);
+    const budget = ['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined;
+    const clock = this.fault === 'shared deadline' ? () => 1100 * (health.visited.length + health.pages) : Date.now;
+    const read = health && checkReads(budget, clock);
     const gated = work => this.ctx.blockConcurrencyWhile(async () => {
       const original = Date.now;
       if (at != null) Date.now = () => at;

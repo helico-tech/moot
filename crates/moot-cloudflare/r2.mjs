@@ -40,8 +40,7 @@ export async function uploadSizes(workspaces, list) {
 
 // A timer started under one blockConcurrencyWhile cannot unblock a different turn.
 // Share an absolute deadline, but race each read inside the gate (or outside for R2).
-export function checkReads(budget = 5000) {
-  const clock = Date.now;
+export function checkReads(budget = 5000, clock = Date.now) {
   let end, last;
   const remaining = () => {
     const now = clock();

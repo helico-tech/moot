@@ -162,7 +162,9 @@ impl CheckFiles {
         future_to_promise(async move {
             let result =
                 self.complete(&sizes, version).await.map_err(|e| identity::way_in(e, Some(self.plan.site), None));
-            if result.is_ok() {
+            // A failed measurement still used the credential. Only success guarantees we
+            // rechecked it after the last await; a failure can itself be a lost credential.
+            if result.is_ok() || self.server.db.read(|tx| recheck(tx, &self.plan.me)).is_ok() {
                 self.server.touch(&Asks { account: Some(self.plan.me), caller: None });
             }
             self.server.reply(result)

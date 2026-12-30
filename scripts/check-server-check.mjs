@@ -297,6 +297,12 @@ async function fileSizes(run) {
       assert.equal(after.pages, pages, fault);
       assert.deepEqual(after.visited, fault === 'stall recheck' ? [1, 2, 1] : [1, 2], fault);
     }
+    // Each read takes 1100 ms. Two probes and two lists fit in five seconds, but the
+    // first recheck takes the total to 5500 ms. Never start the second recheck.
+    await server.faultAt('shared deadline');
+    await check(503);
+    const after = await state(server);
+    assert.deepEqual([after.pages, after.visited], [2, [1, 2, 1]]);
     await server.faultAt(null);
     assert.deepEqual((await check()).workspaces.map(w => w.files), [0, 0]);
   }, 'check-file-faults');
@@ -339,7 +345,16 @@ async function fileSizes(run) {
         await call('account.show', {});
       }
     }, 503);
+    const used = await server.almostExpired();
+    await server.faultAt('list failure');
+    await check(503);
+    await check(503, manager);
+    const [sessionAt, tokenAt] = await server.credentialsUsed();
+    assert.ok(sessionAt > used && tokenAt > used, 'a failed list still counts as use of each valid credential');
+    const before = await server.almostExpired();
+    await during(() => server.faultAt('unused'), 401, manager);
     await during(() => server.rotate(), 401);
+    assert.deepEqual(await server.credentialsUsed(), [before, null], 'neither a rotated nor an expired credential is touched');
     await during(() => server.expireManager(), 403, manager);
     assert.deepEqual((await state(server)).visited, [1, 2]);
     await check(403, manager);
