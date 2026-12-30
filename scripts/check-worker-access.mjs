@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { authenticator } from './check-authenticator.mjs';
 import { isolated } from './check-outbound.mjs';
 
-const { site, version, port, setup, rows, statuses, operations, steps, words } = JSON.parse(readFileSync(0, 'utf8'));
+const { site, version, port, setup, rows, statuses, operations, steps, words, allowances } = JSON.parse(readFileSync(0, 'utf8'));
 const statusOf = new Map(statuses);
 const table = new Map(rows.map(row => [row.id, row]));
 assert.equal(table.size, operations + steps);
@@ -47,7 +47,8 @@ const hidden = { code: 'not_found', hidden: true };
 
 // The native rule and sample are the oracle for a missing attempt, invite, passkey, provider, etc.
 // A different refusal (or admitting nobody to a row) must not pass just because both hosts agree.
-function expected(host, { id, workspace, access: { rule, refusal }, right }, { name, may, scope }, secret) {
+function expected(host, { id, workspace, access: { rule, refusal }, right }, { name, may, scope }, target) {
+  const secret = target?.kind === 'private';
   const admin = ['admin', 'owner'].includes(name);
   const inside = ['author', 'inside', 'bot'].includes(name);
   const publicRow = rule === 'Anyone' || rule === 'AnyoneWith';
@@ -66,6 +67,10 @@ function expected(host, { id, workspace, access: { rule, refusal }, right }, { n
     if (name === 'bot' && ['Passkey', 'Browser'].includes(right)) return forbidden(words.noBots);
     const least = right === 'Read' ? 'read' : !right || right === 'Write' ? 'write' : 'manage';
     if (levels.indexOf(may) < levels.indexOf(least)) return key;
+    if (target?.kind === 'other') {
+      if (!admin) return target.memberRefusal;
+      if (may !== 'manage') return key;
+    }
     if (rule === 'WithASession') return forbidden(words.browser);
     if (rule === 'Person' && name === 'bot') return forbidden('Only a person can do this.');
   }
@@ -110,7 +115,12 @@ async function matrix(host, send, setupKey) {
     if (error) {
       assert.ok(error.request && error.request === res.headers.get('x-request-id'));
       delete error.request;
-      assert.ok(!['internal', 'unavailable', 'rate_limited'].includes(error.code), `${row.id}: ${error.code}`);
+      assert.ok(!['internal', 'unavailable'].includes(error.code), `${row.id}: ${error.code}`);
+      if (error.code === 'rate_limited') {
+        assert.ok(actor.exhaust, `${row.id}: unexpected rate limit`);
+        assert.equal(error.retry_after, 1);
+        assert.equal(res.headers.get('retry-after'), '1');
+      }
     }
     return { status: res.status, result, cookie: res.headers.get('set-cookie')?.split(';')[0] };
   }
@@ -149,6 +159,8 @@ async function matrix(host, send, setupKey) {
   const elsewhere = await register('elsewhere', 'elsewhere');
   const serverAdmin = await register('server_admin', 'elsewhere');
   await call(root, 'account.set_admin', { account: 'server-admin', server_admin: true });
+  await call(root, 'user.deactivate', { user: 'server-admin', sure: true }, 'elsewhere');
+  await call(root, 'workspace.create', table.get('workspace.create').input); // Dock, for deletion and restoration.
   await call(root, 'user.set_role', { user: 'elsewhere', role: 'owner' }, 'elsewhere');
   const foreign = { ...await token('elsewhere', 'write', 'foreign', 'elsewhere'), name: 'foreign' };
   const actors = [nobody, foreign, elsewhere, serverAdmin];
@@ -156,7 +168,7 @@ async function matrix(host, send, setupKey) {
   await register('other');
   for (const role of ['owner', 'admin']) await call(root, 'user.set_role', { user: role, role });
   await call(root, 'user.deactivate', { user: 'gone', sure: true });
-  await call(root, 'user.create_bot', { handle: 'bot', name: 'Bot' });
+  const bot = await call(root, 'user.create_bot', { handle: 'bot', name: 'Bot' });
   for (const may of levels) {
     if (may !== 'manage') actors.push(await token('bot', may));
     for (const name of ['inside', 'admin', 'owner']) actors.push(await token(name, may));
@@ -165,20 +177,33 @@ async function matrix(host, send, setupKey) {
 
   // A workspace bearer never unlocks a server step or falls back to the accompanying session.
   const mixed = { name: 'mixed', headers: { ...root.headers, ...foreign.headers } };
-  const valid = { name: 'server', headers: { ...root.headers, ...(await token('olga', 'read', 'server')).headers } };
-  for (const id of ['client.report', 'auth.start']) {
+  // A fresh server bearer and address: the ordinary and link allowances must both be
+  // charged before the browser-only refusal, even when a valid cookie came along.
+  const valid = { ip: 250, exhaust: true, headers: { ...root.headers, ...(await token('olga', 'read', 'server')).headers } };
+  for (const [id, size] of Object.entries(allowances)) {
     const row = table.get(id);
-    const refused = await post(valid, row, row.input);
-    assert.equal(refused.status, 403);
-    assert.ok(refused.result.error.message === words.browser);
+    // Allow for refills while we ask, as in the native limits tests.
+    let used = 0;
+    for (; used < 2 * size; used++) {
+      const refused = await post(valid, row, row.input);
+      if (refused.status === 429) break;
+      assert.equal(refused.status, 403);
+      assert.ok(refused.result.error.message === words.browser);
+    }
+    if (used < size || used === 2 * size) {
+      mismatches.push(`${host}: ${id} expected 429 after ${size} calls plus refills, got ${used} refusals`);
+    } else console.log(`${host}: ${id} returned 429 after ${used} browser-only refusals`);
     const noOrigin = await post({ headers: { origin: null } }, row, row.input);
     if (host === 'native') assert.equal(noOrigin.status, id === 'auth.start' ? 200 : 401);
     else {
       assert.equal(noOrigin.status, 403);
-      for (const change of [{ origin: 'https://other.example' }, { 'sec-fetch-site': 'cross-site' }]) {
-        const cross = await post({ headers: { ...mixed.headers, ...change } }, row, row.input);
-        assert.equal(cross.status, 403);
-        assert.ok(cross.result.error.message === 'This request came from another site.');
+      // The site check still comes first, even with an exhausted bearer.
+      for (const actor of [mixed, valid]) {
+        for (const change of [{ origin: null }, { origin: 'https://other.example' }, { 'sec-fetch-site': 'cross-site' }]) {
+          const cross = await post({ ...actor, headers: { ...actor.headers, ...change } }, row, row.input);
+          assert.equal(cross.status, 403);
+          assert.ok(cross.result.error.message === 'This request came from another site.');
+        }
       }
     }
   }
@@ -247,6 +272,7 @@ async function matrix(host, send, setupKey) {
   async function prepare(row, actor, target, allowed) {
     const { id } = row;
     const input = { ...row.input };
+    if (target?.kind === 'other') return target.makeInput();
     if (target) {
       if ('channel' in input) input.channel = ['channel.join', 'channel.leave'].includes(id) ? target.membership : target.id;
       if ('message_id' in input) input.message_id = target.message;
@@ -264,7 +290,7 @@ async function matrix(host, send, setupKey) {
     if (id === 'user.set_role') input.role = 'admin';
     if (!allowed) return input;
     switch (id) {
-      case 'workspace.create': input.address = actor.may ? `dock-${++unique}` : 'dock'; break;
+      case 'workspace.create': input.address = `dock-${++unique}`; break;
       case 'channel.create': input.name = `new-${++unique}`; break;
       case 'user.create_bot': input.handle = `new-bot-${++unique}`; break;
       case 'invite.revoke': input.invite_id = (await call(people[actor.name], 'invite.create')).invite.id; break;
@@ -320,7 +346,14 @@ async function matrix(host, send, setupKey) {
             && !['inside', 'author', 'bot'].includes(actor.name)) {
           assert.ok(!/plans-private|hello private/.test(JSON.stringify(result)), 'private channel leaked');
         }
-        if (id === 'account.show' && allowed) assert.equal('server_wrong' in result, actor.name === 'server_admin');
+        if (id === 'account.show' && allowed) {
+          assert.equal('server_wrong' in result, actor.name === 'server_admin');
+          if (actor.name === 'server_admin') assert.equal(result.workspaces.length, 0);
+        }
+        if (target?.kind === 'other' && allowed) {
+          if (id === 'token.list') assert.ok(result.items.length && result.items.every(item => item.user_id === bot.id));
+          if (id === 'user.update') assert.equal(result.user.id, bot.id);
+        }
         if (id === 'channel.leave' && allowed && target.kind === 'private') {
           await call(root, 'channel.add_member', { channel: target.membership, user: actor.name, sure: true });
         }
@@ -329,7 +362,7 @@ async function matrix(host, send, setupKey) {
         if (tool) assert.ok(isDeepStrictEqual(answer, http), 'MCP disagrees with HTTP');
         else http = answer;
         answers.set(label, { status, answer });
-        covered.get(actor).add(`${tool ? 'MCP' : 'HTTP'} ${id}`);
+        if (target?.kind !== 'other') covered.get(actor).add(`${tool ? 'MCP' : 'HTTP'} ${id}`);
       } catch (error) {
         console.error(`${host}: ${label}`);
         throw error;
@@ -339,14 +372,36 @@ async function matrix(host, send, setupKey) {
 
   const observer = await token('olga', 'read');
   const cursor = async () => (await call(observer, 'event.list')).seq;
-  // Archive only after sending attachments. Sign out last, once per credential (including the separate tool token).
-  const last = ['channel.archive', 'channel.unarchive', 'auth.logout'];
+  // As in a_token_does_to_the_things_of_others_what_it_may. The channel cases below
+  // already target the author's things. These four need a different target from the ordinary sample.
+  const others = {
+    'invite.revoke': {
+      makeInput: async () => ({ invite_id: (await call(other, 'invite.create')).invite.id, sure: true }),
+      memberRefusal: { code: 'not_found', message: 'That invite doesn’t exist.' },
+    },
+    'token.revoke': {
+      makeInput: async () => {
+        const made = await call(root, 'token.create', { name: 'End', user: bot.id });
+        return { token_id: made.token.id, sure: true };
+      },
+      memberRefusal: { code: 'not_found', message: 'That token doesn’t exist.' },
+    },
+    'token.list': { makeInput: () => ({ user: bot.id }), memberRefusal: forbidden(words.admins) },
+    'user.update': { makeInput: () => ({ user: bot.id, status: `Away ${++unique}` }), memberRefusal: forbidden(words.admins) },
+  };
+  const targetCallers = actors.filter(actor => actor.scope === 'workspace' && ['inside', 'admin'].includes(actor.name));
+  assert.equal(targetCallers.length, 2 * levels.length);
+  // Archive after sending attachments. The server admin stays outside all workspaces until
+  // workspace.create makes them an owner. Sign out last, once per credential.
+  const last = ['channel.archive', 'channel.unarchive', 'workspace.create', 'auth.logout'];
   const order = rows.filter(row => !last.includes(row.id)).concat(last.map(id => table.get(id)));
   for (const row of order) {
     const { id, access } = row;
-    const targets = channelRules.includes(access.rule) ? channels : [null];
+    const targets = channelRules.includes(access.rule) ? [...channels] : [null];
+    if (others[id]) targets.push({ kind: 'other', ...others[id] });
     for (const target of targets) {
-      const cases = actors.map(actor => ({ actor, want: expected(host, row, actor, target?.kind === 'private') }));
+      const callers = target?.kind === 'other' ? targetCallers : actors;
+      const cases = callers.map(actor => ({ actor, want: expected(host, row, actor, target) }));
       if (id === 'auth.logout') cases.reverse();
       // No successful mutation between the cursor checks, including during pending approvals.
       if ('file_id' in row.input && !target.file) await attach(target);
@@ -376,6 +431,7 @@ async function matrix(host, send, setupKey) {
 // The native proxy preserves Host for passkeys. Connect only to TestServer, never to the synthetic site.
 function loopback(path, { method, headers, body }) {
   return new Promise((resolve, reject) => {
+    headers['x-forwarded-for'] = headers['cf-connecting-ip'];
     const req = request({ hostname: '127.0.0.1', port, path, method, headers: { ...headers, host: new URL(site).host } },
       res => resolve(new Response(res, { status: res.statusCode, headers: res.headers })));
     req.on('error', reject).end(body);

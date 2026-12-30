@@ -20,13 +20,16 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+use moot_api::Limit;
+
 use super::*;
 
 #[tokio::test]
 #[ignore = "just test-cloudflare supplies Miniflare and the default Wasm build"]
 async fn both_hosts() {
     let site = "https://moot.example";
-    let native = TestServer::with(Options { empty: true, url: Some(site.into()), ..Default::default() }).await;
+    let native =
+        TestServer::with(Options { empty: true, limits: true, url: Some(site.into()), ..Default::default() }).await;
     let rows: Vec<_> = all()
         .map(|row| {
             let id = row.id;
@@ -41,6 +44,7 @@ async fn both_hosts() {
     let fixture = json!({
         "site": site, "version": VERSION, "port": native.addr.port(), "setup": native.setup_token().await,
         "rows": rows, "statuses": statuses, "operations": OPS.len(), "steps": STEPS.len(),
+        "allowances": {"client.report": Limit::Others.size(), "auth.start": Limit::Links.size()},
         "words": {"browser": BROWSER, "noBots": NO_BOTS, "admins": ADMINS, "botKey": BOTS_KEY, "missing": NO_WORKSPACE},
     });
     // Only the child reads the disposable setup key. Never put it in argv, a file or a failure message.

@@ -1009,11 +1009,6 @@ impl Server {
                 error
             })?,
         };
-        // A server token cannot take a browser step. As on native, a wrong token is nobody:
-        // identify ignored the cookie, even for a public step that starts a new session.
-        if step && bearer && asks.account.is_some() {
-            return Err(identity::browsers_only());
-        }
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
