@@ -1473,8 +1473,8 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
 
     // The role alone.
     let (hal, input) = (s.outside("hal", true).await, json!({"name": "Harbour", "address": "harbour"}));
-    let e =
-        meanwhile(&s.server.accounts, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = 0").await;
+    let e = meanwhile(&s.server.accounts, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = FALSE")
+        .await;
     is(e, 403, "Only a server admin can do this.");
     assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 3);
 }
@@ -1665,7 +1665,7 @@ mod tokens_of_the_server {
             ("DELETE FROM tokens", 401, "Sign in to go on."),
             ("UPDATE tokens SET last_used_at = 1", 401, "Sign in to go on."),
             ("UPDATE tokens SET manage_until = 1", 403, "This token may not do that. Make one that can"),
-            ("UPDATE accounts SET server_admin = 0", 403, "Only a server admin can do this."),
+            ("UPDATE accounts SET server_admin = FALSE", 403, "Only a server admin can do this."),
         ] {
             let root = s.outside("root", true).await.with_server_token(May::Manage).await;
             let e = meanwhile(&s.server.accounts, &root, "workspace.create", input.clone(), sql).await;
