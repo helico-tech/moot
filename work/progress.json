@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T02:25:50.807Z",
+  "updated": "2026-12-30T02:58:13.127Z",
   "phase": "build",
   "now": "M5.9-05–09: local Worker checks and reviews on the five implementation branches. M5.9-04 is the latest integrated story.",
   "milestones": [
@@ -944,35 +944,35 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "lane/M5.9-05 through 45fcd366: reviewed invitation approval across objects, binding proof and completed answers to the original requester. 46 local Worker groups, 41 PostgreSQL cases and eight historical proof checks passed. Follow-ups: grant retirement, uncertain creation advice, other approvals and provider settings.",
+          "note": "lane/M5.9-05 through 2c75c6b9: reviewed invitation and token creation with passkey approval, changed previews, failed confirmation and secret-safe retries. 55 Worker groups and 127 native tests passed. 38 PostgreSQL cases and eight proof checks on the token checkpoint. Roles, other approvals, cleanup and provider settings remain.",
           "ui": true
         },
         {
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "lane/M5.9-06 through 97b8e60b: reviewed token statistics, rename, bot creation and membership changes. 22 workerd groups, 17 PostgreSQL cases and eight proof checks passed. Fix stale presence after reactivation and interrupted token withdrawal. Protocol Ping decision, remaining operations, reconnect and load checks pending.",
+          "note": "lane/M5.9-06 through 30defada: reviewed membership and token withdrawal across restarts, reconnect grace and bounded invitation and human token cleanup. 23 workerd groups and 93 native tests passed. Follow-ups: rejected sockets must not schedule cleanup, year rollover and invite id reuse. Protocol Ping decision, remaining operations, reconnect and load checks pending.",
           "ui": true
         },
         {
           "id": "M5.9-07",
           "title": "Private R2 uploads and shared upload protection",
           "status": "doing",
-          "note": "lane/M5.9-07 through 247c1cd8: reviewed prefix removal outside both object gates, including the 501-object boundary and lost replies. Real alarms no longer race manually stepped tests. Upload charging at e4321dd0 needs two admission fixes. File deletion, avatars and integration remain.",
+          "note": "lane/M5.9-07 through 66bbdbd7: reviewed upload charging, oversized requests and confirmed file deletion with last-reference cleanup. 44 Worker groups, eight R2 groups and 15 PostgreSQL cases passed. Message deletion, avatars, grant retirement and shared alarms remain.",
           "ui": false
         },
         {
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "lane/M5.9-08 at 1f2818f9: negotiated status fixed; 530 native HTTP probes matched the private wire and real dispatcher. Review blocked on joined Origin headers. Fix outer failures too. Incoming hooks, registration and integration remain. Production senders off pending transport guarantees.",
+          "note": "lane/M5.9-08: reviewed private MCP admission fixes through 0175557c. Event cleanup at cae0c978 passed 42 Worker groups, 17 PostgreSQL cases and eight proof checks but review found early arming for invalid invitations and cancellation after webhook deletion. Incoming hooks and registration remain. Production senders off pending transport guarantees.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "lane/M5.9-09 through 183a67d0: reviewed bounded problems, corrupt repeat recovery and private temporary levels. 24 workerd groups and ten PostgreSQL cases passed. In-flight clock reversal, full stores, early refusals, workspace cleanup, remaining checks and public activation pending.",
+          "note": "lane/M5.9-09 through b372ce34: reviewed clock changes during temporary logging and Workspace action and allowance cleanup. 26 workerd groups, six PostgreSQL cases and eight proof checks passed. Correct management expiry during prearming and body admission. Diagnostics private pending coverage and full-store behavior.",
           "ui": true
         },
         {
@@ -1081,6 +1081,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T02:58:13.126Z",
+      "text": "M5.9-09 doing: lane/M5.9-09 through b372ce34: reviewed clock changes during temporary logging and Workspace action and allowance cleanup. 26 workerd groups, six PostgreSQL cases and eight proof checks passed. Correct management expiry during prearming and body admission. Diagnostics private pending coverage and full-store behavior."
+    },
+    {
+      "at": "2026-12-30T02:58:13.100Z",
+      "text": "M5.9-08 doing: lane/M5.9-08: reviewed private MCP admission fixes through 0175557c. Event cleanup at cae0c978 passed 42 Worker groups, 17 PostgreSQL cases and eight proof checks but review found early arming for invalid invitations and cancellation after webhook deletion. Incoming hooks and registration remain. Production senders off pending transport guarantees."
+    },
+    {
+      "at": "2026-12-30T02:58:13.074Z",
+      "text": "M5.9-07 doing: lane/M5.9-07 through 66bbdbd7: reviewed upload charging, oversized requests and confirmed file deletion with last-reference cleanup. 44 Worker groups, eight R2 groups and 15 PostgreSQL cases passed. Message deletion, avatars, grant retirement and shared alarms remain."
+    },
+    {
+      "at": "2026-12-30T02:58:13.049Z",
+      "text": "M5.9-06 doing: lane/M5.9-06 through 30defada: reviewed membership and token withdrawal across restarts, reconnect grace and bounded invitation and human token cleanup. 23 workerd groups and 93 native tests passed. Follow-ups: rejected sockets must not schedule cleanup, year rollover and invite id reuse. Protocol Ping decision, remaining operations, reconnect and load checks pending."
+    },
+    {
+      "at": "2026-12-30T02:58:13.019Z",
+      "text": "M5.9-05 doing: lane/M5.9-05 through 2c75c6b9: reviewed invitation and token creation with passkey approval, changed previews, failed confirmation and secret-safe retries. 55 Worker groups and 127 native tests passed. 38 PostgreSQL cases and eight proof checks on the token checkpoint. Roles, other approvals, cleanup and provider settings remain."
+    },
+    {
       "at": "2026-12-30T02:25:50.806Z",
       "text": "M5.9-09 doing: lane/M5.9-09 through 183a67d0: reviewed bounded problems, corrupt repeat recovery and private temporary levels. 24 workerd groups and ten PostgreSQL cases passed. In-flight clock reversal, full stores, early refusals, workspace cleanup, remaining checks and public activation pending."
     },
@@ -1179,26 +1199,6 @@
     {
       "at": "2026-12-29T23:56:23.272Z",
       "text": "M5.9-06 doing: lane/M5.9-06 through 3c7faa41: reviewed hibernation, replay, typing, presence, boot, message reads, edits and reactions, channel lists and private read state. Workerd, SQLite and selected PostgreSQL checks passed. Sending, remaining operations, reconnect and load checks remain."
-    },
-    {
-      "at": "2026-12-29T23:56:23.243Z",
-      "text": "M5.9-05 doing: lane/M5.9-05: setup, rescue, sessions, accounts, passkeys and Server browser approvals passed local checks. Testing provider sign-in with a local issuer. Provider management and Workspace approvals remain."
-    },
-    {
-      "at": "2026-12-29T22:58:01.588Z",
-      "text": "M5.9-06 doing: Reserve ADR 0019 for ordering Worker socket sends with sign-out. Local workerd passed forced hibernation, a lost join reply, interrupted replay with private access removed, stream capacity and immediate credential rechecks on lane/M5.9-06. Review, typing, presence and load checks remain."
-    },
-    {
-      "at": "2026-12-29T22:57:09.748Z",
-      "text": "M5.9-09 doing: Claimed lane/M5.9-09 at ad10e75d. Start with shared request limits, including ordinary session and token requests identified in account review."
-    },
-    {
-      "at": "2026-12-29T22:30:44.019Z",
-      "text": "M5.9-08 doing: Begin shared webhook delivery queries on lane/M5.9-08 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep delivery state and tests local; no hosted or external sends."
-    },
-    {
-      "at": "2026-12-29T22:01:41.018Z",
-      "text": "M5.9-06 doing: Start local hibernating WebSocket and eviction checks on lane/M5.9-06 from ad10e75ddd5babc3602e9ccbc0f37d8198e3e7a7. Keep the production authentication and alarm interfaces serialized with M5.9-05. No hosted checks."
     }
   ]
 }
