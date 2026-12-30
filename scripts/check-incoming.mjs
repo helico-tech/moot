@@ -44,6 +44,68 @@ function sender(mf) {
   };
 }
 
+// A complete actionable JSON prefix must not be used without EOF. The test Worker
+// supplies the stream inside workerd so an HTTP proxy cannot finish it for us.
+async function stream(mf, token, mode, status, address = 'boats') {
+  const body = mode === 'oversize' ? large : JSON.stringify(plain);
+  const response = await mf.dispatchFetch(path(address, token), {
+    method: 'POST', headers: { 'x-check-incoming-stream': mode }, body,
+  });
+  const check = await response.json();
+  assert.equal(check.status, status, JSON.stringify(check));
+  assert.deepEqual(check.deadlines, [30_000]);
+  assert.deepEqual([check.retained, check.dispatches, check.locked, check.cancelled],
+    [true, 1, false, mode === 'stall' || mode === 'oversize']);
+  assert.equal(check.sent, mode === 'complete' || mode === 'oversize' ? body.length : null);
+  if (status === 200) return assert.equal(check.result, 'ok');
+  const { error } = JSON.parse(check.result);
+  assert.equal(error.request, check.number);
+  if (status === 400) assert.deepEqual([error.code, error.message], ['invalid', 'The request broke off.']);
+}
+
+const normalized = error => ({ ...error, request: null });
+
+async function gates(server, team, post, now) {
+  const { incarnation, generation } = await server.info('checks');
+  const before = await inspect(team);
+  const group = createHash('sha256').update('192.0.2.10').digest('hex').toUpperCase();
+  const debt = async () => (await buckets(server)).find(row => row.digest === group).full_at;
+  const start = await debt();
+  const absent = normalized(await post(wrong, built, 404, 'missing'));
+  const check = (token, status = 404) => post(token, built, status, 'checks');
+  await team.replaceStamp('stale');
+  assert.deepEqual(normalized(await check(wrong)), absent);
+  assert.deepEqual(normalized(await check(key)), absent);
+  await team.replaceStamp(incarnation);
+  await team.generation(generation + 1);
+  assert.deepEqual(normalized(await check(key)), absent);
+  await team.generation(generation);
+  assert.equal(await debt(), start + 4 * 50);
+  await team.failGate(1);
+  assert.equal((await check(wrong, 500)).code, 'internal');
+  assert.deepEqual(await inspect(team), before);
+  // The key was verified and charged. Lose the generation between the two RPCs
+  // or while waiting for the Workspace alarm. Neither is another key guess.
+  await server.faultAt('stale hook');
+  assert.deepEqual(normalized(await check(key)), absent);
+  await server.faultAt(null);
+  await team.replaceStamp(incarnation);
+  await team.alarmFault('stale hook');
+  assert.deepEqual(normalized(await check(key)), absent);
+  assert.ok(await team.alarmWriteCount());
+  await team.alarmFault(null);
+  await team.generation(generation);
+  assert.deepEqual(await inspect(team), { ...before, charges: [{ kind: 'webhook', owner: 1, full_at: now + 2000, charged_at: now }] });
+  await team.failGate(3); // admission, prearm check, then the write
+  assert.equal((await check(key, 500)).code, 'internal');
+  const failed = await inspect(team);
+  assert.equal(failed.hooks[0].reason, 'internal');
+  assert.equal(failed.charges[0].full_at, now + 3000);
+  assert.deepEqual([failed.messages, failed.events, failed.queued], [[], [], []]);
+  assert.equal(await debt(), start + 4 * 50);
+  console.log('PASS: stale incoming lookup and both write fences hide lifecycle details, charge once and distinguish real SQL failures');
+}
+
 export async function incoming(run) {
   const now = Date.now() + 86_400_000;
   await run(async (_, mf) => {
@@ -75,10 +137,17 @@ export async function incoming(run) {
     await server.setPeer('2001:db8::99');
     for (let i = 12; i < 300; i++) await post(wrong + i, 'x', 404, i % 2 ? 'boats' : 'missing', {});
     for (const workspace of ['boats', 'missing']) await post(wrong, large, 429, workspace);
-    await server.faultAt('broken body');
-    await post(wrong, built, 429);
-    await server.faultAt(null);
-    await post('%ff', large, 404); // an undecodable path never reaches key lookup
+    for (const [workspace, token] of [['boats', '%ff'], ['%ff', key], ['bo%80ats', wrong], ['boats', '%zz%ff']]) {
+      await post(token, large, 404, workspace); // invalid UTF-8 fails before the lookup
+    }
+    for (const [workspace, token] of [['boats', '%zz'], ['boats', '%'], ['boats', '%a'], ['bo%zzats', key], ['%62oats', key]]) {
+      await post(token, large, 429, workspace); // literal escape or original workspace spelling
+    }
+    await boats.replaceStamp('stale');
+    await post(key, built, 429);
+    await boats.replaceStamp((await server.info('boats')).incarnation);
+    await stream(mf, wrong, 'stall', 429);
+    await stream(mf, wrong, 'error', 429);
     await server.setPeer('192.0.2.9');
     await post(wrong, plain, 404);
     assert.equal((await buckets(server)).length, 2);
@@ -137,13 +206,16 @@ export async function incoming(run) {
     await server.faultAt(null);
     await boats.alarmFault(null);
     await post(key, 'x'.repeat(4 * limit), 413);
-    await server.faultAt('broken body');
-    assert.equal((await post(key, built, 400)).message, 'The request broke off.');
-    await server.faultAt(null);
-    for (let i = 17; i < 30; i++) await post(key, 'x', 400);
+    await stream(mf, key, 'stall', 400);
+    await stream(mf, key, 'error', 400);
+    await stream(mf, key, 'oversize', 413);
+    assert.equal((await inspect(boats)).charges[0].full_at, now + 19_000);
+    assert.deepEqual((await inspect(boats)).messages, state.messages);
+    for (let i = 19; i < 30; i++) await post(key, 'x', 400);
     const exhausted = await inspect(boats);
     assert.equal(exhausted.charges[0].full_at, now + 30_000);
     for (const body of [built, plain, 'x', large]) await post(key, body, 429);
+    await stream(mf, key, 'error', 429);
     assert.deepEqual(await inspect(boats), exhausted);
     assert.deepEqual(await buckets(server), addresses);
     await boats.staleCounts(true); // the inverse when the second incoming hook first succeeds
@@ -200,9 +272,12 @@ export async function incoming(run) {
     const status = async () => (await inspect(alerts)).hooks[0];
     const attempts = async () => (await call('alerts/webhook.list', {})).items[0].last_hour;
     await server.faultAt('Server RPC');
-    await say(built, 503);
+    const outer = await say(built, 503);
     await server.faultAt('before Incoming');
-    await say(built, 503);
+    const ordinary = await say(built, 503);
+    assert.deepEqual(normalized(outer), normalized(ordinary));
+    assert.deepEqual(normalized(outer), { code: 'unavailable', message: 'That didn’t work. Try again.', request: null,
+      field: null, retry_after: null, open_url: null, question: null, expires_at: null, prove: null, about: null });
     assert.deepEqual((await inspect(alerts)).charges, []);
     await server.faultAt('push alarm');
     await say(built, 503);
@@ -272,5 +347,14 @@ export async function incoming(run) {
     assert.equal((await inspect(alerts)).events.length, 6);
     assert.equal(await attempts(), 8);
     console.log('PASS: incoming statistics failure preserves committed success, Unicode cut, concurrent duplicate and non-text nonce behavior');
+    await create('checks');
+    const checks = team(4);
+    await seed(checks);
+    await checks.seedIncoming(now);
+    await gates(server, checks, post, now);
+    await stream(mf, key, 'complete', 200, 'checks');
+    const once = await inspect(checks);
+    assert.deepEqual([once.charges[0].full_at, once.messages.length, once.events.length, once.queued.length], [now + 4000, 1, 1, 1]);
+    console.log('PASS: single retained incoming admission, stalled and rejected streams, nonblocking cancellation and full numbered failures');
   });
 }

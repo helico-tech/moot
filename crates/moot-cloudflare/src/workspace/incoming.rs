@@ -12,9 +12,17 @@ use serde_json::Value;
 use super::{Database, incarnation, json, prearm, unavailable};
 use crate::server::incoming::{Admission, missing};
 
+// A stale directory entry is indistinguishable from an absent hook. A failed
+// database read is not a negative lookup and must never spend address debt.
+fn lookup(tx: &Transaction, key: &Key, hash: &[u8; 32]) -> store::Result<Option<Hook>> {
+    if lifecycle::active_key(tx)?.as_ref() != Some(key) {
+        return Ok(None);
+    }
+    store::webhook_behind(tx, hash)
+}
+
 fn current(tx: &Transaction, key: &Key, hash: &[u8; 32], id: i64) -> store::Result<Hook> {
-    lifecycle::gate(tx, key, false)?;
-    Ok(store::webhook_behind(tx, hash)?.filter(|hook| hook.id == id).ok_or_else(missing)?)
+    Ok(lookup(tx, key, hash)?.filter(|hook| hook.id == id).ok_or_else(missing)?)
 }
 
 /// The lookup and replay share one rollback-only transaction. Even an unexpected creation
@@ -47,10 +55,7 @@ pub(super) struct Incoming<'a> {
 impl Incoming<'_> {
     pub fn admit(&self, hash: [u8; 32], body: Result<String, ApiError>) -> Result<Value, ApiError> {
         let db = &self.db.0;
-        let hook = db.read(|tx| {
-            lifecycle::gate(tx, self.key, false)?;
-            store::webhook_behind(tx, &hash)
-        })?;
+        let hook = db.read(|tx| lookup(tx, self.key, &hash))?;
         let Some(hook) = hook else { return json(Admission::Missing) };
         // Commit independently of all input and handler errors. A rate refusal does not
         // count as a delivery failure and must not reach the statistics writer.

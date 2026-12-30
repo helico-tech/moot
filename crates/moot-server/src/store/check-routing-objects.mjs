@@ -17,6 +17,7 @@ export class CheckServer extends Server {
       if (command.Push?.Take) this.takes++;
       if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
       const reply = await send(id, message);
+      if (command.Incoming && this.fault === 'stale hook') await this.env.WORKSPACES.getByName(id).replaceStamp('stale');
       if (command.Incoming && this.fault === 'revoke hook') {
         await this.env.WORKSPACES.getByName(id).changeIncoming('deactivate');
       }
@@ -61,7 +62,7 @@ export class CheckServer extends Server {
         const { key, looking } = await this.pushes.before(address);
         return JSON.stringify([key, looking]);
       };
-      return this.db.incoming(head, this.fault === 'broken body' ? undefined : bytes, this.send, before);
+      return this.db.incoming(head, bytes, this.send, before);
     });
   }
   addresses() {
@@ -513,6 +514,7 @@ export class CheckWorkspace extends Workspace {
       this.alarmWrites++;
       if (change === 'fail') throw Error('private alarm failure');
       await this.setAlarm(at);
+      if (change === 'stale hook') this.generation(100);
       if (change === 'end hook') this.changeIncoming('deactivate');
       if (change === 'end invite') storage.sql.exec('UPDATE invites SET expires_at = 1');
       if (change === 'expire') this.changeHook('expire token');
@@ -551,5 +553,17 @@ export class CheckWorkspace extends Workspace {
     this.db = undefined;
   }
   deactivate() { this.ctx.storage.sql.exec('UPDATE users SET deactivated_at = ? WHERE id = 2', Date.now()); }
+  generation(value) { this.ctx.storage.sql.exec('UPDATE workspace SET generation = ?', value); }
+  failGate(nth) {
+    const storage = this.ctx.storage;
+    const exec = (statement, ...args) => {
+      if (/\bFROM workspace\b/.test(statement) && --nth === 0) {
+        return storage.sql.exec('SELECT missing_column FROM workspace');
+      }
+      return storage.sql.exec(statement, ...args);
+    };
+    this.db?.free();
+    this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
+  }
   replaceStamp(stamp) { this.ctx.storage.sql.exec('UPDATE workspace SET incarnation = ?', stamp); }
 }

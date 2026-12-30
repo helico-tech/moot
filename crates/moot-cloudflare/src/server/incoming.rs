@@ -21,6 +21,12 @@ pub fn incoming_begin(token: Option<String>) -> std::result::Result<String, JsEr
     Ok(serde_json::to_string(&(number, token.as_deref().map(secrets::hash)))?)
 }
 
+/// The entry adds its trusted request number to this same error envelope on every refusal.
+#[wasm_bindgen]
+pub fn incoming_unavailable() -> std::result::Result<JsValue, JsValue> {
+    response(Err(unavailable()))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Head {

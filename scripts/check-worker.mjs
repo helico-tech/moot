@@ -28,46 +28,72 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { incoming_begin, mcp_begin, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
-  // Keep the one excess byte to defer oversize errors until after authentication.
+  import { incoming_begin, incoming_unavailable, mcp_begin, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  // One deadline for the entire body. Retain the extra byte for deferred oversize
+  // errors and let Rust distinguish raw, malformed UTF-8 from an interrupted read.
   async function bounded(request) {
-    const bytes = new Uint8Array(256 * 1024 + 1);
-    let used = 0;
-    if (request.body) for await (const chunk of request.body) {
-      const take = chunk.subarray(0, bytes.length - used);
-      bytes.set(take, used);
-      used += take.length;
-      if (used === bytes.length) break;
-    }
-    return bytes.subarray(0, used);
-  }
-  export default {
-    async fetch(request, env) {
-      const path = new URL(request.url).pathname;
-      const hook = /^[/]_incoming[/]([^/]+)[/]hooks[/]([^/]+)$/.exec(path);
-      if (hook) {
-        if (new URL(request.url).origin !== env.MOOT_URL || request.method !== 'POST') return new Response(null, { status: 404 });
-        let token;
-        try { token = decodeURIComponent(hook[2]); } catch { token = undefined; }
-        const [number, hash] = JSON.parse(incoming_begin(token));
-        const headers = new Headers({ 'cache-control': 'no-store', 'x-request-id': number });
-        const bytes = await bounded(request).catch(() => undefined);
-        let status, result;
-        try {
-          const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes);
-          [status, result] = JSON.parse(reply);
-        } catch {
-          status = 503;
-          result = { error: { code: 'unavailable', message: 'That didn’t work. Try again.' } };
-        }
-        if (status === 200) {
-          headers.set('content-type', 'text/plain');
-          return new Response('ok', { headers });
-        }
-        result.error.request = number;
-        if (result.error.retry_after) headers.set('retry-after', String(result.error.retry_after));
-        return Response.json(result, { status, headers });
+    if (!request.body) return new Uint8Array();
+    const reader = request.body.getReader();
+    let timer;
+    const read = async () => {
+      const bytes = new Uint8Array(256 * 1024 + 1);
+      let used = 0;
+      while (used < bytes.length) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const take = value.subarray(0, bytes.length - used);
+        bytes.set(take, used);
+        used += take.length;
+        if (!take.length) await new Promise(resolve => setTimeout(resolve, 0));
       }
+      return bytes.subarray(0, used);
+    };
+    try {
+      const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+      return await Promise.race([read(), deadline]);
+    } finally {
+      clearTimeout(timer);
+      // A stalled peer may never finish cancellation. Do not lose the read outcome.
+      reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  // Axum leaves malformed percent escapes literal, but rejects invalid UTF-8.
+  const capturePart = part => decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, '%25'));
+  async function post(request, env, hook) {
+    let token;
+    try {
+      capturePart(hook[1]); // Validate both captures. Route by the original spelling below.
+      token = capturePart(hook[2]);
+    } catch { token = undefined; }
+    const [number, hash] = JSON.parse(incoming_begin(token));
+    const headers = new Headers({ 'cache-control': 'no-store', 'x-request-id': number });
+    const bytes = await bounded(request).catch(() => undefined);
+    let status, result;
+    try {
+      const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes);
+      [status, result] = JSON.parse(reply);
+    } catch { [status, result] = JSON.parse(incoming_unavailable()); }
+    if (status === 200) {
+      headers.set('content-type', 'text/plain');
+      return new Response('ok', { headers });
+    }
+    result.error.request = number;
+    if (result.error.retry_after) headers.set('retry-after', String(result.error.retry_after));
+    return Response.json(result, { status, headers });
+  }
+  const entry = {
+    fetch(request, env, ctx) {
+      const url = new URL(request.url);
+      const hook = /^[/]_incoming[/]([^/]+)[/]hooks[/]([^/]+)$/.exec(url.pathname);
+      if (!hook) return this.other(request, env, url.pathname);
+      if (url.origin !== env.MOOT_URL || request.method !== 'POST') return new Response(null, { status: 404 });
+      // One bounded read and admission, even when the client goes away before the reply.
+      const response = post(request, env, hook);
+      ctx.waitUntil(response);
+      return response;
+    },
+    async other(request, env, path) {
       const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
       if (match || path === '/_wire/server' || path === '/_wire/workspace') {
         const site = env.MOOT_URL;
@@ -102,6 +128,53 @@ const worker = `
         'https://moot.example:8443', 'http://MOOT.EXAMPLE', 'https://moot.example', null];
       const refused = origins.map(origin => JSON.parse(mcp_begin(env.MOOT_URL, origin))[1]?.status ?? null);
       return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
+    }
+  };
+  // Drive the real entry with a stream that never finishes, even when cancelled. Only
+  // the local test clock is accelerated. Keep the actual request deadline observable.
+  async function capture(request, env, mode) {
+    const tasks = [], deadlines = [];
+    let cancelled = false, first = true, dispatches = 0, sent;
+    const bytes = await bounded(request);
+    const body = new ReadableStream({
+      pull(controller) {
+        if (first) { first = false; controller.enqueue(bytes); }
+        else if (mode === 'error') controller.error(Error('private body failure'));
+        else if (mode === 'complete') controller.close();
+        else return new Promise(() => {});
+      },
+      cancel() { cancelled = true; return new Promise(() => {}); },
+    });
+    const input = new Request(request.url, { method: 'POST', body });
+    const server = { getByName: name => ({ incoming(...args) {
+      dispatches++;
+      sent = args[2]?.byteLength ?? null;
+      return env.SERVER.getByName(name).incoming(...args);
+    } }) };
+    let pending;
+    const timer = globalThis.setTimeout;
+    try {
+      globalThis.setTimeout = (fn, ms, ...args) => {
+        deadlines.push(ms);
+        return timer(fn, ms === 30_000 ? 10 : ms, ...args);
+      };
+      pending = entry.fetch(input, { ...env, SERVER: server }, { waitUntil(task) { tasks.push(task); } });
+    } finally { globalThis.setTimeout = timer; }
+    let guard;
+    try {
+      // Stop waiting on the caller's handle. Only the retained task should be needed.
+      const limit = new Promise(resolve => { guard = timer(() => resolve(null), 1500); });
+      const reply = await Promise.race([tasks[0] ?? pending, limit]);
+      if (!reply) return Response.json({ timedOut: true });
+      return Response.json({ status: reply.status, result: await reply.text(), number: reply.headers.get('x-request-id'),
+        locked: input.body.locked, cancelled, dispatches, sent, deadlines, retained: tasks.length === 1 && tasks[0] === pending });
+    } finally { clearTimeout(guard); }
+  }
+  export default {
+    fetch(request, env, ctx) {
+      const mode = request.headers.get('x-check-incoming-stream');
+      return mode && request.method === 'POST' && new URL(request.url).pathname.startsWith('/_incoming/')
+        ? capture(request, env, mode) : entry.fetch(request, env, ctx);
     }
   };
 `;
