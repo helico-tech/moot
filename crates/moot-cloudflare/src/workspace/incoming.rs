@@ -1,6 +1,7 @@
 //! Only a verified hook can reach the message writer. Do not retain the post between turns.
 use js_sys::Function;
 use moot_api::{ApiError, Time};
+use moot_server::log::WebhookEvent;
 use moot_server::store::{
     self, Hook, Out, Transaction,
     lifecycle::{self, Key},
@@ -10,6 +11,7 @@ use moot_server::{Clock, chat, history, input, webhook_protocol};
 use serde_json::Value;
 
 use super::{Database, incarnation, json, unavailable};
+use crate::delivery::{HookOutcome, report_webhook};
 use crate::server::incoming::{Admission, Notification, missing};
 
 // A stale directory entry is indistinguishable from an absent hook. A failed
@@ -51,6 +53,8 @@ pub(super) struct Incoming<'a> {
     pub counts: &'a Function,
     pub now: Time,
     pub run: Option<i64>,
+    pub number: Option<moot_api::Number>,
+    pub log: &'a Function,
 }
 
 impl Incoming<'_> {
@@ -67,7 +71,12 @@ impl Incoming<'_> {
         let hook = db.read(|tx| current(tx, self.key, &hash, hook.id))?;
         // Commit independently of all input and handler errors. A rate refusal does not
         // count as a delivery failure and must not reach the statistics writer.
-        db.charge_hook(self.key.id, hook.id, self.now)?;
+        if let Err(error) = db.charge_hook(self.key.id, hook.id, self.now) {
+            if let store::Error::Api(error) = &error {
+                self.refused(hook.id, error);
+            }
+            return Err(error.into());
+        }
         let result = body.and_then(|body| db.read(|tx| check(tx, self.key, hook, &body)).map_err(Into::into));
         if !matches!(result, Ok(Admission::Ready(_))) {
             self.note(hook.id, result.as_ref().err());
@@ -101,24 +110,41 @@ impl Incoming<'_> {
         result
     }
 
+    fn refused(&self, id: i64, error: &ApiError) {
+        if error.code.status() < 500
+            && let Some(run) = self.run
+        {
+            report_webhook(self.log, self.key, run, self.number, id, vec![WebhookEvent::Refused(error.code)]);
+        }
+    }
+
     // Like native, record the result separately. A broken statistics write must never
     // turn a committed post into an invitation to send it again.
     fn note(&self, id: i64, failure: Option<&ApiError>) {
-        let _ = self.db.0.write(
+        let recovery = self.db.0.write(
             |tx, _| {
                 lifecycle::gate(tx, self.key, false)?;
                 match failure {
-                    Some(error) => store::webhook_failed(tx, id, self.now, error.code.word()),
-                    None => store::record_delivery(tx, id, self.now, None),
+                    Some(error) => store::webhook_failed(tx, id, self.now, error.code.word()).map(|()| None),
+                    None => store::delivered(tx, id, self.now, None),
                 }
             },
             |_| {},
         );
         if let Some(run) = self.run {
-            self.db.note_hook(self.counts, incarnation(self.key), run, id, failure.is_none());
+            self.db.note_hook(self.counts, self.key, run, id, HookOutcome::Count(failure.is_none()));
         }
-        if failure.is_none() {
-            self.db.arrived(self.counts, incarnation(self.key), id, self.now);
+        if let Some(error) = failure {
+            self.refused(id, error);
+            return;
+        }
+        let busy = self.db.arrived(self.counts, incarnation(self.key), id, self.now);
+        if let Some(run) = self.run {
+            let mut events: Vec<_> = busy.into_iter().collect();
+            if let Ok(Some((tries, waiting))) = recovery {
+                events.push(WebhookEvent::WorksAgain { tries, waiting: Some(waiting) });
+            }
+            report_webhook(self.log, self.key, run, self.number, id, events);
         }
     }
 }

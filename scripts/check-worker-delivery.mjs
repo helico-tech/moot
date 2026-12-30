@@ -258,6 +258,14 @@ try {
   assert.ok(!JSON.stringify(list).includes(url));
   assert.equal(list.items[0].reason, 'conflict');
   assert.deepEqual((await call('server.check')).webhooks, [{ workspace_id: 1, id: webhook.id, sent: 2, failed: 3, waiting: 0 }]);
+  const refusedHook = logs.filter(line => line.includes("event: 'hook.refused'"));
+  assert.equal(refusedHook.length, 1, 'group verified refusals, not unknown keys');
+  assert.match(refusedHook[0], /code: 'too_large'/);
+  assert.ok(refusedHook[0].includes(`request: '${records.filter(r => r.via === 'hook')[1].number}'`));
+  const back = logs.filter(line => line.includes("event: 'hook.works_again'"));
+  assert.equal(back.length, 1);
+  assert.match(back[0], /tries: 2/);
+  assert.match(back[0], /waiting: 0/);
   await tool(manager, 'webhook_delete', { webhook_id: webhook.id, sure: true });
   await post(url, message, {}, 404);
   assert.equal((await tool(manager, 'webhook_list')).count, 0);
@@ -270,6 +278,7 @@ try {
   while (arrivals < 60 && !await post(direct.post_url, message, {}, [200, 429])) arrivals++;
   assert.ok(arrivals >= 30 && arrivals < 60);
   assert.equal((await call('test/webhook.list')).items[0].last_hour, arrivals);
+  assert.ok(logs.some(line => line.includes("event: 'hook.refused'") && line.includes("code: 'rate_limited'")));
   await call('test/webhook.delete', { webhook_id: direct.webhook.id, sure: true });
   await post(direct.post_url, message, {}, 404);
   console.log('PASS: default MCP approval with a passkey, private bot post, nonce replay, events, rate limit, counts and deletion');
@@ -348,6 +357,34 @@ async function outgoingDelivery(input, proof, manager, token) {
   const delayed = hooks[0].arrived_at - retry.at;
   assert.ok(elapsed >= 9900 && elapsed < 13000, `Stalled webhook took ${elapsed} ms`);
   assert.ok(delayed >= 3400 && delayed < 6000, `Slow webhook took ${delayed} ms`);
+  const problems = (await call('server.list_problems')).items.filter(row => row.event.startsWith('hook.'));
+  assert.deepEqual(problems.map(row => [row.event, row.level, row.count, row.requests]),
+    [['hook.failed', 'warn', 1, []], ['hook.failed', 'warn', 1, []]]);
+  assert.match(problems[0].line, /reason=timeout/);
+  assert.match(problems[1].line, /reason=status status=307/);
+  assert.doesNotMatch(JSON.stringify(problems), /hooks\.example|whsec_|marker|signature/);
+  const hookLines = (event, id) => logs.filter(line => line.includes(`event: 'hook.${event}'`) && line.includes(`webhook: ${id}`));
+  for (const [hook, why] of [[signed.webhook, 'status'], [slow.webhook, 'timeout']]) {
+    const failures = hookLines('failed', hook.id);
+    assert.equal(failures.length, 1);
+    for (const field of ["level: 'warn'", 'workspace: 1', `reason: '${why}'`, 'tries: 1', 'again_seconds: 5', `seq: ${JSON.parse(first.body).seq}`]) {
+      assert.ok(failures[0].includes(field), field);
+    }
+    assert.equal(failures[0].includes('status: 307'), why === 'status');
+    assert.doesNotMatch(failures[0], /request:|cause:|user:|account:/);
+  }
+  const delivered = hookLines('sent', signed.webhook.id);
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0], /level: 'debug'/);
+  assert.ok(delivered[0].includes(`seq: ${JSON.parse(first.body).seq}`));
+  const measured = Number(delivered[0].match(/ms: (\d+)/)?.[1]);
+  assert.ok(measured >= 3400 && measured < 6000, `Unexpected successful delivery duration: ${measured} ms`);
+  assert.equal(hookLines('sent', slow.webhook.id).length, 0);
+  const recovered = hookLines('works_again', signed.webhook.id);
+  assert.equal(recovered.length, 1);
+  assert.match(recovered[0], /tries: 1/);
+  assert.match(recovered[0], /waiting: 0/);
+  console.log('PASS: typed 307 and timeout warnings and problems, one debug success and confirmed recovery');
   for (const hook of hooks) await call('test/webhook.delete', { webhook_id: hook.id, sure: true });
   assert.deepEqual((await call('server.check')).webhooks, []);
   console.log(`PASS: public event only, signed Fetch, no redirect, fresh retry, body discarded at ${delayed} ms, timeout at ${elapsed} ms, diagnostics and deletion`);

@@ -190,6 +190,14 @@ A cursor beyond the newest stored event can look valid again after the next appe
 
 With a sender, look ahead at most 128 sequence numbers for each of at most 50 webhooks. Only an alarm can advance past a page that SQL verified is contiguous and has no event for that webhook. This is not a delivery or a loss. If more remain, continue in 100 ms or at an earlier deadline. An interrupted scan resumes from the committed cursor. On a committed deletion, stop that webhook’s active post before scheduling anything else, even if the next read fails.
 
+### Webhook observations
+
+After a verified incoming request or a committed outgoing decision, Workspace sends only typed observations to Server. It never waits for the log while Server waits for the post. Check the directory key and the log run again. A failed observation cannot change the response, repeat a receipt or decide when to retry.
+
+Use the [webhook log rows](../design/log.md#11-the-events). Count repeated failures, busy warnings and refusals by workspace and webhook. Rows without a repeat key, including recoveries and losses, share the per-event line limit but do not hide one another. Keep the retry number for each event and the first warning about a maker losing admin rights beside the disposable delivery totals, not in the lease. Clear these on removal and ignore older generations.
+
+For `hook.works_again`, count waiting events only after a successful recovery. Incoming posts have none. If more than one page (128 sequence numbers) remains after an outgoing delivery, omit `waiting` rather than scan the backlog or give an estimate. `tries` still reports the run of failures.
+
 ### Webhook creation
 
 The default Worker accepts both kinds of `webhook.create`. A browser needs fresh proof. A program needs a question and approval. Server holds its turn while it takes the account handle snapshot and Workspace creates an incoming bot. Only the digest of the post token reaches Workspace. Workspace checks the original grant and compares the approved preview inside the write. A lost or malformed receipt cannot reopen the question. Only the requester gets the post URL or signing key.

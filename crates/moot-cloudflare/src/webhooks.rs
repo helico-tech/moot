@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use js_sys::Function;
 use moot_api::Time;
 use moot_server::counts::Minutes;
+use moot_server::log::{WebhookAnswer as Answer, WebhookEvent};
 use moot_server::secrets;
 use moot_server::store::{self, Delivery, Due, Kind, PendingHook, Transaction, Uid, lifecycle};
 use moot_server::webhook_protocol::{self, KEPT, RETRY_SECONDS};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 use crate::Database;
+use crate::delivery::{HookOutcome, report_webhook};
 
 const BATCH: usize = 4;
 const LEASE_MS: i64 = 30_000;
@@ -53,7 +55,7 @@ fn owner(key: &lifecycle::Key) -> store::Result<[u8; 32]> {
     Ok(secrets::hash(&serde_json::to_string(key)?))
 }
 
-/// Counts survive a soft close and restore. Only delivery leases depend on the generation.
+/// Counts survive a soft close and restore. Leases and log streaks also check the generation.
 pub(super) fn incarnation(key: &lifecycle::Key) -> [u8; 32] {
     secrets::hash(&key.stamp)
 }
@@ -197,20 +199,21 @@ fn version(event: &Delivery, site: &str) -> store::Result<[u8; 32]> {
 enum Prepared {
     Nothing,
     HistoricalGap,
+    Stopped(lifecycle::Key, i64),
     Post(String),
 }
 
 fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) -> store::Result<Prepared> {
     let claim: Claim = serde_json::from_str(claim)?;
     let schedule = serde_json::from_str(saved)?;
-    if current(tx, &schedule, &claim, now)?.is_none() {
-        return Ok(Prepared::Nothing);
-    }
+    let Some(key) = current(tx, &schedule, &claim, now)? else { return Ok(Prepared::Nothing) };
     let id = claim.id;
     match store::next_for(tx, id, 0)? {
         Due::Gone | Due::Nothing { .. } => (),
         Due::Stopped { seq } => {
-            store::passed_over(tx, id, seq, false)?;
+            if store::passed_over(tx, id, seq, false)? {
+                return Ok(Prepared::Stopped(key, id));
+            }
         }
         Due::Reset { seq, lost } => {
             if store::passed_over(tx, id, seq, true)? && lost {
@@ -233,63 +236,64 @@ fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) ->
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Answer {
-    Status(u16),
-    NotAllowed,
-    BrokenKey,
-    Timeout,
-    Other,
-}
-
-#[derive(Deserialize)]
 struct Outcome {
     claim: Claim,
     tag: [u8; 32],
     answer: Answer,
+    began: Time,
     received: Time,
     run: Option<i64>,
+}
+
+struct Receipt {
+    key: lifecycle::Key,
+    id: i64,
+    run: Option<i64>,
+    result: HookOutcome,
+    success: Option<Success>,
+}
+
+struct Success {
+    seq: i64,
+    received: Time,
+    ms: i64,
+    recovery: Option<i64>,
 }
 
 struct Finished {
     schedule: String,
     skipped: bool,
-    delivered: Option<([u8; 32], i64, Time)>,
-    observation: Option<([u8; 32], i64, i64, bool)>,
+    receipt: Option<Receipt>,
 }
 
 fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<Finished> {
-    let Outcome { claim, tag, answer, received, run } = serde_json::from_str(outcome)?;
+    let Outcome { claim, tag, answer, began, received, run } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
     let Some(key) = current(tx, &schedule, &claim, now)? else {
-        return Ok(Finished { schedule: saved.to_owned(), skipped: false, delivered: None, observation: None });
+        return Ok(Finished { schedule: saved.to_owned(), skipped: false, receipt: None });
     };
-    let mut delivered = None;
     let mut skipped = false;
-    let mut observation = None;
-    schedule.leases.remove(&claim.id);
+    let mut receipt = None;
     let id = claim.id;
+    let lease = schedule.leases.remove(&id);
     if let Due::Send(event) = store::next_for(tx, id, 0)?
         && version(&event, site)? == tag
     {
-        let sent = matches!(answer, Answer::Status(200..=299));
-        observation = run.map(|run| (incarnation(&key), run, id, sent));
-        if sent {
-            store::record_delivery(tx, id, received, Some(event.seq))?;
-            delivered = Some((incarnation(&key), id, received));
+        let seq = event.seq;
+        let (result, success) = if matches!(answer, Answer::Status(200..=299)) {
+            let recovery = store::webhook_tries(tx, id).ok().flatten();
+            store::record_delivery(tx, id, received, Some(seq))?;
+            let ms = received.0.saturating_sub(began.0).max(0);
+            (HookOutcome::Count(true), Some(Success { seq, received, ms, recovery }))
         } else {
-            let reason = match answer {
-                Answer::NotAllowed => "not_allowed",
-                Answer::BrokenKey => "broken_key",
-                Answer::Timeout => "timeout",
-                Answer::Status(_) => "status",
-                Answer::Other => "other",
-            };
-            store::webhook_retry(tx, id, event.seq, received, reason)?;
-            skipped = received.0.saturating_sub(event.at.0) > KEPT && store::passed_over(tx, id, event.seq, false)?;
-        }
+            store::webhook_retry(tx, id, seq, received, answer.reason())?;
+            skipped = received.0.saturating_sub(event.at.0) > KEPT && store::passed_over(tx, id, seq, false)?;
+            let stage = lease.filter(|one| one.pending.retry_seq == Some(seq)).map_or(0, |one| one.pending.retry_stage);
+            (if skipped { HookOutcome::Count(false) } else { HookOutcome::Retry { seq, answer, stage } }, None)
+        };
+        receipt = Some(Receipt { key, id, run, result, success });
     }
-    Ok(Finished { schedule: serde_json::to_string(&schedule)?, skipped, delivered, observation })
+    Ok(Finished { schedule: serde_json::to_string(&schedule)?, skipped, receipt })
 }
 
 fn failed(_: store::Error) -> JsError {
@@ -358,6 +362,7 @@ impl Database {
             .map_err(failed)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "Private Wasm binding with separately typed callbacks")]
     pub fn prepare_webhook(
         &self,
         saved: &str,
@@ -365,10 +370,21 @@ impl Database {
         site: &str,
         now: i64,
         lost: &Function,
+        counts: &Function,
+        log: &Function,
+        run: Option<f64>,
     ) -> Result<Option<String>, JsError> {
         // Observe only the committed cursor change. A broken sink cannot repeat the write.
         match self.0.write(|tx, _| prepare(tx, saved, claim, site, Time(now)), |_| {}).map_err(failed)? {
             Prepared::Nothing => Ok(None),
+            Prepared::Stopped(key, id) => {
+                if let Some(run) = run.map(|n| n as i64)
+                    && let Some(event) = self.note_hook(counts, &key, run, id, HookOutcome::Stopped)
+                {
+                    report_webhook(log, &key, run, None, id, vec![event]);
+                }
+                Ok(None)
+            }
             Prepared::HistoricalGap => {
                 let _ = lost.call1(&JsValue::UNDEFINED, &JsValue::NULL);
                 Ok(None)
@@ -377,6 +393,7 @@ impl Database {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "Private Wasm binding with separately typed callbacks")]
     pub fn finish_webhook(
         &self,
         saved: &str,
@@ -385,24 +402,39 @@ impl Database {
         now: i64,
         counts: &Function,
         lost: &Function,
+        log: &Function,
     ) -> Result<String, JsError> {
         let now = Time(now);
         let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
-        if let Some((owner, run, id, sent)) = finished.observation {
-            self.note_hook(counts, owner, run, id, sent);
-        }
         if finished.skipped {
             let _ = lost.call1(&JsValue::UNDEFINED, &1.into());
         }
-        if let Some((owner, id, received)) = finished.delivered {
-            self.arrived(counts, owner, id, received);
+        if let Some(Receipt { key, id, run, result, success }) = finished.receipt {
+            let mut events = Vec::new();
+            if let Some(run) = run {
+                events.extend(self.note_hook(counts, &key, run, id, result));
+            }
+            if let Some(Success { seq, received, ms, recovery }) = success {
+                events.extend(self.arrived(counts, incarnation(&key), id, received));
+                events.push(WebhookEvent::Sent { seq, ms });
+                if let Some(tries) = recovery
+                    && run.is_some()
+                {
+                    let waiting = self.0.read(|tx| store::webhook_recovery(tx, seq)).ok().flatten();
+                    events.push(WebhookEvent::WorksAgain { tries, waiting });
+                }
+            }
+            if let Some(run) = run {
+                report_webhook(log, &key, run, None, id, events);
+            }
         }
         Ok(finished.schedule)
     }
 }
 
 impl Database {
-    pub(super) fn arrived(&self, counts: &Function, owner: [u8; 32], id: i64, now: Time) {
+    pub(super) fn arrived(&self, counts: &Function, owner: [u8; 32], id: i64, now: Time) -> Option<WebhookEvent> {
+        let mut busy = None;
         arrivals(counts, owner, |hooks| {
             // Recover a missed deletion without growing beyond the workspace's limit.
             if hooks.len() >= MOST as usize && !hooks.contains_key(&id) {
@@ -412,7 +444,13 @@ impl Database {
                     return;
                 }
             }
-            hooks.entry(id).or_insert_with(|| Minutes::new(now)).record(now);
+            let minutes = hooks.entry(id).or_insert_with(|| Minutes::new(now));
+            minutes.record(now);
+            let deliveries = minutes.in_the_last(10);
+            if deliveries > 200 {
+                busy = Some(WebhookEvent::Busy { deliveries });
+            }
         });
+        busy
     }
 }

@@ -629,7 +629,9 @@ async function transportKeys(run) {
     await mcp(200, workspace, 'harbour/');
     await mcp(403, { ...other, ...wrong });
     await hook(404, '%ff');
-    await hook(400, 'not-a-real-incoming-secret');
+    const refused = await hook(400, 'not-a-real-incoming-secret');
+    assert.deepEqual((await take(server)).map(l => [l.event, l.code, l.request, l.op, l.via]),
+      [['hook.refused', 'invalid', refused, '/{workspace}/hooks/{token}', 'hook']]);
     await upload(403, other);
     await empty('site');
     await download(401, {});
