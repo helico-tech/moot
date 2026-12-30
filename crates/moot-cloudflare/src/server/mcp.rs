@@ -63,7 +63,7 @@ struct Access {
 
 impl Server {
     /// A bad bearer is an HTTP refusal even for discovery, malformed JSON or a wrong method.
-    async fn mcp_access(&self, site: &str, head: &Head) -> Result<Access> {
+    async fn mcp_access(&self, site: &str, head: &Head, number: Number) -> Result<Access> {
         let mut access = Access { asks: Asks::default(), workspace: None };
         let Some(token) = head.authorization.as_deref().and_then(bearer) else { return Ok(access) };
         let hash = secrets::hash(token);
@@ -84,7 +84,9 @@ impl Server {
         if self.access.questions.waits_for(&hash, Clock.now()) {
             return Ok(access);
         }
-        self.wrong_key(AddressLimit::WrongToken, identity::address_group(head.address), Clock.now())?;
+        let route = if head.workspace.is_some() { "/{workspace}/mcp" } else { "/mcp" };
+        self.transport_keys(route, moot_api::AskedHow::Mcp, Some(number));
+        self.charge_address(AddressLimit::WrongToken, identity::address_group(head.address), Clock.now())?;
         Err(identity::sign_in_first())
     }
 
@@ -99,7 +101,7 @@ impl Server {
         if let Err(error) = mcp::size(bytes) {
             return completed(Reply::refused(error, number));
         }
-        let access = match self.mcp_access(site, &head).await {
+        let access = match self.mcp_access(site, &head, number).await {
             Ok(access) => access,
             Err(error) => return completed(Reply::refused(way_in(error), number)),
         };
@@ -117,13 +119,14 @@ impl Server {
                 // The enclosing Server turn passes this directly to the ordinary dispatcher.
                 // No raw route, cookie, grant or approval may come from the RPC envelope.
                 let request = serde_json::json!({"site": site, "workspace": head.workspace, "op": row.id,
-                    "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json", "body": arguments.to_string()});
+                    "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp_number": number, "content_type": "application/json", "body": arguments.to_string()});
                 let pending = PendingTool { call, number };
                 return Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into());
             }
         } else {
+            self.transport_keys(row.id, moot_api::AskedHow::Mcp, Some(number));
             let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
-                "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json"}))
+                "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp_number": number, "content_type": "application/json"}))
             .map_err(|_| JsValue::UNDEFINED)?;
             let now = Clock.now();
             let answered = self.requester(&access.asks, &request).answered(&row, Some(&arguments));
@@ -137,9 +140,9 @@ impl Server {
             } else if access.asks.account.is_some() {
                 self.db.charge(&access.asks, row.limit, now).map_err(Into::into)
             } else if row.who == Who::Anyone || answered.is_some() {
-                self.db.charge_address(AddressLimit::Anonymous, request.address(), now).map_err(Into::into)
+                self.charge_address(AddressLimit::Anonymous, request.address(), now)
             } else if request.bearer().is_some() {
-                self.wrong_key(AddressLimit::WrongToken, request.address(), now)
+                self.charge_address(AddressLimit::WrongToken, request.address(), now)
             } else {
                 Ok(())
             };
@@ -156,7 +159,9 @@ impl Server {
                         {
                             return completed(Reply::refused(error, number));
                         }
-                        self.handle(&access.asks, row, fields, &request).await
+                        let result = self.handle(&access.asks, row, fields, &request).await;
+                        self.link_result(row.id, &result, request.address());
+                        result
                     }
                     Err(error) => Err(error),
                 }
@@ -202,10 +207,17 @@ impl PendingTool {
 #[wasm_bindgen]
 impl Database {
     /// Refuse a foreign Origin before acquiring a body buffer or looking up a bearer.
-    pub fn mcp_site(&self, address: &str, number: &str) -> std::result::Result<Option<String>, JsError> {
+    pub fn mcp_site(
+        &self,
+        address: &str,
+        number: &str,
+        binding: Function,
+    ) -> std::result::Result<Option<String>, JsError> {
         let address = identity::address_group(address.parse()?);
-        let result = self.0.charge_address(AddressLimit::WrongSite, address, Clock.now());
-        result.err().map(|error| refusal(number, error.into())).transpose()
+        let server = Server::new(self, binding).ok_or_else(|| JsError::new("No Server"))?;
+        server.transport_keys("/mcp", moot_api::AskedHow::Mcp, Number::read(number));
+        let result = server.charge_address(AddressLimit::WrongSite, address, Clock.now());
+        result.err().map(|error| refusal(number, error)).transpose()
     }
 
     pub fn mcp(

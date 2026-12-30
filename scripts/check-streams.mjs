@@ -600,7 +600,47 @@ async function sessionChanges(mf, fixture, post) {
   console.log('PASS: real link renewal and logout wake sleeping sockets, preserve then withdraw session presence');
 }
 
+async function upgradeAdmission(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
+  const group = '2001:db8:1:2::';
+  const from = (who, suffix = '1') => ({ ...who, 'cf-connecting-ip': group + suffix,
+    'x-forwarded-for': '192.0.2.1', 'x-moot-address': '192.0.2.2' });
+  const refused = async (who, status) => {
+    const response = await mf.dispatchFetch(url, { headers: { ...from(who, 'ffff'), upgrade: 'websocket' } });
+    assert.equal(response.status, status);
+    const { error } = await response.json();
+    assert.equal(error.code, status === 403 ? 'forbidden' : 'rate_limited');
+    assert.equal(response.headers.get('retry-after'), status === 429 ? String(error.retry_after) : null);
+    if (status === 429) assert.ok(error.retry_after > 0);
+  };
+  const other = { ...owner, origin: 'https://elsewhere.example' };
+  // Read the debt before the heartbeat can collect a refilled bucket.
+  const closing = [[await openSocket(mf, url, from({})), 'signed out'],
+    [await openSocket(mf, url, from(member)), 'deactivated']];
+  assert.deepEqual(JSON.parse(await server.addresses()), []);
+  for (const [kind, who] of [['site', other], ['session', session('expired')],
+    ['token', { ...owner, authorization: 'Bearer moot_not-a-real-expired' }]]) {
+    if (kind === 'site') await refused(who, 403);
+    else closing.push([await openSocket(mf, url, from(who)), 'signed out']);
+    const bucket = JSON.parse(await server.addresses()).find(row => row.kind === kind);
+    assert.equal(bucket?.full_at - bucket?.charged_at, 50, kind);
+    assert.equal(await server.addressBucket(kind, group), 1);
+    await refused(who, 429);
+  }
+  for (const who of [owner, { ...other, ...token }]) {
+    const reader = await openSocket(mf, url, from(who));
+    await caughtUp(reader, 5);
+    reader.socket.close();
+  }
+  await Promise.all(closing.map(([reader, why]) => close(reader, 4401, why)));
+  console.log('PASS: upgrade site and wrong-key admission before acceptance, separate grouped limits and valid sockets');
+}
+
 export async function streams(config, resourcePersistencePath) {
+  await checkStreams(config, `${resourcePersistencePath}-admission`, upgradeAdmission);
   await checkStreams(config, `${resourcePersistencePath}-sessions`, sessionChanges);
   crowded();
   looking();

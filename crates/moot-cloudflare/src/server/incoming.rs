@@ -32,6 +32,7 @@ struct Head {
     address: IpAddr,
     now: Time,
     run: Option<i64>,
+    number: Option<moot_api::Number>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -49,6 +50,7 @@ impl Server {
     async fn incoming(&self, head: Head, bytes: Option<Vec<u8>>, before: Function) -> Result<Value> {
         // A path that could not be decoded is not a credential lookup.
         let hash = head.hash.ok_or_else(missing)?;
+        self.transport_keys("/{workspace}/hooks/{token}", moot_api::AskedHow::Http, head.number);
         let key =
             self.db.read(|tx| lifecycle::route(tx, &head.workspace.to_ascii_lowercase()))?.unwrap_or_else(Key::nowhere);
         // Defer all body errors until after authentication and the correct charge. Invalid
@@ -62,7 +64,7 @@ impl Server {
         };
         match self.call(&key, Command::Incoming { hash, body: body.clone(), run: head.run }).await? {
             Admission::Missing => {
-                self.db.charge_address(AddressLimit::WrongWebhook, identity::address_group(head.address), head.now)?;
+                self.charge_address(AddressLimit::WrongWebhook, identity::address_group(head.address), head.now)?;
                 Err(missing())
             }
             Admission::Received => Ok(Value::Null),

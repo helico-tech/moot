@@ -77,6 +77,12 @@ export async function temporary(run) {
     const more = await change(wishes, 15, manager);
     assert.deepEqual(more.body, { log: 'error,http=debug,push=debug,app=warn', slow: '1s', by_id: 11, expires_at: more.body.expires_at });
     assert.equal(more.lines[0].event, 'http.request');
+    const receipt = await mf.dispatchFetch(`${site}/api/v1/server.info`, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'moot-deployment': versionB }, body: '{}' });
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.headers.get('moot-deployment'), versionA);
+    assert.equal(receipt.headers.get('cache-control'), 'no-store');
+    assert.doesNotMatch(JSON.stringify([...receipt.headers]) + await receipt.text(), /debug|push=warn|expires_at|by_id|not-a-real/);
     assert.deepEqual(more.extra, ['error,http=debug,push=warn,app=warn', '2s', more.body.expires_at]);
     assert.equal((await call('account.show', {}, 401, {})).lines[0].event, 'http.refused');
     assert.equal((await call('workspace.create', { address: 'harbour', name: 'Team' })).lines[0].event, 'http.request');
@@ -90,6 +96,7 @@ export async function temporary(run) {
     const large = await call('account.show', { huge: 'x'.repeat(256 * 1024) }, 413);
     const interrupted = await call('account.show', {}, 400, ana, { 'x-check-read': 'broken' });
     for (const result of [large, interrupted]) {
+      assert.equal(result.dispatches, 1);
       assert.deepEqual(result.extra, more.extra);
       assert.equal(result.lines[0].event, 'http.refused');
       assert.equal(result.lines[0].code, result.body.error.code);
@@ -123,7 +130,7 @@ export async function temporary(run) {
     assert.deepEqual(saved, { levels: more.extra[0], slow: '2s', by_id: 11, expires: saved.expires, changes: 6, bytes: 32 });
     history = await list();
     assert.equal(history.items[0].count, 3);
-  });
+  }, versionA);
   await run(async mf => {
     const { server, list, call, change } = await installation(mf);
     await server.reportMode(base.log, base.slow);
@@ -140,6 +147,16 @@ export async function temporary(run) {
       await change({ log: 'debug' }, null, manager, 503);
       await server.diagnosticFault(null);
       assert.deepEqual(await stored(server), saved);
+    }
+    for (const fault of ['allowance', 'override', 'audit']) {
+      await server.rejectLogWrite(fault);
+      for (const input of [{}, { log: 'debug' }]) {
+        const refused = await change(input, null, manager, fault === 'allowance' ? 500 : 503);
+        assert.equal(refused.dispatches, 1);
+        assert.deepEqual(await stored(server), saved);
+      }
+      await server.rejectLogWrite(null);
+      assert.deepEqual((await call('account.show')).extra, [saved.levels, saved.slow, saved.expires]);
     }
     await server.diagnosticFault('log read');
     assert.deepEqual((await call('account.show')).lines, []);
@@ -207,6 +224,9 @@ export async function temporary(run) {
       const result = await call('harbour/channel.show', { channel: 'general' });
       assert.deepEqual([result.extra, result.lines], [null, []]);
     };
+    await server.faultAt('stale timing'); // Even a recognised version cannot vouch for a later generation.
+    await hop(0);
+    await server.faultAt(null);
     await server.diagnosticFault('log completion');
     await hop(1000);
     await hop(3_600_000);
@@ -222,6 +242,17 @@ export async function temporary(run) {
       assert.equal((await stored(server)).expires, null);
       assert.deepEqual((await call('account.show')).lines, []); // Returning to the original clock cannot revive it.
     }
-  });
+    // The change committed but the entry got no trusted reply. Keep the configured level, never retry.
+    const beforeLost = await stored(server);
+    const lostChange = await call('server.set_log', wishes, 503, manager, { 'x-check-lost': '1' });
+    assert.deepEqual([lostChange.dispatches, lostChange.extra, lostChange.lines], [1, null, []]);
+    assert.equal((await stored(server)).changes, beforeLost.changes + 1);
+    assert.equal(JSON.parse(await server.takeReports()).length, 1);
+    const afterLost = await call('account.show');
+    assert.equal(afterLost.lines[0].event, 'http.request');
+    assert.doesNotMatch(JSON.stringify(afterLost.body), /http=debug|expires_at|levels/);
+    const lostDebug = await call('account.show', {}, 503, ana, { 'x-check-log': 'debug', 'x-check-lost': '1' });
+    assert.deepEqual([lostDebug.dispatches, lostDebug.extra, lostDebug.lines[0].event], [1, null, 'http.unavailable']);
+  }, versionA);
   console.log('PASS: private temporary logging, floors, actions, eviction, expiry, version boundaries and fail-closed storage');
 }

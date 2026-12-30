@@ -74,7 +74,7 @@ impl Server {
             // Server already charged a session. Only a bearer needs its Workspace bucket.
             let Some(hash) = requester.bearer else { return answer };
             if !self.call::<bool>(&key, Command::CheckScope { hash }).await? {
-                self.db.charge_address(super::AddressLimit::Anonymous, request.address(), Clock.now())?;
+                self.charge_address(super::AddressLimit::Anonymous, request.address(), Clock.now())?;
             }
             requester.now = Clock.now();
             return requester.answered(&op, body.as_ref().ok()).ok_or_else(questions::over)?;
@@ -84,7 +84,7 @@ impl Server {
             Command::PrepareApproval { principal, op: op.id.into(), site: request.site.clone(), valid: typed.is_ok() };
         let reply = self.call::<PreparedApproval>(&key, prepare).await;
         if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
-            self.wrong_key(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
+            self.charge_address(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
         }
         let prepared = reply?;
         let typed = typed?;

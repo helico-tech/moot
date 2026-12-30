@@ -302,12 +302,9 @@ async function transfer(request, env, ctx, url, match) {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return failure(400, 'invalid', 'Open this address as a WebSocket.');
     }
-    if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
-        (get('origin') !== site || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
-      return failure(403, 'forbidden', 'This request came from another site.');
-    }
     // Do not forward identity, lookup or routing headers supplied by the caller.
     const headers = new Headers({ upgrade: 'websocket' });
+    if (get('cf-connecting-ip')) headers.set('x-moot-address', get('cf-connecting-ip'));
     for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
       if (get(key) !== null) headers.set(key, get(key));
     }
@@ -579,7 +576,13 @@ export class Server extends DurableObject {
     if (!match || url.origin !== this.site || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response(null, { status: 404 });
     }
-    return turn(this.ctx, () => this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since')));
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      const result = await this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since'));
+      if (result instanceof Response) return result;
+      if (result.status === 403) return failure(403, result.error.code, result.error.message);
+      return answer(null, result.status, { error: result.error });
+    });
   }
 
   webSocketMessage(socket, message) {

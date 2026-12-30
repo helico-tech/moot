@@ -33,7 +33,7 @@ impl Server {
         // Authenticate in Workspace before any alarm write can disclose its existence.
         let reply = self.call::<Result<(i64, Option<push_expiry::Off>)>>(key, command(None)).await;
         if matches!(principal, Principal::Bearer(_)) && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
-            self.wrong_key(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
+            self.charge_address(super::AddressLimit::WrongToken, request.address(), Clock.now())?;
         }
         let checked = reply?;
         let result = async {

@@ -2,7 +2,9 @@
 #[cfg(feature = "worker-checks")]
 mod credential;
 #[cfg(feature = "worker-checks")]
-pub use credential::{AuthFailure, CredentialCall, CredentialEvent};
+pub(crate) use credential::AddressWarning;
+#[cfg(feature = "worker-checks")]
+pub use credential::{AddressEvent, AuthFailure, CredentialCall, CredentialEvent};
 mod line;
 mod policy;
 mod table;
@@ -318,6 +320,8 @@ pub(crate) enum Saved {
     #[cfg(feature = "worker-checks")]
     Credential(credential::SavedCredential),
     #[cfg(feature = "worker-checks")]
+    Address(AddressWarning),
+    #[cfg(feature = "worker-checks")]
     Provider(credential::ProviderFailure),
     #[cfg(feature = "worker-checks")]
     Refusal(credential::Refusal),
@@ -336,6 +340,8 @@ impl Saved {
             Self::Http(http) => http.record()?,
             #[cfg(feature = "worker-checks")]
             Self::Credential(saved) => saved.record()?,
+            #[cfg(feature = "worker-checks")]
+            Self::Address(saved) => saved.record()?,
             #[cfg(feature = "worker-checks")]
             Self::Provider(saved) => saved.record()?,
             #[cfg(feature = "worker-checks")]
@@ -384,6 +390,10 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::db::not_noted::ROW,
     #[cfg(feature = "worker-checks")]
     &event::auth::provider_failed::ROW,
+    #[cfg(feature = "worker-checks")]
+    &event::auth::guessing::ROW,
+    #[cfg(feature = "worker-checks")]
+    &event::http::limited::ROW,
     #[cfg(feature = "worker-checks")]
     &event::hook::lost::ROW,
 ];

@@ -31,11 +31,62 @@ fn actions(
     }))
 }
 
+/// An adapter can observe a key without enabling any of the numbered operation's
+/// private handlers, completion overrides, action or HTTP outcome sinks.
+pub(super) struct Transport {
+    run: store::LogRun,
+    base: Policy,
+    inspect: Function,
+    call: CredentialCall,
+}
+
 impl Server {
+    pub(super) fn transport_keys(&self, op: &'static str, how: AskedHow, number: Option<Number>) {
+        let Some((settings, inspect)) = self.access.key_sink.get() else { return };
+        let Ok(env) = settings.call0(&JsValue::UNDEFINED) else { return };
+        let Ok(settings) = crate::config(&env) else { return };
+        let Ok(Some(run)) = self.db.log_run(deployment(&env), Clock.now()) else { return };
+        let base = Policy { levels: settings.log, slow: settings.log_slow };
+        let call = CredentialCall { op, how, number, account: None, member: None };
+        let _ = self.transport.set(Transport { run, base, inspect: inspect.clone(), call });
+    }
+
+    fn observe_key(
+        &self,
+        record: impl FnOnce(&store::LogRun, Policy, Option<&CredentialCall>) -> store::Result<Option<String>>,
+    ) {
+        let (run, base, call, inspect) = if let Some(check) = self.log.as_ref().filter(|check| check.producers) {
+            let Some(run) = &check.run else { return };
+            (run, check.base, check.call.as_ref(), &check.inspect)
+        } else if let Some(log) = self.transport.get() {
+            (&log.run, log.base, Some(&log.call), &log.inspect)
+        } else {
+            return;
+        };
+        if let Ok(Some(line)) = record(run, base, call) {
+            let _ = inspect.call1(&JsValue::UNDEFINED, &line.into());
+        }
+    }
+
+    // Match native ops::link_of after the handler, not a pre-lookup link refusal.
+    // This includes invite.use_provider when the provider itself was missing.
+    pub(super) fn link_result(&self, op: &str, answer: &Result<Value>, from: IpAddr) {
+        if matches!(answer, Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Gone)) {
+            match op {
+                "invite.show" | "invite.join" | "invite.start" | "invite.finish" | "invite.use_provider" => {
+                    self.wrong_key(CredentialEvent::BadInvite, from);
+                }
+                "auth.use_link" => self.wrong_key(CredentialEvent::BadSignInLink, from),
+                "setup.start" | "setup.finish" => self.wrong_key(CredentialEvent::BadSetupLink, from),
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn begin_producers(&mut self, op: &'static str, bearer: bool, now: Time) {
         let Some(check) = self.log.as_mut().filter(|check| check.producers) else { return };
         let how = crate::asked_how(bearer, check.cli);
-        check.call = Some(CredentialCall { op, how, number: check.number, account: None, member: None });
+        check.call = Some(CredentialCall { op, how, number: Some(check.number), account: None, member: None });
         self.db =
             actions(&self.db, check.inspect.clone(), check.base, check.run.as_ref(), now, Some((check.number, how)));
     }
@@ -60,6 +111,23 @@ impl Server {
         }
     }
 
+    pub(super) fn wrong_key(&self, event: CredentialEvent, address: IpAddr) {
+        self.observe_key(|run, base, call| match call {
+            Some(call) => self.db.record_credential(run, base, call, event, Clock.now()),
+            None => Ok(None),
+        });
+        self.address_event(address, AddressEvent::WrongKey);
+    }
+
+    pub(super) fn address_event(&self, address: IpAddr, event: AddressEvent) {
+        // Admission shares a fallback bucket if the binding supplied no usable address.
+        // It is not evidence that these requests came from the same place.
+        if address.is_unspecified() {
+            return;
+        }
+        self.observe_key(|run, base, _| self.db.record_address(run, base, address, event, Clock.now()));
+    }
+
     pub(super) fn credential(&self, event: CredentialEvent) {
         let Some(check) = &self.log else { return };
         let (Some(call), Some(run)) = (&check.call, &check.run) else { return };
@@ -71,6 +139,12 @@ impl Server {
 
 #[wasm_bindgen]
 impl Database {
+    pub fn check_keys(&self, settings: Function, inspect: Function) {
+        if let Some(access) = &self.1 {
+            let _ = access.key_sink.set((settings, inspect));
+        }
+    }
+
     /// Called only after Workspace confirms the event and cursor transaction.
     pub fn check_lost(&self, key: &str, rows: &str, env: &JsValue, sink: Function) -> Option<bool> {
         let key = serde_json::from_str(key).ok()?;

@@ -154,7 +154,7 @@ export async function producers(run) {
   }, 'producer-keys');
   await run(async mf => {
     const { server, send, list } = await installation(mf, false);
-    await server.producerMode('info');
+    await server.producerMode('info,http=error');
     assert.deepEqual((await send('account.show', 401, wrong)).lines, []);
     assert.equal(await server.addressBucket('token', '192.0.2.77'), 1);
     assert.deepEqual((await send('account.show', 429, wrong)).lines, []);
@@ -162,7 +162,7 @@ export async function producers(run) {
     const lines = await counts(server);
     assert.deepEqual(lines, [{ level: 'info', event: 'auth.bad_key', time: lines[0].time, since: lines[0].since,
       count: 4, kind: 'token', message: 'A key that does not work.' }]);
-    assert.deepEqual(await list(), []);
+    assert.deepEqual((await list()).map(p => [p.line, p.requests]), [['Too many tries. limit=others', []]]);
     await server.producerMode('error');
     assert.deepEqual((await send('account.show', 401, session('unknown'))).lines, []);
     await send('server.set_log', 200, admin, { log: 'auth=info' });
@@ -171,7 +171,9 @@ export async function producers(run) {
     await server.diagnosticFault(null);
     assert.equal((await send('account.show', 401, session('unknown'))).lines[0].kind, 'session');
   }, 'producer-keys');
-  console.log('PASS: typed wrong keys after lookup only, not missing keys, grants or wrong sites; grouping survives eviction without history');
+  console.log('PASS: typed wrong keys after lookup only, not missing keys, grants or wrong sites; only warnings enter history');
+  await addresses(run);
+  await transportKeys(run);
 
   await run(async mf => {
     const { server, team, create, send, list } = await installation(mf);
@@ -256,4 +258,305 @@ export async function producers(run) {
   }, 'producer-commit-touches');
   console.log('PASS: failed terminal token touches on profile changes and confirmed deletions count once');
   console.log('PASS: failed session and token use writes retain redacted warnings without changing results, recursing or double counting');
+}
+
+async function addresses(run) {
+  const a = '2001:db8:1:2::', b = '192.0.2.77';
+  const guessing = { event: 'auth.guessing', level: 'warn',
+    message: 'Many wrong keys come from one address. Often a script with an old one.' };
+  const limited = { event: 'http.limited', level: 'warn', message: 'Too many tries.', limit: 'others' };
+  async function setup(mf) {
+    const { server, call } = await fixture(mf);
+    await server.producerMode('warn');
+    const send = async (ip, status = 401, who = wrong, op = 'account.show', body = {}) => {
+      const answer = await call(op, body, { ...who, 'cf-connecting-ip': ip, 'x-forwarded-for': '192.0.2.42' }, status);
+      assert.doesNotMatch(JSON.stringify(answer), /not-a-real|2001:db8|192\.0\.2|diagnostic_|guessing|limited limit/);
+      return JSON.parse(await server.takeReports());
+    };
+    const quiet = async (...args) => assert.deepEqual(await send(...args), []);
+    const list = async () => (await call('server.list_problems', {})).items;
+    return { server, send, quiet, list };
+  }
+  let first, refusal;
+  await run(async mf => {
+    const { server, send, quiet } = await setup(mf);
+    const setupInput = { token: 'not-a-real-key', workspace_name: 'Team', workspace_address: 'team', name: 'Owner', handle: 'owner' };
+    await quiet(a + '1', 404, { origin: site }, 'setup.start', setupInput);
+    await server.seed();
+    await quiet(a + '2', 401, session('expired'));
+    await quiet(a + '3', 404, admin, 'auth.use_link', { token: 'not-a-real-key' });
+    await quiet(a + '4', 404, admin, 'invite.show', { url: site + '/harbour/invite#not-a-real-invite' });
+    await quiet(a + '5', 401, wrong, 'missing/channel.show');
+    await quiet(a + '6', 403, { cookie: admin.cookie });
+    await quiet(a + '7', 401, {});
+    await quiet(a + '8', 400, admin, 'auth.use_link', {});
+    await quiet('not-a-real-ip');
+    await quiet('2001:db8:1:3::1');
+    await quiet('::ffff:' + b);
+    for (let i = 0; i < 14; i++) await quiet(a + 'cafe');
+    assert.equal((await server.guesses(a)).tries, 19);
+    assert.equal((await server.guesses(b)).tries, 1);
+    assert.equal((await server.guesses(a)).windows, 3);
+    assert.equal(await server.addressBucket('token', a), 1);
+    const lines = await send(a + 'abcd', 429);
+    [first, refusal] = lines.map(l => l.time);
+    assert.deepEqual(lines, [{ ...guessing, time: first, ip: a, tries: 20 }, { ...limited, time: refusal, ip: a }]);
+    await quiet(a + '9', 401, session('expired'));
+    await quiet(a + '8', 403, { cookie: admin.cookie }); // A new bucket may have collected the earlier one.
+    assert.equal(await server.addressBucket('site', a), 1);
+    await quiet(a + '8', 429, { cookie: admin.cookie }); // Counts for the limit, not guessing.
+    assert.ok((await state(server)).wake);
+  }, 'producer-addresses');
+  await run(async mf => {
+    const { server, quiet, list } = await setup(mf);
+    await quiet(a + '11', 401, session('expired'));
+    assert.equal((await server.guesses(a)).tries, 22);
+    const problems = await list();
+    assert.deepEqual(problems.map(p => [p.event, p.count, p.line, p.requests]), [
+      ['auth.guessing', 3, guessing.message + ' tries=22', []], ['http.limited', 2, 'Too many tries. limit=others', []],
+    ]);
+    const fields = JSON.parse(await server.reportFields()).map(row => JSON.parse(row.fields));
+    assert.deepEqual(fields.filter(f => f.Guessing), Array(2).fill({ Guessing: { tries: 22 } }));
+    assert.deepEqual(fields.filter(f => f.Limited), Array(2).fill({ Limited: { limit: 'others' } }));
+    await alarm(server, -86_400_000);
+    assert.deepEqual(await counts(server), []);
+    await alarm(server, 60_000);
+    const lines = (await counts(server)).sort((l, r) => l.event.localeCompare(r.event));
+    assert.deepEqual(lines, [
+      { ...guessing, time: lines[0].time, tries: 22, count: 2, since: first },
+      { ...limited, time: lines[1].time, count: 1, since: refusal },
+    ]);
+    await quiet(a + '1', 401, session('expired'));
+    assert.equal((await server.guesses(a)).tries, 23);
+    await server.serverVersion('00000000-0000-4000-8000-000000000002');
+    await alarm(server, 600_000);
+    assert.deepEqual(await counts(server), []);
+    assert.deepEqual(await list(), []);
+    assert.equal((await server.guesses(a)).windows, 0);
+    await server.serverVersion('00000000-0000-4000-8000-000000000001');
+    await quiet(a + '2', 401, session('expired'));
+    assert.equal((await server.guesses(a)).tries, 1);
+  }, 'producer-addresses');
+  console.log('PASS: mixed wrong keys, /64 and mapped IPv4, twentieth on 429, redacted repeats across eviction, reversal and deployment');
+
+  await run(async mf => {
+    const { server, send, quiet, list } = await setup(mf);
+    await server.seed();
+    const start = Date.now();
+    for (const [offset, tries] of [[0, 1], [599_999, 2], [600_000, 1], [600_001, 2]]) {
+      const at = start + offset;
+      await server.timingClock(at, at, at, at);
+      await quiet(b);
+      assert.equal((await server.guesses(b)).tries, tries);
+    }
+    await quiet(b, 404, admin, 'auth.use_link', { token: 'not-a-real-key' });
+    await server.emptyLinks(b);
+    const links = await send(b, 429, admin, 'auth.use_link', { token: 'not-a-real-key' });
+    assert.deepEqual(links, [{ ...limited, limit: 'links', ip: b, time: links[0].time }]);
+    assert.equal((await server.guesses(b)).tries, 3); // No lookup took place on the pre-admission refusal.
+    await quiet(b, 200, {}, 'server.info');
+    assert.equal(await server.addressBucket('anonymous', b), 1);
+    const anonymous = await send(b, 429, {}, 'server.info');
+    assert.deepEqual(anonymous, [{ ...limited, ip: b, time: anonymous[0].time }]);
+    for (let i = 0; i < 16; i++) await quiet(b);
+    await server.rejectLogWrite('problem');
+    await quiet(b);
+    assert.equal(await server.addressBucket('token', b), 1);
+    await quiet(b, 429);
+    assert.equal((await server.guesses(b)).tries, 19);
+    await server.rejectLogWrite(null);
+    assert.equal((await list()).length, 2);
+    const recovered = await send(b, 401, session('expired'));
+    assert.deepEqual(recovered, [{ ...guessing, tries: 20, ip: b, time: recovered[0].time }]);
+    await alarm(server, 600_000);
+    assert.equal((await server.guesses(b)).windows, 0);
+  }, 'producer-address-clock');
+
+  await run(async mf => {
+    const { server, quiet, send, list } = await setup(mf);
+    await server.seed();
+    for (let i = 0; i < 19; i++) {
+      await quiet(a + '1');
+      await quiet(b);
+    }
+    await server.producerMode('error');
+    await quiet(a + '2');
+    await server.producerMode('warn');
+    for (const [ip, tries] of [[a, 21], [b, 20]]) {
+      const lines = await send(ip);
+      assert.deepEqual(lines, [{ ...guessing, ip, tries, time: lines[0].time }]);
+    }
+    await quiet(a + '3');
+    await quiet(b);
+    await quiet(b);
+    assert.deepEqual((await list()).map(p => [p.count, p.requests]), [[3, []], [3, []]]);
+    await alarm(server, 60_000);
+    assert.deepEqual((await counts(server)).map(l => [l.tries, l.count, l.ip]).sort(), [[22, 1, undefined], [22, 2, undefined]]);
+  }, 'producer-separate-addresses');
+
+  await run(async mf => {
+    const { server, quiet, send, list } = await setup(mf);
+    await server.seed();
+    for (let i = 0; i < 19; i++) await quiet(b);
+    await server.fillGuesses();
+    for (let i = 1; i <= 21; i++) await quiet(`198.51.100.${i}`);
+    assert.deepEqual(await list(), []);
+    assert.equal((await server.guesses(a)).windows, 1000);
+    const warned = await send(b);
+    assert.deepEqual(warned, [{ ...guessing, ip: b, tries: 20, time: warned[0].time }]);
+    await server.fillKeys();
+    for (const ip of ['198.51.100.1', '198.51.100.2']) {
+      await quiet(ip);
+      assert.equal(await server.addressBucket('token', ip), 1);
+      await quiet(ip, 429);
+    }
+    assert.deepEqual((await list()).map(p => [p.event, p.count]), [['http.limited', 1], ['http.limited', 1], ['auth.guessing', 1]]);
+    assert.equal((await state(server)).others, null);
+    await alarm(server, 600_000);
+    const after = await server.guesses(a);
+    assert.ok(after.windows > 0 && after.windows <= 968);
+    assert.ok((await state(server)).wake <= Date.now() + 1000);
+    await quiet(a + '1');
+    assert.equal((await server.guesses(a)).tries, 1);
+  }, 'producer-address-cap');
+  console.log('PASS: first-key windows, independent limits, failed diagnostic SQL, bounded indexed expiry and no pooled address overflow');
+}
+
+// Use the real entry and existing private adapters. Only the fixture sets the MCP and hook peer.
+async function transportKeys(run) {
+  const group = '2001:db8:4:5::';
+  const other = { ...admin, origin: 'https://other.example' };
+  const request = { name: 'Dia', handle: 'dia', token: 'not-a-real-invite' };
+  await run(async mf => {
+    const { server, create, team, send } = await installation(mf);
+    await create('harbour');
+    await team(1).seed();
+    await server.producerMode('info');
+    const invite = 'harbour/invite.';
+    await send(invite + 'start', 200, {}, request);
+    await send(invite + 'start', 400, {}, {});
+    await send(invite + 'use_provider', 403, other, request);
+    assert.equal((await server.guesses('192.0.2.77')).tries, null);
+    // Native link_of classifies the handler result, even if a missing provider prevented lookup.
+    const absent = await send(invite + 'use_provider', 404, {}, request);
+    assert.equal(absent.body.error.message, 'This server has no login provider.');
+    assert.equal(absent.lines[0].kind, 'invite');
+    const bad = await send(invite + 'start', 404, {}, { ...request, token: 'not-a-real-wrong-invite' });
+    assert.notEqual(bad.body.error.message, absent.body.error.message);
+    assert.equal((await server.guesses('192.0.2.77')).tries, 2);
+  }, 'producer-provider-invite');
+  console.log('PASS: native link classification includes missing providers, not malformed inputs or origin refusals');
+
+  await run(async mf => {
+    const { server, create, call, team } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await team(1).seed();
+    await call('invite.join', { url: site + '/harbour/invite#not-a-real-invite' }, member);
+    await team(1).seedWebhookOperations(Date.now());
+    await server.setPeer(group + '2');
+    const tries = async n => assert.equal((await server.guesses(group)).tries, n);
+    const from = who => ({ 'cf-connecting-ip': group + '1', 'x-forwarded-for': '192.0.2.42', 'x-request-id': '00000000', ...who });
+    const http = async (path, status, who, method = 'POST', body = '{}') => {
+      const response = await mf.dispatchFetch(site + path, { method, headers: from(who), body: method === 'POST' ? body : undefined });
+      const text = await response.text();
+      assert.equal(response.status, status, `${path}: ${text.slice(0, 256)}`);
+      assert.doesNotMatch(text, /not-a-real|2001:db8|diagnostic_|auth\.bad_key|auth\.guessing/);
+      if (status === 429) {
+        assert.equal(response.headers.get('retry-after'), String(JSON.parse(text).error.retry_after));
+        assert.ok(Number(response.headers.get('retry-after')) > 0);
+      }
+      return response.headers.get('x-request-id');
+    };
+    const invoke = (name, args = {}) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+    const mcp = (status, who, path = '', message = { jsonrpc: '2.0', id: 1, method: 'tools/list' }) =>
+      http(`/_admit/${path}mcp`, status, { ...who, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+        'cf-connecting-ip': '192.0.2.42' }, 'POST', JSON.stringify(message));
+    const hook = (status, key = 'not-a-real-wrong-secret') =>
+      http('/_incoming/harbour/hooks/' + key, status, { ...wrong, 'cf-connecting-ip': '192.0.2.42' });
+    const upload = (status, who) => http('/harbour/api/v1/files?name=private-name', status, who);
+    const download = (status, who, query = '') => http('/harbour/files/1/private-name' + query, status, who, 'GET');
+    const socket = who => http('/harbour/api/v1/events', 429, { ...who, upgrade: 'websocket' }, 'GET');
+    const empty = async kind => assert.equal(await server.addressBucket(kind, group), 1, kind);
+    const bad = async (kind, op, via, number) => {
+      const [line, ...extra] = await take(server);
+      assert.deepEqual(extra, []);
+      assert.deepEqual([line?.event, line?.kind, line?.op, line?.via, line?.request], ['auth.bad_key', kind, op, via, number ?? undefined]);
+      if (number) assert.notEqual(number, '00000000');
+    };
+    await mcp(401, wrong);
+    await server.producerMode('info');
+    await mcp(200, {});
+    await mcp(200, workspace, 'harbour/');
+    await mcp(403, { ...other, ...wrong });
+    await hook(404, '%ff');
+    await hook(400, 'not-a-real-incoming-secret');
+    await upload(403, other);
+    await empty('site');
+    await download(401, {});
+    await download(410, wrong, '?key=not-a-real-grant');
+    await server.faultAt('before Incoming');
+    await hook(503);
+    await server.faultAt(null);
+    assert.deepEqual(await take(server), []);
+    await tries(null);
+    await bad('token', '/mcp', 'mcp', await mcp(401, wrong));
+    await tries(1);
+    await mcp(401, reader, 'harbour/');
+    await tries(2);
+    await bad('webhook', '/{workspace}/hooks/{token}', 'hook', await hook(404));
+    await tries(3);
+    const debt = JSON.parse(await server.addresses()).find(row => row.kind === 'webhook');
+    assert.equal(debt.full_at - debt.charged_at, 50);
+    await empty('webhook');
+    await bad('session', '/{workspace}/files/{id}/{name}', 'web', await download(401, session('expired')));
+    await upload(401, wrong);
+    await tries(5);
+    const link = { url: site + '/harbour/invite#not-a-real-wrong-invite' };
+    await bad('invite', 'invite.show', 'mcp', await mcp(200, {}, '', invoke('invite_show', link)));
+    await tries(6);
+    await mcp(200, {}, '', invoke('server_info'));
+    await empty('anonymous');
+    await server.producerMode('warn');
+    for (let i = 0; i < 13; i++) await call('account.show', {}, from(wrong), 401);
+    await tries(19);
+    await empty('token');
+    await socket(wrong);
+    await tries(20);
+    const lines = async () => JSON.parse(await server.takeReports());
+    assert.deepEqual((await lines()).map(l => [l.event, l.ip, l.tries, l.limit, l.request]),
+      [['auth.guessing', group, 20, undefined, undefined], ['http.limited', group, undefined, 'others', undefined]]);
+    await mcp(200, {}, '', invoke('server_info'));
+    await socket(other);
+    await mcp(429, { ...other, ...wrong });
+    await tries(20);
+    await hook(429);
+    await empty('token');
+    await mcp(429, wrong);
+    await upload(429, wrong);
+    await download(429, wrong);
+    await tries(24);
+    await server.diagnosticFault('unavailable');
+    await hook(429);
+    await server.diagnosticFault(null);
+    await tries(24);
+    assert.deepEqual(await lines(), []);
+    assert.doesNotMatch(await server.reportFields(), /not-a-real|2001:db8|192\.0\.2|private-name|harbour/);
+    const problems = (await call('server.list_problems', {})).items;
+    assert.deepEqual(problems.map(p => [p.event, p.count, p.requests]).sort(), [['auth.guessing', 5, []], ['http.limited', 8, []]]);
+    await alarm(server, 60_000);
+    const summaries = await counts(server);
+    assert.doesNotMatch(JSON.stringify(summaries), /not-a-real|2001:db8|192\.0\.2|private-name|harbour|request|\/mcp|hooks\//);
+    assert.deepEqual(summaries.filter(l => l.event === 'auth.bad_key').map(l => [l.kind, l.count]), [['token', 2]]);
+    await alarm(server, 600_000); // The next quiet period releases the token repeat key.
+    await server.producerMode('info,http=error');
+    const fresh = { 'cf-connecting-ip': '2001:db8:6:7::1' };
+    await bad('token', '/{workspace}/api/v1/files', 'api', await upload(401, { ...wrong, ...fresh }));
+    await server.producerMode('warn');
+    await call('account.show', {}, { ...session('expired'), ...fresh }, 401);
+    assert.equal(await server.addressBucket('session', '2001:db8:6:7::'), 1);
+    await server.producerMode('info,http=error');
+    await bad('session', '/{workspace}/api/v1/events', 'web', await socket({ ...session('expired'), ...fresh }));
+  }, 'producer-transports');
+  console.log('PASS: one private mixed-key window across MCP, webhooks, files, sockets and operations, including refusals');
 }

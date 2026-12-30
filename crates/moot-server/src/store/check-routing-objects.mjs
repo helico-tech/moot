@@ -421,6 +421,33 @@ export class CheckServer extends Server {
       sql.exec('UPDATE diagnostic_problems SET seq = ?', max);
     }
   }
+  async guesses(group) {
+    const sql = this.ctx.storage.sql;
+    return sql.exec(`SELECT (SELECT count(*) FROM diagnostic_guesses) AS windows,
+      (SELECT tries FROM diagnostic_guesses WHERE digest = ?) AS tries,
+      (SELECT min(ends) FROM diagnostic_guesses INDEXED BY diagnostic_guesses_end) AS next`, await hash(group)).one();
+  }
+  fillGuesses() {
+    this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 999)
+      INSERT INTO diagnostic_guesses SELECT CAST(printf('%032d', i) AS BLOB), elapsed + 600000, 19 FROM n, diagnostic_clock`);
+  }
+  async emptyLinks(group) {
+    const now = Date.now() + 120_000;
+    this.ctx.storage.sql.exec(`UPDATE link_limits SET charged_at = ?, full_at = ? WHERE address = ?`,
+      now, now + 120_000, await hash(group));
+  }
+  // Exercise actual SQLite statement failures, including the audit insert after writing the override.
+  rejectLogWrite(which) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('DROP TRIGGER IF EXISTS stop_log');
+    const statement = {
+      allowance: 'BEFORE INSERT ON rate_buckets',
+      override: 'BEFORE UPDATE OF by_id ON temporary_log',
+      audit: 'BEFORE INSERT ON actions',
+      problem: 'BEFORE INSERT ON diagnostic_problems',
+    }[which];
+    if (statement) sql.exec(`CREATE TRIGGER stop_log ${statement} BEGIN SELECT RAISE(ABORT, 'not-a-real-secret'); END`);
+  }
   diagnosticFault(fault) {
     const storage = this.ctx.storage;
     const server = this;
@@ -471,7 +498,15 @@ export class CheckServer extends Server {
   takeCounts() { return JSON.stringify(this.counts.splice(0)); }
   version = '00000000-0000-4000-8000-000000000001';
   serverVersion(id) { this.version = id; }
-  producerMode(level) { this.producers = true; this.reportMode(level, 'off'); }
+  producerMode(level) {
+    this.producers = true;
+    this.reportMode(level, 'off');
+    this.keyMode();
+  }
+  // Observe only transport admission, leaving ordinary HTTP dispatch and its clocks alone.
+  keyMode(level) {
+    this.db.check_keys(() => ({ ...this.logEnv(), MOOT_LOG: level ?? this.reportLevel }), this.inspect);
+  }
   inspect = record => {
     if (this.fault === 'individual sink') throw Error('not-a-real-secret');
     const line = JSON.parse(record);
@@ -1161,11 +1196,11 @@ export class CheckServer extends Server {
   // The trusted network group and clock are fixture inputs, never HTTP headers.
   peer = '2001:db8::1';
   setPeer(address) { this.peer = address; }
-  incoming(workspace, hash, bytes) {
+  incoming(workspace, hash, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      const head = JSON.stringify({ workspace, hash, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
+      const head = JSON.stringify({ workspace, hash, number, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
       const before = async address => {
         if (this.fault === 'push alarm') throw Error('private push failure');
         const { key, looking } = await this.pushes.before(address);
@@ -1181,7 +1216,7 @@ export class CheckServer extends Server {
   mcpSite(number) {
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      return this.db.mcp_site(this.peer, number);
+      return this.db.mcp_site(this.peer, number, this.sequence());
     });
   }
   async mcp(head, bytes, number) {
@@ -1257,13 +1292,14 @@ export class CheckServer extends Server {
       return read;
     });
   }
-  // Reopen this populated fixture at the preceding migration stamp.
+  // Restore the populated Server to step 20, before push expiry and guessing.
   async beforeWatch() {
     const storage = this.ctx.storage;
     await storage.deleteAlarm();
-    storage.transactionSync(() => storage.sql.exec(`DROP TRIGGER push_retire;
-      DROP TRIGGER push_restore; DROP INDEX push_open; DROP TABLE push_watch; DROP TABLE push_cleanup;
-      UPDATE moot_schema SET version = version - 1;`));
+    storage.transactionSync(() => storage.sql.exec(`DROP TABLE diagnostic_guesses;
+      DROP TRIGGER push_retire; DROP TRIGGER push_restore; DROP INDEX push_open;
+      DROP TABLE push_watch; DROP TABLE push_cleanup;
+      UPDATE moot_schema SET version = 20;`));
   }
   largeDirectory(size) {
     this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM n WHERE i < ?)

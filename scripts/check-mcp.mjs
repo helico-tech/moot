@@ -1,5 +1,6 @@
 // Local entry only. These calls use the directory and Workspace databases, never the wire fixture's answers.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { fixture } from './check-routing.mjs';
 
 const site = 'https://moot.example';
@@ -203,10 +204,21 @@ export async function admission(mf, exact, wire) {
   assert.equal(missing.id, -9223372036854775808n);
   assert.equal(missing.result.structuredContent.error.code, 'not_found');
   assert.equal(exact(await workspace.lastWebhookInput()).webhook_id, 9223372036854775807n);
+  const revokedGroup = '2001:db8:20:5::';
+  await server.setPeer(revokedGroup + '1');
+  await server.keyMode('info');
   await server.faultAt('revoke after lookup');
   const temporary = { authorization: 'Bearer moot_not-a-real-temporary' };
-  await tool('harbour', temporary, 'webhook_delete', remove, 'unauthorized');
+  const revoked = await tool('harbour', temporary, 'webhook_delete', remove, 'unauthorized');
   await server.faultAt(null);
+  const digest = createHash('sha256').update(revokedGroup).digest('hex').toUpperCase();
+  const debt = JSON.parse(await server.addresses()).find(row => row.kind === 'token' && row.digest === digest);
+  assert.equal(debt.full_at - debt.charged_at, 50, 'charge the failed tool lookup once');
+  assert.equal((await server.guesses(revokedGroup)).tries, 1, 'observe the failed tool lookup once');
+  const lines = JSON.parse(await server.takeReports());
+  assert.deepEqual(lines.map(l => [l.event, l.kind, l.op, l.via, l.request]),
+    [['auth.bad_key', 'token', 'webhook.delete', 'mcp', revoked.request]]);
+  await server.setPeer('2001:db8::1');
   await send('harbour', temporary, list, 401);
   await workspace.changeHook('refuse action');
   await tool('harbour', manage, 'webhook_delete', remove, 'internal');

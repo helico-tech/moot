@@ -25,7 +25,7 @@ use moot_api::{
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 #[cfg(feature = "worker-checks")]
-use moot_server::log::{CredentialCall, CredentialEvent};
+use moot_server::log::{AddressEvent, CredentialCall, CredentialEvent};
 use moot_server::store::{
     self, AddressLimit, Kind, Store, access_expiry,
     lifecycle::{self, Entry, Key, Membership, Projection},
@@ -88,8 +88,7 @@ struct Request {
     fetch_site: Option<String>,
     content_type: Option<String>,
     #[cfg(feature = "worker-checks")]
-    #[serde(default)]
-    mcp: bool,
+    mcp_number: Option<moot_api::Number>,
     address: Option<String>,
     max_upload: Option<u64>,
     user_agent: Option<String>,
@@ -140,7 +139,7 @@ impl Request {
 
     fn how(&self) -> moot_api::AskedHow {
         #[cfg(feature = "worker-checks")]
-        if self.mcp {
+        if self.mcp_number.is_some() {
             return moot_api::AskedHow::Mcp;
         }
         approval::how(self.bearer().is_some(), self.user_agent.as_deref())
@@ -235,6 +234,8 @@ struct Server {
     #[cfg(feature = "worker-checks")]
     log: Option<CheckLog>,
     #[cfg(feature = "worker-checks")]
+    transport: OnceCell<producers::Transport>,
+    #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
     defer_upload_cookie: Option<Function>,
 }
@@ -266,6 +267,8 @@ impl Server {
             defer_upload_cookie: None,
             #[cfg(feature = "worker-checks")]
             log: None,
+            #[cfg(feature = "worker-checks")]
+            transport: Default::default(),
             #[cfg(feature = "worker-checks")]
             visit: Default::default(),
         })
@@ -337,13 +340,19 @@ impl Server {
         Ok(Asks { account, caller: None })
     }
 
-    fn wrong_key(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
+    fn charge_address(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
         let charged = self.db.charge_address(kind, address, now);
         #[cfg(feature = "worker-checks")]
-        match kind {
-            AddressLimit::WrongToken => self.credential(CredentialEvent::BadToken),
-            AddressLimit::WrongSession => self.credential(CredentialEvent::BadSession),
-            AddressLimit::WrongSite | AddressLimit::WrongWebhook | AddressLimit::Anonymous => {}
+        {
+            match kind {
+                AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
+                AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
+                AddressLimit::WrongWebhook => self.wrong_key(CredentialEvent::BadWebhook, address),
+                AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+            }
+            if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
+                self.address_event(address, AddressEvent::Limited(Limit::Others));
+            }
         }
         charged.map_err(Into::into)
     }
@@ -937,7 +946,7 @@ impl Server {
         let step = op.scope == Scope::Server && op.right.is_none();
         if step || (registration && (request.origin.is_some() || request.fetch_site.is_some())) {
             if let Err(error) = request.check_origin() {
-                self.db.charge_address(AddressLimit::WrongSite, from, now)?;
+                self.charge_address(AddressLimit::WrongSite, from, now)?;
                 return Err(error);
             }
             if step && bearer {
@@ -954,9 +963,9 @@ impl Server {
             None => Self::identify(&self.db, request, now).map_err(|error| {
                 if direct
                     && error.code == ErrorCode::Forbidden
-                    && let Err(limited) = self.db.charge_address(AddressLimit::WrongSite, from, now)
+                    && let Err(limited) = self.charge_address(AddressLimit::WrongSite, from, now)
                 {
-                    return limited.into();
+                    return limited;
                 }
                 error
             })?,
@@ -966,7 +975,12 @@ impl Server {
         }
         if direct {
             #[cfg(feature = "worker-checks")]
-            self.begin_producers(op.id, bearer, now);
+            if let Some(number) = request.mcp_number {
+                // A resolved Workspace tool re-enters dispatch with a fresh Server.
+                self.transport_keys(op.id, moot_api::AskedHow::Mcp, Some(number));
+            } else {
+                self.begin_producers(op.id, bearer, now);
+            }
             if op.who != Who::Anyone && asks.account.is_none() {
                 if bearer && request.workspace.is_none() {
                     // A finished answer can survive its own grant. An exact match is not a bad key.
@@ -974,15 +988,15 @@ impl Server {
                         && let Ok(body) = request.input()
                         && let Some(answer) = self.requester(&asks, request).answered(&op, Some(&body))
                     {
-                        self.db.charge_address(AddressLimit::Anonymous, from, now)?;
+                        self.charge_address(AddressLimit::Anonymous, from, now)?;
                         return answer.map(Admitted::Done);
                     }
-                    self.wrong_key(AddressLimit::WrongToken, from, now)?;
+                    self.charge_address(AddressLimit::WrongToken, from, now)?;
                 } else if !bearer && request.session()?.is_some() {
-                    self.wrong_key(AddressLimit::WrongSession, from, now)?;
+                    self.charge_address(AddressLimit::WrongSession, from, now)?;
                 }
             } else if op.who == Who::Anyone && op.limit == Limit::Others && asks.account.is_none() {
-                self.db.charge_address(AddressLimit::Anonymous, from, now)?;
+                self.charge_address(AddressLimit::Anonymous, from, now)?;
             } else if request.stream.is_none() && request.bytes.is_none() {
                 // One ordinary session across workspaces. Raw uploads charge the uploader instead.
                 self.db.charge(&asks, op.limit, now)?;
@@ -1037,7 +1051,7 @@ impl Server {
             let reply = self.send::<crate::workspace::CallReply>(&key, command, dispatched).await;
             // Only a failed initial token lookup counts. Never charge for a lost reply or recheck.
             if direct && bearer && matches!(&reply, Err(e) if e.code == ErrorCode::Unauthorized) {
-                self.wrong_key(AddressLimit::WrongToken, from, Clock.now())?;
+                self.charge_address(AddressLimit::WrongToken, from, Clock.now())?;
             }
             let reply = reply?;
             #[cfg(feature = "worker-checks")]
@@ -1149,6 +1163,8 @@ impl Server {
         } else {
             self.handle(&asks, op, fields?, request).await
         };
+        #[cfg(feature = "worker-checks")]
+        self.link_result(op.id, &answer, from);
         self.touch_server(&asks, request).await;
         answer.map(Admitted::Done)
     }
@@ -1181,6 +1197,8 @@ impl Server {
                 |_| {},
             )?;
             if let Some(error) = refusal {
+                #[cfg(feature = "worker-checks")]
+                self.address_event(request.address(), AddressEvent::Limited(Limit::Links));
                 return Err(error);
             }
         }
@@ -1419,6 +1437,14 @@ impl Database {
         future_to_promise(async move {
             match (server, request) {
                 (Some(mut server), Ok(mut request)) if server.db.kind() == Kind::Server => {
+                    #[cfg(feature = "worker-checks")]
+                    if staged.is_none() {
+                        if request.raw.is_some() {
+                            server.transport_keys("/{workspace}/api/v1/files", request.how(), None);
+                        } else if request.bytes.is_some() {
+                            server.transport_keys("/{workspace}/files/{id}/{name}", request.how(), None);
+                        }
+                    }
                     if let Some(raw) = request.raw.take() {
                         if request.op != "file.upload" || request.bytes.is_some() || staged.is_some() {
                             return response(Err(unavailable()));

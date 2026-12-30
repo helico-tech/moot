@@ -70,7 +70,15 @@ impl LogRun {
         self.active?;
         // The Server turn spans the workspace hop, but its clock may have moved either way.
         // Commit the new observation before forwarding anything. Failure leaves the reply alone.
-        let one = db.write(|tx, _| resume(tx, now), |_| {}).ok()??;
+        let one = db
+            .write(
+                |tx, _| {
+                    current(tx, self.version, self.generation)?;
+                    resume(tx, now)
+                },
+                |_| {},
+            )
+            .ok()??;
         let words = one.extra.show(None);
         Some((words.log, words.slow, one.expires))
     }
@@ -106,6 +114,7 @@ impl LogRun {
                         return Err(Error::Storage);
                     }
                 } else {
+                    current(tx, self.version, self.generation)?;
                     clear(tx)?;
                 }
                 Ok(())
@@ -203,6 +212,7 @@ impl Store {
                     run.generation = run.generation.checked_add(1).ok_or(Error::Value)?;
                     tx.execute("DELETE FROM diagnostic_repeats", [])?;
                     tx.execute("DELETE FROM diagnostic_budgets", [])?;
+                    tx.execute("DELETE FROM diagnostic_guesses", [])?;
                     tx.execute("DELETE FROM diagnostic_clock", [])?;
                     tx.execute("DELETE FROM diagnostic_problems", [])?;
                     tx.execute(

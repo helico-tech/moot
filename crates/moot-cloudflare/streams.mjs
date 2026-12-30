@@ -134,14 +134,17 @@ export class Streams {
 
   async open(request, site, workspace, since) {
     const get = name => request.headers.get(name);
-    const message = { site, workspace, op: 'events', body: '', authorization: get('authorization'),
+    const message = { site, workspace, op: 'events', address: get('x-moot-address'), authorization: get('authorization'),
       cookie: get('cookie'), origin: get('origin'), fetch_site: get('sec-fetch-site') };
+    // Refuse a foreign site or a spent address allowance before accepting a socket.
+    const send = this.sequence();
+    const first = await this.read(message, since, send).catch(() => [{ close: [1001, 'restarting'], frames: [] }]);
+    if (!Array.isArray(first)) return first;
     const [client, socket] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(socket);
     try {
       await this.wakeAt(this.now() + heartbeat);
-      const send = this.sequence();
-      let [page] = await this.read(message, since, send);
+      let [page] = first;
       const readers = this.readers(socket);
       if (page.next && this.full(readers, page.next)) socket.close(4429, 'too many streams');
       else {

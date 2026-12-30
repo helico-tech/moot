@@ -477,10 +477,26 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const revokedHook = await question('webhook_create', outgoing);
     await approve(revokedHook, 'revoke at commit');
     assert.equal((await list()).length, 5);
+    const peer = '2001:db8:20:7::';
+    await server.setPeer(peer + '1');
+    await server.keyMode('info');
     assert.ok((await sent.poll()).secret === signed.secret);
     assert.deepEqual(await push.poll(), {});
-    assert.equal((await rpc('webhook_create', { ...sent.again, url: outgoing.url + '?other' })).error.code, 'unauthorized');
+    assert.equal(await server.addressBucket('anonymous', peer), 1);
+    assert.equal((await sent.poll()).error.code, 'rate_limited');
+    assert.equal((await server.guesses(peer)).tries, null, 'a completed answer is not a wrong token');
+    const limited = JSON.parse(await server.takeReports());
+    assert.deepEqual(limited.map(l => [l.event, l.limit, l.ip, l.request, l.op]),
+      [['http.limited', 'others', peer, undefined, undefined]]);
+    const denied = await rpc('webhook_create', { ...sent.again, url: outgoing.url + '?other' });
+    assert.equal(denied.error.code, 'unauthorized');
+    assert.match(denied.error.request, /^[0-9a-hjkmnp-tv-z]{8}$/);
     assert.equal((await rpc('webhook_list', {})).error.code, 'unauthorized');
+    assert.equal((await server.guesses(peer)).tries, 2);
+    const wrong = JSON.parse(await server.takeReports());
+    assert.deepEqual(wrong.map(l => [l.event, l.kind, l.op, l.via, l.request]),
+      [['auth.bad_key', 'token', 'webhook.create', 'mcp', denied.error.request]]);
+    await server.setPeer('2001:db8::1');
     console.log('PASS: HTTP and real MCP approvals, browser-only push, synthetic webhook destinations, one-time secrets, grant loss and lost receipt');
     for (const fault of ['fail deletion arm', 'expire deletion requester']) {
       const remove = (question, status) => post('workspace.delete', { address: 'team', question }, '', status, program);
