@@ -217,6 +217,7 @@ const worker = `
           if (kind) out.set('content-type', kind);
           if (status === 405) out.set('allow', 'POST');
           if (status === 401) out.set('www-authenticate', 'Bearer');
+          if (status === 429) out.set('retry-after', String(JSON.parse(body).error.retry_after));
           return new Response(new TextEncoder().encode(body), { status, headers: out });
         };
         if (refusal) {

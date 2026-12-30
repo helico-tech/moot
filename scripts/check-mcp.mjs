@@ -40,6 +40,10 @@ export async function admission(mf, exact, wire) {
     if (status === 406) return assert.match(text, /^Not Acceptable:/);
     if (!text || status === 405) return;
     const value = exact(text);
+    if (status === 429) {
+      assert.ok(value.error.retry_after > 0);
+      assert.equal(reply.headers.get('retry-after'), String(value.error.retry_after));
+    } else assert.equal(reply.headers.get('retry-after'), null);
     if (value.error?.request) assert.equal(value.error.request, number);
     if ([401, 403, 413, 503].includes(status)) assert.equal(value.error.request, number);
     if (value.result?.isError) {

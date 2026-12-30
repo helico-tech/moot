@@ -195,11 +195,17 @@ fn version(event: &Delivery, site: &str) -> store::Result<[u8; 32]> {
     Ok(secrets::hash(&serde_json::to_string(&fields)?))
 }
 
-fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) -> store::Result<Option<String>> {
+enum Prepared {
+    Nothing,
+    HistoricalGap,
+    Post(String),
+}
+
+fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) -> store::Result<Prepared> {
     let claim: Claim = serde_json::from_str(claim)?;
     let schedule = serde_json::from_str(saved)?;
     if current(tx, &schedule, &claim, now)?.is_none() {
-        return Ok(None);
+        return Ok(Prepared::Nothing);
     }
     let id = claim.id;
     match store::next_for(tx, id, 0)? {
@@ -207,8 +213,10 @@ fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) ->
         Due::Stopped { seq } => {
             store::passed_over(tx, id, seq, false)?;
         }
-        Due::Reset { seq, .. } => {
-            store::passed_over(tx, id, seq, true)?;
+        Due::Reset { seq, lost } => {
+            if store::passed_over(tx, id, seq, true)? && lost {
+                return Ok(Prepared::HistoricalGap);
+            }
         }
         Due::Send(mut event) => {
             let tag = version(&event, site)?;
@@ -217,10 +225,10 @@ fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) ->
             let post = webhook_protocol::outgoing(id, *event, site, now).ok().map(
                 |post| serde_json::json!({"url": url, "maker": maker, "headers": post.headers, "body": post.body}),
             );
-            return Ok(Some(serde_json::to_string(&(tag, post))?));
+            return Ok(Prepared::Post(serde_json::to_string(&(tag, post))?));
         }
     }
-    Ok(None)
+    Ok(Prepared::Nothing)
 }
 
 #[derive(Deserialize)]
@@ -244,6 +252,7 @@ struct Outcome {
 
 struct Finished {
     schedule: String,
+    skipped: bool,
     delivered: Option<([u8; 32], i64, Time)>,
     #[cfg(feature = "worker-checks")]
     observation: Option<([u8; 32], i64, i64, bool)>,
@@ -262,12 +271,14 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
     let Some(key) = current(tx, &schedule, &claim, now)? else {
         return Ok(Finished {
             schedule: saved.to_owned(),
+            skipped: false,
             delivered: None,
             #[cfg(feature = "worker-checks")]
             observation: None,
         });
     };
     let mut delivered = None;
+    let mut skipped = false;
     #[cfg(feature = "worker-checks")]
     let mut observation = None;
     schedule.leases.remove(&claim.id);
@@ -291,13 +302,12 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
                 Answer::Other => "other",
             };
             store::webhook_retry(tx, id, event.seq, received, reason)?;
-            if received.0.saturating_sub(event.at.0) > KEPT {
-                store::passed_over(tx, id, event.seq, false)?;
-            }
+            skipped = received.0.saturating_sub(event.at.0) > KEPT && store::passed_over(tx, id, event.seq, false)?;
         }
     }
     Ok(Finished {
         schedule: serde_json::to_string(&schedule)?,
+        skipped,
         delivered,
         #[cfg(feature = "worker-checks")]
         observation,
@@ -370,8 +380,23 @@ impl Database {
             .map_err(failed)
     }
 
-    pub fn prepare_webhook(&self, saved: &str, claim: &str, site: &str, now: i64) -> Result<Option<String>, JsError> {
-        self.0.write(|tx, _| prepare(tx, saved, claim, site, Time(now)), |_| {}).map_err(failed)
+    pub fn prepare_webhook(
+        &self,
+        saved: &str,
+        claim: &str,
+        site: &str,
+        now: i64,
+        lost: &Function,
+    ) -> Result<Option<String>, JsError> {
+        // Observe only the committed cursor change. A broken sink cannot repeat the write.
+        match self.0.write(|tx, _| prepare(tx, saved, claim, site, Time(now)), |_| {}).map_err(failed)? {
+            Prepared::Nothing => Ok(None),
+            Prepared::HistoricalGap => {
+                let _ = lost.call1(&JsValue::UNDEFINED, &JsValue::NULL);
+                Ok(None)
+            }
+            Prepared::Post(post) => Ok(Some(post)),
+        }
     }
 
     pub fn finish_webhook(
@@ -381,12 +406,16 @@ impl Database {
         site: &str,
         now: i64,
         counts: &Function,
+        lost: &Function,
     ) -> Result<String, JsError> {
         let now = Time(now);
         let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
         #[cfg(feature = "worker-checks")]
         if let Some((owner, run, id, sent)) = finished.observation {
             self.note_hook(counts, owner, run, id, sent);
+        }
+        if finished.skipped {
+            let _ = lost.call1(&JsValue::UNDEFINED, &1.into());
         }
         if let Some((owner, id, received)) = finished.delivered {
             self.arrived(counts, owner, id, received);

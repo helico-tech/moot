@@ -300,6 +300,7 @@ export async function webhookAlarms(run) {
     assert.equal(await skipped.runHooks(now, 500, 'after'), false);
     const [gap] = (await skipped.hookState()).hooks;
     assert.deepEqual([gap.cursor_seq, gap.tries, gap.retry_seq, gap.retry_stage], [5, 1, null, 0]);
+    assert.deepEqual((await skipped.eventState()).lost, [[67, 2, 1]], 'the SQL commit preceded the lost receipt');
     const rollback = team(68);
     await rollback.seedHooks(68, now - 3 * day - 1);
     await rollback.changeHook('refuse pass-over');
@@ -307,6 +308,7 @@ export async function webhookAlarms(run) {
     const [unchanged] = (await rollback.hookState()).hooks;
     assert.deepEqual([unchanged.cursor_seq, unchanged.tries, unchanged.failed_at, unchanged.retry_seq, unchanged.retry_stage],
       [1, 0, null, null, 0]);
+    assert.deepEqual((await rollback.eventState()).lost, [], 'no loss when the cursor update rolled back');
   });
   await run(async (_, mf) => {
     const team = await teamOf(mf);
@@ -408,6 +410,7 @@ export async function webhookAlarms(run) {
     const expired = team(45);
     await expired.seedHooks(45, now - 3 * day);
     assert.deepEqual(ids(await expired.runHooks(now, 500)), ['2-5']);
+    assert.deepEqual((await expired.eventState()).lost, [], 'three days exactly still gets a retry');
     assert.deepEqual(ids(await expired.runHooks(now + 5000, 500)), ['2-5']);
     const after = await expired.hookState();
     assert.equal(after.hooks[0].cursor_seq, 5);
@@ -417,6 +420,7 @@ export async function webhookAlarms(run) {
     assert.deepEqual(ids([post]), ['2-6']);
     assert.equal(JSON.parse(post.body).missed, true);
     assert.equal((await expired.hookState()).hooks[0].missed, 0);
+    assert.deepEqual((await expired.eventState()).lost, [[45, 2, 1]]);
     const reset = team(46);
     await reset.seedHooks(46, now);
     await reset.changeHook('reset');
@@ -424,6 +428,19 @@ export async function webhookAlarms(run) {
     const [again] = await reset.runHooks(now + 100);
     assert.equal(JSON.parse(again.body).missed, true);
     assert.deepEqual(ids([again]), ['2-1']);
+    assert.deepEqual((await reset.eventState()).lost, [], 'rewinding a future cursor is not a historical gap');
+    const historical = team(140);
+    await historical.seedHooks(140, now);
+    await historical.expiryCase('gap');
+    await historical.changeHook('refuse pass-over');
+    assert.equal(await historical.runHooks(now), false);
+    assert.deepEqual((await historical.eventState()).lost, []);
+    await historical.changeHook('allow write');
+    assert.deepEqual(await historical.runHooks(now + 60_000), []);
+    assert.deepEqual((await historical.eventState()).lost, [[140, 2, null]]);
+    const [retained] = await historical.runHooks(now + 60_100);
+    assert.equal(JSON.parse(retained.body).missed, true);
+    assert.deepEqual((await historical.eventState()).lost, [[140, 2, null]]);
     console.log('PASS: bounded rotating batches, concurrent input while sending, missing hints, expiry boundary and reset');
 
     for (const [index, change] of ['url', 'key', 'demote', 'cursor', 'delete', 'generation', 'stamp'].entries()) {

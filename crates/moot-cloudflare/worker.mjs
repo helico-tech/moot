@@ -1022,6 +1022,10 @@ async function attempt(workspace, db, claim) {
   const storage = workspace.ctx.storage;
   const controller = workspace.sending.get(claim.id);
   const handoff = workspace.handoff;
+  const lost = events => {
+    const key = JSON.parse(claim.key);
+    workspace.eventsLost?.(key, [[key.id, claim.id, events]]);
+  };
   let outcome, active;
   try {
     const first = await directoryActive(workspace, claim.key);
@@ -1032,7 +1036,7 @@ async function attempt(workspace, db, claim) {
       const site = settings(workspace.env).site;
       // Re-read the lease, lifecycle and current head after the wait. No await
       // between the final local decision and starting the synthetic receiver.
-      const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.now()));
+      const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.now()), lost);
       if (prepared && !controller.signal.aborted) {
         const [tag, post] = JSON.parse(prepared);
         const answer = await sendPost(workspace, post, controller);
@@ -1052,7 +1056,7 @@ async function attempt(workspace, db, claim) {
     if (outcome && state?.schedule) {
       // Lease validity is decided now, not at receipt.
       const now = BigInt(workspace.now());
-      state.schedule = db.finish_webhook(state.schedule, outcome, settings(workspace.env).site, now, workspace.webhookCounts);
+      state.schedule = db.finish_webhook(state.schedule, outcome, settings(workspace.env).site, now, workspace.webhookCounts, lost);
       storage.kv.put(hooks, state);
     }
     const rejected = active === false && handoff === workspace.handoff ? JSON.stringify(claim) : undefined;
