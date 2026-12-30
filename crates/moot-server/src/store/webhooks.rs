@@ -330,7 +330,7 @@ fn backlog(tx: &Transaction, id: i64) -> Result<(i64, Option<i64>)> {
 }
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
-pub(crate) struct WebhookQueue {
+pub struct WebhookQueue {
     pub id: i64,
     pub failing: bool,
     pub waiting: u64,
@@ -339,7 +339,19 @@ pub(crate) struct WebhookQueue {
 
 /// Only ids and counts, never names, addresses or the contents of events.
 #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
-pub(crate) fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
+pub fn webhook_queues(tx: &Transaction) -> Result<Vec<WebhookQueue>> {
+    // Bound the combined scans, including private events filtered out of the totals.
+    #[cfg(target_arch = "wasm32")]
+    if tx.prepare_cached("SELECT 1 FROM webhooks LIMIT 1 OFFSET ?1")?.exists([crate::webhooks::MOST])?
+        || tx
+            .prepare_cached(
+                "SELECT 1 FROM webhooks w CROSS JOIN events e
+            WHERE w.kind = 'outgoing' AND e.seq > w.cursor_seq LIMIT 1 OFFSET 10000",
+            )?
+            .exists([])?
+    {
+        return Err(Error::Value);
+    }
     let mut all = tx.prepare_cached("SELECT id, tries > 0, kind = 'outgoing' FROM webhooks ORDER BY id")?;
     let hooks = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<QueryResult<Vec<_>>>()?;
     let mut queues = Vec::with_capacity(hooks.len());

@@ -1766,7 +1766,7 @@ fn check_error(error: store::Error) -> ApiError {
 
 /// Only the Server object has authority to identify a restart. No metadata travels in a request.
 #[cfg(feature = "worker-checks")]
-fn deployment(env: &JsValue) -> Option<[u8; 32]> {
+pub(super) fn deployment(env: &JsValue) -> Option<[u8; 32]> {
     let version = js_sys::Reflect::get(env, &"VERSION".into()).ok()?;
     let id = js_sys::Reflect::get(&version, &"id".into()).ok()?.as_string()?;
     (id.len() == 36

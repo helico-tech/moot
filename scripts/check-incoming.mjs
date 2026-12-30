@@ -158,7 +158,67 @@ async function liveDelivery(_, mf) {
   console.log('PASS: incoming and message.send live events match replay; presence, revoked writer, rollback, lost reply and one notification');
 }
 
+async function deliveryHealth(run) {
+  const now = Date.now() + 86_400_000;
+  const check = async call => {
+    const report = await call('server.check', {});
+    assert.doesNotMatch(JSON.stringify(report), /not-a-real|reader2|ci\.example|hooks\.example|fcm\.googleapis\.com\//);
+    return report;
+  };
+  let first;
+  await run(async (_, mf) => {
+    const { server, call, team, create } = await fixture(mf);
+    await server.seed();
+    await server.healthMode();
+    await server.enablePush(now);
+    await create('boats');
+    const boats = team(1);
+    await seed(boats);
+    await boats.seedIncoming(now);
+    await boats.runHooks(now, 204);
+    const post = sender(mf);
+    await post(key, 'x', 400);
+    await post(key, built);
+    await server.pushRun(now + 100, 204);
+    await boats.runHooks(now + 100, 500);
+    first = await check(call);
+    assert.deepEqual(first.pushes, [{ service: 'fcm.googleapis.com', sent: 1, failed: 0, skipped: [],
+      last_sent_at: now + 100, browsers: 1 }]);
+    assert.deepEqual(first.webhooks.map(h => [h.workspace_id, h.id, h.sent, h.failed, h.waiting]),
+      [[1, 1, 1, 1, 0], [1, 2, 0, 1, 1], [1, 3, 0, 0, 0]]);
+    assert.deepEqual(first.wrong.map(item => item.what), ['webhook_fails']);
+  }, 'delivery-health');
+  await run(async (_, mf) => {
+    const { server, call, team, create } = await fixture(mf);
+    await server.healthMode();
+    await server.enablePush(now + 5100);
+    const again = await check(call);
+    assert.deepEqual(again.pushes, first.pushes);
+    assert.deepEqual(again.webhooks, first.webhooks);
+    await team(1).runHooks(now + 5100, 204);
+    await sender(mf)(key, plain);
+    await server.pushRun(now + 5200, 500);
+    const recovered = await check(call);
+    assert.deepEqual(recovered.wrong, []);
+    assert.deepEqual(recovered.pushes, [{ ...first.pushes[0], failed: 1 }]);
+    assert.deepEqual(recovered.webhooks[1], { ...first.webhooks[1], sent: 1 });
+    await server.serverVersion('00000000-0000-4000-8000-000000000002');
+    const reset = await check(call);
+    assert.deepEqual(reset.pushes, [{ ...first.pushes[0], sent: 0, last_sent_at: null }]);
+    assert.deepEqual(reset.webhooks.map(h => [h.sent, h.failed, h.waiting]), [[0, 0, 0], [0, 0, 1], [0, 0, 0]]);
+    await create('second');
+    await seed(team(2));
+    assert.equal((await check(call)).pushes[0].browsers, 2);
+    await team(2).changePush('same endpoint');
+    assert.equal((await check(call)).pushes[0].browsers, 1);
+    await seed(team(2), 50, 20, 'web.push.apple.com');
+    assert.equal((await call('server.check', {}, undefined, 503)).error.code, 'unavailable');
+    console.log('PASS: private server.check counts confirmed pushes and hooks, retry, backlog, recovery, eviction and run change');
+  }, 'delivery-health');
+}
+
 export async function incoming(run) {
+  await deliveryHealth(run);
   const now = Date.now() + 86_400_000;
   await run(async (_, mf) => {
     const { server, team, create, call } = await fixture(mf);

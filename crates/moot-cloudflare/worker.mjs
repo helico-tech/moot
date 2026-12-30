@@ -1024,7 +1024,8 @@ async function attempt(workspace, db, claim) {
   const handoff = workspace.handoff;
   let outcome, active;
   try {
-    active = await directoryActive(workspace, claim.key);
+    const first = await directoryActive(workspace, claim.key);
+    active = first?.active ?? first;
     if (active === true) {
       const saved = storage.kv.get(hooks)?.schedule;
       if (!saved || db !== workspace.db) return;
@@ -1036,8 +1037,10 @@ async function attempt(workspace, db, claim) {
         const [tag, post] = JSON.parse(prepared);
         const answer = await sendPost(workspace, post, controller);
         const received = workspace.now();
-        active = await directoryActive(workspace, claim.key);
-        if (active === true) outcome = JSON.stringify({ claim, tag, answer, received });
+        const last = await directoryActive(workspace, claim.key);
+        active = last?.active ?? last;
+        const run = first?.run === last?.run ? first?.run : undefined;
+        if (active === true) outcome = JSON.stringify({ claim, tag, answer, received, run });
       }
     }
   } finally {
@@ -1143,11 +1146,12 @@ async function schedule(workspace, cleanup, rejected) {
 }
 
 export class Workspace extends DurableObject {
-  webhookCounts = value => {
+  webhookCounts = (value, totals = false) => {
     const kv = this.ctx.storage.kv;
-    if (value === undefined) return kv.get(counts);
-    if (value === '') kv.delete(counts);
-    else kv.put(counts, value);
+    const key = totals ? 'webhook-totals' : counts;
+    if (value === undefined) return kv.get(key);
+    if (value === '') kv.delete(key);
+    else kv.put(key, value);
   };
   sending = new Map();
   trackAttempts = attempts => {

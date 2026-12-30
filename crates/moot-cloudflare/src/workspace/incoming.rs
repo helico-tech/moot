@@ -50,6 +50,7 @@ pub(super) struct Incoming<'a> {
     pub key: &'a Key,
     pub counts: &'a Function,
     pub now: Time,
+    pub run: Option<i64>,
 }
 
 impl Incoming<'_> {
@@ -111,6 +112,9 @@ impl Incoming<'_> {
             },
             |_| {},
         );
+        if let Some(run) = self.run {
+            self.db.note_hook(self.counts, incarnation(self.key), run, id, failure.is_none());
+        }
         if failure.is_none() {
             self.db.arrived(self.counts, incarnation(self.key), id, self.now);
         }

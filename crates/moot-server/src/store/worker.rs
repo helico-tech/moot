@@ -81,6 +81,8 @@ pub use temporary_log::LogRun;
 #[cfg(feature = "worker-checks")]
 pub use timings::Timing;
 pub use tokens::*;
+#[cfg(feature = "worker-checks")]
+pub use webhooks::webhook_queues;
 pub use webhooks::{
     Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over,
     pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed,

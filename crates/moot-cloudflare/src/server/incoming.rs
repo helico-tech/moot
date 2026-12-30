@@ -31,6 +31,7 @@ struct Head {
     hash: Option<[u8; 32]>,
     address: IpAddr,
     now: Time,
+    run: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -59,7 +60,7 @@ impl Server {
             }
             Some(bytes) => Ok(String::from_utf8(bytes).unwrap_or_default()),
         };
-        match self.call(&key, Command::Incoming { hash, body: body.clone() }).await? {
+        match self.call(&key, Command::Incoming { hash, body: body.clone(), run: head.run }).await? {
             Admission::Missing => {
                 self.db.charge_address(AddressLimit::WrongWebhook, identity::address_group(head.address), head.now)?;
                 Err(missing())
@@ -69,7 +70,7 @@ impl Server {
                 // The Server turn spans both calls. Report a failed prearm to the Workspace
                 // too, so it can note the refusal without ever committing a message.
                 let looking = self.prepare_push(&before, &key).await.ok();
-                self.call(&key, Command::Post { hash, id, body: body?, looking }).await
+                self.call(&key, Command::Post { hash, id, body: body?, looking, run: head.run }).await
             }
         }
     }

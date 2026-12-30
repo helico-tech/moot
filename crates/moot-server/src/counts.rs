@@ -64,7 +64,7 @@ impl Minutes {
     }
 
     /// In so many minutes, this one too.
-    fn in_the_last(&self, minutes: usize) -> u32 {
+    pub fn in_the_last(&self, minutes: usize) -> u32 {
         (0..minutes.min(HOUR) as i64).map(|n| self.each[place(self.newest - n)]).fold(0, u32::saturating_add)
     }
 }

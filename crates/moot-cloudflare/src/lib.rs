@@ -4,6 +4,8 @@
 #[cfg(feature = "worker-checks")]
 mod check_provider;
 #[cfg(feature = "worker-checks")]
+mod delivery;
+#[cfg(feature = "worker-checks")]
 mod mcp;
 mod push;
 // Compile just the page rules. The native router and embedded assets do not belong in Wasm.

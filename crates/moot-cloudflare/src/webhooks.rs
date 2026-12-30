@@ -65,6 +65,19 @@ struct Arrivals {
     hooks: BTreeMap<i64, Minutes>,
 }
 
+#[cfg(feature = "worker-checks")]
+pub(super) fn recent(kv: &Function, owner: [u8; 32]) -> store::Result<BTreeMap<i64, Minutes>> {
+    let value = kv.call0(&JsValue::UNDEFINED).map_err(|_| store::Error::Value)?;
+    if value.is_undefined() {
+        return Ok(BTreeMap::new());
+    }
+    let saved: Arrivals = serde_json::from_str(&value.as_string().ok_or(store::Error::Value)?)?;
+    if saved.hooks.len() > MOST as usize {
+        return Err(store::Error::Value);
+    }
+    Ok(if saved.owner == owner { saved.hooks } else { BTreeMap::new() })
+}
+
 /// Only after a successful SQL turn. A failed statistics read or write must never replay a delivery.
 pub(super) fn arrivals(kv: &Function, owner: [u8; 32], update: impl FnOnce(&mut BTreeMap<i64, Minutes>)) {
     let Ok(value) = kv.call0(&JsValue::UNDEFINED) else { return };
@@ -225,26 +238,49 @@ struct Outcome {
     tag: [u8; 32],
     answer: Answer,
     received: Time,
+    #[cfg(feature = "worker-checks")]
+    run: Option<i64>,
 }
 
 struct Finished {
     schedule: String,
     delivered: Option<([u8; 32], i64, Time)>,
+    #[cfg(feature = "worker-checks")]
+    observation: Option<([u8; 32], i64, i64, bool)>,
 }
 
 fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<Finished> {
-    let Outcome { claim, tag, answer, received } = serde_json::from_str(outcome)?;
+    let Outcome {
+        claim,
+        tag,
+        answer,
+        received,
+        #[cfg(feature = "worker-checks")]
+        run,
+    } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
     let Some(key) = current(tx, &schedule, &claim, now)? else {
-        return Ok(Finished { schedule: saved.to_owned(), delivered: None });
+        return Ok(Finished {
+            schedule: saved.to_owned(),
+            delivered: None,
+            #[cfg(feature = "worker-checks")]
+            observation: None,
+        });
     };
     let mut delivered = None;
+    #[cfg(feature = "worker-checks")]
+    let mut observation = None;
     schedule.leases.remove(&claim.id);
     let id = claim.id;
     if let Due::Send(event) = store::next_for(tx, id, 0)?
         && version(&event, site)? == tag
     {
-        if matches!(answer, Answer::Status(200..=299)) {
+        let sent = matches!(answer, Answer::Status(200..=299));
+        #[cfg(feature = "worker-checks")]
+        {
+            observation = run.map(|run| (incarnation(&key), run, id, sent));
+        }
+        if sent {
             store::record_delivery(tx, id, received, Some(event.seq))?;
             delivered = Some((incarnation(&key), id, received));
         } else {
@@ -260,7 +296,12 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
             }
         }
     }
-    Ok(Finished { schedule: serde_json::to_string(&schedule)?, delivered })
+    Ok(Finished {
+        schedule: serde_json::to_string(&schedule)?,
+        delivered,
+        #[cfg(feature = "worker-checks")]
+        observation,
+    })
 }
 
 fn failed(_: store::Error) -> JsError {
@@ -343,6 +384,10 @@ impl Database {
     ) -> Result<String, JsError> {
         let now = Time(now);
         let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
+        #[cfg(feature = "worker-checks")]
+        if let Some((owner, run, id, sent)) = finished.observation {
+            self.note_hook(counts, owner, run, id, sent);
+        }
         if let Some((owner, id, received)) = finished.delivered {
             self.arrived(counts, owner, id, received);
         }

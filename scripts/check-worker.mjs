@@ -779,7 +779,7 @@ try {
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   const controlled = (check, path, assets) => run(check, path, assets, true);
   await controlled((_, mf) => mcpAdmission(mf, exact, wire), join(dir, 'mcp'));
-  await incoming(check => controlled(check, join(dir, 'incoming')));
+  await incoming((check, group = 'incoming') => controlled(check, join(dir, group)));
   await webhookAlarms(check => controlled(check, join(dir, 'webhook-alarms')));
   await deliveryRouting(check => controlled(check, join(dir, 'delivery-routing')));
   await cliLogin(controlled, config, dir);

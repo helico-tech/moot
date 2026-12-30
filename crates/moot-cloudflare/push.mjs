@@ -113,7 +113,7 @@ export class Pushes {
   async attempt(attempt) {
     const { key, target } = attempt, server = this.server;
     const controller = this.running.get(attempt);
-    let status;
+    let status, observation, result;
     try {
       const post = await this.turn(async () => {
         try {
@@ -132,10 +132,16 @@ export class Pushes {
           server.looking(key, this.now(), target.user).includes(target.user)) return;
       const url = new URL(post.url);
       this.quiet ??= new QuietAddresses();
-      if (!push_destination(url.href) || this.quiet.rests(url.href, BigInt(this.now()))) return;
+      if (!push_destination(url.href)) return;
+      try { observation = server.observePush?.(url.href); } catch { /* No diagnostic can refuse a delivery. */ }
+      if (this.quiet.rests(url.href, BigInt(this.now()))) {
+        result = 'resting';
+        return;
+      }
       const request = new Request(url, { method: 'POST', headers: post.headers, body: new Uint8Array(post.body),
         redirect: 'manual', signal: controller.signal });
       status = await deliver(server, request, controller);
+      if (!controller.signal.aborted || status === null) result = status >= 200 && status <= 299 ? 'sent' : 'failed';
       if (!controller.signal.aborted || status === null) this.quiet.note(url.href, status !== null, BigInt(this.now()));
     } catch { /* lost replies never retry a consumed notification */ }
     finally {
@@ -145,7 +151,11 @@ export class Pushes {
           try {
             this.session(attempt); // A newer Server generation can precede Workspace's acknowledgement.
             await this.call(key, { Gone: target.browser });
+            result = 'gone';
           } catch { /* stale generation or lost reply */ }
+        }
+        if (observation && result) {
+          try { observation(key, result, this.now()); } catch { /* A lost observation never repeats a post. */ }
         }
         for (const [id, scan] of this.scans) {
           const after = scan.blockers.get(attempt);

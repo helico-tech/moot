@@ -977,6 +977,7 @@ export class CheckServer extends Server {
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
             if (what === 'provider') return this.providerCounts(what);
+            if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
             health.measured++;
             if (this.fault === 'size') throw Error('not-a-real-secret');
             if (this.fault === 'fraction') return 1.5;
@@ -1164,7 +1165,7 @@ export class CheckServer extends Server {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      const head = JSON.stringify({ workspace, hash, address: this.peer, now: this.pushNow() });
+      const head = JSON.stringify({ workspace, hash, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
       const before = async address => {
         if (this.fault === 'push alarm') throw Error('private push failure');
         const { key, looking } = await this.pushes.before(address);
@@ -1283,6 +1284,24 @@ export class CheckServer extends Server {
   pushExpiryReads() {
     delete this.ctx.storage.sql.exec;
     return this.read.reduce((n, cursor) => n + cursor.rowsRead, 0);
+  }
+  deliveryRun() {
+    try { return this.db.delivery_run(this.logEnv()); } catch { return undefined; }
+  }
+  // Hold just the allowlisted service and committed generation across the receiver wait.
+  observePush(url) {
+    const service = this.db.check_service(url), run = this.deliveryRun();
+    if (!service || !run) return;
+    return (key, result, now) => {
+      if (this.deliveryRun() !== run || this.db.webhook_active(JSON.stringify(key)) !== true) return;
+      const kv = this.ctx.storage.kv;
+      const saved = JSON.parse(kv.get('push-totals') ?? 'null');
+      const services = saved?.run === run ? saved.services : {};
+      const total = services[service] ??= { sent: 0, failed: 0, gone: 0, resting: 0, last_sent_at: null };
+      total[result] = Math.min(Number.MAX_SAFE_INTEGER, total[result] + 1);
+      if (result === 'sent') total.last_sent_at = now;
+      kv.put('push-totals', JSON.stringify({ run, services }));
+    };
   }
   enablePush(now, live = false) {
     this.pushTime = now;
@@ -1447,7 +1466,8 @@ export class CheckServer extends Server {
     this.checks++;
     if (this.fault === 'failed check') throw Error('private directory failure');
     if (this.fault === 'delay check') await new Promise(resolve => { this.releaseCheck = resolve; });
-    return super.webhookActive(key);
+    const active = super.webhookActive(key);
+    return active === true ? { active, run: this.deliveryRun() } : active;
   }
   checking() { return !!this.releaseCheck; }
   resumeCheck() { this.releaseCheck(); this.releaseCheck = undefined; }
@@ -1979,6 +1999,7 @@ export class CheckWorkspace extends Workspace {
       case 'allow': return void sql.exec('DROP TRIGGER refuse');
       case 'mute': return void sql.exec("UPDATE members SET notify = 'none' WHERE user_id = 2");
       case 'unmute': return void sql.exec('UPDATE members SET notify = NULL WHERE user_id = 2');
+      case 'same endpoint': return void sql.exec("UPDATE push_subscriptions SET endpoint = 'https://fcm.googleapis.com/1/2/1'");
       case 'replace': return void sql.exec("UPDATE push_subscriptions SET endpoint = endpoint || '/fresh'");
       case 'off': return void sql.exec('UPDATE push_subscriptions SET off = TRUE');
       case 'renew': return void sql.exec('UPDATE push_subscriptions SET off = FALSE');

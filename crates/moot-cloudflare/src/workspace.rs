@@ -178,11 +178,13 @@ pub enum Command {
     },
     #[cfg(feature = "worker-checks")]
     Incoming {
+        run: Option<i64>,
         hash: [u8; 32],
         body: Result<String, ApiError>,
     },
     #[cfg(feature = "worker-checks")]
     Post {
+        run: Option<i64>,
         hash: [u8; 32],
         id: i64,
         body: String,
@@ -196,6 +198,7 @@ pub enum Command {
     Probe,
     #[cfg(feature = "worker-checks")]
     CheckDatabase {
+        run: Option<i64>,
         closed: bool,
     },
     Initialize {
@@ -591,12 +594,12 @@ impl Database {
         let counts = &turn.arrivals;
         let webhook_now = turn.webhook_now;
         #[cfg(feature = "worker-checks")]
-        let incoming = incoming::Incoming { db: self, key: &key, counts, now: webhook_now };
+        let incoming = |run| incoming::Incoming { db: self, key: &key, counts, now: webhook_now, run };
         match command {
             #[cfg(feature = "worker-checks")]
-            Command::Incoming { hash, body } => incoming.admit(hash, body, turn).await,
+            Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
             #[cfg(feature = "worker-checks")]
-            Command::Post { hash, id, body, looking } => incoming.post(hash, id, body, looking),
+            Command::Post { hash, id, body, looking, run } => incoming(run).post(hash, id, body, looking),
             #[cfg(feature = "worker-checks")]
             Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
@@ -647,9 +650,15 @@ impl Database {
                 Ok(Value::Bool(caller.is_some()))
             }
             #[cfg(feature = "worker-checks")]
-            Command::CheckDatabase { closed } => {
-                db.read(|tx| lifecycle::gate(tx, &key, closed)).map_err(|_| unavailable())?;
-                json(crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?)
+            Command::CheckDatabase { closed, run } => {
+                let size = crate::database_size(turn.measure.as_ref().ok_or_else(unavailable)?)?;
+                let snapshot = db
+                    .read(|tx| {
+                        lifecycle::gate(tx, &key, closed)?;
+                        crate::delivery::sample(tx, &key, size, counts, run.filter(|_| !closed), now)
+                    })
+                    .map_err(|_| unavailable())?;
+                json(snapshot)
             }
             Command::Listen(readers) => json(stream::pages(db, &key, readers, |user, token| {
                 calls.record(db, user, token, now);
