@@ -925,6 +925,10 @@ export async function uploadLimits(run) {
   const other = { authorization: 'Bearer moot_not-a-real-other' };
   const name = { name: 'note' }, inline = { ...name, content: 'aGk=' }, invalid = { ...name, content: '!' };
   const direct = files + '?name=note';
+  const limit = 256 * 1024;
+  const oversized = { ...name, content: 'a'.repeat(limit + 1 - JSON.stringify({ ...name, content: '' }).length) };
+  const tooLarge = ({ error }) => assert.deepEqual([error.code, error.message, error.field],
+    ['too_large', 'That is too much for one request.', null]);
   const limited = ({ error }) => assert.deepEqual([error.code, error.retry_after, error.message],
     ['rate_limited', 1, 'Too many tries. Wait 1 second and try again.']);
   const now = Date.now() + 60_000;
@@ -944,6 +948,14 @@ export async function uploadLimits(run) {
     await call('invite.join', link, member);
     await freeze(server, ws, 0);
     const upload = (body, who, status) => call('harbour/file.upload', body, who, status);
+    // Exactly 256 KiB still fits. Above it, admission precedes the input error, even with bad content type.
+    const url = site + '/harbour/api/v1/file.upload';
+    await post(mf, url, JSON.stringify(name).padEnd(limit), { ...admin, 'content-type': 'application/json' });
+    tooLarge(await post(mf, url, new Blob([JSON.stringify(oversized)]).stream(), writer, 413));
+    for (const [who, status] of [[{}, 401], [serverToken, 401], [session('cal'), 404], [workspaceToken, 403],
+      [{ ...admin, origin: 'https://other.example' }, 403]]) await upload(oversized, who, status);
+    assert.equal((await upload({ ...name, oversized: true }, admin, 400)).error.field, 'oversized');
+    await upload(name, { ...writer, oversized: 'true' });
     // A session and two writers share a user. Publishing a shared object costs nothing more.
     const key = (await upload(name, admin)).upload_url;
     await upload(inline, admin);
@@ -959,6 +971,7 @@ export async function uploadLimits(run) {
     for (let i = 6; i < 60; i++) {
       assert.equal((await upload(invalid, other, 400)).error.field, 'content');
     }
+    tooLarge(await upload(oversized, writer, 413)); // no uploader charge, even at the limit
     await upload(invalid, workspaceToken, 403); // JSON rights before the extra bucket
     limited(await upload(invalid, other, 429)); // before decoding
     limited(await post(mf, files, null, writer, 429)); // before header checks
@@ -986,13 +999,37 @@ export async function uploadLimits(run) {
       const key = (await upload(name, who)).upload_url;
       await upload(inline, who);
       await post(mf, direct, 'raw', who);
-      // Ordinary counts JSON once, including invalid input, but not raw or any storage recheck.
-      for (let i = 2; i < 300; i++) await upload({}, who, 400);
+      // Ordinary counts JSON once, including overflow, but not raw or any storage recheck.
+      tooLarge(await upload(oversized, who, 413));
+      for (let i = 3; i < 300; i++) await upload({}, who, 400);
+      limited(await upload(oversized, who, 429));
       limited(await upload(name, who, 429));
       await post(mf, key, 'keyed');
       await post(mf, direct, 'raw', who);
     }
     limited(await call('missing/file.upload', name, admin, 429));
+    await upload(oversized, workspaceToken, 403);
+    for (let i = 1; i < 300; i++) await upload({}, workspaceToken, 403);
+    limited(await upload(oversized, workspaceToken, 429)); // ordinary before token rights
+    console.log('PASS: oversized JSON counts once against session or token, never the uploader; sign-in, ordinary and rights precede 413');
+
+    // Ben is in harbour, not bikes. A direct raw lookup with no user falls back to this session.
+    const ws = team(1);
+    const key = (await upload(name, member)).upload_url;
+    const absent = [direct.replace('harbour', 'bikes'), direct.replace('harbour', 'missing')];
+    for (const url of absent) await post(mf, url, 'absent', member, 404);
+    for (let i = 3; i < 300; i++) await upload({}, member, 400);
+    limited(await upload(name, member, 429));
+    for (const url of absent) limited(await post(mf, url, 'absent', member, 429));
+    await post(mf, direct, 'still a member', member);
+    // Neither an initial gate refusal nor membership loss during publication is a lookup miss at Start.
+    await server.changeGeneration('harbour', 1);
+    try { await post(mf, direct, 'gate', member, 404); }
+    finally { await server.changeGeneration('harbour', -1); }
+    await held(server, 'hold put', () => post(mf, direct, 'recheck', member, 404), () => ws.deactivate());
+    await post(mf, key, 'ended', {}, 410);
+    await ws.reactivate();
+    console.log('PASS: raw nonmember and missing address count once against the session, not a gate refusal, ended key or recheck');
     await upload(name, other);
     await freeze(server, team(1), 61_049);
     limited(await upload(invalid, writer, 429));

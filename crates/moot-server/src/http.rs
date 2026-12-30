@@ -260,7 +260,7 @@ async fn read(mut body: Body) -> Result<Vec<u8>, ApiError> {
         }
     }
     if size > MAX_BODY {
-        return Err(ApiError::new(ErrorCode::TooLarge, "That is too much for one request."));
+        return Err(crate::input::too_large());
     }
     Ok(all)
 }

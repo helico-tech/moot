@@ -109,9 +109,10 @@ export default {
       }
       const fileCall = match[2] === 'file.upload' || match[2] === 'file.download';
       const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
-      // An interrupted body is omitted. Report it only after admission.
-      if (body === null) return failure(413, 'too_large', 'The request is too large.');
-      const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
+      // Defer upload input errors until admission. Send only the overflow flag, never a partial body.
+      if (body === null && match[2] !== 'file.upload') return failure(413, 'too_large', 'The request is too large.');
+      const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2],
+        ...(body === null ? { oversized: true } : { body }),
         authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const send = () => env.SERVER.getByName('server').request(message);

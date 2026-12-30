@@ -85,7 +85,8 @@ export class CheckServer extends Server {
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (command.Call?.op === 'file.upload') {
-        const { stream, initial, staged } = command.Call;
+        const { stream, initial, staged, oversized, body } = command.Call;
+        if (oversized && body !== null) throw new Error('Retained oversized body');
         if (initial !== (!staged && (!stream || 'Start' in stream))) throw new Error('Repeated admission');
       }
       if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
@@ -280,7 +281,7 @@ export class CheckWorkspace extends Workspace {
     const [key, command] = JSON.parse(message);
     if (command.Call?.op === 'file.show') {
       this.inspected = null;
-      const file = JSON.parse(reply).Ok?.Ok;
+      const file = JSON.parse(reply).Ok?.Ok?.Answer;
       if (file && this.inspect) {
         const sql = this.ctx.storage.sql;
         const { object_key } = sql.exec(`SELECT object_key FROM files JOIN upload_objects USING (sha256)

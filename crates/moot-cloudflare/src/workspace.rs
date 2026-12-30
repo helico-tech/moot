@@ -121,6 +121,7 @@ pub enum Command {
         op: String,
         content_type: Option<String>,
         body: Option<String>,
+        oversized: bool,
         bytes: Option<ByteAccess>,
         granted: Option<Membership>,
         initial: bool,
@@ -137,6 +138,13 @@ pub enum Command {
     },
     VerifyPurge,
     Forget,
+}
+
+/// Private RPC result, separate from anything an operation can return.
+#[derive(Serialize, Deserialize)]
+pub enum CallResult {
+    Answer(Value),
+    NoMembership,
 }
 
 #[wasm_bindgen]
@@ -180,23 +188,22 @@ impl Database {
         let now = Clock.now();
         if key.id == 0 {
             // Do the same indexed lookup for a missing address, but never accept a result.
-            return db
-                .read(|tx| match command {
-                    Command::Call { principal: Principal::Session { uid, .. }, .. } => {
-                        store::user_of_account(tx, &uid)?;
-                        Err(identity::no_workspace().into())
-                    }
-                    Command::Call { principal: Principal::Bearer(hash), .. } => {
-                        store::token_caller(tx, 0, None, &hash, now)?;
-                        Err(identity::sign_in_first().into())
-                    }
-                    Command::Invite { hash, .. } => {
-                        store::find_invite(tx, &hash, now)?;
-                        Err(store::Error::WrongSchema)
-                    }
-                    _ => Err(store::Error::WrongSchema),
-                })
-                .map_err(Into::into);
+            db.read(|tx| match command {
+                Command::Call { principal: Principal::Session { uid, .. }, .. } => {
+                    store::user_of_account(tx, &uid)?;
+                    Ok(())
+                }
+                Command::Call { principal: Principal::Bearer(hash), .. } => {
+                    store::token_caller(tx, 0, None, &hash, now)?;
+                    Err(identity::sign_in_first().into())
+                }
+                Command::Invite { hash, .. } => {
+                    store::find_invite(tx, &hash, now)?;
+                    Err(store::Error::WrongSchema)
+                }
+                _ => Err(store::Error::WrongSchema),
+            })?;
+            return json(Ok::<_, ApiError>(CallResult::NoMembership));
         }
         match command {
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
@@ -238,30 +245,46 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Call { principal, site, op, content_type, body, staged, bytes, granted, stream, initial } => {
+            Command::Call {
+                principal,
+                site,
+                op,
+                content_type,
+                body,
+                oversized,
+                staged,
+                bytes,
+                granted,
+                stream,
+                initial,
+            } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let caller = db.read(|tx| {
+                let Some(caller) = db.read(|tx| {
                     lifecycle::gate(tx, &key, false)?;
                     match principal {
                         Principal::Session { uid, id, used_at } => {
-                            let (user, role) = store::user_of_account(tx, &uid)?.ok_or_else(if granted.is_some() {
-                                addresses::ended
-                            } else {
-                                identity::no_workspace
-                            })?;
-                            Ok(Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at))
+                            Ok(store::user_of_account(tx, &uid)?.map(|(user, role)| {
+                                Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at)
+                            }))
                         }
                         Principal::Bearer(hash) => {
                             let page = format!("{site}/{}/settings/tokens", key.address);
-                            Ok(store::token_caller(tx, key.id, Some(&page), &hash, now)?.ok_or_else(
-                                if granted.is_some() { addresses::ended } else { identity::sign_in_first },
-                            )?)
+                            store::token_caller(tx, key.id, Some(&page), &hash, now)
                         }
                     }
-                })?;
+                })?
+                else {
+                    if granted.is_some() {
+                        return Err(addresses::ended());
+                    }
+                    if matches!(principal, Principal::Bearer(_)) {
+                        return Err(identity::sign_in_first());
+                    }
+                    return json(Ok::<_, ApiError>(CallResult::NoMembership));
+                };
                 let asks = Asks { account: None, caller: Some(caller) };
                 // Server counted ordinary sessions. Only Workspace knows the token owner.
                 if initial && row.id == "file.upload" && stream.is_none() {
@@ -284,6 +307,7 @@ impl Database {
                 } else {
                     let input = match bytes {
                         Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
+                        None if oversized => Err(input::too_large()),
                         None => body
                             .ok_or_else(input::broke_off)
                             .and_then(|b| input::json(content_type.as_deref(), b.as_bytes())),
@@ -315,7 +339,7 @@ impl Database {
                         let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
                     }
                 }
-                json(answer)
+                json(answer.map(CallResult::Answer))
             }
             Command::Stage { name, digest } => {
                 json(db.write(|tx, _| upload_cleanup::stage(tx, &key, &name, &digest, now), |_| {})?)

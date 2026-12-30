@@ -22,7 +22,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{Command, Names, Principal, Staged},
+    workspace::{CallResult, Command, Names, Principal, Staged, Stream},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -59,10 +59,12 @@ struct Request {
     fetch_site: Option<String>,
     content_type: Option<String>,
     body: Option<String>,
+    #[serde(default)]
+    oversized: bool,
     bytes: Option<downloads::Bytes>,
     raw: Option<uploads::Headers>,
     #[serde(skip)]
-    stream: Option<Box<crate::workspace::Stream>>,
+    stream: Option<Box<Stream>>,
     #[serde(skip)]
     checked_workspace: Option<Key>,
 }
@@ -383,7 +385,7 @@ impl Server {
         };
         if let Some(address) = &request.workspace {
             let initial = request.checked_workspace.is_none() && publication.is_none();
-            // A session counts even for a missing workspace. Raw transfers use only the uploader's bucket.
+            // A JSON call counts against the session even for a missing workspace.
             if initial && op.id == "file.upload" && request.stream.is_none() {
                 self.db.charge(&asks, op.limit, now)?;
             }
@@ -404,19 +406,32 @@ impl Server {
                 return Err(Self::changed_workspace(&asks, grant.is_some()));
             }
             let touch = initial && request.bytes.is_none() && grant.is_none();
+            let direct = initial && grant.is_none() && matches!(request.stream.as_deref(), Some(Stream::Start { .. }));
             let command = Command::Call {
                 principal,
                 site: request.site,
                 op: request.op,
                 content_type: request.content_type,
                 body: request.body,
+                oversized: request.oversized,
                 bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess { id: bytes.id.parse().ok() }),
                 initial,
                 granted: grant.as_ref().map(|g| g.membership),
                 stream: request.stream,
                 staged,
             };
-            let answer = self.send::<Result<Value>>(&key, command, dispatched).await?;
+            let answer = match self.send::<Result<CallResult>>(&key, command, dispatched).await? {
+                Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::NoMembership) => {
+                    // A direct upload has no uploader bucket without a workspace user. Never
+                    // fall back on a gate refusal, a handler's own 404 or a transfer recheck.
+                    if direct {
+                        self.db.charge(&asks, op.limit, Clock.now())?;
+                    }
+                    return Err(identity::no_workspace());
+                }
+                Err(error) => Err(error),
+            };
             if touch {
                 self.touch(&asks);
             }
