@@ -1,13 +1,12 @@
-//! Private delivery observations. Only aggregates and bounded endpoint digests leave Workspace.
+//! Private delivery observations: aggregates, bounded endpoint digests and typed webhook events.
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(feature = "worker-checks")]
 use crate::{Database, server::deployment};
 use js_sys::Function;
 use moot_api::{ApiError, PushCheck, PushSkipped, Time, WebhookCheck, Wrong};
-#[cfg(feature = "worker-checks")]
 use moot_server::Clock;
 use moot_server::{
+    log::{WebhookAnswer, WebhookEvent},
     push_protocol, secrets,
     store::{self, Transaction, lifecycle::Key},
     webhooks::MOST,
@@ -20,7 +19,6 @@ use crate::{
     webhooks::{incarnation, recent},
 };
 
-#[cfg(feature = "worker-checks")]
 #[wasm_bindgen]
 impl Database {
     /// A generation is never reused, even on a rollback to an older version.
@@ -30,6 +28,7 @@ impl Database {
         (1..=9_007_199_254_740_991).contains(&generation).then_some(generation as f64)
     }
 
+    #[cfg(feature = "worker-checks")]
     pub fn check_service(&self, url: &str) -> Option<String> {
         push_protocol::service_of(url).map(str::to_owned)
     }
@@ -40,44 +39,134 @@ struct Hooks {
     owner: [u8; 32],
     run: i64,
     counts: BTreeMap<i64, (u64, u64)>,
+    // Disposable log state only. Neither leases nor retry deadlines read it.
+    #[serde(default)]
+    streaks: BTreeMap<i64, (i64, Streak)>,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Streak {
+    Stopped,
+    Retry { seq: i64, tries: u32 },
+}
+
+pub(crate) enum HookOutcome {
+    Count(bool),
+    Retry { seq: i64, answer: WebhookAnswer, stage: u32 },
+    Stopped,
 }
 
 impl Hooks {
-    fn read(kv: &Function, owner: [u8; 32], run: i64) -> store::Result<Self> {
+    fn load(kv: &Function) -> store::Result<Option<Self>> {
         let raw = kv.call2(&JsValue::UNDEFINED, &JsValue::UNDEFINED, &true.into()).map_err(|_| store::Error::Value)?;
-        if !raw.is_undefined() {
-            let saved: Self = serde_json::from_str(&raw.as_string().ok_or(store::Error::Value)?)?;
-            if saved.owner == owner {
-                if saved.counts.len() > MOST as usize || saved.run > run {
-                    return Err(store::Error::Value);
-                }
-                if saved.run == run {
-                    return Ok(saved);
-                }
+        if raw.is_undefined() {
+            return Ok(None);
+        }
+        let saved: Self = serde_json::from_str(&raw.as_string().ok_or(store::Error::Value)?)?;
+        if saved.counts.len() > MOST as usize || saved.streaks.keys().any(|id| !saved.counts.contains_key(id)) {
+            return Err(store::Error::Value);
+        }
+        Ok(Some(saved))
+    }
+
+    fn read(kv: &Function, owner: [u8; 32], run: i64) -> store::Result<Self> {
+        if let Some(saved) = Self::load(kv)?
+            && saved.owner == owner
+        {
+            if saved.run > run {
+                return Err(store::Error::Value);
+            }
+            if saved.run == run {
+                return Ok(saved);
             }
         }
-        Ok(Self { owner, run, counts: BTreeMap::new() })
+        Ok(Self { owner, run, counts: BTreeMap::new(), streaks: BTreeMap::new() })
+    }
+
+    fn save(&self, kv: &Function) {
+        if let Ok(value) = serde_json::to_string(self) {
+            let _ = kv.call2(&JsValue::UNDEFINED, &value.into(), &true.into());
+        }
     }
 }
 
-#[cfg(feature = "worker-checks")]
 impl Database {
+    pub(crate) fn forget_hook(&self, kv: &Function, key: &Key, id: i64) {
+        if let Ok(Some(mut hooks)) = Hooks::load(kv)
+            && hooks.owner == incarnation(key)
+            && hooks.counts.remove(&id).is_some()
+        {
+            hooks.streaks.remove(&id);
+            hooks.save(kv);
+        }
+    }
+
     /// Statistics cannot change the result of a committed post or ask the sender to repeat it.
-    pub(crate) fn note_hook(&self, kv: &Function, owner: [u8; 32], run: i64, id: i64, sent: bool) {
-        let Ok(mut hooks) = Hooks::read(kv, owner, run) else { return };
+    pub(crate) fn note_hook(
+        &self,
+        kv: &Function,
+        key: &Key,
+        run: i64,
+        id: i64,
+        outcome: HookOutcome,
+    ) -> Option<WebhookEvent> {
+        let mut hooks = Hooks::read(kv, incarnation(key), run).ok()?;
         if hooks.counts.len() >= MOST as usize && !hooks.counts.contains_key(&id) {
-            let Ok(live) = self.0.read(store::webhooks) else { return };
+            let live = self.0.read(store::webhooks).ok()?;
             hooks.counts.retain(|id, _| live.iter().any(|hook| hook.id == *id));
+            hooks.streaks.retain(|id, _| hooks.counts.contains_key(id));
             if hooks.counts.len() >= MOST as usize {
-                return;
+                return None;
             }
         }
+        let generation = key.generation;
+        let previous = hooks.streaks.remove(&id).filter(|(g, _)| *g == generation).map(|(_, streak)| streak);
         let (yes, no) = hooks.counts.entry(id).or_default();
-        let count = if sent { yes } else { no };
-        *count = count.saturating_add(1);
-        if let Ok(value) = serde_json::to_string(&hooks) {
-            let _ = kv.call2(&JsValue::UNDEFINED, &value.into(), &true.into());
-        }
+        let event = match outcome {
+            HookOutcome::Stopped => {
+                if matches!(previous, Some(Streak::Stopped)) {
+                    return None;
+                }
+                hooks.streaks.insert(id, (generation, Streak::Stopped));
+                Some(WebhookEvent::Stopped)
+            }
+            HookOutcome::Count(sent) => {
+                let count = if sent { yes } else { no };
+                *count = count.saturating_add(1);
+                None
+            }
+            HookOutcome::Retry { seq, answer, stage } => {
+                *no = no.saturating_add(1);
+                // The SQL stage stops at the longest delay. Keep counting this event, not earlier skips.
+                let before = match previous {
+                    Some(Streak::Retry { seq: prev, tries }) if prev == seq && stage > 0 => tries.max(stage),
+                    _ => stage,
+                };
+                let tries = before.saturating_add(1);
+                hooks.streaks.insert(id, (generation, Streak::Retry { seq, tries }));
+                Some(WebhookEvent::Failed { seq, answer, tries })
+            }
+        };
+        hooks.save(kv);
+        event
+    }
+}
+
+pub(crate) fn report_webhook(
+    sink: &Function,
+    key: &Key,
+    run: i64,
+    number: Option<moot_api::Number>,
+    webhook: i64,
+    events: Vec<WebhookEvent>,
+) {
+    if events.is_empty() {
+        return;
+    }
+    let debug_only = matches!(events.as_slice(), [WebhookEvent::Sent { .. }]);
+    let report = store::WebhookReport { key: key.clone(), run, number, webhook, events };
+    if let Ok(json) = serde_json::to_string(&report) {
+        let _ = sink.call2(&JsValue::UNDEFINED, &json.into(), &debug_only.into());
     }
 }
 

@@ -64,7 +64,9 @@ async fn receive(
         }
     };
     match noted {
-        Ok(Some((tries, waiting))) => event::hook::works_again { workspace: app.id, webhook, tries, waiting }.log(),
+        Ok(Some((tries, waiting))) => {
+            event::hook::works_again { workspace: app.id, webhook, tries, waiting: Some(waiting) }.log()
+        }
         Ok(None) => (),
         Err(e) => event::db::not_noted { what: "webhook", workspace: Some(app.id), cause: (&e).into() }.log(),
     }
@@ -303,7 +305,7 @@ async fn deliver(
     event::hook::sent { workspace, webhook, seq, ms: ms(began) }.log();
     let back = app.store.write(move |tx, _| store::delivered(tx, webhook, now, Some(seq))).await?;
     if let Some((tries, waiting)) = back {
-        event::hook::works_again { workspace, webhook, tries, waiting }.log();
+        event::hook::works_again { workspace, webhook, tries, waiting: Some(waiting) }.log();
     }
     Ok(())
 }

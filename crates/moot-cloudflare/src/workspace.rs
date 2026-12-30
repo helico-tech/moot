@@ -176,11 +176,13 @@ pub enum Command {
     },
     Incoming {
         run: Option<i64>,
+        number: Option<moot_api::Number>,
         hash: [u8; 32],
         body: Result<String, ApiError>,
     },
     Post {
         run: Option<i64>,
+        number: Option<moot_api::Number>,
         hash: [u8; 32],
         id: i64,
         body: String,
@@ -497,9 +499,18 @@ impl Database {
         prearm: Function,
         measure: Option<Function>,
         waited_ms: Option<f64>,
+        hook_log: Function,
     ) -> Result<js_sys::Array, JsError> {
-        let mut turn =
-            Turn { signal: None, counts, arrivals, webhook_now: Time(webhook_now), prearm, measure, waited_ms };
+        let mut turn = Turn {
+            signal: None,
+            counts,
+            arrivals,
+            hook_log,
+            webhook_now: Time(webhook_now),
+            prearm,
+            measure,
+            waited_ms,
+        };
         let invalid = |_| JsError::new("Invalid workspace response");
         let reply = match serde_json::from_str::<(Key, Command)>(&message) {
             Ok((key, command)) if command.approval_turn() => {
@@ -519,6 +530,7 @@ struct Turn {
     signal: Option<Signal>,
     counts: Function,
     arrivals: Function,
+    hook_log: Function,
     webhook_now: Time,
     prearm: Function,
     measure: Option<Function>,
@@ -594,17 +606,20 @@ impl Database {
         let calls = calls::Calls { kv: &turn.counts, key: &key };
         let counts = &turn.arrivals;
         let webhook_now = turn.webhook_now;
-        let incoming = |_run| incoming::Incoming {
+        let incoming = |run, number| incoming::Incoming {
             db: self,
             key: &key,
             counts,
             now: webhook_now,
-            #[cfg(feature = "worker-checks")]
-            run: _run,
+            run,
+            number,
+            log: &turn.hook_log,
         };
         match command {
-            Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
-            Command::Post { hash, id, body, notification, run } => incoming(run).post(hash, id, body, notification),
+            Command::Incoming { hash, body, run, number } => incoming(run, number).admit(hash, body, turn).await,
+            Command::Post { hash, id, body, notification, run, number } => {
+                incoming(run, number).post(hash, id, body, notification)
+            }
             #[cfg(feature = "worker-checks")]
             Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
@@ -1069,6 +1084,7 @@ impl Database {
                 if result.answer.is_ok()
                     && let Some(id) = hook
                 {
+                    self.forget_hook(counts, &key, id);
                     arrivals(counts, incarnation(&key), |hooks| {
                         hooks.remove(&id);
                     });

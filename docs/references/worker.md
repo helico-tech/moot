@@ -190,17 +190,31 @@ A cursor beyond the newest stored event can look valid again after the next appe
 
 With a sender, look ahead at most 128 sequence numbers for each of at most 50 webhooks. Only an alarm can advance past a page that SQL verified is contiguous and has no event for that webhook. This is not a delivery or a loss. If more remain, continue in 100 ms or at an earlier deadline. An interrupted scan resumes from the committed cursor. On a committed deletion, stop that webhook’s active post before scheduling anything else, even if the next read fails.
 
-### Local webhook creation
+### Webhook observations
 
-The default Worker enables `webhook.create` for incoming posts only. It refuses outgoing creation before preview and again at execution. A browser needs fresh proof. A program needs a question and approval. Server holds its turn while it takes the account handle snapshot and Workspace creates an incoming bot. Only the digest of the post token reaches Workspace. For outgoing webhooks only the `worker-checks` build accepts exactly `https://hooks.example/receive`, at both preview and execution. There is no network connection. Workspace checks the original grant and compares the approved preview inside the write. A lost or malformed receipt cannot reopen the question. Only the requester gets the post URL or signing key.
+After a verified incoming request or a committed outgoing decision, Workspace sends only typed observations to Server. It never waits for the log while Server waits for the post. Check the directory key and the log run again. A failed observation cannot change the response, repeat a receipt or decide when to retry.
 
-### Local outgoing delivery
+Use the [webhook log rows](../design/log.md#11-the-events). Count repeated failures, busy warnings and refusals by workspace and webhook. Rows without a repeat key, including recoveries and losses, share the per-event line limit but do not hide one another. Keep the retry number for each event and the first warning about a maker losing admin rights beside the disposable delivery totals, not in the lease. Clear these on removal and ignore older generations.
 
-Only the synthetic receiver is enabled. Outside the Workspace turn, ask Server whether the exact directory key (id, address, incarnation and generation) is still active. Send no webhook, destination, credentials or message in this check. Server can have committed a close even though `Advance` did not reach Workspace. Check the directory before posting and before accepting the result. After the first check, recheck local eligibility and start the receiver without another wait. Record when the receiver answers, before the second check. Use that time for arrivals, counts, retries and the three-day cutoff. Check that the lease is still valid and the event still current at the time of the write.
+For `hook.works_again`, count waiting events only after a successful recovery. Incoming posts have none. If more than one page (128 sequence numbers) remains after an outgoing delivery, omit `waiting` rather than scan the backlog or give an estimate. `tries` still reports the run of failures.
+
+### Webhook creation
+
+The default Worker accepts both kinds of `webhook.create`. A browser needs fresh proof. A program needs a question and approval. Server holds its turn while it takes the account handle snapshot and Workspace creates an incoming bot. Only the digest of the post token reaches Workspace. Workspace checks the original grant and compares the approved preview inside the write. A lost or malformed receipt cannot reopen the question. Only the requester gets the post URL or signing key.
+
+For outgoing webhooks, check the [Worker destination policy](../design/contract.md#where-it-may-send) before approval, in the write and before signing each attempt, including retries of older rows. Use the shared URL parser. Require HTTPS, no credentials and a valid public host name, not an IP literal or a local name. Keep the port, path and query. No admin can make an exception. The `worker-checks` fixture further restricts creation to `https://hooks.example/receive` and uses an in-process receiver.
+
+### Outgoing delivery
+
+Use global Fetch with `global_fetch_strictly_public`, no destination override and manual redirects. Trust Cloudflare to authenticate the public host and isolate its network ([ADR 0022](../adr/0022-worker-public-https.md)). The Worker does not inspect DNS answers or pin a connection. A name can be refused at delivery even when it passed the URL check.
+
+Claim up to four webhooks at a time. Check that the maker is still an active workspace admin. Sign the stored event afresh for each POST. Abort Fetch after ten seconds. Discard the response body immediately and accept only a 2xx status. An address the Worker no longer allows records `not_allowed` without a request and follows the ordinary retry schedule.
+
+Outside the Workspace turn, ask Server whether the exact directory key (id, address, incarnation and generation) is still active. Send no webhook, destination, credentials or message in this check. Server can have committed a close even though `Advance` did not reach Workspace. Check the directory before posting and before accepting the result. After the first check, recheck local eligibility and start the receiver without another wait. Record when the receiver answers, before the second check. Use that time for arrivals, counts, retries and the three-day cutoff. Check that the lease is still valid and the event still current at the time of the write.
 
 A failed or timed-out check leaves the recovery lease, not a delivery credit or a retry failure. So does a matching workspace still opening: publication can finish without another Workspace call. A missing, closed or replaced directory entry stops delivery wakes for that owner, including after eviction. Keep event expiry and unrelated deadlines. A matching lifecycle handoff resumes planning. An old answer cannot stop a newer generation.
 
-The two objects do not commit together. A close can still race a positive confirmation. `Advance` cancels a running attempt when it arrives, but cannot recall a post already started. Do not enable production delivery on this evidence: it also needs connection-time destination checks and the transport protections in [the contract](../design/contract.md#where-it-may-send).
+The two objects do not commit together. A close can still race a positive confirmation. `Advance` cancels a running attempt when it arrives, but cannot recall a post already started.
 
 ## Web Push
 
@@ -246,7 +260,7 @@ The adapter uses separate wrong-site, wrong-token and anonymous buckets for the 
 
 The entry owns one `RequestLog` for the whole request. Keep `AskedHow::Mcp`, the route pattern and the trusted resolved row. Pass its number separately across turns. Use that number in the header and both representations of an operation error, then finish the log once. Do not log request content, credentials or arbitrary tool names. A refused operation is still a refusal in the log even though its MCP envelope has status 200.
 
-With the local tools below and Miniflare installed in `target/check-worker`, run `sh scripts/check-worker-delivery.sh`. This builds without `worker-checks`, uses the normal entry and objects, and blocks outbound traffic. It compares both MCP scopes with native, uses a temporary software passkey for setup and approval, then posts to the returned address. It checks events, retries, deletion, file transfers and redacted request lines. It does not test a hosted deployment or delivery to an outside service.
+With the local tools below and Miniflare installed in `target/check-worker`, run `sh scripts/check-worker-delivery.sh`. This builds without `worker-checks` and uses the normal entry and objects. It compares both MCP scopes with native, uses a temporary software passkey for setup and approval, then posts to the returned address. Miniflare intercepts every Fetch and rejects unexpected requests. Two synthetic receivers check signed public events, a refused redirect, a freshly signed retry, an unfinished response body and a ten-second timeout. The check also covers deletion, delivery counts, file transfers and redacted request lines. It does not test a hosted deployment or delivery to an outside service.
 
 ## JSON operation bodies
 

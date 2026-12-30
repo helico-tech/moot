@@ -3,8 +3,10 @@ use super::Key;
 use crate::Database;
 use crate::server::unavailable;
 use moot_api::{ApiError, AskedWith, CreateInvite, CreateToken, ErrorCode, May, Role, SetRole, Time, User, UserRef};
+#[cfg(not(feature = "worker-checks"))]
+use moot_server::check_webhook;
 #[cfg(feature = "worker-checks")]
-use moot_server::store::checks::webhooks::synthetic;
+use moot_server::store::checks::webhooks::synthetic as check_webhook;
 use moot_server::webhooks::{self, Wanted};
 use moot_server::{
     access,
@@ -74,10 +76,7 @@ impl Preview {
             Self::Webhook(input) => {
                 let asked = match webhooks::wanted(input)? {
                     Wanted::Incoming(hook) => hook.ask_create(tx, caller, now)?,
-                    #[cfg(not(feature = "worker-checks"))]
-                    Wanted::Outgoing(_) => return Err(unavailable().into()),
-                    #[cfg(feature = "worker-checks")]
-                    Wanted::Outgoing(hook) => synthetic(hook)?.ask_create(tx, caller, now)?,
+                    Wanted::Outgoing(hook) => check_webhook(hook)?.ask_create(tx, caller, now)?,
                 };
                 (asked, None)
             }
@@ -111,14 +110,8 @@ pub struct RoleReceipt {
 
 #[derive(Serialize, Deserialize)]
 pub enum Delivery {
-    Incoming {
-        names: super::Names,
-        hash: [u8; 32],
-    },
-    #[cfg(feature = "worker-checks")]
-    Outgoing {
-        signing_key: String,
-    },
+    Incoming { names: super::Names, hash: [u8; 32] },
+    Outgoing { signing_key: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -269,9 +262,8 @@ impl Authority {
                                 let bot = webhooks::Bot { accounts: &names.into(), hash: &hash };
                                 hook.create(tx, out, caller, actor, now, bot)?
                             }
-                            #[cfg(feature = "worker-checks")]
                             (Wanted::Outgoing(hook), Delivery::Outgoing { signing_key }) => {
-                                synthetic(hook)?.create(tx, out, caller, actor, now, &signing_key)?
+                                check_webhook(hook)?.create(tx, out, caller, actor, now, &signing_key)?
                             }
                             _ => return Err(unavailable().into()),
                         };

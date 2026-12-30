@@ -692,7 +692,14 @@ export class Server extends DurableObject {
     finally { this.memory.holdUntil(this.db.memory_until()); }
   }
 
-  webhookActive(key) { return this.db.webhook_active(key); }
+  deliveryRun() {
+    try { return this.db.delivery_run(this.env); } catch { return undefined; }
+  }
+
+  webhookActive(key) {
+    const active = this.db.webhook_active(key);
+    return active === true ? { active, run: this.deliveryRun() } : active;
+  }
 
   async arm(access = false) {
     const next = this.pushNow() + minute;
@@ -787,6 +794,15 @@ export class Server extends DurableObject {
     });
   }
 
+  recordWebhook(report, debugOnly) {
+    return turn(this.ctx, async () => {
+      const bindings = this.diagnosticBindings();
+      if (!bindings) return;
+      if (!debugOnly) await this.armCleanup(); // Debug has no repeat or budget to drain.
+      this.db.record_webhook(report, bindings.env, bindings.sink);
+    });
+  }
+
   recordLost(key, rows) {
     return turn(this.ctx, async () => {
       await this.armCleanup();
@@ -858,7 +874,7 @@ export class Server extends DurableObject {
       await this.armCleanup();
       const send = this.sequence();
       if (this.departure) await this.recoverDeparture(send);
-      const message = JSON.stringify({ workspace, hash, address, number, now: this.pushNow(), run: this.deliveryRun?.() });
+      const message = JSON.stringify({ workspace, hash, address, number, now: this.pushNow(), run: this.deliveryRun() });
       try { return await this.db.incoming(message, bytes, send, this.pushes.enabled ? this.beforeSend : undefined); }
       finally { await this.streams.flush(); }
     });
@@ -1228,7 +1244,7 @@ function delivery(workspace, now, claim, rejected) {
 
 // The trusted binding receives only one post and a cancellation signal. Only the status comes back.
 async function sendPost(workspace, post, controller) {
-  if (!post) return 'broken_key';
+  if (typeof post === 'string') return post; // Local policy or signing failure.
   let timer;
   try {
     const expired = new Promise(resolve => {
@@ -1271,8 +1287,10 @@ async function attempt(workspace, db, claim) {
       if (!saved || db !== workspace.db) return;
       const site = settings(workspace.env).site;
       // Re-read the lease, lifecycle and current head after the wait. No await
-      // between the final local decision and starting the synthetic receiver.
-      const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.now()), lost);
+      // between the final local decision and starting the POST.
+      const began = workspace.now();
+      const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(began), lost,
+        workspace.webhookCounts, workspace.reportWebhook, first?.run);
       if (prepared && !controller.signal.aborted) {
         const [tag, post] = JSON.parse(prepared);
         const answer = await sendPost(workspace, post, controller);
@@ -1280,7 +1298,7 @@ async function attempt(workspace, db, claim) {
         const last = await directoryActive(workspace, claim.key);
         active = last?.active ?? last;
         const run = first?.run === last?.run ? first?.run : undefined;
-        if (active === true) outcome = JSON.stringify({ claim, tag, answer, received, run });
+        if (active === true) outcome = JSON.stringify({ claim, tag, answer, began, received, run });
       }
     }
   } finally {
@@ -1292,7 +1310,8 @@ async function attempt(workspace, db, claim) {
     if (outcome && state?.schedule) {
       // Lease validity is decided now, not at receipt.
       const now = BigInt(workspace.now());
-      state.schedule = db.finish_webhook(state.schedule, outcome, settings(workspace.env).site, now, workspace.webhookCounts, lost);
+      state.schedule = db.finish_webhook(state.schedule, outcome, settings(workspace.env).site, now,
+        workspace.webhookCounts, lost, workspace.reportWebhook);
       storage.kv.put(hooks, state);
     }
     const rejected = active === false && handoff === workspace.handoff ? JSON.stringify(claim) : undefined;
@@ -1391,12 +1410,22 @@ export class Workspace extends DurableObject {
     const record = async () => this.env.SERVER.getByName('server').recordLost(JSON.stringify(key), JSON.stringify(rows));
     this.ctx.waitUntil(record().catch(() => {}));
   };
+  reportWebhook = (report, debugOnly) => {
+    // Server can still be waiting for this Workspace. Never await it under the gate.
+    const record = async () => this.env.SERVER.getByName('server').recordWebhook(report, debugOnly);
+    this.ctx.waitUntil(record().catch(() => {}));
+  };
   webhookCounts = (value, totals = false) => {
     const kv = this.ctx.storage.kv;
     const key = totals ? 'webhook-totals' : counts;
     if (value === undefined) return kv.get(key);
     if (value === '') kv.delete(key);
     else kv.put(key, value);
+  };
+  sendWebhook = async ({ url, headers, body }, signal) => {
+    const response = await fetch(url, { method: 'POST', headers, body, redirect: 'manual', signal });
+    response.body?.cancel().catch(() => {});
+    return response.status;
   };
   sending = new Map();
   trackAttempts = attempts => {
@@ -1507,7 +1536,7 @@ export class Workspace extends DurableObject {
         handoffTime(deadline);
       };
       const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;
-      try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait); }
+      try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait, this.reportWebhook); }
       finally { [count, check] = this.db.take_changes(); }
       // A non-member warning read never schedules work, even after eviction.
       if (command === 'WebhookWarning') return { reply };

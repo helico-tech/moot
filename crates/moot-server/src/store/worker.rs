@@ -45,7 +45,7 @@ pub use channels::{
     door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
     remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
-pub use diagnostics::problems;
+pub use diagnostics::{WebhookReport, problems};
 pub use events::{Frame, Live, Out, Page, Sent, event_expiry, events_after, expire_events, list_events, newest_seq};
 pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
@@ -84,7 +84,7 @@ pub use webhooks::{
     pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed,
     webhook_heads, webhook_retry, webhooks,
 };
-pub use webhooks::{webhook_queues, webhook_warnings};
+pub use webhooks::{webhook_queues, webhook_recovery, webhook_tries, webhook_warnings};
 pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_limits::AddressLimit;
 pub use worker_row::Row;

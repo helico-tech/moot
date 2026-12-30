@@ -185,7 +185,7 @@ fn free_handle(tx: &Transaction, accounts: &Handles, name: &str) -> store::Resul
 }
 
 /// Where events go, as a browser would write it, and its host.
-fn address(typed: &str) -> Result<(Url, String), ApiError> {
+pub(crate) fn address(typed: &str) -> Result<(Url, String), ApiError> {
     let typed = typed.trim();
     if typed.is_empty() {
         return Err(invalid("Enter an address."));
