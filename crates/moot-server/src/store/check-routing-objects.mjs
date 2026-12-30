@@ -593,14 +593,15 @@ export class CheckServer extends Server {
     return JSON.stringify({ slots, calls: this.calls, approvals: this.approvals, writes: this.timingWrites });
   }
   corruptTiming(op) { this.ctx.storage.sql.exec('UPDATE workspace_timings SET op = ?', op); }
-  healthMode(upload) { this.health = { upload }; }
+  #healthSample;
+  healthMode(upload) { this.#healthSample = { upload }; }
   exhaustSession() {
     // The full bucket can have been collected while the other sessions were admitted.
     const sql = this.ctx.storage.sql;
     sql.exec("INSERT OR IGNORE INTO rate_buckets (kind, owner, full_at) VALUES ('session', 1, 0)");
     bucket(sql, 'session', 1, 15_000);
   }
-  healthState() { return JSON.stringify(this.health); }
+  healthState() { return JSON.stringify(this.#healthSample); }
   databaseSize() { return this.ctx.storage.sql.databaseSize; }
   releaseFiles() {
     this.resumeList();
@@ -663,10 +664,10 @@ export class CheckServer extends Server {
   checkDirectory(opening, purging, ready = 1) {
     this.ctx.storage.sql.exec('UPDATE workspaces SET opening = ?, purging = ?, ready = ? WHERE id = 1', opening, purging, ready);
   }
-  diagnosticBindings = () => this.reportLevel || this.health ? { env: this.logEnv(), sink: this.inspect } : undefined;
+  diagnosticBindings = () => this.reportLevel || this.#healthSample ? { env: this.logEnv(), sink: this.inspect } : undefined;
   logEnv() {
     return { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel, MOOT_LOG_SLOW: this.slow,
-      MOOT_MAX_UPLOAD: this.health?.upload, MOOT_DATA: 'not-a-real-secret', MOOT_RESCUE_KEY: 'not-a-real-secret',
+      MOOT_MAX_UPLOAD: this.#healthSample?.upload, MOOT_DATA: 'not-a-real-secret', MOOT_RESCUE_KEY: 'not-a-real-secret',
       VERSION: this.version == null ? undefined : { id: this.version } };
   }
   logRun() {
@@ -981,7 +982,7 @@ export class CheckServer extends Server {
   at(now) { this.now = now; }
   async request(message, body, number, cli) {
     this.lookup = undefined;
-    if (number && (this.reportLevel || this.health)) return this.diagnostic(message, number, cli);
+    if (number && (this.reportLevel || this.#healthSample)) return this.diagnostic(message, number, cli);
     // Only the isolated clock scenarios advance time; restore it even if the request fails.
     const now = Date.now;
     if (this.faultTime) this.approvalClock = now;
@@ -1011,8 +1012,8 @@ export class CheckServer extends Server {
   memoryUntil() { return this.memory.until; }
   async diagnostic(message, number, cli) {
     const received = this.clock?.[0] ?? Date.now();
-    const health = this.health && JSON.parse(message).op === 'server.check'
-      ? { upload: this.health.upload, visited: [], measured: 0, pages: 0 } : null;
+    const health = this.#healthSample && JSON.parse(message).op === 'server.check'
+      ? { upload: this.#healthSample.upload, visited: [], measured: 0, pages: 0 } : null;
     // A preview and a commit use the same handoff deadline, starting at admission.
     const at = health || this.clock?.[3] != null ? this.clock?.[1] : undefined;
     const budget = ['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined;
@@ -1035,7 +1036,7 @@ export class CheckServer extends Server {
       return this.requestTurn(message, (send, active, withdraw, arm) => {
         let measure = JSON.parse(message).op === 'account.show' ? this.warningCounts : undefined;
         if (health) {
-          this.health = health;
+          this.#healthSample = health;
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
             if (what === 'pushes' || what === 'provider') return this.warningCounts(what);
@@ -1046,7 +1047,7 @@ export class CheckServer extends Server {
           };
           send = (id, message) => read(() => this.checkDatabase(health, id, message));
         }
-        const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
+        const admission = this.#healthSample && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
           ? [received, admitted] : undefined;
         const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
         return this.db.numbered_request(message, send, metadata, this.logEnv(), this.inspect,
