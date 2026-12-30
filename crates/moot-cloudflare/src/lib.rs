@@ -36,21 +36,20 @@ pub struct RequestLog {
 #[wasm_bindgen]
 impl RequestLog {
     #[wasm_bindgen(constructor)]
-    pub fn new(env: &JsValue, op: Option<String>, workspace: bool, bearer: bool, cli: bool) -> Result<Self, JsError> {
+    pub fn new(env: &JsValue, op: Option<String>, workspace: bool, post: bool, bearer: bool, cli: bool) -> Self {
         let config = config(env).ok();
         let how = match (bearer, cli) {
             (false, _) => AskedHow::Web,
             (true, true) => AskedHow::Cli,
             (true, false) => AskedHow::Http,
         };
-        let request = log::Request::begin(config.as_ref(), op.as_deref(), workspace, how)
-            .ok_or_else(|| JsError::new("Could not number the request."))?;
-        Ok(Self { request, site: config.map(|c| c.url) })
+        let request = log::Request::begin(config.as_ref(), op.as_deref(), workspace, post, how);
+        Self { request, site: config.map(|c| c.url) }
     }
 
     #[wasm_bindgen(getter)]
-    pub fn number(&self) -> String {
-        self.request.number().to_string()
+    pub fn number(&self) -> Option<String> {
+        self.request.number().map(|number| number.to_string())
     }
 
     #[wasm_bindgen(getter)]

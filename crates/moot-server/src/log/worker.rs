@@ -20,7 +20,7 @@ struct Record {
 }
 
 pub struct Request {
-    number: Number,
+    number: Option<Number>,
     began: Time,
     op: &'static str,
     via: &'static str,
@@ -30,29 +30,28 @@ pub struct Request {
 }
 
 impl Request {
-    pub fn begin(config: Option<&Config>, op: Option<&str>, workspace: bool, how: AskedHow) -> Option<Self> {
+    pub fn begin(config: Option<&Config>, op: Option<&str>, workspace: bool, post: bool, how: AskedHow) -> Self {
+        // A failed fill can have written partial bytes. Keep the request for its failure line, never those bytes.
         let mut bytes = [0; 8];
-        getrandom::fill(&mut bytes).ok()?;
+        let number = getrandom::fill(&mut bytes).ok().map(|()| Number::of(u64::from_le_bytes(bytes)));
+        let pattern = if workspace { "/{workspace}/api/v1/{op}" } else { "/api/v1/{op}" };
         let op = match op {
             None => "/{*page}",
-            Some(id) => row::find(id).map(|row| row.id).unwrap_or(if workspace {
-                "/{workspace}/api/v1/{op}"
-            } else {
-                "/api/v1/{op}"
-            }),
+            Some(id) if post => row::find(id).map_or(pattern, |row| row.id),
+            Some(_) => pattern,
         };
-        Some(Self {
-            number: Number::of(u64::from_le_bytes(bytes)),
+        Self {
+            number,
             began: Clock.now(),
             op,
             via: via(how),
             levels: config.map(|c| c.log).unwrap_or_default(),
             slow: config.and_then(|c| c.log_slow),
             configured: config.is_some(),
-        })
+        }
     }
 
-    pub fn number(&self) -> Number {
+    pub fn number(&self) -> Option<Number> {
         self.number
     }
 

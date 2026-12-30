@@ -1,19 +1,20 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync, RequestLog, worker_settings } from './moot_cloudflare.js';
+import { initSync, RequestLog, worker_settings, wrong_method } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
-function answer(log, status, body) {
+const didNotWork = 'That didn’t work. Try again.';
+function answer(number, status, body) {
   const headers = { 'cache-control': 'no-store' };
   const error = status >= 400 ? body?.error : null;
   if (error?.retry_after != null) headers['retry-after'] = String(error.retry_after);
-  if (log) {
-    headers['x-request-id'] = log.number;
-    if (error) error.request = headers['x-request-id'];
+  if (number) {
+    headers['x-request-id'] = number;
+    if (error) error.request = number;
   }
   return body === undefined ? new Response(null, { status, headers }) : Response.json(body, { status, headers });
 }
@@ -43,7 +44,11 @@ export function settings(env) {
 
 async function route(request, env, site, url, match) {
   if (!site) throw Error('Invalid Worker settings');
-  if (url.protocol !== 'https:' || url.origin !== site || !match || request.method !== 'POST') return [404];
+  if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
+  if (request.method !== 'POST') {
+    const refusal = wrong_method(match[2], !!match[1]);
+    return refusal ? JSON.parse(refusal) : [404];
+  }
   const body = await text(request);
   if (body === null) return [413, { error: { code: 'too_large', message: 'The request is too large.' } }];
   const get = name => request.headers.get(name);
@@ -56,19 +61,21 @@ async function route(request, env, site, url, match) {
 
 export default {
   async fetch(request, env) {
-    let log, response, error;
+    let log, number, response, error;
     try {
       const url = new URL(request.url);
       const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
       const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
       const cli = request.headers.get('user-agent')?.startsWith('moot/');
-      log = new RequestLog(env, match?.[2], !!match?.[1], bearer, cli);
-      const [status, body] = await route(request, env, log.site, url, match);
-      response = answer(log, status, body);
+      log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
+      number = log.number;
+      const [status, body] = number ? await route(request, env, log.site, url, match)
+        : [500, { error: { code: 'internal', message: didNotWork } }];
+      response = answer(number, status, body);
       if (status >= 400) error = body?.error;
     } catch {
-      error = { code: 'unavailable', message: 'That didn’t work. Try again.' };
-      response = answer(log, 503, { error });
+      error = { code: 'unavailable', message: didNotWork };
+      response = answer(number, 503, { error });
     }
     try {
       const json = log?.finish(response.status, error?.code, error?.field);

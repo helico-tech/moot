@@ -39,8 +39,18 @@ async function fixture(mf) {
 
 async function requestLog(mf) {
   const response = await mf.dispatchFetch(site + '/check-log');
-  const results = await response.json();
-  assert.doesNotMatch(JSON.stringify(results), /not-a-real|192\.0\.2|harbour|general|moot\//);
+  const { results, randomFailure } = await response.json();
+  assert.doesNotMatch(JSON.stringify({ results, randomFailure }), /not-a-real|192\.0\.2|harbour|general|moot\//);
+  assert.equal(randomFailure.lines.length, 1, 'Number generation failure must have exactly one outcome');
+  const { time, ms } = randomFailure.lines[0][1];
+  assert.equal(new Date(time).toISOString(), time);
+  assert.ok(Number.isFinite(ms) && ms >= 0);
+  assert.deepEqual(randomFailure, {
+    status: 500, number: null, dispatched: false,
+    body: { error: { code: 'internal', message: 'That didn’t work. Try again.' } },
+    lines: [['error', { time, level: 'error', event: 'http.failed', message: 'Failed. This is a bug.', ms,
+      cause: 'internal', op: 'account.show', via: 'web' }]],
+  });
   assert.equal(new Set(results.map(r => r.number)).size, results.length);
   const expected = [
     [200], [200],
@@ -56,6 +66,7 @@ async function requestLog(mf) {
     [400, 'debug', 'http.refused', 'Refused.', 'account.show', 'cli', { code: 'invalid', field: 'limit' }],
     [503, 'warn', 'http.unavailable', 'Could not be done now.', 'account.show', 'web', { cause: 'invalid settings' }],
     [503],
+    [404, 'debug', 'http.refused', 'Refused.', '/{workspace}/api/v1/{op}', 'web', 'no_operation'],
   ];
   assert.equal(results.length, expected.length);
   for (const [i, { status, number, lines }] of results.entries()) {
@@ -77,7 +88,7 @@ async function requestLog(mf) {
     }
     assert.deepEqual(line, fields);
   }
-  console.log('PASS: one structured request outcome, level filters, slow and failure precedence, numbers and redaction');
+  console.log('PASS: one structured request outcome, method refusal, random failure, level filters, precedence, numbers and redaction');
 }
 
 async function addressLimits(server, call) {

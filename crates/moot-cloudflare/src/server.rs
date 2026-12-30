@@ -468,6 +468,14 @@ impl Database {
     }
 }
 
+/// Refuse a known operation at the entry point, without calling an object.
+#[wasm_bindgen]
+pub fn wrong_method(id: &str, workspace: bool) -> std::result::Result<JsValue, JsValue> {
+    let Some(op) = row::find(id) else { return Ok(JsValue::NULL) };
+    let error = if (op.scope == Scope::Workspace) == workspace { row::not_with_post(&op) } else { row::elsewhere(&op) };
+    response(Err(error))
+}
+
 fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
     let encoded = match result {
         Ok(value) => serde_json::to_string(&(200, value)),

@@ -44,7 +44,30 @@ export async function checkLog(env) {
       '{}', { authorization: 'Bearer ' + secret, 'user-agent': 'moot/' + secret });
     await call('/api/v1/account.show', { MOOT_LOG: secret });
     await call('/api/v1/account.show', { MOOT_LOG: 'error', SERVER: delayed(null) });
-    return Response.json(results);
+    let dispatched = false;
+    const local = { ...env, ...debug, SERVER: { getByName() { dispatched = true; throw Error(secret); } } };
+    const get = await worker.fetch(new Request(env.MOOT_URL + '/test/api/v1/message.send', { headers }), local);
+    const number = get.headers.get('x-request-id'), { error } = await get.json();
+    if (error.code !== 'no_operation' || error.request !== number) throw Error('Expected a numbered method refusal');
+    results.push({ status: get.status, number, lines: lines.splice(0) });
+
+    // Exercise the real getrandom import with a partially written buffer. No switch in the Worker.
+    const request = new Request(env.MOOT_URL + '/api/v1/account.show', { method: 'POST', headers, body: secret });
+    const original = Object.getOwnPropertyDescriptor(crypto, 'getRandomValues');
+    let failed;
+    try {
+      Object.defineProperty(crypto, 'getRandomValues', { configurable: true, value(bytes) {
+        bytes.fill(123, 0, 4);
+        throw Error(secret);
+      } });
+      failed = await worker.fetch(request, local);
+    } finally {
+      if (original) Object.defineProperty(crypto, 'getRandomValues', original);
+      else delete crypto.getRandomValues;
+    }
+    const randomFailure = { status: failed.status, number: failed.headers.get('x-request-id'), body: await failed.json(),
+      lines: lines.splice(0), dispatched };
+    return Response.json({ results, randomFailure });
   } finally {
     Object.assign(console, saved);
   }
