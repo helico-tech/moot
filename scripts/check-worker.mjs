@@ -428,7 +428,7 @@ try {
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   await run((_, mf) => admission(mf, exact, wire), join(dir, 'mcp'));
   await incoming(check => run(check, join(dir, 'incoming')));
-  await webhookAlarms(run);
+  await webhookAlarms(check => run(check, join(dir, 'webhook-alarms')));
   await routing(run);
   await cliLogin(run, config, dir);
   await pushRefresh((check, name = 'push-refresh') => run(check, join(dir, name)));

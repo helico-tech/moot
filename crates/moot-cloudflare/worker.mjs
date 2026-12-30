@@ -50,8 +50,8 @@ export default {
   },
 };
 
-// A rejected turn must not reset the object and cancel unrelated requests. No workspace calls
-// back into Server. The lock spans the remote handoff, never a SQLite transaction.
+// A rejected turn must not reset the object and cancel unrelated requests. No Workspace turn
+// calls back into Server. The lock spans the remote handoff, never a SQLite transaction.
 export async function turn(ctx, work) {
   const result = await ctx.blockConcurrencyWhile(async () => {
     try { return { value: await work() }; } catch { return {}; }
@@ -76,6 +76,8 @@ export class Server extends DurableObject {
   };
 
   send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+
+  webhookActive(key) { return this.db.webhook_active(key); }
 
   async arm() {
     const storage = this.ctx.storage;
@@ -196,19 +198,37 @@ async function sendPost(workspace, post, controller) {
   }
 }
 
+// A close commits in Server before Advance reaches Workspace. Ask outside the
+// Workspace turn, never while Server might be waiting for that turn to finish.
+async function confirmed(workspace, key) {
+  let timer;
+  try {
+    const expired = new Promise(resolve => { timer = setTimeout(() => resolve(false), 10_000); });
+    const active = workspace.env.SERVER.getByName('server').webhookActive(key);
+    return await Promise.race([active, expired]) === true;
+  } catch { return false; } finally { clearTimeout(timer); }
+}
+
 async function attempt(workspace, db, claim) {
   const storage = workspace.ctx.storage;
+  const controller = workspace.sending.get(claim.id);
   let outcome;
   try {
-    const saved = storage.kv.get(hooks)?.schedule;
-    if (!saved || db !== workspace.db) return;
-    const site = workspace.env.MOOT_URL;
-    const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.webhookNow()));
-    if (prepared) {
-      const [tag, post] = JSON.parse(prepared);
-      // Neither a transaction nor an object input gate spans the wait for a receiver.
-      const answer = await sendPost(workspace, post, workspace.sending.get(claim.id));
-      outcome = JSON.stringify({ claim, tag, answer });
+    if (await confirmed(workspace, claim.key)) {
+      const saved = storage.kv.get(hooks)?.schedule;
+      if (!saved || db !== workspace.db) return;
+      const site = workspace.env.MOOT_URL;
+      // Re-read the lease, lifecycle and current head after the wait. No await
+      // between the final local decision and starting the synthetic receiver.
+      const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.webhookNow()));
+      if (prepared && !controller.signal.aborted) {
+        const [tag, post] = JSON.parse(prepared);
+        const answer = await sendPost(workspace, post, controller);
+        // Uncertain permission is not a failed delivery. Leave the recovery lease intact.
+        if (await confirmed(workspace, claim.key)) {
+          outcome = JSON.stringify({ claim, tag, answer });
+        }
+      }
     }
   } finally {
     workspace.sending.delete(claim.id);
@@ -288,6 +308,10 @@ export class Workspace extends DurableObject {
         try { await schedule(this, false); } catch { /* the alarm replans from committed rows */ }
       }
       if (!ok) return reply;
+      // The first upgrade/restore page also discovers existing event history.
+      // Do not acknowledge this read until the deadline is durable: a lost or
+      // failed reply leaves Server's scan cursor in place for a bounded retry.
+      if (command.Push?.Expire?.Scan?.after === 0) await schedule(this, false);
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;

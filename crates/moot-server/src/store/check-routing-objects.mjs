@@ -250,6 +250,19 @@ export class CheckServer extends Server {
       FROM workspaces w WHERE address = ?`, address).toArray();
     return row;
   }
+  // The standalone webhook fixtures also use real directory lookups.
+  hookDirectory(id, stamp = 'test', generation = 0) {
+    this.ctx.storage.sql.exec(`INSERT INTO workspaces(id, address, name, created_at, incarnation, generation, ready)
+      VALUES (?, ?, 'Team', 1, ?, ?, 1) ON CONFLICT(id) DO UPDATE SET
+      incarnation = excluded.incarnation, generation = excluded.generation`, id, `team-${id}`, stamp, generation);
+  }
+  async webhookActive(key) {
+    if (this.fault === 'failed check') throw Error('private directory failure');
+    if (this.fault === 'delay check') await new Promise(resolve => { this.releaseCheck = resolve; });
+    return super.webhookActive(key);
+  }
+  checking() { return !!this.releaseCheck; }
+  resumeCheck() { this.releaseCheck(); this.releaseCheck = undefined; }
   async remove(address) {
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.arm();
@@ -301,12 +314,12 @@ export class CheckWorkspace extends Workspace {
     if (this.answer === 'throw') throw Error('private receiver details');
     return typeof this.answer === 'number' ? this.answer : 204;
   };
-  seedHooks(id, now, count = 1, latest = now) {
+  async seedHooks(id, now, count = 1, latest = now) {
     const storage = this.ctx.storage;
     this.db ??= open(storage, 'workspace');
     if (!this.db.webhook_step('create')) throw Error('Fixture failed');
     const sql = storage.sql;
-    sql.exec("UPDATE workspace SET incarnation = 'test', server_id = ?", id);
+    sql.exec("UPDATE workspace SET incarnation = 'test', server_id = ?, address = ?", id, `team-${id}`);
     // A private tail must not keep an otherwise caught-up object awake.
     sql.exec(`INSERT INTO events (seq, at, type, user_id, payload)
               SELECT 7, at, type, user_id, payload FROM events WHERE seq = 2`);
@@ -315,6 +328,7 @@ export class CheckWorkspace extends Workspace {
       sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
                 SELECT kind, name, url, secret, cursor_seq, created_by, created_at FROM webhooks WHERE id = 2`);
     }
+    await this.env.SERVER.getByName('server').hookDirectory(id);
   }
   lost = [];
   eventsLost = rows => this.lost.push(...rows);
@@ -388,7 +402,7 @@ export class CheckWorkspace extends Workspace {
         break;
       }
       case 'old key': {
-        const key = { id: at, address: 'team', generation: 0, stamp: 'test' };
+        const key = { id: at, address: `team-${at}`, generation: 0, stamp: 'test' };
         try { this.db.expire_events(JSON.stringify(key), BigInt(this.now)); } catch { return false; }
         return true;
       }
@@ -433,6 +447,20 @@ export class CheckWorkspace extends Workspace {
     return JSON.stringify({ rows, messages: sql.exec('SELECT count(*) AS n FROM messages').one().n,
       events: sql.exec("SELECT count(*) AS n FROM events WHERE type = 'message.created'").one().n,
       browsers: sql.exec('SELECT count(*) AS n FROM push_subscriptions').one().n });
+  }
+  // Reopen a populated Workspace at the original identity stamp, without any alarm hints.
+  async beforeExpiry(at) {
+    const storage = this.ctx.storage;
+    await storage.deleteAlarm();
+    storage.kv.delete('webhooks');
+    storage.transactionSync(() => {
+      storage.sql.exec('UPDATE events SET at = ?', at);
+      storage.sql.exec(`DROP TABLE rate_buckets;
+        DROP TRIGGER push_insert; DROP TRIGGER push_change; DROP TRIGGER push_remove; DROP TRIGGER push_cancel;
+        DROP TABLE push_queue; DROP TABLE push_browsers; DROP TRIGGER webhook_retry_reset;
+        ALTER TABLE webhooks DROP COLUMN retry_seq; ALTER TABLE webhooks DROP COLUMN retry_stage;
+        UPDATE moot_schema SET version = version - 5;`);
+    });
   }
   oldSubscriptions(size) {
     this.ctx.storage.sql.exec(`INSERT INTO users (id,kind,account,handle,name,created_at) VALUES (2,'human',zeroblob(16),'reader','Reader',1)`);
@@ -603,6 +631,8 @@ export class CheckWorkspace extends Workspace {
       case 'delete': return void sql.exec('DELETE FROM webhooks WHERE id = 2');
       case 'cursor': return void sql.exec('UPDATE webhooks SET cursor_seq = 5, missed = 1 WHERE id = 2');
       case 'reset': return void sql.exec('UPDATE webhooks SET cursor_seq = 99 WHERE id = 2');
+      case 'append': return void sql.exec(`INSERT INTO events(seq, at, type, payload)
+        SELECT 8, at, type, payload FROM events WHERE seq = 6`);
       case 'demote': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 1");
       case 'purge': return void sql.exec('UPDATE workspace SET purging = 1');
       case 'promote member': return void sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");

@@ -1,5 +1,6 @@
 // Local Workspace alarms, with only an in-process receiver.
 import assert from 'node:assert/strict';
+import { fixture } from './check-routing.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const day = 86_400_000;
@@ -20,7 +21,133 @@ async function until(team, test) {
   assert.fail('Workspace did not make progress');
 }
 
+async function directoryFence(run) {
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    const boats = team(1);
+    let now = Date.now() + day;
+    await server.seed();
+    await create('boats');
+    await boats.seedReader(1);
+    const pending = (await boats.hookState()).hooks;
+    await server.faultAt('before Advance');
+    assert.equal((await server.remove('boats'))[0], 503);
+    assert.equal((await server.info('boats')).dirty, 1);
+    assert.equal((await boats.runHooks(now)).length, 0, 'directory closed before Advance reached Workspace');
+    assert.deepEqual((await boats.hookState()).hooks, pending);
+    assert.equal(await boats.savedCounts(), undefined);
+    await server.faultAt(null);
+    assert.equal(await server.runRepair(), true);
+    assert.equal((await boats.hookState()).alarm, null);
+    await call('workspace.restore', { address: 'boats' });
+    const [post] = await boats.runHooks(now += 100);
+    assert.deepEqual(ids([post]), ['1-1']);
+    console.log('PASS: a failed close cannot start a webhook before repair; restore resumes its cursor');
+
+    const failed = await boats.runHooks(now += 100, 500);
+    assert.deepEqual(ids(failed), ['1-2']);
+    const retry = (await boats.hookState()).hooks;
+    const counts = await boats.savedCounts();
+    assert.equal(retry[0].retry_stage, 1);
+    await server.faultAt('failed check');
+    assert.deepEqual(await boats.runHooks(now += 5000), []);
+    assert.deepEqual((await boats.hookState()).hooks, retry);
+    assert.equal((await boats.hookState()).alarm, now + 30_000, 'uncertainty leaves only the lease');
+    await server.faultAt(null);
+    // The address and id still resolve. Neither a stale generation nor a different stamp is enough.
+    const { incarnation, generation } = await server.info('boats');
+    await boats.generation(generation - 1);
+    assert.deepEqual(await boats.runHooks(now += 30_000), []);
+    await boats.generation(generation);
+    await boats.replaceStamp('different');
+    assert.deepEqual(await boats.runHooks(now += 30_000), []);
+    await boats.replaceStamp(incarnation);
+    assert.deepEqual((await boats.hookState()).hooks, retry);
+
+    for (const [status, fault, repair] of [[500, 'failed check', false], [204, 'before Advance', false],
+      [500, 'before Advance', true]]) {
+      const held = boats.runHooks(now += 30_000, 'hold');
+      await until(boats, s => s.posted === 1);
+      await server.faultAt(fault);
+      if (fault === 'before Advance') assert.equal((await server.remove('boats'))[0], 503);
+      if (repair) {
+        await server.faultAt(null);
+        assert.equal(await server.runRepair(), true);
+        assert.equal((await boats.hookState()).aborted, true, 'Advance cancels a send already in progress');
+      }
+      await boats.resumeHook(++now, status);
+      assert.deepEqual(ids(await held), ['1-2']);
+      assert.deepEqual((await boats.hookState()).hooks, retry, 'do not consume the retry or accept a stale result');
+      assert.equal(await boats.savedCounts(), counts);
+      await server.faultAt(null);
+      if (fault === 'before Advance') {
+        if (!repair) assert.equal(await server.runRepair(), true);
+        await call('workspace.restore', { address: 'boats' });
+      }
+    }
+
+    // Delay the directory check itself. Another Server -> Workspace turn must still finish,
+    // and a local eligibility change while waiting must be seen before the receiver starts.
+    await server.faultAt('delay check');
+    const delayed = boats.runHooks(now += 30_000);
+    const stop = Date.now() + 5000;
+    while (!await server.checking() && Date.now() < stop) await wait(10);
+    assert.equal(await server.checking(), true);
+    await call('boats/channel.show', { channel: 'general' });
+    await boats.changeHook('demote');
+    await server.faultAt(null);
+    await server.resumeCheck();
+    assert.deepEqual(await delayed, []);
+    assert.equal((await boats.hookState()).hooks[0].missed, 1);
+    assert.equal(await boats.savedCounts(), counts);
+    console.log('PASS: exact directory key, delayed and failed checks, stale replies and cancellation on delayed Advance');
+  });
+}
+
+async function futureCursor(run) {
+  await run(async (_, mf) => {
+    const team = await teamOf(mf);
+    const now = Date.now() + day;
+    const busy = team(104);
+    await busy.seedHooks(104, now, 4);
+    await busy.seedReader(1, 8);
+    const four = busy.runHooks(now, 'hold all');
+    await until(busy, s => s.posted === 4);
+    const future = (await busy.hookState()).hooks.at(-1);
+    await busy.changeHook('append'); // seq 8 now exists, before another attempt can be claimed.
+    await busy.resumeHook(now + 1, 204);
+    await four;
+    assert.deepEqual([future.id, future.cursor_seq, future.missed], [6, 0, 1], 'reset before a place is available');
+    const resumed = await busy.runHooks(now + 101);
+    const first = resumed.find(post => ids([post])[0] === '6-1');
+    assert.equal(JSON.parse(first.body).missed, true);
+    assert.equal((await busy.hookState()).hooks.at(-1).missed, 0);
+    const planning = team(105);
+    await planning.seedHooks(105, now);
+    await planning.changeHook('reset');
+    const key = { id: 105, address: 'team-105', generation: 0, stamp: 'test' };
+    await planning.setNow(now);
+    await planning.receive(JSON.stringify([key, { Advance: { closed: false } }]));
+    const planned = await planning.hookState();
+    assert.deepEqual([planned.hooks[0].cursor_seq, planned.hooks[0].missed, planned.posted], [0, 1, 0]);
+    const cleanup = team(106);
+    await cleanup.seedHooks(106, now - retention);
+    await cleanup.changeHook('reset');
+    await cleanup.changeHook('disable');
+    await cleanup.expiryCase('rollback');
+    assert.equal(await cleanup.runHooks(now), false);
+    assert.equal((await cleanup.hookState()).hooks[0].cursor_seq, 99);
+    assert.deepEqual((await cleanup.eventState()).lost, []);
+    await cleanup.changeHook('allow write');
+    assert.deepEqual(await cleanup.runHooks(now + 60_000), []);
+    assert.deepEqual((await cleanup.eventState()).lost, [[106, 2, 3]], 'exact public share after rewind');
+    console.log('PASS: future cursor resets without a free place, on non-claiming plans and before expiry loss accounting');
+  });
+}
+
 export async function webhookAlarms(run) {
+  await directoryFence(run);
+  await futureCursor(run);
   await eventExpiry(run);
   const now = Date.now() + day; // deterministic turns without firing the real alarm
   await run(async (_, mf) => {
@@ -85,6 +212,7 @@ export async function webhookAlarms(run) {
     const recreated = team(47);
     const previous = JSON.parse(await recreated.savedCounts());
     await recreated.replaceStamp('new-incarnation');
+    await (await fixture(mf)).server.hookDirectory(47, 'new-incarnation');
     assert.deepEqual(ids(await recreated.runHooks(now + 30_000)), ['2-6']);
     const current = JSON.parse(await recreated.savedCounts());
     assert.notDeepEqual(current.owner, previous.owner);
@@ -103,6 +231,7 @@ export async function webhookAlarms(run) {
   });
   await run(async (_, mf) => {
     const team = await teamOf(mf);
+    const { server } = await fixture(mf);
     const busy = team(44);
     await busy.seedHooks(44, now, 6);
     const batch = busy.runHooks(now, 'hold');
@@ -183,7 +312,8 @@ export async function webhookAlarms(run) {
       await until(workspace, s => s.posted === 1);
       if (change === 'generation') {
         for (const generation of [1, 2]) {
-          const key = { id, address: 'team', stamp: 'test', generation };
+          const key = { id, address: `team-${id}`, stamp: 'test', generation };
+          await server.hookDirectory(id, 'test', generation);
           const reply = await workspace.receive(JSON.stringify([key, { Advance: { closed: generation === 1 } }]));
           assert.ok('Ok' in JSON.parse(reply));
           if (generation === 1) {
@@ -192,8 +322,10 @@ export async function webhookAlarms(run) {
             assert.equal(closed.alarm, null);
           }
         }
-      } else if (change === 'stamp') await workspace.replaceStamp('another');
-      else await workspace.changeHook(change);
+      } else if (change === 'stamp') {
+        await workspace.replaceStamp('another');
+        await server.hookDirectory(id, 'another');
+      } else await workspace.changeHook(change);
       await workspace.resumeHook(now + 10, change === 'cursor' ? 500 : 204);
       await sending;
       const { hooks, alarm } = await workspace.hookState();
@@ -236,7 +368,8 @@ export async function webhookAlarms(run) {
     const overdue = team(65);
     await overdue.seedHooks(65, now);
     await overdue.runHooks(now, 500);
-    const advance = JSON.stringify([{ id: 65, address: 'team', stamp: 'test', generation: 1 }, { Advance: { closed: false } }]);
+    await server.hookDirectory(65, 'test', 1);
+    const advance = JSON.stringify([{ id: 65, address: 'team-65', stamp: 'test', generation: 1 }, { Advance: { closed: false } }]);
     for (const delay of [5000, 5001, 5101]) {
       await overdue.setNow(now + delay);
       assert.ok('Ok' in JSON.parse(await overdue.receive(advance)));
@@ -254,7 +387,8 @@ export async function webhookAlarms(run) {
     const live = team(64);
     await live.seedHooks(64, Date.now());
     // The normal Workspace handoff must arrange the first wake without an explicit alarm call.
-    const key = { id: 64, address: 'team', stamp: 'test', generation: 1 };
+    await server.hookDirectory(64, 'test', 1);
+    const key = { id: 64, address: 'team-64', stamp: 'test', generation: 1 };
     const reply = await live.receive(JSON.stringify([key, { Advance: { closed: false } }]));
     assert.ok('Ok' in JSON.parse(reply));
     const done = await until(live, s => s.hooks[0].cursor_seq === 6 && s.alarm === s.expiry);
@@ -266,7 +400,7 @@ export async function webhookAlarms(run) {
 async function eventExpiry(run) {
   const now = Date.now() + day, old = now - retention;
   const advance = (object, id, generation, closed) => object.receive(JSON.stringify([
-    { id, address: 'team', stamp: 'test', generation }, { Advance: { closed } },
+    { id, address: `team-${id}`, stamp: 'test', generation }, { Advance: { closed } },
   ]));
   await run(async (_, mf) => {
     const team = await teamOf(mf);
@@ -500,7 +634,7 @@ async function eventExpiry(run) {
     // The single survivor needs no alarm until another event arrives. Interrupt the
     // scheduler after that append and ensure the prearmed turn can still remove it.
     await closed.expiryCase('interrupt', 0);
-    const restored = { id: 88, address: 'team', generation: 2, stamp: 'test' };
+    const restored = { id: 88, address: 'team-88', generation: 2, stamp: 'test' };
     const append = { Push: { Message: { nonce: 'another', looking: [] } } };
     assert.ok('Ok' in JSON.parse(await closed.receive(JSON.stringify([restored, append]))));
     const appended = await closed.eventState();

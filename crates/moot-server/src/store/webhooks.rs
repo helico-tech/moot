@@ -212,14 +212,26 @@ pub fn pending_hooks(tx: &Transaction, id: Option<i64>) -> Result<Vec<PendingHoo
     Ok(tx.prepare_cached(&sql)?.query_map(params![id, HEAD_PAGE], pending)?.collect::<QueryResult<_>>()?)
 }
 
+/// A restored cursor can appear valid after the very next append. Mark it missed
+/// before selecting senders or counting the events about to expire.
+#[cfg(target_arch = "wasm32")]
+fn rewind_future(tx: &Transaction) -> Result<Vec<i64>> {
+    check_hook_limit(tx)?;
+    let sql = "UPDATE webhooks SET cursor_seq = (SELECT coalesce(min(seq), 1) - 1 FROM events), missed = TRUE
+               WHERE kind = 'outgoing' AND cursor_seq > (SELECT coalesce(max(seq), 0) FROM events) RETURNING id";
+    Ok(tx.prepare_cached(sql)?.query_map([], |r| r.get(0))?.collect::<QueryResult<_>>()?)
+}
+
 /// One page per hook. Only an alarm can advance through a verified private page.
 /// The SQL cursor survives eviction; no scheduling hint can skip a public event.
 #[cfg(target_arch = "wasm32")]
 pub fn webhook_heads(tx: &Transaction, advance: bool) -> Result<(Vec<PendingHook>, bool)> {
-    check_hook_limit(tx)?;
-    let hooks = pending_hooks(tx, None)?;
+    let rewound = rewind_future(tx)?;
+    let mut hooks = pending_hooks(tx, None)?;
+    // Resume these on the following turn, just as after a claimed reset.
+    hooks.retain(|hook| !rewound.contains(&hook.id));
     let newest = newest_seq(tx)?;
-    let mut more = false;
+    let mut more = !rewound.is_empty() && newest > 0;
     for hook in &hooks {
         if hook.reset || hook.seq.is_some() || hook.cursor >= newest {
             continue;
@@ -380,7 +392,7 @@ pub(super) fn leave_behind(tx: &Transaction, out: &mut super::Out, first: i64) -
     // Never truncate the set of affected hooks. The Worker can bound each count by the
     // removal prefix and all counts together by the workspace's webhook limit.
     #[cfg(target_arch = "wasm32")]
-    check_hook_limit(tx)?;
+    rewind_future(tx)?;
     let sql = format!(
         "SELECT id, cursor_seq < (SELECT min(seq) - 1 FROM events),
            (SELECT count(*) FROM events e WHERE e.seq > w.cursor_seq AND e.seq < ?1 AND {FOR_WEBHOOKS})

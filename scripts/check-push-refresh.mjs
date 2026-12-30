@@ -25,7 +25,84 @@ async function open(mf, now) {
   return { call, team, create, server, refresh, ws: team(1), state: async () => JSON.parse(await server.expiryState()) };
 }
 
+async function bootstrapEvents(run) {
+  const now = Date.now() + day, due = now + 2 * day;
+  await run(async (_, mf) => {
+    const { server, create, team } = await open(mf, now);
+    await server.seed();
+    for (const address of ['quiet', 'earlier', 'retry']) await create(address);
+    await server.pushRun(now + 60_000);
+    for (const id of [1, 2, 3]) await team(id).beforeExpiry(due - 30 * day);
+    await team(2).armHooks(now + day);
+    await server.beforeWatch();
+  }, 'event-upgrade');
+  await run(async (_, mf) => {
+    const { server, ws, state, team } = await open(mf, now);
+    for (const id of [1, 2, 3]) await team(id).changeHook('disable');
+    assert.equal((await ws.eventState()).alarm, null);
+    await server.pushRun(now);
+    assert.equal((await ws.eventState()).alarm, due, 'first upgrade scan schedules retained events without another write');
+    await server.pushRun(now + 100);
+    assert.equal((await team(2).eventState()).alarm, now + day, 'preserve an earlier alarm');
+    await team(3).alarmFault('fail');
+    await server.pushRun(now + 200);
+    assert.equal((await state()).work[0].after_id, 0, 'unconfirmed bootstrap is retried');
+    assert.equal((await state()).alarm, now + 60_200);
+    await team(3).alarmFault(null);
+    await server.pushRun(now + 60_200);
+    assert.equal((await team(3).eventState()).alarm, due);
+    assert.equal((await state()).alarm, null);
+    assert.equal((await ws.eventState()).count, 5);
+    await ws.runHooks(due);
+    const done = await ws.eventState();
+    assert.deepEqual([done.first, done.count, done.alarm], [5, 1, null]);
+    console.log('PASS: upgrade of quiet workspaces schedules event expiry, retries failed bootstrap and stops at one event');
+  }, 'event-upgrade');
+}
+
+async function purgeWatches(run) {
+  let now = Date.now() + day;
+  await run(async (_, mf) => {
+    const { server, ws, create, state, refresh } = await open(mf, now);
+    await server.seed();
+    await create('harbour');
+    for (let i = 0; i < 65; i++) {
+      await server.signIn(11, `device-${i}`, now);
+      await refresh(browser(i), session(`device-${i}`));
+    }
+    assert.equal((await state()).watches, 65);
+    assert.equal((await server.remove('harbour'))[0], 200);
+    await server.age('harbour', 15, false);
+    await server.faultAt('after Forget');
+    await server.pushRun(now += 60_000);
+    assert.equal((await server.info('harbour')).purging, 1);
+    assert.equal((await state()).watches, 65);
+    await server.faultAt(null);
+    await server.pushRun(now += 60_000);
+    assert.equal(await server.info('harbour'), undefined);
+    assert.equal(await ws.state(), null);
+    assert.equal((await state()).alarm, now + 100, 'final purge brings the session watches forward');
+    await server.pushRun(now += 100);
+    assert.equal((await state()).watches, 33);
+    assert.equal((await state()).checked, undefined, 'no cleanup RPC after purge');
+  }, 'purge');
+  await run(async (_, mf) => {
+    const { server, ws, state } = await open(mf, now);
+    for (const remaining of [1, 0]) {
+      assert.equal((await state()).alarm, now + 100);
+      await server.pushRun(now += 100);
+      assert.equal((await state()).watches, remaining);
+      assert.equal((await state()).checked, undefined);
+    }
+    assert.equal(await ws.state(), null);
+    assert.deepEqual([(await state()).work, (await state()).alarm], [[], null]);
+    console.log('PASS: final purge drains 65 watches in bounded Server-only pages across restart then stops');
+  }, 'purge');
+}
+
 export async function pushRefresh(run) {
+  await bootstrapEvents(run);
+  await purgeWatches(run);
   let now = Date.now() + day;
   const phone = browser('phone'), desk = browser('desk');
   await run(async (_, mf) => {

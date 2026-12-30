@@ -234,6 +234,8 @@ pub fn finish_purge(tx: &Transaction, key: &Key) -> Result<()> {
     if !one.purging || !one.files_gone || one.deleted.is_none() {
         return Err(Error::WrongSchema);
     }
+    // A final purge need not wait for the session deadlines of former members.
+    tx.execute("UPDATE push_cleanup SET due = 0, retry = 0 WHERE workspace = ?1", [key.id])?;
     store::remove_deleted(tx, key.id)
 }
 

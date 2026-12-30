@@ -32,6 +32,8 @@ struct Lease {
 
 #[derive(Serialize, Deserialize)]
 struct Claim {
+    // Opaque through JavaScript. Only the directory key crosses to Server.
+    key: String,
     id: i64,
     token: Uid,
 }
@@ -136,7 +138,7 @@ fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -
                 let token = secrets::uid()?;
                 due = recovery;
                 plan.schedule.leases.insert(id, Lease { pending, token, until: due });
-                plan.claims.push(Claim { id, token });
+                plan.claims.push(Claim { key: serde_json::to_string(&key)?, id, token });
                 plan.schedule.after = id;
             }
         }
@@ -248,6 +250,18 @@ fn failed(_: store::Error) -> JsError {
 
 #[wasm_bindgen]
 impl Database {
+    pub fn webhook_active(&self, key: &str) -> Result<bool, JsError> {
+        if self.0.kind() != Kind::Server {
+            return Err(failed(store::Error::WrongSchema));
+        }
+        self.0
+            .read(|tx| {
+                let key: lifecycle::Key = serde_json::from_str(key)?;
+                Ok(lifecycle::route(tx, &key.address)?.as_ref() == Some(&key))
+            })
+            .map_err(failed)
+    }
+
     pub fn event_expiry(&self) -> Result<Option<String>, JsError> {
         if self.0.kind() != Kind::Workspace {
             return Err(failed(store::Error::WrongSchema));
@@ -281,11 +295,16 @@ impl Database {
         if self.0.kind() != Kind::Workspace {
             return Err(failed(store::Error::WrongSchema));
         }
-        let inspect = |tx: &Transaction| {
-            let active: Vec<i64> = serde_json::from_str(active)?;
-            Ok(serde_json::to_string(&plan(tx, saved, Time(now), claim, &active)?)?)
-        };
-        if claim { self.0.write(|tx, _| inspect(tx), |_| {}) } else { self.0.read(inspect) }.map_err(failed)
+        // Even a non-claiming plan must persist a future cursor reset before another append.
+        self.0
+            .write(
+                |tx, _| {
+                    let active: Vec<i64> = serde_json::from_str(active)?;
+                    Ok(serde_json::to_string(&plan(tx, saved, Time(now), claim, &active)?)?)
+                },
+                |_| {},
+            )
+            .map_err(failed)
     }
 
     pub fn prepare_webhook(&self, saved: &str, claim: &str, site: &str, now: i64) -> Result<Option<String>, JsError> {

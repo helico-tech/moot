@@ -164,6 +164,11 @@ pub fn visit(tx: &Transaction, now: Time) -> Result<Option<(Key, Check)>> {
             [id, PAGE as i64],
         )?;
         plan(tx, id, None, now)?;
+        // If the row still exists after final purge, drain the next page promptly.
+        tx.execute(
+            "UPDATE push_cleanup SET due = ?2 WHERE workspace = ?1 AND NOT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)",
+            [id, now.0 + 100],
+        )?;
         return Ok(None);
     }
     tx.execute("UPDATE push_cleanup SET retry = ?2 WHERE workspace = ?1", [id, now.0 + 60_000])?;
