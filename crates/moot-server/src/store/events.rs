@@ -20,6 +20,8 @@ impl Sent {
 #[derive(Debug, Default)]
 pub struct Out {
     pub(super) action: Option<super::actions::Change>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) maker: Option<crate::limits::Maker>,
     pub events: Vec<Sent>,
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
     /// a workspace.

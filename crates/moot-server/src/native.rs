@@ -414,7 +414,10 @@ impl App {
 
     /// Before a channel, a bot or a direct message is made: fails when this person made too many. In the transaction, once all else is
     /// right, so that nothing counts that was not made.
-    fn may_make(&self, user: i64) -> Result<(), ApiError> {
-        if self.limits { self.buckets.check_makes(self.id, user) } else { Ok(()) }
+    fn may_make(&self, out: &mut store::Out, user: i64) -> Result<(), ApiError> {
+        if self.limits {
+            out.maker = Some(self.buckets.check_makes(self.id, user)?);
+        }
+        Ok(())
     }
 }

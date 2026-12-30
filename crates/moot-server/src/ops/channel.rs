@@ -24,7 +24,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel,
     let (room, now) = (app.clone(), app.clock.now());
     let channel = app.store.write(move |tx, out| {
         free(tx, &name)?;
-        room.may_make(me)?;
+        room.may_make(out, me)?;
         let id = store::add_channel(tx, kind, &name, &topic, me, now)?;
         tell(tx, out, id, |channel| EventBody::ChannelCreated { channel })?;
         enter(tx, out, id, me, me, now)?;

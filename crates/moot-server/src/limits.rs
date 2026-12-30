@@ -49,6 +49,21 @@ enum Key {
 #[derive(Debug, Default)]
 pub struct Limits(Mutex<Buckets>, Mutex<Guessed>, Mutex<Reports>);
 
+/// A creation takes a place before inserting anything. Keep it only if the write can commit.
+#[derive(Debug)]
+pub(crate) struct Maker(Arc<Limits>, Key);
+
+impl Maker {
+    /// The workspace writer still holds its turn, so nobody else can have taken from this bucket.
+    pub(crate) fn refund(self) {
+        let Self(limits, key) = self;
+        let mut buckets = limits.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(full) = buckets.full_at.get_mut(&key) {
+            *full -= Limit::Makes.every();
+        }
+    }
+}
+
 /// How many wrong keys from one address in ten minutes are a line in the log.
 const GUESSED: u32 = 20;
 const TEN_MINUTES: Duration = Duration::from_secs(600);
@@ -142,9 +157,10 @@ impl Limits {
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
-    pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
-        // It knows of no address, and does not have to: it is not counted by that.
-        self.take(Key::Maker(workspace, user), Limit::Makes, Who::User(user), Address::here())
+    pub(crate) fn check_makes(self: &Arc<Self>, workspace: i64, user: i64) -> Result<Maker, ApiError> {
+        let key = Key::Maker(workspace, user);
+        self.take(key.clone(), Limit::Makes, Who::User(user), Address::here())?;
+        Ok(Maker(self.clone(), key))
     }
 
     /// `who`: whom the log names. Where the address counts, it is that and nobody.

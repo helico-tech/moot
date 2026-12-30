@@ -331,7 +331,7 @@ pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot, actor: store::Acto
             if of_an_account || store::is_handle_taken(tx, &handle, None)? {
                 return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
             }
-            room.may_make(me)?;
+            room.may_make(out, me)?;
             let id =
                 store::add_user(tx, &NewUser { account: None, handle: &handle, name: &name, role: Role::Member }, now)?;
             let bot = store::user(tx, &UserRef::Id(id))?;

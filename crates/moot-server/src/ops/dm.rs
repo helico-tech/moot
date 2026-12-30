@@ -49,7 +49,7 @@ pub fn with(app: &App, tx: &Transaction, out: &mut Out, users: &[UserRef], me: i
     if let Some(name) = gone {
         return Err(ApiError::new(ErrorCode::Conflict, format!("{name} is deactivated.")).into());
     }
-    app.may_make(me)?;
+    app.may_make(out, me)?;
     let now = app.clock.now();
     let id = store::add_dm(tx, &key, me, now)?;
     for &person in &people {

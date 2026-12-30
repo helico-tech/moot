@@ -371,8 +371,12 @@ impl Store {
         let mut out = Out::default();
         let (value, frames) = conn.run(Some(synchronous), create, |tx| {
             turn.begins();
-            let value = f(tx, &mut out)?;
-            Ok((value, out.save(tx, self.clock.now())?))
+            // Refund only a definite rollback, never an ambiguous failure of COMMIT.
+            f(tx, &mut out).and_then(|value| Ok((value, out.save(tx, self.clock.now())?))).inspect_err(|_| {
+                if let Some(maker) = out.maker.take() {
+                    maker.refund();
+                }
+            })
         })?;
         if let Some(action) = out.action {
             action.committed();

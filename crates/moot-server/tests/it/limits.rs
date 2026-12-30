@@ -347,6 +347,9 @@ async fn what_makes_something_has_a_bucket_for_each_person() {
         assert_eq!(one.fails("channel.create", json!({"name": "plans-1"})).await.status, 409);
     }
     bea.call("user.create_bot", json!({"handle": "robot", "name": "Robot"})).await;
+    // A refused first message rolls back its DM. The last place is still there for the retry.
+    let bad = json!({"channel": "@robot", "text": "hi", "file_ids": [123456]});
+    assert_eq!(one.fails("message.send", bad).await.status, 404);
     one.call("message.send", json!({"channel": "@robot", "text": "hi"})).await;
     waits(&one, "channel.create", json!({"name": "one-more"}), 60).await;
     waits(&two, "channel.create", json!({"name": "one-more"}), 60).await;
