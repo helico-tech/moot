@@ -314,6 +314,12 @@ impl Database {
                         | "channel.unarchive"
                         | "channel.mark_read"
                         | "channel.set_notify"
+                        // Checked::prepare can commit these directly without a Server handoff.
+                        | "channel.archive"
+                        | "channel.leave"
+                        | "channel.add_member"
+                        | "channel.remove_member"
+                        | "message.edit"
                         | "dm.open"
                         | "message.react"
                         | "message.unreact"

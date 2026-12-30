@@ -80,7 +80,7 @@ impl Checked {
         Ok(checked(found.input, seen, revoking))
     }
 
-    /// Only confirmed revocations and file or message deletions need another turn after Workspace charged the bearer.
+    /// Confirmed revocations and deletions need another turn after Workspace charged the bearer.
     pub(crate) fn bearer_commit(&self, op: &str) -> bool {
         self.token.is_some()
             && self.seen.is_some()

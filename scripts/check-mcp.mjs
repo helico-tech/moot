@@ -221,6 +221,16 @@ export async function admission(mf, exact, wire) {
   const sent = await tool('harbour', manage, 'message_send', note);
   assert.equal(sent.files[0].id, file.id);
   assert.deepEqual(await tool('harbour', manage, 'message_send', note), sent);
+  // A bearer edit can commit directly in Workspace. It still needs durable event recovery.
+  await workspace.forgetWake();
+  await workspace.alarmFault('fail');
+  const edit = { message_id: Number(sent.id), text: 'Changed' };
+  await tool('harbour', manage, 'message_edit', edit, 'unavailable');
+  assert.equal(await workspace.alarmWriteCount(), 1);
+  await workspace.alarmFault(null);
+  assert.deepEqual(await tool('harbour', read, 'message_show', { message_id: edit.message_id }), sent);
+  assert.equal((await tool('harbour', manage, 'message_edit', edit)).text, edit.text);
+  assert.ok(await workspace.wake());
   const download = JSON.stringify(invoke('file_download', { file_id, inline: true })).replace('"id":1', '"id":9223372036854775807');
   const inline = await send('harbour', read, download);
   assert.equal(inline.id, 9223372036854775807n);

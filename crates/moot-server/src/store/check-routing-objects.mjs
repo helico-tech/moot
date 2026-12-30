@@ -607,7 +607,7 @@ export class CheckServer extends Server {
     this.pushTime = now;
     const schedule = this.pushes.schedule;
     this.pushes.schedule = async () => { throw Error('Interrupted after cleanup'); };
-    try { await this.alarm(); return false; } catch { return true; } finally { this.pushes.schedule = schedule; }
+    try { await super.alarm(); return false; } catch { return true; } finally { this.pushes.schedule = schedule; }
   }
   async expiryState() {
     const storage = this.ctx.storage;

@@ -599,7 +599,7 @@ try {
   await webhookAlarms(check => run(check, join(dir, 'webhook-alarms')));
   await deliveryRouting(check => run(check, join(dir, 'delivery-routing')));
   await cliLogin(run, config, dir);
-  await pushRefresh((check, name = 'push-refresh') => run(check, join(dir, name), { config }));
+  await pushRefresh((check, name = 'default') => run(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } : undefined));
   await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
   await workspacePurge(check => run(check, join(dir, 'purge')));
   await uploadCleanup(check => run(check, join(dir, 'cleanup')));
