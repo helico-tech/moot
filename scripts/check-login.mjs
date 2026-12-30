@@ -548,17 +548,27 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   await call('auth.finish', await sign());
   await link(await create({ ...await here(), 'x-forwarded-host': 'elsewhere.example' }), 7, 10);
   assert.deepEqual(await audit(), [[1, 32, 1, 'session', null, null]]);
+  const control = await client('control'), live = await ask(control);
+  await press(live);
+  await wait(5);
   const scoped = await client('scope');
-  const stale = await ask(scoped);
+  const stale = await ask(scoped), sibling = await ask(scoped, { days: 2 });
   await press(stale);
+  await press(sibling);
   await server.faultAt('after CheckInvite');
-  await call(show, stale.page, 503);
+  const transient = await call(show, stale.page, 503);
   await server.faultAt(null);
-  samePrivate((await stale.poll(403)).error, stale.error);
-  assert.equal(await server.memoryUntil(), stale.error.expires_at);
+  assert.equal(transient.error.message, 'That didn’t work. Try again.');
+  for (const q of [stale, sibling]) samePrivate((await q.poll(403)).error, q.error);
+  assert.equal(await server.memoryUntil(), sibling.error.expires_at);
+  assert.ok(sibling.error.expires_at > live.error.expires_at);
   await team.changeGrant(scoped.id, 'revoke');
   await call(show, stale.page, 410);
-  assert.equal(await server.memoryUntil(), 0); // The dependent passkey attempt is gone too.
+  assert.equal(await server.memoryUntil(), live.error.expires_at); // No second check for the sibling.
+  samePrivate((await live.poll(403)).error, live.error);
+  await team.changeGrant(control.id, 'revoke');
+  await call(show, live.page, 410);
+  assert.equal(await server.memoryUntil(), 0); // All three dependent passkey attempts are gone too.
 
   await call('workspace.create', { address: 'second', name: 'Second' });
   const second = teams.getByName('2');
@@ -626,7 +636,13 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   await team.replaceStamp('different-incarnation');
   await q.poll(404);
   await team.replaceStamp(incarnation);
+  const sameGrant = await ask(program);
   await team.changeGrant(program.id, 'expire');
+  await call(show, sameGrant.page, 410);
+  await server.faultAt('after invite request');
+  const lostCollection = await q.poll(503);
+  await server.faultAt(null);
+  assert.ok(lostCollection.error.code === 'unavailable' && lostCollection.error.message.includes('send it again'));
   samePrivate(await q.poll(), made);
   await team.changeGrant(program.id, 'revoke');
   samePrivate(await q.poll(), made);
@@ -639,21 +655,46 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
     const pending = await ask(requester);
     const proof = await press(pending);
     await team.changeGrant(requester.id, change);
+    const replacement = change === 'replace' && await ask({ headers: { authorization: 'Bearer moot_not-a-real-replacement' } });
     await call(answer, proof, 410);
+    if (replacement) samePrivate((await replacement.poll(403)).error, replacement.error);
     await call(show, pending.page, 410);
     await pending.poll(change === 'expire' ? 403 : 401);
   }
-  for (const [fault, count] of [['before CreateInvite', 2], ['after CreateInvite', 3], ['revoke at commit', 3]]) {
+  const warning = 'The invite link may have been created. Check your invites and revoke any unwanted link before asking again.';
+  // Once dispatched, a rejected RPC cannot say which side of the write it stopped on.
+  for (const [fault, count] of [['before CreateInvite', 2], ['after CreateInvite', 3], ['malformed CreateInvite', 4], ['revoke at commit', 4]]) {
     const pending = await ask(await client(fault.split(' ')[0]));
     const proof = await press(pending);
     await server.faultAt(fault);
-    assert.equal((await call(answer, proof)).outcome, 'refused');
+    const page = await call(answer, proof);
     await server.faultAt(null);
     await call(answer, proof, 410);
-    const status = fault === 'revoke at commit' ? 410 : 503;
-    samePrivate(await pending.poll(status), await pending.poll(status));
+    const denied = fault === 'revoke at commit';
+    const status = denied ? 410 : 500;
+    const result = await pending.poll(status);
+    samePrivate(await pending.poll(status), result);
+    const { error } = result;
+    if (denied) assert.ok(error.code === 'gone' && error.message !== warning);
+    else assert.ok(error.code === 'internal' && error.message === warning);
+    samePrivate(page, { outcome: 'refused', message: error.message });
+    const replay = await call(show, pending.page);
+    samePrivate({ outcome: replay.outcome, message: replay.message }, page);
     assert.equal((await audit()).length, count);
   }
+  await server.faultAt('after PrepareInvite');
+  assert.equal((await create(await here(), {}, 503)).error.message, 'That didn’t work. Try again.');
+  await server.faultAt('after CreateInvite');
+  assert.ok((await create(await here(), {}, 500)).error.message === warning);
+  await server.faultAt(null);
+  await team.loseInviteReceipt();
+  assert.ok((await create(await here(), {}, 500)).error.message === warning);
+  await server.faultAt('after invite request');
+  const outer = await create(await here(), {}, 503);
+  await server.faultAt(null);
+  samePrivate(outer, lostCollection);
+  assert.equal((await audit()).length, 7);
+  console.log('PASS: ambiguous invite creation warns both callers without replay; a lost collection response remains retryable');
   const race = await ask(other), one = await press(race), two = await press(race);
   const headers = await here();
   const responses = await Promise.all([one, two].map(proof => post(answer, proof, headers)));
@@ -661,7 +702,7 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   await call('auth.finish', await sign());
   const accepted = await race.poll();
   samePrivate(await create(other.headers, { ...race.again, days: 7, max_uses: 10 }), accepted);
-  assert.equal((await audit()).length, 4);
+  assert.equal((await audit()).length, 8);
   console.log('PASS: Workspace grant replacement, expiry, revocation inside the handoff, competing proofs and lost invite replies never repeat a write');
 
   const pending = await ask(other);
@@ -673,9 +714,10 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   await race.poll(410);
   const role = await ask(other);
   await team.changeGrant(other.id, 'demote');
+  const member = await ask(other);
   await call(show, role.page, 410);
   await role.poll(410);
-  const member = await ask(other);
+  samePrivate((await member.poll(403)).error, member.error);
   await team.deactivate(1);
   await call(answer, { ...member.page, allow: false }, 410);
   await create(await here(), {}, 404);
@@ -692,7 +734,7 @@ async function workspaceApproval({ call, check, post, session, sign, server, mf,
   await second.changeGrant(twin.id, 'reassign');
   await call(show, uid.page, 410);
   await uid.poll(410);
-  assert.equal((await audit()).length, 4);
+  assert.equal((await audit()).length, 8);
   await deploy();
   await uid.poll(410);
   console.log('PASS: Workspace approval lifecycle generation, role, active membership and account UID stay bound through proof and collection');

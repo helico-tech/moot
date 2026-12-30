@@ -5,6 +5,7 @@ mod login;
 pub(super) mod provider;
 
 use allow::Revoked;
+pub(crate) use invite::unconfirmed_invite;
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -119,14 +120,15 @@ impl Server {
 
     /// A rejected RPC may still have committed. Never translate it into a negative probe.
     async fn call<T: DeserializeOwned>(&self, key: &Key, command: Command) -> Result<T> {
+        let lost = if matches!(command, Command::CreateInvite { .. }) { unconfirmed_invite } else { unavailable };
         let body = serde_json::to_string(&(key, command)).map_err(|_| unavailable())?;
         let sent = self
             .binding
             .call2(&JsValue::UNDEFINED, &key.id.to_string().into(), &body.into())
             .and_then(JsCast::dyn_into::<Promise>)
-            .map_err(|_| unavailable())?;
-        let reply = JsFuture::from(sent).await.map_err(|_| unavailable())?.as_string().ok_or_else(unavailable)?;
-        serde_json::from_str::<Result<T>>(&reply).map_err(|_| unavailable())?
+            .map_err(|_| lost())?;
+        let reply = JsFuture::from(sent).await.map_err(|_| lost())?.as_string().ok_or_else(lost)?;
+        serde_json::from_str::<Result<T>>(&reply).map_err(|_| lost())?
     }
 
     fn identify(&self, request: &Request, now: Time) -> Result<Asks> {

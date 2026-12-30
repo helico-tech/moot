@@ -1,7 +1,7 @@
 //! A workspace token asks here. Its bearer, both question secrets and the proof stay in Server.
 use super::{Command, Key, Principal, Request, Result, Server, unavailable};
 use crate::workspace::{Authority, Inviter};
-use moot_api::{CreateInvite, ErrorCode};
+use moot_api::{ApiError, ErrorCode, NewInvite};
 use moot_server::{
     Clock, approval,
     identity::{self, Asks, SignedIn},
@@ -13,14 +13,22 @@ use moot_server::{
 };
 use serde_json::Value;
 
+/// Unlike a transient lookup failure, retrying this answer cannot recover the link.
+pub(crate) fn unconfirmed_invite() -> ApiError {
+    ApiError::new(
+        ErrorCode::Internal,
+        "The invite link may have been created. Check your invites and revoke any unwanted link before asking again.",
+    )
+}
+
 impl Authority {
-    fn of(question: &Question) -> Result<(&Key, Self)> {
-        let place = question.workspace.as_ref().ok_or_else(questions::page_over)?;
-        let By::Token { id, hash, user, workspace } = question.by else { return Err(questions::page_over()) };
+    fn of(question: &Question) -> Option<(&Key, Self)> {
+        let place = question.workspace.as_ref()?;
+        let By::Token { id, hash, user, workspace } = question.by else { return None };
         if workspace != place.key.id || question.op.id != "invite.create" {
-            return Err(questions::page_over());
+            return None;
         }
-        Ok((&place.key, Self { uid: question.uid, user, role: place.role, token: Some((id, hash)) }))
+        Some((&place.key, Self { uid: question.uid, user, role: place.role, token: Some((id, hash)) }))
     }
 }
 
@@ -62,7 +70,9 @@ impl Server {
         if let Some(secret) = approval::question_in(Some(&typed)) {
             requester.now = Clock.now();
             let question = requester.asked(&op, secret).ok_or_else(questions::over)?;
-            if question.uid != uid || question.workspace.as_ref().is_none_or(|place| place.role != role) {
+            let (_, original) = Authority::of(&question).ok_or_else(questions::over)?;
+            if original.uid != uid || original.role != role {
+                self.retire_invitations(&key, original);
                 return Err(questions::over());
             }
             if !question.is_about(&typed) {
@@ -72,7 +82,7 @@ impl Server {
         }
         let site = passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable)?;
         let authority = Authority { uid, user, role, token };
-        let found = self.invite_preview(&key, &authority, typed.clone()).await?;
+        let found = self.check_invite(&key, authority, Some(typed.clone())).await?.ok_or_else(unavailable)??;
         if token.is_none() {
             let me = asks.account()?;
             self.fresh(me, &[site], Clock.now())?;
@@ -102,29 +112,36 @@ impl Server {
         Ok(())
     }
 
-    async fn invite_preview(&self, key: &Key, authority: &Authority, input: Value) -> Result<Asked> {
-        let input = Some(input::read::<CreateInvite>(input)?);
-        let check = Command::CheckInvite { authority: *authority, input };
-        self.call::<Option<Result<Asked>>>(key, check).await?.ok_or_else(unavailable)?
+    /// One grant can have several questions. A changed role, UID or token can already
+    /// have its own valid questions, even in the same workspace and under the same id.
+    fn retire_invitations(&self, key: &Key, authority: Authority) {
+        let links = self.access.questions.retire(Clock.now(), |one| Authority::of(one) == Some((key, authority)));
+        if !links.is_empty() {
+            self.access.attempts.retire(&links, |_, _| false);
+        }
+    }
+
+    async fn check_invite(
+        &self,
+        key: &Key,
+        authority: Authority,
+        preview: Option<Value>,
+    ) -> Result<Option<Result<Asked>>> {
+        let check = Command::CheckInvite { authority, input: preview.map(input::read).transpose()? };
+        self.call(key, check).await.inspect_err(|error| {
+            // A target refusal is in the inner result. Only the authority check reports Gone here.
+            if error.code == ErrorCode::Gone {
+                self.retire_invitations(key, authority);
+            }
+        })
     }
 
     pub(super) async fn check_inviter(&self, question: &Question, preview: bool) -> Result<Option<Result<Asked>>> {
-        let (key, authority) = Authority::of(question)?;
+        let (key, authority) = Authority::of(question).ok_or_else(questions::page_over)?;
         self.current_workspace(key)?;
-        let input = preview.then(|| input::read(question.input.clone())).transpose()?;
-        let check = Command::CheckInvite { authority, input };
-        self.call(key, check).await.map_err(|error| match error.code {
-            // Only a definitive loss of this grant, not a failed lookup or an operation refusal.
-            ErrorCode::Gone => {
-                let links = self.access.questions.retire(Clock.now(), |one| one.link == question.link);
-                if !links.is_empty() {
-                    self.access.attempts.retire(&links, |_, _| false);
-                }
-                error
-            }
-            ErrorCode::NotFound => questions::page_over(),
-            _ => error,
-        })
+        self.check_invite(key, authority, preview.then(|| question.input.clone()))
+            .await
+            .map_err(|error| if error.code == ErrorCode::NotFound { questions::page_over() } else { error })
     }
 
     pub(super) async fn approved_invite(
@@ -134,7 +151,7 @@ impl Server {
         input: Value,
         request: &Request,
     ) -> Result<Value> {
-        let (key, authority) = Authority::of(question)?;
+        let (key, authority) = Authority::of(question).ok_or_else(questions::page_over)?;
         self.create_invite(key, authority, me, input, request).await
     }
 
@@ -157,6 +174,11 @@ impl Server {
             input: input::read(input)?,
             site: request.site.clone(),
         };
-        self.call(key, command).await
+        let made = self.call::<NewInvite>(key, command).await.inspect_err(|error| {
+            if error.code == ErrorCode::Gone {
+                self.retire_invitations(key, authority);
+            }
+        })?;
+        serde_json::to_value(made).map_err(|_| unconfirmed_invite())
     }
 }

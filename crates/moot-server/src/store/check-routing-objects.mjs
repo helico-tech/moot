@@ -33,12 +33,14 @@ export class CheckServer extends Server {
         this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 1', Date.now() - 90 * day);
       }
       if (this.fault === 'expire server token' && op === 'Mine') this.ageUnusedToken(6);
+      if (op === 'CreateInvite' && this.fault === 'malformed CreateInvite') return JSON.stringify({ Ok: {} });
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
   }
   async request(message) {
     const reply = await super.request(message);
+    if (this.fault === 'after invite request' && JSON.parse(message).op === 'invite.create') throw Error('Lost reply');
     if (this.fault !== 'previous server.info' || JSON.parse(message).op !== 'server.info') return reply;
     return JSON.stringify([...JSON.parse(reply).slice(0, 3), 'previous-deployment']);
   }
@@ -213,6 +215,15 @@ export class CheckWorkspace extends Workspace {
       case 'reassign': return void sql.exec('UPDATE users SET account = ? WHERE id = 1', new Uint8Array(16).fill(12).buffer);
       default: throw Error('Unknown fixture');
     }
+  }
+  loseInviteReceipt() {
+    const storage = this.ctx.storage;
+    const transact = storage.transactionSync.bind(storage);
+    storage.transactionSync = work => {
+      transact(work); // Reads always throw. Only a committed write gets here.
+      delete storage.transactionSync;
+      throw Error('Lost receipt');
+    };
   }
   invites() {
     return JSON.stringify(this.ctx.storage.sql.exec(`SELECT i.id, length(i.hash), a.by_id, a.key, a.token_id, a.asked_by

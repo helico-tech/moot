@@ -1,7 +1,7 @@
 //! The workspace checks its own grants. It never sees the browser's proof, cookie or question.
 use super::{Key, Principal};
 use crate::Database;
-use crate::server::unavailable;
+use crate::server::{unavailable, unconfirmed_invite};
 use moot_api::{AskedWith, CreateInvite, May, NewInvite, Role, Time};
 use moot_server::{
     access,
@@ -21,7 +21,7 @@ pub struct Inviter {
 }
 
 /// The person and, for an Allow question, the exact grant that asked.
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Authority {
     pub uid: Uid,
     pub user: i64,
@@ -95,6 +95,7 @@ impl Authority {
         now: Time,
     ) -> store::Result<NewInvite> {
         let op = row::find("invite.create").ok_or_else(unavailable)?;
+        let mut issued = false;
         db.0.write(
             |tx, out| {
                 self.check(tx, key, now)?;
@@ -103,9 +104,16 @@ impl Authority {
                 let asks = Asks { account: None, caller: Some(caller) };
                 access::admit(&asks, op.who)?;
                 let actor = asks.actor(op.id, op.noting().ok_or_else(unavailable)?, self.token.map(|(id, _)| id))?;
-                invitations::create(tx, out, asks.caller()?, input, actor, now, site)
+                let made = invitations::create(tx, out, asks.caller()?, input, actor, now, site)?;
+                issued = true;
+                Ok(made)
             },
             |_| {},
         )
+        .map_err(|error| match error {
+            // The body ran but the synchronous transaction runner lost its commit receipt.
+            store::Error::Storage if issued => unconfirmed_invite().into(),
+            _ => error,
+        })
     }
 }

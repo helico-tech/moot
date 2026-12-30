@@ -111,6 +111,7 @@ export default {
     const url = new URL(request.url);
     if (url.protocol !== 'https:' || url.origin !== env[address]) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
+    let inviting = false;
     try {
       const get = name => request.headers.get(name);
       const browser = { site: env[address], cookie: get('cookie'), address: get('cf-connecting-ip'),
@@ -124,10 +125,13 @@ export default {
       const message = JSON.stringify({ ...browser, workspace: match[1], op: match[2], body,
         authorization: get('authorization'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+      inviting = !!match[1] && match[2] === 'invite.create';
       const result = await env.SERVER.getByName('server').request(message);
       return answer(...JSON.parse(result));
     } catch {
       if (request.method === 'GET' && url.pathname === '/oidc/callback') return redirect('/login?provider=failed');
+      // Collection can still recover an answer held by Server. A new request could make another link.
+      if (inviting) return failure(503, 'unavailable', 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.');
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
     }
   },
