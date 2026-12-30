@@ -12,4 +12,4 @@ Blocked by: 02, 04
 
 ## Question
 
-What does an author send to replace a document, change one component or stream text and rows? Decide how a retry, a late progress tick after completion, concurrent edits and an interrupted stream affect the visible and durable result. Which changes are corrections? Specify what a reconnecting reader needs, including after event reset, and whether streaming requires a separate protocol.
+What does an author send to replace a document, change one component or stream text and rows? Decide how a retry, a late progress tick after completion, concurrent edits and an interrupted stream affect the visible and durable result. Which changes are corrections? Specify what a reconnecting reader needs, including after event reset, and whether streaming requires a separate protocol. If a form disappears and returns under the same identity while a reader is offline, how does the reader know not to restore the old draft?
