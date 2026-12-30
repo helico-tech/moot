@@ -18,9 +18,10 @@ export async function admission(mf, exact, wire) {
   const numbers = new Set();
   async function send(address, who, message, status = 200, method = 'POST') {
     const path = address ? `${address}/mcp` : 'mcp';
-    const headers = [['content-type', 'application/json'], ['accept', 'application/json, text/event-stream'],
-      ['x-request-id', '00000000'], ['x-moot-user', '1'], ['x-moot-account', '11'],
-      ...(Array.isArray(who) ? who : Object.entries(who))];
+    const defaults = [['content-type', 'application/json'], ['accept', 'application/json, text/event-stream'],
+      ['x-request-id', '00000000'], ['x-moot-user', '1'], ['x-moot-account', '11']];
+    const supplied = Array.isArray(who) ? who : Object.entries(who);
+    const headers = defaults.filter(([name]) => !supplied.some(([key]) => key.toLowerCase() === name)).concat(supplied);
     const body = typeof message === 'string' ? message : JSON.stringify(message);
     const reply = await mf.dispatchFetch(`${site}/_admit/${path}`, { method, headers, body: method === 'GET' ? undefined : body });
     const text = await reply.text();
@@ -32,6 +33,7 @@ export async function admission(mf, exact, wire) {
     assert.ok(!numbers.has(number) && number !== '00000000');
     numbers.add(number);
     assert.doesNotMatch(text, /not-a-real-(token|session|manage)|private (action|storage|Server) failure/);
+    if (status === 406) return assert.match(text, /^Not Acceptable:/);
     if (!text || status === 405) return;
     const value = exact(text);
     if (value.error?.request) assert.equal(value.error.request, number);
@@ -104,6 +106,7 @@ export async function admission(mf, exact, wire) {
       await send(address, { ...wrong, origin }, tooMuch, 403);
     }
     await send(address, wrong, tooMuch, 413);
+    await send(address, { ...good, accept: '*/*' }, list, 406);
     for (const bad of [wrong, { authorization: 'Bearer' }, { authorization: 'Bearer not-a-real-session-ana' }]) {
       for (const verb of ['POST', 'GET']) {
         const refusal = await send(address, { ...cookie, ...bad, accept: '*/*' }, '{', 401, verb);
