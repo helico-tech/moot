@@ -1,4 +1,5 @@
 // Run from target/check-worker. Use the same built app, Playwright and chat controls as the native tests.
+import { isolated } from './check-outbound.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -27,7 +28,7 @@ export async function certificatePin(port) {
 export async function reconnect(config, resourcePersistencePath) {
   // Pin the port allocated by workerd before setting the trusted origin. No other listener or proxy.
   const options = (port, env) => ({ host: '127.0.0.1', https: true, port, cf: false, enableDevRegistry: false,
-    resourcePersistencePath, workers: [{ config: { ...config, env } }] });
+    resourcePersistencePath, workers: [isolated({ config: { ...config, env } })] });
   const mf = new Miniflare(options(0, config.env));
   // This runs directly under Node, outside Playwright's test timeout.
   const deadline = AbortSignal.timeout(60_000);
