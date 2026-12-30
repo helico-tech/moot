@@ -79,12 +79,12 @@ pub use reactions::{add_reaction, remove_reaction};
 pub use temporary_log::LogRun;
 pub use timings::Timing;
 pub use tokens::*;
-pub use webhooks::webhook_queues;
 pub use webhooks::{
     Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over,
     pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed,
     webhook_heads, webhook_retry, webhooks,
 };
+pub use webhooks::{webhook_queues, webhook_warnings};
 pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_limits::AddressLimit;
 pub use worker_row::Row;

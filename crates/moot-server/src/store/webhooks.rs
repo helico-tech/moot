@@ -329,6 +329,19 @@ fn backlog(tx: &Transaction, id: i64) -> Result<(i64, Option<i64>)> {
     Ok(tx.prepare_cached(&sql)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
+/// Only the live ids and their current failures. The account poll must not count queued events.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_warnings(tx: &Transaction) -> Result<Vec<(i64, bool)>> {
+    let mut statement = tx.prepare_cached("SELECT id, tries > 0 FROM webhooks LIMIT ?1")?;
+    let hooks = statement
+        .query_map([crate::webhooks::MOST + 1], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<QueryResult<Vec<_>>>()?;
+    if hooks.len() > crate::webhooks::MOST as usize {
+        return Err(Error::Value);
+    }
+    Ok(hooks)
+}
+
 pub struct WebhookQueue {
     pub id: i64,
     pub failing: bool,

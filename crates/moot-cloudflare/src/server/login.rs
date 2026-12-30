@@ -399,8 +399,9 @@ impl Server {
         let _ = self.cookie.set(secret);
         self.signed_in(account.id, "passkey");
         self.sync(&pending).await?;
-        let workspace =
-            self.call::<Option<MyWorkspace>>(&pending.key, Command::Mine(uid)).await?.ok_or_else(unavailable)?;
+        let (workspace, _): (Option<MyWorkspace>, Option<bool>) =
+            self.call(&pending.key, Command::Mine { uid, warning: false }).await?;
+        let workspace = workspace.ok_or_else(unavailable)?;
         json(SetupDone { account, workspace })
     }
 }

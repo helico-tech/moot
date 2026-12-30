@@ -31,7 +31,61 @@ fn recheck(tx: &store::Transaction, me: &SignedIn) -> store::Result<()> {
     Ok(())
 }
 
+/// The account poll stays under the Server gate and uses its one ordinary handoff deadline.
+/// An unavailable observation cannot cancel a known warning or certify a healthy server.
+pub(super) struct Warning {
+    wrong: bool,
+    complete: bool,
+}
+
+impl Warning {
+    pub(super) fn needed(&self) -> bool {
+        !self.wrong
+    }
+
+    pub(super) fn add(&mut self, warning: Option<bool>) {
+        self.wrong |= warning == Some(true);
+        self.complete &= warning.is_some();
+    }
+}
+
 impl Server {
+    pub(super) fn account_warning(&self) -> Option<Warning> {
+        let check = self.log.as_ref()?;
+        let run = check.run.as_ref()?;
+        let measure = check.measure.as_ref()?;
+        let mut warning = Warning { wrong: false, complete: true };
+        if self.access.provider.is_some() {
+            warning.add(provider_log::Counts::read(run, measure).ok().map(|counts| counts.failing()));
+        }
+        Some(warning)
+    }
+
+    pub(super) async fn finish_warning(&self, me: &SignedIn, members: &[Key], mut warning: Warning) -> Option<bool> {
+        self.db.read(|tx| recheck(tx, me)).ok()?;
+        if warning.needed() {
+            let keys = self.db.read(lifecycle::check_keys).ok()?;
+            let open = keys.iter().filter(|(_, closed)| !closed).map(|(key, _)| key);
+            if open.clone().count() > 10 {
+                return None;
+            }
+            for key in open.filter(|key| !members.contains(key)) {
+                let result = self.call::<bool>(key, Command::WebhookWarning).await;
+                self.db
+                    .read(|tx| {
+                        recheck(tx, me)?;
+                        lifecycle::check_current(tx, key, false)
+                    })
+                    .ok()?;
+                warning.add(result.ok());
+                if !warning.needed() {
+                    break;
+                }
+            }
+        }
+        (warning.wrong || warning.complete).then_some(warning.wrong)
+    }
+
     pub(super) async fn check(&self, me: &SignedIn, request: &Request) -> Result<Admitted> {
         let check = self.log.as_ref().ok_or_else(unavailable)?;
         check.run.as_ref().ok_or_else(unavailable)?;

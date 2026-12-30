@@ -53,7 +53,16 @@ impl<'a> AsyncHttpClient<'a> for Http {
                 )
                 .and_then(JsCast::dyn_into::<Promise>)
                 .map_err(|_| bad)?;
-            let reply = JsFuture::from(result).await.and_then(JsCast::dyn_into::<Array>).map_err(|_| bad)?;
+            let reply = JsFuture::from(result).await.map_err(|_| bad)?;
+            if let Some(reason) = reply.as_string() {
+                return Err(match reason.as_str() {
+                    "timeout" => io::ErrorKind::TimedOut,
+                    "too_large" => io::ErrorKind::FileTooLarge,
+                    _ => bad,
+                }
+                .into());
+            }
+            let reply = reply.dyn_into::<Array>().map_err(|_| bad)?;
             let status = reply.get(0).as_f64().ok_or(bad)? as u16;
             let bytes = reply.get(2).dyn_into::<Uint8Array>().map_err(|_| bad)?;
             let mut answer = HttpResponse::new(bytes.to_vec());

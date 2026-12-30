@@ -139,9 +139,10 @@ async function begin(post, get, session = '', op = 'auth.use_provider') {
   const { url } = await start.json();
   assert.match(url, /^\/oidc\/start\?attempt=[A-Za-z0-9_-]{43}$/);
   secrets.push(new URL(url, site).searchParams.get('attempt'));
+  const at = Date.now();
   const reply = await get(url, tied);
   assert.equal(reply.status, 303);
-  return { reply, tied };
+  return { reply, tied, elapsed: Date.now() - at };
 }
 function authorize(provider, reply, test = 'ok', op = 'auth.use_provider') {
   const location = reply.headers.get('location');
@@ -177,7 +178,9 @@ async function connect() {
     const callback = authorize(provider, reply, 'ok', 'provider.start');
     const done = await get(callback, tied);
     assert.equal(done.headers.get('location'), site + '/');
-    assert.ok((await (await post('account.show', owner)).json()).connected);
+    const shown = await (await post('account.show', owner)).json();
+    assert.ok(shown.connected);
+    assert.equal(shown.server_wrong, false);
     assert.deepEqual(provider.calls, ['/.well-known/openid-configuration', '/keys', '/token']);
     assert.equal((await diagnostics(post, owner)).provider.done, 1);
   }, provider);
@@ -188,8 +191,7 @@ async function connect() {
 async function exchange(fault, calls, reason = 'unreachable') {
   const provider = new TestProvider(fault);
   await run(config(bindings), async (post, get) => {
-    const at = Date.now();
-    let { reply, tied } = await begin(post, get);
+    let { reply, tied, elapsed } = await begin(post, get);
     if (calls === 3 || fault === 'http-token' || fault === 'callback-issuer') {
       let callback = authorize(provider, reply, fault === 'redirect-token' ? 'redirect' : fault);
       if (fault === 'callback-issuer') {
@@ -206,7 +208,6 @@ async function exchange(fault, calls, reason = 'unreachable') {
     assert.equal(reply.headers.get('cache-control'), 'no-store');
     assert.equal(reply.headers.get('referrer-policy'), 'no-referrer');
     if (fault === 'timeout') {
-      const elapsed = Date.now() - at;
       assert.ok(elapsed >= 9900 && elapsed < 13000, `Stalled body took ${elapsed} ms`);
     }
     if (fault) {
@@ -217,6 +218,7 @@ async function exchange(fault, calls, reason = 'unreachable') {
       const session = cookie(reply, 'session');
       const me = await (await post('account.show', session)).json();
       assert.ok(me.connected && me.account.handle === 'owner');
+      assert.equal(me.server_wrong, false);
       const proof = await post('provider.again', session);
       assert.equal(proof.status, 403);
       assert.equal((await proof.json()).error.prove, 'passkey');
@@ -254,6 +256,7 @@ try {
   await run(config(bindings), async post => {
     const down = await diagnostics(post, owner);
     assert.deepEqual(down.wrong.map(w => w.what), ['provider_fails']);
+    assert.equal((await (await post('account.show', owner)).json()).server_wrong, true);
     assert.equal(down.provider.failed, 11);
   });
   await exchange(null, 3);

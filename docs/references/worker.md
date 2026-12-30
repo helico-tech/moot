@@ -342,6 +342,8 @@ cp scripts/measure-polling.mjs target/check-worker/
 
 In one 61-second run after startup (Chromium 161, Worker `1a7c07d3`), both tabs were in Harbour. The visible tab made one `account.show` request and the hidden one made none. Server received it once. Each Workspace received one `Mine` call. Separately, Server ran ten alarms. Eight produced a JSON heartbeat, with eight `Listen` calls to Harbour. One Workspace alarm ran. The fixture counted four new Server instances and five new Workspace instances during the same minute. These are local constructor and method calls, not billed wakes. Alarms can share work and their timing varies.
 
+For a server admin, `account.show` also reads the current run’s provider counts. Each existing `Mine` call can return one private webhook warning bit. Unless a warning is already known, each other open Workspace costs one extra read-only `WebhookWarning` call, up to ten open Workspaces in all. These calls share the ordinary handoff deadline. They read live hook ids, failures and recent counts, not subscriptions, queues or R2. Only the combined `server_wrong` reaches the admin; a missing observation cannot give an all-clear. Non-admins make no extra calls. The admin belonged to both Workspaces in the trace above. Measure the extra calls separately for admins who belong to fewer Workspaces.
+
 Outside that minute, opening the menu and returning to a tab both refreshed `account.show`. The unread mark and one mention for Other agreed with fresh `account.show` and Other’s `client.boot`. Reading there cleared both. Returning to the hidden tab also picked up a new unread message and later its read mark.
 
 ### Hibernating WebSockets
