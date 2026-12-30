@@ -82,6 +82,10 @@ impl Browser {
     }
 }
 
+pub fn ask_subscribe(input: moot_api::OnlyQuestion) -> store::Result<crate::preview::Asked> {
+    crate::preview::Asked::new(input, Some(vec!["To the browser in which you say yes.".into()]))
+}
+
 /// Check both the service and the browser keys, including on rows read back for delivery.
 pub fn check(new: &Subscription) -> Result<Browser, ApiError> {
     if service_of(&new.endpoint).is_none() {

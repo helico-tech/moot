@@ -143,8 +143,7 @@ pub enum Command {
     Refresh {
         principal: Principal,
         site: String,
-        content_type: Option<String>,
-        body: String,
+        fields: Result<Value, ApiError>,
         commit: Option<crate::push::Refresh>,
     },
     #[cfg(feature = "worker-checks")]
@@ -493,9 +492,13 @@ impl Database {
             #[cfg(feature = "worker-checks")]
             Command::Post { hash, id, body, looking } => incoming.post(hash, id, body, looking),
             #[cfg(feature = "worker-checks")]
-            Command::Refresh { principal, site, content_type, body, commit } => {
+            Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
-                let (asks, fields) = self.admit(&key, principal, &site, &row, content_type.as_deref(), &body)?;
+                let page = format!("{site}/{}/settings/tokens", key.address);
+                let asks = db.read(|tx| principal.recheck(tx, &key, Some(&page), now))?;
+                access::admit(&asks, row.who)?;
+                access::key_opens(&asks, &row, None)?;
+                let fields = fields?;
                 let Principal::Session { uid, id: session_id, .. } = principal else {
                     return Err(identity::browsers_only());
                 };
@@ -931,27 +934,6 @@ impl Database {
                 Ok(Value::Null)
             }
         }
-    }
-
-    #[cfg(feature = "worker-checks")]
-    fn admit(
-        &self,
-        key: &Key,
-        principal: Principal,
-        site: &str,
-        row: &row::Row,
-        content_type: Option<&str>,
-        body: &str,
-    ) -> Result<(Asks, Value), ApiError> {
-        let db = &self.0;
-        let now = Clock.now();
-        let page = format!("{site}/{}/settings/tokens", key.address);
-        let asks = db.read(|tx| principal.recheck(tx, key, Some(&page), now))?;
-        access::admit(&asks, row.who)?;
-        let input = input::json(content_type, body.as_bytes());
-        access::key_opens(&asks, row, input.as_ref().ok())?;
-        let fields = Value::Object(input::fields(row, input?)?);
-        Ok((asks, fields))
     }
 }
 

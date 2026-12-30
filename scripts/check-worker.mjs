@@ -1,7 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { accessExpiry } from './check-access-expiry.mjs';
 import { login } from './check-login.mjs';
-import { providerBrowser } from './check-provider-browser.mjs';
+import { providerBindings, providerBrowser } from './check-provider-browser.mjs';
 import { cliLogin } from './check-cli-login.mjs';
 import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushRefresh } from './check-push-refresh.mjs';
@@ -638,7 +638,8 @@ try {
   await webhookAlarms(check => run(check, join(dir, 'webhook-alarms')));
   await deliveryRouting(check => run(check, join(dir, 'delivery-routing')));
   await cliLogin(run, config, dir);
-  await pushRefresh((check, name = 'default') => run(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } : undefined));
+  await pushRefresh((check, name = 'default') => run(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } :
+    name === 'provider.disconnect' ? { config: { ...config, env: { ...config.env, ...providerBindings() } } } : undefined));
   await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
   await accessExpiry(config, join(dir, 'expiry'), migrations);
   await providerBrowser(config, join(dir, 'provider'));

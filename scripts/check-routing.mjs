@@ -55,8 +55,8 @@ async function pushOperations(call, team) {
   await call(key, phone, admin, 400);
   await call(end, { endpoint: 1 }, member, 400);
   await call(end, { user_id: 1 }, member, 400);
-  await call('harbour/push.subscribe', {}, admin, 503);
-  await call('harbour/push.keep', { ...phone, p256dh: 'not-a-key', auth: 'not-an-auth-secret' }, admin, 503);
+  assert.equal((await call('harbour/push.subscribe', {}, admin, 403)).error.code, 'needs_person');
+  await call('harbour/push.keep', { ...phone, p256dh: 'not-a-key', auth: 'not-an-auth-secret' }, admin, 400);
   const publicKey = await call(key, {});
   assert.deepEqual(Object.keys(publicKey), ['key']);
   const point = Buffer.from(publicKey.key, 'base64url');

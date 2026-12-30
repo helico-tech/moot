@@ -26,6 +26,8 @@ impl Preview {
             fields.remove("question");
         }
         match op.id {
+            #[cfg(feature = "worker-checks")]
+            "push.subscribe" => Ok(Self::Subscribe(input::read(input)?)),
             "invite.create" => Ok(Self::Invite(input::read(input)?)),
             "token.create" => Ok(Self::Token(input::read(input)?)),
             "user.set_role" => Ok(Self::Role(input::read(input)?)),
@@ -35,16 +37,19 @@ impl Preview {
 }
 
 impl Authority {
-    fn of(question: &Question) -> Option<(&Key, Self)> {
+    pub(super) fn of(question: &Question) -> Option<(&Key, Self)> {
         let place = question.workspace.as_ref()?;
-        let By::Token { id, hash, user, workspace } = question.by else { return None };
-        if user != place.membership.user || workspace != place.key.id || !Preview::handles(question.op.id) {
+        if !Preview::handles(question.op.id) {
             return None;
         }
-        Some((
-            &place.key,
-            Self { uid: question.uid, membership: place.membership, role: place.role, grant: Grant::Token(id, hash) },
-        ))
+        let grant = match question.by {
+            By::Token { id, hash, user, workspace } if user == place.membership.user && workspace == place.key.id => {
+                Grant::Token(id, hash)
+            }
+            By::Session(id) if question.op.id == "push.subscribe" => Grant::Session(id),
+            _ => return None,
+        };
+        Some((&place.key, Self { uid: question.uid, membership: place.membership, role: place.role, grant }))
     }
 }
 
@@ -64,7 +69,7 @@ impl Server {
         let mut requester = self.requester(asks, request);
         requester.workspace = Some(key.clone());
         // A completed answer outlives the grant, not the workspace incarnation that issued it.
-        if key.id != 0 && requester.answered(&op, body.as_ref().ok()).is_some() {
+        if key.id != 0 && requester.bearer.is_some() && requester.answered(&op, body.as_ref().ok()).is_some() {
             let hash = requester.bearer.ok_or_else(unavailable)?;
             self.call::<()>(&key, Command::CheckScope { hash }).await?;
             requester.now = Clock.now();
@@ -126,7 +131,9 @@ impl Server {
             }
             return Ok(already);
         }
-        if let Grant::Session(_) = grant {
+        if let Grant::Session(_) = grant
+            && op.right == Some(moot_api::Right::Passkey)
+        {
             let target = Preview::read(op, found.input)?;
             return match self
                 .apply_in_workspace(&key, authority, asks.account()?, (target, role_target), &site, None)
@@ -141,7 +148,7 @@ impl Server {
             by: requester.by.ok_or_else(unavailable)?,
             bearer: requester.bearer,
             asked_with,
-            how: approval::how(true, request.user_agent.as_deref()),
+            how: approval::how(requester.bearer.is_some(), request.user_agent.as_deref()),
             from: request.address(),
             op,
             workspace: Some(Workspace { key, membership, role, role_target }),
@@ -212,6 +219,11 @@ impl Server {
     ) -> Result<Option<Result<Asked>>> {
         let (key, authority) = Authority::of(question).ok_or_else(questions::page_over)?;
         self.current_workspace(key)?;
+        if let Grant::Session(id) = authority.grant
+            && !self.db.read(|tx| moot_server::store::still_signed_in(tx, id, Clock.now()))?
+        {
+            return Err(questions::page_over());
+        }
         let input = preview.then(|| Preview::read(question.op, question.input.clone())).transpose()?;
         let found = self
             .check_approval(key, authority, input)
@@ -271,6 +283,8 @@ impl Server {
         };
         live()?;
         let (mutation, token) = match target {
+            #[cfg(feature = "worker-checks")]
+            Preview::Subscribe(_) => return Err(unavailable()),
             Preview::Role(input) => {
                 let UserRef::Id(user) = input.user else { return Err(unavailable()) };
                 let target = RoleTarget { user, uid: uid.ok_or_else(unavailable)?, role: input.role };

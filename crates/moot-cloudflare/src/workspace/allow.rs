@@ -44,6 +44,8 @@ pub enum Preview {
     Invite(CreateInvite),
     Token(CreateToken),
     Role(SetRole),
+    #[cfg(feature = "worker-checks")]
+    Subscribe(moot_api::OnlyQuestion),
 }
 
 /// Keep the account binding out of the public preview and operation input.
@@ -57,10 +59,13 @@ pub struct Reviewed {
 impl Preview {
     pub fn handles(op: &str) -> bool {
         matches!(op, "invite.create" | "token.create" | "user.set_role")
+            || cfg!(feature = "worker-checks") && op == "push.subscribe"
     }
 
     pub(super) fn look(self, tx: &Transaction, caller: &Caller, now: Time) -> store::Result<Reviewed> {
         let (asked, role_target) = match self {
+            #[cfg(feature = "worker-checks")]
+            Self::Subscribe(input) => (moot_server::push_protocol::ask_subscribe(input)?, None),
             Self::Invite(input) => (invitations::asks::create(tx, input, now)?, None),
             Self::Token(input) => (workspace_tokens::ask_create(tx, caller, input, now)?, None),
             Self::Role(input) => {
@@ -172,7 +177,7 @@ impl Database {
 }
 
 impl Authority {
-    pub(super) fn check(&self, tx: &Transaction, key: &Key, now: Time) -> store::Result<Caller> {
+    pub(crate) fn check(&self, tx: &Transaction, key: &Key, now: Time) -> store::Result<Caller> {
         lifecycle::gate(tx, key, false)?;
         if store::user_of_account(tx, &self.uid)? != Some((self.membership.user, self.role))
             || lifecycle::active_membership(tx, self.membership.user)? != self.membership

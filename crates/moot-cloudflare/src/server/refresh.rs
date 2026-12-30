@@ -1,37 +1,60 @@
-//! Local browser refresh. Only the Server may supply the session or authorize a write.
-use super::{Command, Database, Key, Request, Result, Server, response, unavailable};
-use crate::push::Refresh;
-use js_sys::{
-    Function, Promise,
-    futures::{JsFuture, future_to_promise},
+//! Only Server sees the approval link and cookie. Workspace checks the subscription and original grant.
+use super::{Command, Key, Principal, Request, Result, Server, unavailable};
+use crate::{
+    push::Refresh,
+    workspace::{Authority, Grant},
 };
+use moot_api::{ApiError, ErrorCode};
 use moot_server::{
-    Clock, identity,
-    store::{self, Kind, lifecycle, push_expiry},
+    Clock,
+    identity::Asks,
+    input, questions, row,
+    store::{self, push_expiry},
 };
 use serde_json::Value;
-use wasm_bindgen::prelude::*;
 
 impl Server {
-    async fn refresh(&self, request: &Request, arm: Function) -> Result<Value> {
-        let address = request.workspace.as_ref().filter(|_| request.op == "push.keep").ok_or_else(unavailable)?;
-        let asks = Self::identify(&self.db, request, Clock.now())?;
-        let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-        let command = |commit: Option<Refresh>| -> Result<Command> {
-            Ok(Command::Refresh {
-                principal: request.principal(&asks)?,
-                site: request.site.clone(),
-                content_type: request.content_type.clone(),
-                body: request.body.clone().ok_or_else(unavailable)?,
-                commit,
-            })
-        };
+    pub(super) async fn refresh(
+        &self,
+        request: &Request,
+        asks: &Asks,
+        key: &Key,
+        principal: Principal,
+    ) -> Result<Value> {
+        let row = row::find("push.keep").ok_or_else(unavailable)?;
+        let body = request.body.as_deref().ok_or_else(input::broke_off)?;
+        let mut secret = None;
+        let fields = input::json(request.content_type.as_deref(), body.as_bytes()).and_then(|body| {
+            let mut fields = input::fields(&row, body)?;
+            secret = fields.remove("secret");
+            Ok(Value::Object(fields))
+        });
+        let command =
+            |commit| Command::Refresh { principal, site: request.site.clone(), fields: fields.clone(), commit };
         // Authenticate in Workspace before any alarm write can disclose its existence.
-        let checked: Result<(i64, Option<push_expiry::Off>)> = self.call(&key, command(None)?).await?;
+        let checked: Result<(i64, Option<push_expiry::Off>)> = self.call(key, command(None)).await?;
         let result = async {
             let (user, off) = checked?;
             let me = asks.account()?;
             let session = me.session()?.id;
+            let questions = &self.access.questions;
+            let going = || {
+                secret
+                    .as_ref()
+                    .map(|value| {
+                        questions.going(
+                            me,
+                            value.as_str().ok_or_else(questions::page_over)?,
+                            "push.subscribe",
+                            Some(key.clone()),
+                            Clock.now(),
+                        )
+                    })
+                    .transpose()
+            };
+            if let Some(question) = going()? {
+                self.may_still_ask(&question).await?;
+            }
             // The alarm may not have reached this browser yet. A different sign-in
             // is not enough: only an ended session releases its own opt-out.
             if let Some(old) = &off
@@ -39,48 +62,58 @@ impl Server {
             {
                 return Err(store::pushes_off());
             }
-            let guard =
-                arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
-            JsFuture::from(guard).await.map_err(|_| unavailable())?;
+            self.arm(true).await?;
+            let question = going()?;
+            let approval = question
+                .as_ref()
+                .map(|question| -> Result<_> {
+                    let (_, who) = Authority::of(question).ok_or_else(questions::page_over)?;
+                    let mut until = question.expires_at;
+                    if let Grant::Session(id) = who.grant {
+                        until.0 = until.0.min(self.db.read(|tx| push_expiry::deadline(tx, id))?);
+                        if until.0 <= Clock.now().0 {
+                            return Err(questions::page_over());
+                        }
+                    }
+                    Ok((who, until))
+                })
+                .transpose()?;
             let now = Clock.now();
             let expires = self.db.write(
                 |tx, _| {
-                    if !store::session(tx, &me.hash, now)?
-                        .is_some_and(|s| s.uid == me.uid && s.session_id() == Some(session))
-                    {
-                        return Err(identity::sign_in_first().into());
-                    }
+                    Self::still_here(tx, key, asks, principal, now)?;
                     if let Some(old) = &off
                         && store::still_signed_in(tx, old.session, now)?
                     {
                         return Err(store::pushes_off().into());
                     }
-                    push_expiry::watch(tx, &key, session, now)
+                    push_expiry::watch(tx, key, session, now)
                 },
                 |_| {},
             )?;
-            self.call::<Result<Value>>(&key, command(Some(Refresh { user, expires, ended: off }))?).await?
+            let commit = Refresh { user, expires, ended: off, approval };
+            let reply = self.call::<Result<moot_api::Done>>(key, command(Some(commit))).await;
+            // A definite refusal leaves the browser step open. Never repeat an uncertain write.
+            let answer = match reply {
+                Ok(Ok(done)) => super::json(done),
+                Ok(Err(error)) if !matches!(error.code, ErrorCode::Internal | ErrorCode::Unavailable) => {
+                    return Err(error);
+                }
+                Ok(Err(error)) | Err(error) => Err(error),
+            };
+            if let Some(question) = question {
+                let receipt = answer.clone().map_err(|_| {
+                    ApiError::new(
+                        ErrorCode::Internal,
+                        "Notifications may be on. Check this browser before asking again.",
+                    )
+                });
+                questions.finish(&question, receipt, Clock.now());
+            }
+            answer
         }
         .await;
-        self.touch(&asks, request);
+        self.touch(asks, request);
         result
-    }
-}
-
-#[wasm_bindgen]
-impl Database {
-    pub fn refresh(&self, message: &str, binding: Function, arm: Function) -> Promise {
-        let server = Server::new(self, binding);
-        let request = serde_json::from_str::<Request>(message);
-        future_to_promise(async move {
-            let server = server.ok_or(JsValue::UNDEFINED)?;
-            response(match request {
-                Ok(request) if server.db.kind() == Kind::Server => server
-                    .refresh(&request, arm)
-                    .await
-                    .map_err(|e| identity::way_in(e, Some(request.site), request.workspace.as_deref())),
-                _ => Err(unavailable()),
-            })
-        })
     }
 }

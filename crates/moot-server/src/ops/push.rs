@@ -17,7 +17,7 @@ pub mod asks {
 
     /// Only the browser itself can ask its push service. The one that says yes is the one that gets them.
     pub async fn subscribe(_: &App, _: &Cx, input: OnlyQuestion) -> Result<Asked, ApiError> {
-        Ok(Asked::new(input, Some(vec!["To the browser in which you say yes.".into()]))?)
+        Ok(push_protocol::ask_subscribe(input)?)
     }
 }
 

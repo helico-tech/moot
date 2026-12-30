@@ -1,4 +1,4 @@
-// Real Server sessions and Workspace subscriptions. No approval or external push service.
+// Real Server sessions and Workspace subscriptions. No external push service.
 import assert from 'node:assert/strict';
 import { createECDH } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -10,16 +10,15 @@ const ana = session('ana'), ben = session('ben');
 const day = 86_400_000;
 const key = createECDH('prime256v1');
 key.setPrivateKey(Buffer.alloc(32, 7));
-const browser = (id, salt = 9) => ({ endpoint: `https://fcm.googleapis.com/${id}`,
+export const browser = (id, salt = 9) => ({ endpoint: `https://fcm.googleapis.com/${id}`,
   p256dh: key.getPublicKey().toString('base64url'), auth: Buffer.alloc(16, salt).toString('base64url') });
 
 async function open(mf, now) {
   const { call, team, create, server } = await fixture(mf);
   await server.setClock(now);
   const refresh = async (input, who = ben, expected = 200, address = 'harbour') => {
-    const [status, value] = await server.refresh(address, input, who);
-    assert.equal(status, expected, JSON.stringify(value));
-    if (status === 200) assert.deepEqual(value, {});
+    const value = await call(`${address}/push.keep`, input, who, expected);
+    if (expected === 200) assert.deepEqual(value, {});
     return value.error;
   };
   return { call, team, create, server, refresh, ws: team(1), state: async () => JSON.parse(await server.expiryState()) };
@@ -100,7 +99,139 @@ async function purgeWatches(run) {
   }, 'purge');
 }
 
+async function approvals(run) {
+  await run(async (_, mf) => {
+    const { call, create, server, ws, state, refresh } = await open(mf, Date.now() + day);
+    await server.seed();
+    await create('harbour');
+    await create('boats');
+    const other = session('other');
+    const device = await server.signIn(11, 'other', Date.now());
+    const path = 'harbour/push.subscribe';
+    const phone = browser('approval');
+    const ask = async (who = ana, approving = other) => {
+      const { error } = await call(path, {}, who, 403);
+      assert.equal(error.code, 'needs_person');
+      const page = { secret: new URL(error.open_url).hash.slice(1) };
+      const show = () => call('allow.show', page, approving);
+      const shown = await show();
+      assert.deepEqual([shown.operation, shown.asked_how, shown.prove, shown.start, shown.needs_passkey],
+        ['push.subscribe', who.authorization ? 'http' : 'web', null, null, false]);
+      assert.deepEqual(shown.lines, ['To the browser in which you say yes.']);
+      assert.ok(!JSON.stringify(shown).includes(error.question));
+      const press = allow => call('allow.answer', { ...page, allow }, approving);
+      assert.equal((await press(true)).outcome, 'go');
+      assert.equal((await show()).outcome, 'go');
+      const poll = status => call(path, { question: error.question }, who, status);
+      assert.equal((await poll(403)).error.code, 'needs_person');
+      return { poll, page, press, input: { ...phone, ...page } };
+    };
+    // Even an account with a passkey needs no extra proof for this browser step.
+    await server.providerPasskey('moot.example', 11);
+    const cancelled = await ask();
+    assert.equal((await cancelled.press(false)).outcome, 'no');
+    await refresh(cancelled.input, other, 410);
+    assert.equal((await cancelled.poll(403)).error.code, 'forbidden');
+    const q = await ask();
+    await refresh(q.input, ana, 410);
+    await refresh(q.input, other, 410, 'boats');
+    await refresh(q.input, ben, 404);
+    await refresh({ ...q.input, auth: 'bad' }, other, 400);
+    assert.equal((await state()).watches, 0);
+    await refresh(q.input, other);
+    await refresh(q.input, other, 410);
+    assert.deepEqual(await q.poll(200), {});
+    assert.deepEqual(await ws.subscriptions(), [[1, device, 0, phone.endpoint]]);
+    await call('harbour/push.unsubscribe', {});
+    const blocked = await ask();
+    await refresh(blocked.input, other, 410);
+    assert.equal((await blocked.poll(403)).error.code, 'needs_person');
+    await blocked.press(false);
+    const manage = { authorization: 'Bearer moot_not-a-real-subscribe' };
+    const token_id = await ws.token('moot_not-a-real-subscribe', 'manage');
+    const ended = await ask(manage);
+    await call('harbour/token.revoke', { token_id, sure: true });
+    await refresh({ ...ended.input, auth: browser('approval', 8).auth }, other, 410);
+    const uncertain = await ask();
+    await server.faultAt('lost refresh');
+    const fresh = { ...uncertain.input, auth: browser('approval', 7).auth };
+    await refresh(fresh, other, 503);
+    await server.faultAt(null);
+    await refresh(fresh, other, 410);
+    assert.equal((await uncertain.poll(500)).error.code, 'internal');
+    const pending = await ask();
+    await server.faultAt('before arm');
+    await call('auth.logout', {}, ana, 503);
+    await server.faultAt(null);
+    await call('account.show', {}, ana);
+    await call('auth.logout', {}, ana);
+    await refresh(pending.input, other, 410);
+    const waiting = await ask(other, other);
+    await server.failCommit('after');
+    await call('auth.logout', {}, other, 500);
+    await waiting.poll(401);
+    assert.ok((await state()).alarm <= Date.now() + day + 100);
+    await server.pushRun(Date.now() + day + 100);
+    assert.deepEqual(await ws.subscriptions(), []);
+    console.log('PASS: real browser approval, original session and token, exact proving browser, opt-out, cancellation, lost receipt and sign-out');
+  }, 'approvals');
+}
+
+async function endingSessions(run) {
+  for (const reason of ['auth.revoke_session', 'passkey.delete', 'provider.disconnect', 'auth.use_link', 'expiry']) {
+    await run(async (_, mf) => {
+      const now = Date.now() + 60_000;
+      const { call, create, server, ws, state, refresh } = await open(mf, now);
+      await server.seed();
+      await create('harbour');
+      const older = session('other');
+      const session_id = await server.signIn(11, 'other', Date.now() - day);
+      await refresh(browser('earlier'), older);
+      await refresh(browser('this'), ana);
+      await server.pushRun(now + 60_000);
+      const before = await ws.subscriptions();
+      assert.equal(before.length, 2);
+      const input = {};
+      if (reason === 'auth.revoke_session') input.session_id = session_id;
+      if (reason === 'provider.disconnect') {
+        await server.connectProvider();
+        await server.providerPasskey();
+      }
+      if (reason === 'passkey.delete') {
+        await server.providerPasskey();
+        await server.providerPasskey('elsewhere.example');
+        input.passkey_id = (await call('passkey.list', {})).items.find(key => !key.works_here).id;
+      }
+      if (reason === 'auth.use_link') {
+        for (let i = 0; i < 48; i++) await server.signIn(11, `newer-${i}`, Date.now());
+        input.token = new URL((await call('account.sign_in_link', {})).url).hash.slice(1);
+      }
+      if (reason === 'expiry') {
+        // Both watched sessions reach their old deadline. Only one was extended.
+        const due = await server.accessWake();
+        await server.renew(1, 'ana', due);
+        await server.pushRun(now + 91 * day);
+      } else {
+        await server.renew(session_id, 'other', Date.now() - day);
+        const who = reason === 'auth.use_link' ? { origin } : ana;
+        await server.faultAt('before arm');
+        await call(reason, input, who, 503);
+        await server.faultAt(null);
+        assert.ok(await server.usedSession(session_id));
+        await call(reason, input, who);
+        assert.ok((await state()).alarm <= now + 60_100);
+        await server.pushRun(now + 60_100);
+      }
+      await call('account.show', {}, older, 401);
+      assert.deepEqual(await ws.subscriptions(), before.filter(([, session]) => session === 1));
+    }, reason);
+  }
+  console.log('PASS: revoke, delete passkey, disconnect, 51st session and access alarm clean only ended subscriptions');
+}
+
 export async function pushRefresh(run) {
+  await approvals(run);
+  await endingSessions(run);
   await bootstrapEvents(run);
   await purgeWatches(run);
   let now = Date.now() + day;
@@ -115,8 +246,6 @@ export async function pushRefresh(run) {
     await server.pushRun(now += 60_000);
     assert.equal((await state()).alarm, await server.accessWake());
     const original = await ws.state();
-    await call('harbour/push.keep', phone, ben, 503);
-    await call('harbour/push.subscribe', {}, ben, 503);
     await server.faultAt('refresh alarm');
     await refresh(phone, {}, 401);
     await refresh(phone, { cookie: ben.cookie }, 403);
@@ -126,7 +255,7 @@ export async function pushRefresh(run) {
     assert.equal(refusal.message, 'Only a browser can do this.');
     await refresh(phone, session('cal'), 404);
     await refresh(phone, ben, 404, 'missing');
-    await refresh({ ...phone, secret: 'not-a-real-question' }, ben, 503);
+    await refresh({ ...phone, secret: 'not-a-real-question' }, ben, 410);
     for (const [field, value] of [['auth', 'bad'], ['p256dh', 'bad'], ['endpoint', 'https://fcm.googleapis.com.example'],
       ['endpoint', 'http://fcm.googleapis.com/'], ['session_id', 1], ['user_id', 1], ['commit', true]]) {
       assert.equal((await refresh({ ...phone, [field]: value }, ben, 400)).field, field);
@@ -159,7 +288,7 @@ export async function pushRefresh(run) {
     for (let i = 0; i < 20; i++) await refresh(browser(i));
     assert.deepEqual(await ws.subscriptions(), Array.from({ length: 20 }, (_, i) => [2, 2, 0, browser(i).endpoint]));
     assert.equal(await ws.state(), original);
-    console.log('PASS: private browser-only refresh, real validation, endpoint transfer, opt-out, 20 browser cap, rollback and lost replies');
+    console.log('PASS: HTTP browser-only refresh, real validation, endpoint transfer, opt-out, 20 browser cap, rollback and lost replies');
   });
   await run(async (_, mf) => {
     const { call, create, server, ws, state, refresh } = await open(mf, now);
@@ -182,7 +311,7 @@ export async function pushRefresh(run) {
     assert.equal((await refresh(phone, other, 410)).code, 'gone', 'the original session is still live');
     assert.ok(await server.usedSession(replacement) > old, 'touch the requesting session on a live opt-out');
     assert.equal(await server.usedSession(1), old, 'do not touch the opt-out owner');
-    for (const [invalid, status] of [[{ auth: 'bad' }, 400], [{ secret: 'not-a-real-question' }, 503]]) {
+    for (const [invalid, status] of [[{ auth: 'bad' }, 400], [{ secret: 'not-a-real-question' }, 410]]) {
       await server.renew(replacement, 'other', old);
       await refresh({ ...phone, ...invalid }, other, status);
       assert.ok(await server.usedSession(replacement) > old, 'touch on admitted validation errors');
@@ -300,7 +429,8 @@ export async function pushRefresh(run) {
     console.log('PASS: restart preserves retry, keeps a replacement and honors exact 90-day extension and active/off expiry without sends');
   });
 
-  now = Date.now() + day;
+  // A cold HTTP call also discovers the hourly directory heartbeat. Stay inside that hour.
+  now = Date.now() + 60_000;
   const size = 1025;
   await run(async (_, mf) => {
     const { server, ws, create } = await open(mf, now);
@@ -363,7 +493,7 @@ export async function pushRefresh(run) {
     const reads = await server.retire(1);
     assert.ok(reads < 50, `DELETE trigger read ${reads} rows`);
     await server.pushRun(now += 100);
-    assert.equal((await state()).alarm, await server.accessWake());
+    assert.equal((await state()).alarm, Math.min(await server.repairWake(), await server.accessWake()));
     console.log(`PASS: bounded 32-row bootstrap and active/off deletion across restart, ${size} subscriptions, 2000 closed workspaces (peak ${peak} rows read)`);
   }, 'upgrade');
 

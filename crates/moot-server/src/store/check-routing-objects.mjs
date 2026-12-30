@@ -786,30 +786,6 @@ export class CheckServer extends Server {
     } catch (error) { pending?.free(); throw error; }
   }
   usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ? ORDER BY id LIMIT 1', name).one().last_used_at; }
-  // No HTTP entry. This one private binding cannot ask for or approve a question.
-  refresh(workspace, input, who) {
-    return turn(this.ctx, async () => {
-      const site = this.env.MOOT_URL;
-      const message = { site, workspace, op: 'push.keep', content_type: 'application/json',
-        body: JSON.stringify(input), cookie: who.cookie, origin: who.origin, authorization: who.authorization };
-      let pending;
-      const arm = async () => {
-        if (this.fault === 'refresh alarm') throw Error('private storage failure');
-        pending = await this.pushes.arm(this.pushNow() + 60_000);
-        if (this.fault === 'rotate') await this.renew(2, 'new', this.pushNow());
-        if (this.fault === 'deactivate') await this.env.WORKSPACES.getByName('1').deactivate();
-        if (this.fault === 'move opt-out') await this.env.WORKSPACES.getByName('1').changePush('move opt-out');
-      };
-      const reply = await this.db.refresh(JSON.stringify(message), this.sequence(), arm);
-      if (pending !== undefined) {
-        const expiry = this.db.push_expiry.bind(this.db);
-        if (this.fault === 'replan refresh') this.db.push_expiry = () => { throw Error('Interrupted'); };
-        try { await this.pushes.finishExpiry(pending); } finally { this.db.push_expiry = expiry; }
-      }
-      const [status, body] = JSON.parse(reply);
-      return [status, JSON.parse(body)];
-    });
-  }
   setClock(now) {
     this.pushTime = now;
     this.pushNow = () => this.pushTime;
@@ -1034,12 +1010,20 @@ export class CheckServer extends Server {
   armAttempts() { return this.arms; }
   async arm(access) {
     if (!access && this.fault === 'repair alarm') throw Error('private storage failure');
+    if (this.fault === 'refresh alarm') throw Error('private storage failure');
     if (this.fault === 'before arm') throw Error('Interrupted');
     if (this.fault === 'repair arm' || (!access && this.fault === 'fail deletion arm')) {
       this.arms++;
       throw new Error('Alarm unavailable');
     }
     const wake = await super.arm(access);
+    if (this.fault === 'rotate') await this.renew(2, 'new', this.pushNow());
+    if (this.fault === 'deactivate') await this.env.WORKSPACES.getByName('1').deactivate();
+    if (this.fault === 'move opt-out') await this.env.WORKSPACES.getByName('1').changePush('move opt-out');
+    if (this.fault === 'replan refresh') {
+      const expiry = this.db.push_expiry.bind(this.db);
+      this.db.push_expiry = () => { this.db.push_expiry = expiry; throw Error('Interrupted'); };
+    }
     if (!access && this.fault === 'expire deletion requester') Date.now = () => this.faultTime;
     if (this.fault === 'expire on arm') {
       this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);

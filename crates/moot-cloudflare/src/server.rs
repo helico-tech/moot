@@ -115,16 +115,6 @@ impl Request {
         self.authorization.as_deref().and_then(bearer)
     }
 
-    #[cfg(feature = "worker-checks")]
-    fn principal(&self, asks: &Asks) -> Result<Principal> {
-        if let Some(token) = self.bearer() {
-            Ok(Principal::Bearer(secrets::hash(token)))
-        } else {
-            let me = asks.account()?;
-            Ok(Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at })
-        }
-    }
-
     fn address(&self) -> IpAddr {
         let address =
             self.address.as_deref().and_then(|s| s.parse::<IpAddr>().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into());
@@ -854,6 +844,10 @@ impl Server {
                 Principal::Bearer(secrets::hash(request.bearer().ok_or_else(identity::sign_in_first)?))
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
+            #[cfg(feature = "worker-checks")]
+            if op.id == "push.keep" {
+                return self.refresh(request, &asks, &key, principal).await;
+            }
             if crate::workspace::Preview::handles(op.id) {
                 return self.ask_workspace(&asks, op, request, key, principal).await;
             }

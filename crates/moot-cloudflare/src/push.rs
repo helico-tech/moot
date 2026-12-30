@@ -41,6 +41,7 @@ pub struct Refresh {
     pub user: i64,
     pub expires: Time,
     pub ended: Option<push_expiry::Off>,
+    pub approval: Option<(crate::workspace::Authority, Time)>,
 }
 
 /// Commit a checked browser for the session that is keeping it. Approval, if
@@ -64,6 +65,11 @@ pub fn keep(
             let now = Clock.now();
             if now.0 >= refresh.expires.0 {
                 return Err(identity::sign_in_first().into());
+            }
+            if let Some((requester, until)) = refresh.approval
+                && (now.0 >= until.0 || requester.uid != *uid || requester.check(tx, key, now)?.id != new.user_id)
+            {
+                return Err(moot_server::questions::page_over().into());
             }
             if let Some(off) = refresh.ended {
                 off.remove(tx, new)?;

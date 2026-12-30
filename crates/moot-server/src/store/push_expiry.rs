@@ -98,7 +98,7 @@ pub fn check(tx: &Transaction, key: &Key, check: Check) -> Result<Page> {
 }
 
 // Server only below. An extension needs no write here: recheck the session at its old deadline.
-fn deadline(tx: &Transaction, session: i64) -> Result<i64> {
+pub fn deadline(tx: &Transaction, session: i64) -> Result<i64> {
     let used: Option<i64> =
         tx.query_row("SELECT last_used_at FROM sessions WHERE id = ?1", [session], |r| r.get(0)).optional()?;
     Ok(used.map_or(0, |at| at + SESSION))
