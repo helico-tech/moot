@@ -40,8 +40,8 @@ use moot_api::{
     RevokeInvite, RevokeSession, RevokeToken, Scope, SearchMessages, SendMessage, ServerAccount, ServerCheck,
     ServerInfo, ServerWorkspace, Session, SetLog, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
     ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, UserKind,
-    UserRef, Webhook, Who, Workspace,
+    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook,
+    Who, Workspace,
 };
 use serde_json::Value;
 
@@ -310,11 +310,7 @@ fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
 
 /// Fails for a bot.
 async fn people_only(app: &App, user: i64) -> Result<(), ApiError> {
-    let user = app.store.read(move |tx| store::user(tx, &UserRef::Id(user))).await?;
-    if user.kind == UserKind::Bot {
-        return Err(ApiError::new(ErrorCode::Forbidden, "Only a person can do this."));
-    }
-    Ok(())
+    Ok(app.store.read(move |tx| access::people_only(tx, user)).await?)
 }
 
 #[cfg(test)]

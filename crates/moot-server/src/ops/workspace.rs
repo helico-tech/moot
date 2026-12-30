@@ -1,14 +1,14 @@
 use moot_api::{
-    Action, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, EventBody, List, ListActions, Nothing,
-    RestoreWorkspace, Role, ServerWorkspace, Time, UpdateWorkspace, Workspace,
+    Action, ApiError, CreateWorkspace, DeleteWorkspace, ErrorCode, List, ListActions, Nothing, RestoreWorkspace, Role,
+    ServerWorkspace, Time, UpdateWorkspace, Workspace,
 };
 
 use super::{Cx, account};
 use crate::directory::{self, room, there};
 use crate::folder::Owner;
 use crate::log::{self, event};
-use crate::store::{self, Out, Sent, Transaction, Uid};
-use crate::{App, Server, auth, push, text};
+use crate::store::{self, Out, Transaction, Uid};
+use crate::{App, Server, auth, membership, push};
 
 /// From the server's own database: no workspace is opened for it.
 pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWorkspace>, ApiError> {
@@ -149,19 +149,8 @@ pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, 
 }
 
 pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace, actor: store::Actor) -> Result<Workspace, ApiError> {
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    let workspace = app.store.write(move |tx, out| {
-        let before = store::workspace(tx)?;
-        if before.name == name {
-            return Ok(before);
-        }
-        store::rename_workspace(tx, &name)?;
-        out.note(actor.on("workspace", before.id));
-        let workspace = Workspace { name, ..before };
-        out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace: workspace.clone() }));
-        Ok(workspace)
-    });
-    let workspace = workspace.await?;
+    let name = membership::workspace_name(input)?;
+    let workspace = app.store.write(move |tx, out| membership::rename(tx, out, name, actor)).await?;
     app.step().await;
     let (id, name) = (app.id, workspace.name.clone());
     // The next start puts the copy right, so nothing has failed for whoever asked.

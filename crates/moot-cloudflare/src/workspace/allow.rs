@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Serialize, Deserialize)]
-pub struct Prepared {
+pub struct PreparedApproval {
     pub uid: Uid,
-    pub user: i64,
+    pub membership: lifecycle::Membership,
     pub role: Role,
     pub workspace: String,
     pub asked_with: Option<AskedWith>,
@@ -28,7 +28,7 @@ pub struct Prepared {
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Authority {
     pub uid: Uid,
-    pub user: i64,
+    pub membership: lifecycle::Membership,
     pub role: Role,
     pub grant: Grant,
 }
@@ -124,18 +124,22 @@ impl Mutation {
 impl Database {
     pub(super) fn prepare_approval(
         &self,
-        key: &Key,
+        calls: &super::calls::Calls<'_>,
         principal: Principal,
         op: &str,
         site: &str,
         valid: bool,
         now: Time,
-    ) -> store::Result<Prepared> {
+    ) -> store::Result<PreparedApproval> {
         let op = row::find(op).filter(|row| Preview::handles(row.id)).ok_or_else(unavailable)?;
-        let (prepared, asks) = self.0.read(|tx| {
-            let page =
-                matches!(principal, Principal::Bearer(_)).then(|| format!("{site}/{}/settings/tokens", key.address));
-            let asks = principal.identify(tx, key, page.as_deref(), now)?;
+        let key = calls.key;
+        let page = matches!(principal, Principal::Bearer(_)).then(|| format!("{site}/{}/settings/tokens", key.address));
+        let asks = self.0.read(|tx| principal.recheck(tx, key, page.as_deref(), now))?;
+        self.0.charge(&asks, op.limit, now)?;
+        if let Some(token) = asks.caller()?.token() {
+            calls.record(&self.0, asks.caller()?.id, token, now);
+        }
+        let prepared = self.0.read(|tx| {
             let caller = asks.caller()?;
             access::admit(&asks, op.who)?;
             access::key_opens(&asks, &op, None)?;
@@ -152,7 +156,13 @@ impl Database {
                 None
             };
             let workspace = store::workspace(tx)?.name;
-            Ok((Prepared { uid, user: caller.id, role: caller.person, workspace, asked_with }, asks))
+            Ok(PreparedApproval {
+                uid,
+                membership: lifecycle::active_membership(tx, caller.id)?,
+                role: caller.person,
+                workspace,
+                asked_with,
+            })
         })?;
         if valid {
             self.touch_token(asks.caller()?, now);
@@ -164,15 +174,19 @@ impl Database {
 impl Authority {
     pub(super) fn check(&self, tx: &Transaction, key: &Key, now: Time) -> store::Result<Caller> {
         lifecycle::gate(tx, key, false)?;
-        if store::user_of_account(tx, &self.uid)? != Some((self.user, self.role)) {
+        if store::user_of_account(tx, &self.uid)? != Some((self.membership.user, self.role))
+            || lifecycle::active_membership(tx, self.membership.user)? != self.membership
+        {
             return Err(questions::page_over().into());
         }
         match self.grant {
             Grant::Session(id) => {
-                Ok(Caller::new(self.user, key.id, self.role, identity::Key::Session(id), May::Manage, None))
+                Ok(Caller::new(self.membership.user, key.id, self.role, identity::Key::Session(id), May::Manage, None))
             }
             Grant::Token(id, hash) => store::token_caller(tx, key.id, None, &hash, now)?
-                .filter(|one| one.token() == Some(id) && one.id == self.user && !one.is_bot && one.may == May::Manage)
+                .filter(|one| {
+                    one.token() == Some(id) && one.id == self.membership.user && !one.is_bot && one.may == May::Manage
+                })
                 .ok_or_else(|| questions::page_over().into()),
         }
     }
@@ -196,8 +210,14 @@ impl Authority {
         db.0.write(
             |tx, out| {
                 let requester = self.check(tx, key, now)?;
-                let caller =
-                    Caller::new(self.user, key.id, self.role, identity::Key::Session(session), May::Manage, None);
+                let caller = Caller::new(
+                    self.membership.user,
+                    key.id,
+                    self.role,
+                    identity::Key::Session(session),
+                    May::Manage,
+                    None,
+                );
                 let asks = Asks { account: None, caller: Some(caller) };
                 access::admit(&asks, op.who)?;
                 let actor = asks.actor(op.id, op.noting().ok_or_else(unavailable)?, requester.token())?;

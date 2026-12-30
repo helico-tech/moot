@@ -17,11 +17,16 @@ mod migrations;
 mod passkeys;
 mod people;
 mod push;
+mod reactions;
 mod tokens;
+pub mod upload_cleanup;
+pub mod uploads;
+mod worker_expiry;
+mod worker_limits;
 mod worker_row;
 mod workspaces;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use crate::Clock;
 pub use account_tokens::*;
@@ -30,13 +35,13 @@ pub use actions::{Actor, actions, links_made};
 use bind::{Bind, params};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
-    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
-    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
+    remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
-pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
+pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
-    remove_file, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
+    loose_file, remove_file, remove_loose_files, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
@@ -59,8 +64,11 @@ pub use people::{
     is_handle_taken, is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of,
     user, user_of_account, users,
 };
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
+pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::*;
+pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_row::Row;
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, delete_workspace, deleted_workspaces,
@@ -79,6 +87,7 @@ pub enum QueryError {
 #[derive(Debug)]
 pub enum Error {
     Api(ApiError),
+    RebaseMaker(worker_limits::MakerCorrection),
     Query(QueryError),
     Storage,
     Value,
@@ -133,6 +142,7 @@ pub struct Store {
     kind: Kind,
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
+    changes: Cell<(u32, bool)>,
     run: Function,
     exec: Function,
 }
@@ -140,9 +150,14 @@ pub struct Store {
 impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
-        let store = Self { kind, turn: RefCell::new(()), run, exec };
+        let store = Self { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec };
         store.transaction(false, |tx| migrate(tx, kind))?;
         Ok(store)
+    }
+
+    /// Count live publications, not transactions. Credential changes also require an immediate check.
+    pub fn take_changes(&self) -> (u32, bool) {
+        self.changes.take()
     }
 
     pub fn kind(&self) -> Kind {
@@ -167,15 +182,28 @@ impl Store {
     ) -> Result<T> {
         let _turn = self.turn.try_borrow_mut().map_err(|_| Error::Storage)?;
         let mut out = Out::default();
-        let (value, frames) = self.transaction(false, |tx| {
+        let written = self.transaction(false, |tx| {
             let value = work(tx, &mut out)?;
             let server = self.kind == Kind::Server;
             if (server && !out.events.is_empty()) || out.action.as_ref().is_some_and(|a| a.is_server() != server) {
                 return Err(Error::WrongSchema);
             }
             Ok((value, out.save(tx, Clock.now())?))
-        })?;
+        });
+        let (value, frames) = match written {
+            // The creation rolled back. Only the refused bucket's clock correction may survive.
+            Err(Error::RebaseMaker(clock)) => return Err(self.transaction(false, |tx| clock.correct(tx))?.into()),
+            // The runner may have lost a commit receipt. Revalidate readers against storage;
+            // never publish speculative events or treat uncertainty as a revocation.
+            Err(Error::Storage) if !out.check.is_empty() => {
+                self.changes.set((self.changes.get().0, true));
+                return Err(Error::Storage);
+            }
+            other => other?,
+        };
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
+            let (count, check) = self.changes.get();
+            self.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
             publish(item);
         }
         Ok(value)
@@ -192,7 +220,7 @@ impl Store {
                     result = Some(Err(Error::Storage));
                     return false;
                 };
-                let outcome = work(&Transaction { exec: &self.exec });
+                let outcome = work(&Transaction { exec: &self.exec, writable: (!read_only).then_some(self.kind) });
                 let ok = outcome.is_ok();
                 result = Some(outcome);
                 ok
@@ -210,6 +238,7 @@ impl Store {
 
 pub struct Transaction<'a> {
     exec: &'a Function,
+    writable: Option<Kind>,
 }
 
 impl Transaction<'_> {
@@ -315,7 +344,7 @@ pub fn account_token_exists(tx: &Transaction, account: i64, id: i64) -> Result<b
 /// workerd refuses PRAGMA user_version. The stamp and every pending file commit together.
 /// Probe without creating tables. Workerd may keep its own tables after deleteAll.
 pub fn empty(exec: &Function) -> Result<bool> {
-    let tx = Transaction { exec };
+    let tx = Transaction { exec, writable: None };
     let sql =
         "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*')";
     Ok(tx.query_row(sql, [], |r| r.get(0))?)

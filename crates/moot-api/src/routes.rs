@@ -120,8 +120,10 @@ pub static ROUTES: &[Route] = &[
         path: "/{workspace}/api/v1/files",
         summary: "Upload a file, to send it with a message",
         details: "The body is the bytes of the file and not a form: curl --data-binary @plan.pdf. The answer is the file, and \
-            `message.send` takes its id in `file_ids`. One that is in no message goes after 24 hours. `Content-Type` says what it is, \
-            unless the first bytes say something else. The most bytes are `max_upload` of `client.boot`. At most 10 at the same time. \
+            `message.send` takes its id in `file_ids`. `Content-Type` says what it is, unless the first bytes say something else. \
+            The most bytes in one file are `max_upload` of `client.boot`. At most 10 at the same time. \
+            You can have up to 1 GB of unsent files per workspace. Each copy counts. Avatars do not count. \
+            To make room, send or delete unsent files or wait for them to expire after 24 hours. \
             For whoever has an address of `file.upload`: post the bytes there as it stands, once, without a token. Then the name, the \
             type and the size of the picture are those that it was asked with.",
         who: Who::Member,

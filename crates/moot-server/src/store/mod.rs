@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use backend::Backend;
 use moot_api::{ApiError, DID_NOT_WORK, DISK_FULL, ErrorCode, EventBody, Time};
 use people::id_in;
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 use row::Row;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Result as QueryResult, TransactionBehavior};
 use tokio::sync::broadcast;
@@ -70,10 +71,11 @@ pub use actions::Actor;
 pub(crate) use actions::{actions, links_made, log_links};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
-    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
-    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
+    remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
-pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq, start_over};
+pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq, start_over};
+pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
     remove_file, set_avatar,
@@ -371,8 +373,12 @@ impl Store {
         let mut out = Out::default();
         let (value, frames) = conn.run(Some(synchronous), create, |tx| {
             turn.begins();
-            let value = f(tx, &mut out)?;
-            Ok((value, out.save(tx, self.clock.now())?))
+            // Refund only a definite rollback, never an ambiguous failure of COMMIT.
+            f(tx, &mut out).and_then(|value| Ok((value, out.save(tx, self.clock.now())?))).inspect_err(|_| {
+                if let Some(maker) = out.maker.take() {
+                    maker.refund();
+                }
+            })
         })?;
         if let Some(action) = out.action {
             action.committed();
@@ -798,6 +804,46 @@ mod tests {
         conn.execute_batch("DELETE FROM messages").unwrap();
         assert_eq!(found(&conn, "bakery"), 0);
         conn.execute_batch("INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)").unwrap();
+    }
+
+    #[test]
+    fn invite_ids_continue_above_retained_invites_and_actions_after_upgrade() {
+        let files = Kind::Workspace.migrations();
+        for (old, recorded, next) in [(Some(8), 3, 9), (Some(8), 15, 16), (None, 15, 16)] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            migrate(&mut conn, &files[..13]).unwrap();
+            conn.execute_batch(
+                "INSERT INTO users (id, account, kind, handle, name, created_at)
+                 VALUES (1, zeroblob(16), 'human', 'ada', 'Ada', 0);
+                 INSERT INTO actions (time, key, op, \"on\", target_id) VALUES (0, 'session', 'token.revoke', 'token', 99);",
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO actions (time, key, op, \"on\", target_id) VALUES (0, 'session', 'invite.revoke', 'invite', ?1)",
+                [recorded],
+            ).unwrap();
+            if let Some(id) = old {
+                conn.execute(
+                    "INSERT INTO invites (id, hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)
+                     VALUES (?1, x'01', 1, 2, 8, 4, 3, 6)",
+                    [id],
+                )
+                .unwrap();
+            }
+            migrate(&mut conn, files).unwrap();
+            if old.is_some() {
+                let sql = "SELECT id FROM invites WHERE hash = x'01' AND created_by = 1 AND created_at = 2
+                           AND expires_at = 8 AND max_uses = 4 AND uses = 3 AND revoked_at = 6";
+                assert_eq!(conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap(), 8);
+                assert!(conn.execute("UPDATE invites SET uses = 5", []).is_err());
+                assert!(conn.execute("UPDATE invites SET created_by = 2", []).is_err());
+                assert!(conn.execute("UPDATE invites SET hash = 'text'", []).is_err());
+            }
+            let insert =
+                "INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (x'02', 1, 4, 8) RETURNING id";
+            assert_eq!(conn.query_row(insert, [], |r| r.get::<_, i64>(0)).unwrap(), next);
+            assert!(conn.query_row(insert, [], |r| r.get::<_, i64>(0)).is_err());
+        }
     }
 
     #[test]

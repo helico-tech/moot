@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use super::{Cx, Place, Row, elsewhere};
 use crate::{App, Server, store};
 
-pub use crate::preview::{Asked, sure_first, thousands};
+pub use crate::preview::{Asked, sure_first};
 
 type Look<'a> = Pin<Box<dyn Future<Output = Result<Asked, ApiError>> + Send + 'a>>;
 

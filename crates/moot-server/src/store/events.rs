@@ -20,6 +20,8 @@ impl Sent {
 #[derive(Debug, Default)]
 pub struct Out {
     pub(super) action: Option<super::actions::Change>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) maker: Option<crate::limits::Maker>,
     pub events: Vec<Sent>,
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
     /// a workspace.
@@ -124,6 +126,22 @@ pub struct Page {
     pub seq: i64,
     /// Whether there is another page.
     pub more: bool,
+}
+
+/// `event.list` starts at the newest event without a cursor, and resets there for a lost cursor.
+pub fn list_events(tx: &Transaction, user_id: i64, input: moot_api::ListEvents) -> Result<moot_api::EventPage> {
+    let moot_api::ListEvents { since, limit } = input;
+    let found = match since {
+        Some(since) => events_after(tx, user_id, since, limit)?,
+        None => None,
+    };
+    let reset = found.is_none() && since.is_some();
+    let Page { frames, seq, more } = match found {
+        Some(page) => page,
+        None => Page { frames: Vec::new(), seq: newest_seq(tx)?, more: false },
+    };
+    let items = frames.iter().map(|(_, text)| serde_json::from_str(text)).collect::<serde_json::Result<Vec<_>>>()?;
+    Ok(moot_api::EventPage { count: items.len() as u32, items, limit, truncated: more, seq, reset })
 }
 
 /// How long an event stays: 30 days.

@@ -26,9 +26,11 @@ impl Schema {
     pub(super) fn migrations(self) -> &'static [&'static str] {
         match self {
             Self::Server => &[include_str!("../../migrations/postgres/server/0001_server.sql")],
-            Self::Nowhere | Self::Workspace(_) => {
-                &[include_str!("../../migrations/postgres/workspace/0001_workspace.sql")]
-            }
+            Self::Nowhere | Self::Workspace(_) => &[
+                include_str!("../../migrations/postgres/workspace/0001_workspace.sql"),
+                include_str!("../../migrations/postgres/workspace/0002_upload_quota.sql"),
+                include_str!("../../migrations/postgres/workspace/0003_bot_renames.sql"),
+            ],
         }
     }
 

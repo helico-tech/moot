@@ -64,7 +64,7 @@ pub fn route(tx: &Transaction, address: &str) -> Result<Option<Key>> {
     Ok(tx.query_row(&sql, [address], entry).optional()?.map(|one| one.key))
 }
 
-/// Start after the last attempted object and wrap around once.
+/// Start after the saved cursor and wrap around once.
 pub fn repair_batch(tx: &Transaction, now: Time, floor: Time) -> Result<Vec<Entry>> {
     let sql = format!(
         "{ENTRIES} WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2)
@@ -240,6 +240,28 @@ pub fn finish_purge(tx: &Transaction, key: &Key) -> Result<()> {
 }
 
 // Workspace database only below this line.
+
+/// A user may return with the same id and server session, but not the same membership.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Membership {
+    pub user: i64,
+    epoch: i64,
+}
+
+pub fn active_membership(tx: &Transaction, user: i64) -> Result<Membership> {
+    let sql = "SELECT membership_epoch FROM users WHERE id = ?1 AND deactivated_at IS NULL";
+    let epoch = tx.query_row(sql, [user], |r| r.get(0)).optional()?.ok_or_else(identity::no_workspace)?;
+    Ok(Membership { user, epoch })
+}
+
+/// Alarms have no request carrying a key. Never open a closed or uninitialized workspace for one.
+pub fn active_key(tx: &Transaction) -> Result<Option<Key>> {
+    let sql = "SELECT server_id, address, incarnation, generation FROM workspace
+               WHERE server_id > 0 AND incarnation IS NOT NULL AND general_id IS NOT NULL AND NOT closed AND NOT purging";
+    Ok(tx
+        .query_row(sql, [], |r| Ok(Key { id: r.get(0)?, address: r.get(1)?, stamp: r.get(2)?, generation: r.get(3)? }))
+        .optional()?)
+}
 
 /// An empty schema is not proof of successful creation. A partially matching stamp is never empty.
 pub fn probe(tx: &Transaction, key: &Key) -> Result<bool> {

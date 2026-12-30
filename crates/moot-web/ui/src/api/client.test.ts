@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, call, callWithHeaders, numberOf, onSignedOut } from "./client";
+import { againIn, ApiError, call, callWithHeaders, numberOf, onSignedOut, words } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 const answer = (status: number, code: string) =>
@@ -32,6 +32,17 @@ test("a call that is signed out goes out once more: another tab can have changed
   expect(fetched).toHaveBeenCalledTimes(2);
   expect(heard).toHaveBeenCalledTimes(1);
   stop();
+});
+
+test.each([[502, "<h1>Bad gateway</h1>"], [503, ""], [524, "A timeout occurred"]] as const)("a non-JSON %i is no answer from moot", async (status, body) => {
+  const fetch = vi.fn(async () => new Response(body, { status, headers: { "x-request-id": "7k2m9xqd" } }));
+  vi.stubGlobal("fetch", fetch);
+  const error = await call("client.boot", {}).catch((error: unknown) => error);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status, code: "network", request: null });
+  expect(words(error)).toBe("That didn’t work. Try again.");
+  expect(againIn(error)).toBe(3000);
 });
 
 test("what belongs to a workspace is asked for at the one of the page, and what belongs to the server is not", async () => {

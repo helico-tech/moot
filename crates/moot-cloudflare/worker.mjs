@@ -1,13 +1,19 @@
-// Only this module receives public requests. The two object classes have no fetch method.
+// Only this module receives public requests. Server accepts WebSocket upgrades through its private binding.
 import { DurableObject } from 'cloudflare:workers';
 import { MemoryLease } from './memory.mjs';
+import {
+  StageRefused, discardFresh, downloadInline, downloadStream, present, purgePage, removeUploads, shareable,
+  stageInline, upload, withUploadBuffers,
+} from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { address_setting, initSync, ServerSettings } from './moot_cloudflare.js';
+import { Streams } from './streams.mjs';
+import { address_setting, ServerSettings, download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
+const removesFiles = op => op === 'file.delete' || op === 'message.delete';
 const address = address_setting();
 function sessionCookie(headers, session) {
   if (session == null) return;
@@ -19,10 +25,12 @@ function answer(status, body, session, deployment, tie) {
   if (deployment) headers.set('moot-deployment', deployment);
   sessionCookie(headers, session);
   if (tie) headers.append('set-cookie', `__Host-moot_oidc=${tie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300; Secure`);
-  if (status === 429 && body.error?.retry_after) headers.set('retry-after', String(body.error.retry_after));
-  return Response.json(body, { status, headers });
+  const retry = status >= 400 ? JSON.parse(body).error?.retry_after : null;
+  if (retry != null) headers.set('retry-after', String(retry));
+  headers.set('content-type', 'application/json');
+  return new Response(body, { status, headers });
 }
-const failure = (status, code, message) => answer(status, { error: { code, message } });
+const failure = (status, code, message) => answer(status, JSON.stringify({ error: { code, message } }));
 
 async function text(request) {
   const bytes = [];
@@ -34,12 +42,76 @@ async function text(request) {
       bytes.push(chunk);
     }
   }
-  const buffer = await new Blob(bytes).arrayBuffer();
+  return decode(await new Blob(bytes).arrayBuffer());
+}
+
+function decode(buffer) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
   catch {
     // A lone NUL is never valid JSON. Report the input error only after checking admission.
     return '\0';
   }
+}
+
+// One deadline for the whole body, including acquisition of the app shell.
+// A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
+async function timedText(source) {
+  let timer, reader, ended = false;
+  const read = async () => {
+    const body = (await source())?.body;
+    if (!body) return '';
+    if (ended) { body.cancel().catch(() => {}); return; }
+    reader = body.getReader();
+    const bytes = new Uint8Array(limit);
+    let used = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return decode(bytes.subarray(0, used));
+      if (value.byteLength > limit - used) return null;
+      bytes.set(value, used);
+      used += value.byteLength;
+      if (!value.byteLength) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  };
+  try {
+    const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    return await Promise.race([read(), deadline]);
+  } catch { return undefined; }
+  finally {
+    ended = true;
+    clearTimeout(timer);
+    reader?.cancel().catch(() => {});
+    reader?.releaseLock();
+  }
+}
+
+// The assets binding sees only the configured root, never the file URL or credentials.
+async function appShell(env) {
+  const root = env[address] + '/';
+  const asset = await env.ASSETS.fetch(new Request(root, { redirect: 'manual' }));
+  if (asset.status === 200 && !asset.redirected && (!asset.url || asset.url === root) &&
+      !asset.headers.has('location') && !asset.headers.has('content-range') &&
+      /^text\/html(?:\s*;|$)/i.test(asset.headers.get('content-type'))) return asset;
+  asset.body?.cancel().catch(() => {});
+}
+
+const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
+async function filePage(env, policy, status, head) {
+  try {
+    if (!env.ASSETS) return;
+    const html = await withUploadBuffers(limit, () => timedText(() => appShell(env)));
+    if (!html?.trim() || html.includes('\0')) return;
+    return new Response(head ? null : html, { status, headers: {
+      'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
+      'cache-control': 'no-store', ...pageHeaders,
+    } });
+  } catch { /* A missing or broken asset must not change the original denial. */ }
+}
+
+// A client disconnect must not strand reservations or end an admitted transfer early.
+function finish(ctx, pending) {
+  ctx.waitUntil(pending.catch(() => {}));
+  return pending;
 }
 
 // Only the protocol builds these requests. Neither browser headers nor a public RPC can supply a destination.
@@ -107,27 +179,89 @@ async function providerRedirect(env, url, browser) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.protocol !== 'https:' || url.origin !== env[address]) return new Response(null, { status: 404 });
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
+    const get = name => request.headers.get(name);
+    if (match?.[1] && match[2] === 'events' && request.method === 'GET') {
+      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+        return failure(400, 'invalid', 'Open this address as a WebSocket.');
+      }
+      if (!/^bearer(?: |$)/i.test(get('authorization') ?? '') && get('cookie') &&
+          (get('origin') !== env[address] || (get('sec-fetch-site') && get('sec-fetch-site') !== 'same-origin'))) {
+        return failure(403, 'forbidden', 'This request came from another site.');
+      }
+      // Do not forward identity, lookup or routing headers supplied by the caller.
+      const headers = new Headers({ upgrade: 'websocket' });
+      for (const key of ['authorization', 'cookie', 'origin', 'sec-fetch-site']) {
+        if (get(key) !== null) headers.set(key, get(key));
+      }
+      return env.SERVER.getByName('server').fetch(url.href, { headers });
+    }
     let creating;
     try {
-      const get = name => request.headers.get(name);
       const browser = { site: env[address], cookie: get('cookie'), address: get('cf-connecting-ip'),
         user_agent: get('user-agent')?.slice(0, 600) };
       if (request.method === 'GET' && (url.pathname === '/oidc/start' || url.pathname === '/oidc/callback')) {
         return await providerRedirect(env, url, browser);
       }
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
+        if (!file) return new Response(null, { status: 404 });
+        const head = request.method === 'HEAD';
+        // Native /api/* and /files/* win on the literal path, before authentication or key lookup.
+        if (file[1] === 'api' || file[1] === 'files') {
+          const response = answer(...JSON.parse(nothing_here()));
+          for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
+          return head ? new Response(null, response) : response;
+        }
+        const key = url.searchParams.getAll('key').at(-1);
+        let id;
+        try { id = decodeURIComponent(file[2]); } catch { id = ''; }
+        const bytes = { id, key, head, range: get('range'), if_range: get('if-range'), if_none_match: get('if-none-match') };
+        const message = JSON.stringify({ site: env[address], workspace: file[1], op: 'file.download', bytes,
+          authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null });
+        const result = await env.SERVER.getByName('server').request(message);
+        const response = typeof result === 'string' ? answer(...JSON.parse(result)) : result;
+        if (response.status === 401 || response.status === 404) {
+          const policy = page_policy(get('sec-fetch-mode'), get('accept'));
+          // The native web app returns an empty 404 for a missing asset, never the shell.
+          if (policy && file[1] === 'assets') {
+            return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
+          }
+          const page = policy && await finish(ctx, filePage(env, policy, response.status, head));
+          if (page) return page;
+        }
+        return head ? new Response(null, response) : response;
+      }
       if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
-      const body = await text(request);
-      if (body === null) return failure(413, 'too_large', 'The request is too large.');
-      const message = JSON.stringify({ ...browser, workspace: match[1], op: match[2], body,
+      if (match[1] && match[2] === 'files') {
+        const last = name => url.searchParams.getAll(name).at(-1);
+        const key = last('key');
+        const raw = { key, name: last('name'), width: last('width'), height: last('height'), length: get('content-length') };
+        const message = JSON.stringify({ site: env[address], workspace: match[1], op: 'file.upload', raw,
+          authorization: key === undefined ? get('authorization') : null, cookie: key === undefined ? get('cookie') : null,
+          origin: get('origin'), fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
+        const send = () => env.SERVER.getByName('server').request(message, request.body);
+        return answer(...JSON.parse(await finish(ctx, withUploadBuffers(2 * message.length, send))));
+      }
+      const fileWrite = match[2] === 'file.upload' || match[2] === 'user.update' || removesFiles(match[2]);
+      const fileCall = fileWrite || match[2] === 'file.download';
+      const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(() => request))) : await text(request);
+      // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
+      if (body === null && !fileWrite) return failure(413, 'too_large', 'The request is too large.');
+      if (match[1]) creating = match[2];
+      const message = JSON.stringify({ ...browser, workspace: match[1], op: match[2],
+        ...(body === null ? { oversized: true } : { body }),
         authorization: get('authorization'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
-      if (match[1]) creating = match[2];
-      const result = await env.SERVER.getByName('server').request(message);
-      return answer(...JSON.parse(result));
+      const send = () => env.SERVER.getByName('server').request(message);
+      if (!fileCall) return answer(...JSON.parse(await send()));
+      // The public isolate can differ from Server's. Charge both strings as UTF-16 while
+      // awaiting RPC.
+      const pending = withUploadBuffers(2 * ((body?.length ?? 0) + message.length), send);
+      return answer(...JSON.parse(await finish(ctx, pending)));
     } catch {
       if (request.method === 'GET' && url.pathname === '/oidc/callback') return redirect('/login?provider=failed');
       // Collection can still recover an answer held by Server. A new request could repeat the write.
@@ -149,8 +283,132 @@ async function turn(ctx, work) {
   return result.value;
 }
 
+// One absolute deadline per handoff sequence. Only the raw Workspace RPC can outlive
+// the gate. Rust and the code applying the reply must finish before the next turn.
+const handoffBudget = 2000;
+function handoffTime(deadline) {
+  const left = deadline - Date.now();
+  if (!Number.isSafeInteger(deadline) || left <= 0) throw new Error('Workspace unavailable');
+  return left;
+}
+
+// Order both the change and any later handoff that can settle its repair or departure.
+// Ordinary requests and stream reads must not turn into durable counter writes.
+function ordered(command) {
+  return command === 'Probe' || command === 'VerifyPurge' || command === 'Forget' ||
+    !!(command.Initialize || command.Advance || command.Reconcile || command.Join || command.Directory ||
+      command.SameMember || command.TokenWorks || command.Commit?.op === 'token.revoke' ||
+      command.Create || command.CheckRoleLoss || command.ConfirmToken || command.UndoToken ||
+      command.HandleOfBot || command.MayJoin || command.Commit?.op === 'invite.revoke');
+}
+
+function lastOrder(kv) {
+  const value = kv.get('handoffOrder');
+  if (value === undefined) return 0;
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid handoff order');
+  return value;
+}
+
+function nextOrder(kv) {
+  const next = lastOrder(kv) + 1;
+  if (!Number.isSafeInteger(next)) throw new Error('Handoff order exhausted');
+  kv.put('handoffOrder', next);
+  return next;
+}
+
+async function workspaceReply(deadline, call) {
+  const left = handoffTime(deadline);
+  if (left > handoffBudget) throw new Error('Workspace unavailable');
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, left); });
+    const reply = await Promise.race([call(), timeout]);
+    handoffTime(deadline);
+    return reply;
+  } finally { clearTimeout(timer); }
+}
+
+// Only Server's verified workspace and user select a slot. Keep it through publication
+// and cleanup, including when a cancelled transfer or a failed binding rejects.
+async function withUploadSlot(active, { key, membership: { user } }, work) {
+  const owner = `${key.id}/${key.stamp}/${user}`;
+  const count = active.get(owner) ?? 0;
+  const refused = upload_refusal(count);
+  if (refused !== undefined) return refused;
+  active.set(owner, count + 1);
+  try { return await work(); }
+  finally {
+    const left = active.get(owner) - 1;
+    if (left) active.set(owner, left);
+    else active.delete(owner);
+  }
+}
+
+// A page may need more files than can travel at once. Hand each released place to
+// the oldest waiter. A timed-out waiter owns nothing and cannot consume a release.
+async function downloadSlot(active, { key, membership: { user } }) {
+  const owner = `${key.id}/${key.stamp}/${user}`;
+  const slots = active.get(owner) ?? { count: 0, waiting: new Set() };
+  const refused = download_refusal(slots.count);
+  if (refused === undefined) {
+    active.set(owner, slots);
+    slots.count++;
+  } else {
+    const ready = Promise.withResolvers();
+    slots.waiting.add(ready);
+    const timer = setTimeout(() => {
+      if (slots.waiting.delete(ready)) ready.resolve(false);
+    }, 30_000);
+    const available = await ready.promise;
+    clearTimeout(timer);
+    if (!available) return refused;
+  }
+  return () => {
+    const next = slots.waiting.values().next().value;
+    if (next) {
+      slots.waiting.delete(next);
+      next.resolve(true);
+    } else if (--slots.count === 0) active.delete(owner);
+  };
+}
+
+// FixedLengthStream preserves the length through RPC. Hold the slot while backpressure
+// stops the next write, and release it even when the reader cancels or R2 breaks off.
+async function stream(body, output, release) {
+  const reader = body.getReader(), writer = output.getWriter();
+  let timer;
+  const idle = Promise.withResolvers();
+  const reset = () => {
+    clearTimeout(timer);
+    timer = setTimeout(idle.reject, minute);
+  };
+  async function copy() {
+    reset();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return writer.close();
+      if (value.byteLength) {
+        await writer.write(value);
+        reset();
+      } else await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+  try { await Promise.race([copy(), writer.closed, idle.promise]); }
+  catch {
+    reader.cancel().catch(() => {});
+    writer.abort().catch(() => {});
+  } finally {
+    clearTimeout(timer);
+    release();
+  }
+}
+
 export class Server extends DurableObject {
   memory = new MemoryLease();
+  #downloads = new Map();
+  #uploads = new Map();
+  #purging = new Set();
+
   #cold = true;
 
   constructor(ctx, env, sendProvider) {
@@ -159,37 +417,103 @@ export class Server extends DurableObject {
     const settings = new ServerSettings(env, sendProvider && providerHttp(sendProvider));
     this.db = open(ctx.storage, 'server');
     this.db.configure(settings, this.deployment);
+    this.streams = new Streams(ctx, this.db, () => this.sequence());
+    // Only one deactivation or token revocation can be in flight under Server's gate. On a cold start,
+    // resolve it before any reader, push check or new declaration can restore a word.
+    this.departure = ctx.storage.kv.get('departure');
+    if (this.departure) ctx.blockConcurrencyWhile(() => this.recoverDeparture());
   }
 
-  send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+  async recoverDeparture(send = this.sequence()) {
+    const source = this.departure;
+    const phase = await this.db.probe_departure(source, send);
+    this.finishDeparture(source, phase);
+  }
+
+  finishDeparture(source, phase) {
+    if (this.departure !== source) throw new Error('Unexpected departure');
+    if (phase !== 'keep') {
+      const [key, target] = JSON.parse(source);
+      this.streams.withdraw(key, target, phase === 'ended');
+    }
+    this.ctx.storage.kv.delete('departure');
+    this.departure = undefined;
+  }
+
+  // The push coordinator asks once for a room, then for one recipient just before sending.
+  looking = (key, now, only) => {
+    const { presence } = this.streams;
+    if (!presence.started) presence.snapshot(this.streams.readers(), null, now, true);
+    return presence.looking(key, now, only);
+  };
+
+  handoff = (id, message, deadline, order) => this.env.WORKSPACES.getByName(id).receive(message, deadline, order);
+
+  sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
+
+  send = async (id, message, deadline) => {
+    try {
+      const result = await workspaceReply(deadline, () => {
+        const order = id !== '0' && ordered(JSON.parse(message)[1]) ? nextOrder(this.ctx.storage.kv) : undefined;
+        return this.handoff(id, message, deadline, order);
+      });
+      if (result.recheck) this.streams.changed.add(id);
+      if (result.count) this.streams.publish(result.key, result.count);
+      if (result.signal) {
+        const { Typing, Presence } = JSON.parse(result.signal);
+        if (Typing) this.streams.typing = { key: result.key, ...Typing };
+        if (Presence) this.streams.said = Presence;
+      }
+      return result.reply;
+    } catch (error) {
+      // A transport failure may have happened after commit.
+      this.streams.changed.add(id);
+      throw error;
+    }
+  };
+
+  fetch(request) {
+    const url = new URL(request.url);
+    const match = /^\/([^/]+)\/api\/v1\/events$/.exec(url.pathname);
+    if (!match || url.origin !== this.env[address] || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response(null, { status: 404 });
+    }
+    return turn(this.ctx, () => this.streams.open(request, url.origin, match[1], url.searchParams.getAll('since')));
+  }
+
+  webSocketMessage(socket, message) {
+    const bytes = typeof message === 'string' ? new TextEncoder().encode(message).byteLength : message.byteLength;
+    if (bytes > 4096) socket.close(1009, 'too large');
+  }
+
+  webSocketClose(socket, code, reason, clean) {
+    if (!clean && socket.readyState === WebSocket.OPEN) socket.close(1001, 'restarting');
+    return turn(this.ctx, () => this.streams.leave(socket));
+  }
+
+  webSocketError(socket) {
+    socket.close(1001, 'restarting');
+    return turn(this.ctx, () => this.streams.leave(socket));
+  }
 
   async #remember(result) {
     try { return await result; }
     finally { this.memory.holdUntil(this.db.memory_until()); }
   }
 
-  async arm() {
-    const storage = this.ctx.storage;
-    const pending = await storage.getAlarm() ?? Infinity;
-    const armed = Math.min(pending, Date.now() + minute);
-    if (armed < pending) await storage.setAlarm(armed);
-    return { pending, armed };
+  async arm(access = false) {
+    const next = Date.now() + minute;
+    return this.streams.wakeAt(next, access ? { armAccess: next } : { arm: next });
   }
 
-  async #schedule({ pending, armed }, next) {
-    const at = Math.min(pending, next ?? Infinity);
-    if (at === armed) return;
-    if (at === Infinity) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(at);
-  }
-
-  // A refusal may still commit an address charge. If the final lookup or alarm write
-  // fails, leave the durable retry in place rather than losing a committed reply.
-  async #plan(wake, directory) {
+  // Only replace the temporary access guard. Preserve a pre-existing heartbeat or repair.
+  async #plan(wake) {
     try {
-      await this.#schedule(wake, this.db.next_wake(directory || this.#cold));
+      const access = Math.min(wake.previous ?? Infinity, this.db.next_wake(false) ?? Infinity);
+      const arm = this.#cold ? this.db.next_wake(true) : undefined;
+      await this.streams.wakeAt(wake.earlier, { arm, access: access === Infinity ? null : access });
       this.#cold = false;
-    } catch { /* prearmed */ }
+    } catch { /* Leave the durable retry in place. */ }
   }
 
   #check(message) {
@@ -204,22 +528,28 @@ export class Server extends DurableObject {
     const { op } = this.#check(message);
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
-    const redirect = await this.#remember(this.db.provider_redirect(message, this.send));
+    let send;
+    const redirect = await this.#remember(this.db.provider_redirect(message, (...args) => send(...args)));
     if (redirect === null && !this.#cold) return null;
     return turn(this.ctx, async () => {
       if (redirect === null) {
         // A disabled provider can still be the first visit after a schema upgrade.
-        if (this.#cold) await this.#plan(await this.arm(), true);
+        if (this.#cold) await this.#plan(await this.arm(true));
         return null;
       }
-      const joining = redirect.joining();
       let wake;
       if (this.#cold || op === '/oidc/callback') {
-        try { wake = await this.arm(); } catch { return JSON.stringify([redirect.failed(), null]); }
+        try { wake = await this.arm(true); } catch { return JSON.stringify([redirect.failed(), null]); }
       }
       const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
-      const reply = await this.#remember(redirect.finish());
-      if (wake) await this.#plan(wake, joining);
+      let reply;
+      send = this.sequence(); // The handoff budget starts after the provider wait.
+      try { reply = await redirect.finish(() => this.arm()); }
+      finally {
+        this.memory.holdUntil(this.db.memory_until());
+        if (wake) await this.#plan(wake);
+        await this.streams.flush();
+      }
       const [to] = JSON.parse(reply);
       if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
         return JSON.stringify([unreachable, null]);
@@ -228,41 +558,231 @@ export class Server extends DurableObject {
     });
   }
 
-  request(message) {
-    return turn(this.ctx, async () => {
-      const request = this.#check(message);
-      const directory = this.db.needs_repair_alarm(request.op);
-      let wake = this.#cold || directory || this.db.needs_access_alarm(request.op) ? await this.arm() : null;
-      // A token's first use can precede its creation on a reversed clock. Later touches only extend it.
-      const reply = await this.#remember(this.db.request(message, this.send, async () => {
-        wake ??= await this.arm();
-      }));
-      if (wake) await this.#plan(wake, directory);
-      // A receipt for configuration committed by this object, not the version serving ingress.
-      if (request.op !== 'server.info') return reply;
-      const fields = JSON.parse(reply);
-      if (fields[0] === 200) fields[3] = this.deployment;
-      return JSON.stringify(fields);
-    });
+  async request(message, body) {
+    try { return await this.#request(message, body); }
+    finally { if (body && !body.locked) body.cancel().catch(() => {}); }
   }
 
-  alarm() {
-    return turn(this.ctx, async () => {
-      const wake = await this.arm();
-      let access;
-      try { access = this.db.expire_access(this.send) ?? Infinity; }
-      catch { access = wake.armed; }
-      finally { this.memory.holdUntil(this.db.memory_until()); }
-      // A stalled workspace must not strand an earlier local batch. Conversely,
-      // a failed local transaction must not prevent directory repair.
-      if (access < wake.armed) {
-        await this.ctx.storage.setAlarm(access);
-        wake.armed = access;
+  async #request(message, body) {
+    const first = await turn(this.ctx, async () => {
+      const request = this.#check(message);
+      const send = this.sequence();
+      const active = room => {
+        const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
+        return JSON.stringify(snapshot.active(JSON.parse(room)));
+      };
+      if (this.departure) await this.recoverDeparture(send);
+      const withdraw = (source, phase) => {
+        if (phase === 'inactive') {
+          const [key, user] = JSON.parse(source);
+          return this.streams.withdraw(key, { user }, true);
+        }
+        if (phase === 'begin') {
+          this.ctx.storage.kv.put('departure', source);
+          this.departure = source;
+          return;
+        }
+        this.finishDeparture(source, phase);
+      };
+      let wake;
+      const arm = async access => {
+        if (access) wake ??= await this.arm(true);
+        else await this.arm();
+      };
+      try {
+        if (this.#cold || this.db.needs_access_alarm(request.op)) await arm(true);
+        const reply = await this.db.request(message, send, active, withdraw, arm);
+        if (request.op !== 'server.info') return reply;
+        // Receipt from the object that committed the configuration, not the ingress version.
+        const fields = JSON.parse(reply);
+        if (fields[0] === 200) fields[3] = this.deployment;
+        return JSON.stringify(fields);
+      } finally {
+        try {
+          if (wake) await this.#plan(wake);
+          if (this.departure) await this.recoverDeparture(send);
+          await this.streams.flush();
+        } finally { this.memory.holdUntil(this.db.memory_until()); }
       }
-      const directory = await this.db.repair(this.send) ?? Infinity;
-      await this.#schedule(wake, Math.min(access, directory));
-      this.#cold = false;
     });
+    if (typeof first === 'string') return first;
+    if (first[0] === 'stream') {
+      const [, plan, incoming] = first;
+      const transfer = withUploadBuffers(2 * (message.length + 2 * plan.length), () => {
+        const owner = JSON.parse(plan);
+        return withUploadSlot(this.#uploads, owner, () => this.#upload(owner.key, incoming, body));
+      });
+      // Dropping the claim consumes or releases its address before we read the deadline.
+      return finish(this.ctx, this.#remember(transfer.finally(() => incoming.free())));
+    }
+    if (first[0] === 'download') {
+      const budget = 2 * (message.length + 3 * first[1].length);
+      return finish(this.ctx, withUploadBuffers(budget, () => this.#download(message, first[1])));
+    }
+    if (first[0] !== 'stage') throw new Error('Invalid upload plan');
+
+    // Hold the original request, serialized plan and parsed strings as UTF-16. Only
+    // admission supplies the plan. No storage wait inside either object's turn.
+    const transfer = withUploadBuffers(2 * (message.length + 2 * first[1].length), async () => {
+      const [plan, content] = JSON.parse(first[1]);
+      return withUploadSlot(this.#uploads, plan, async () => {
+        let file;
+        try { file = await stageInline(this.env.FILES, plan.key, plan.checked, content, plan.digest, this.#stage(plan.key)); }
+        catch (error) {
+          if (error instanceof StageRefused) return turn(this.ctx, () => this.db.inline_stage_refused(message));
+          throw error;
+        }
+        const staged = JSON.stringify({ plan, ...file });
+        // Re-run the unchanged request, including auth, routing, membership and token rights.
+        const result = await turn(this.ctx, () => this.db.finish_file(message, this.sequence(), staged));
+        if (typeof result === 'string') return result;
+        if (result[0] !== 'discard') throw new Error('Invalid publication reply');
+        if (file.name !== plan.checked) await this.#discard(plan.key, file);
+        return result[1];
+      });
+    });
+    return finish(this.ctx, transfer);
+  }
+
+  #stage(key) {
+    return async (name, digest) => {
+      const message = JSON.stringify([key, { Stage: { name, digest } }]);
+      const { Ok: intent, Err: refusal } = JSON.parse(await this.send(String(key.id), message, Date.now() + handoffBudget));
+      // Only the workspace gate returns not_found. A missing or lost reply is not a refusal.
+      if (refusal?.code === 'not_found') throw new StageRefused();
+      if (!Number.isSafeInteger(intent) || intent < 1) throw new Error('Upload unavailable');
+      return intent;
+    };
+  }
+
+  async #discard(key, { name, intent }) {
+    if (!await discardFresh(this.env.FILES, key, name)) return;
+    const message = JSON.stringify([key, { Discarded: { name, intent } }]);
+    try { await this.send(String(key.id), message, Date.now() + handoffBudget); } catch { /* The alarm can repeat this removal. */ }
+  }
+
+  async #upload(key, incoming, body) {
+    const headers = incoming.headers();
+    if (typeof headers === 'string') return headers;
+    const bucket = this.env.FILES;
+    let file;
+    try { file = await upload(bucket, key, body, ...headers, this.#stage(key)); }
+    catch (error) {
+      if (error instanceof StageRefused) return turn(this.ctx, () => incoming.stage_refused());
+      return incoming.failure(error.message);
+    }
+    let discard = true;
+    try {
+      const metadata = JSON.stringify({ ...file, head: [...file.head] });
+      const result = await turn(this.ctx, () => incoming.inspect(metadata, this.sequence()));
+      if (typeof result === 'string') return result;
+      const [checked] = result;
+      const shared = checked !== null && await shareable(bucket, key, checked, file);
+      // Once publication starts we can lose its reply. The fresh name is safe to remove
+      // only if we published a different object or got a definite refusal.
+      discard = shared;
+      const published = await turn(this.ctx, () => incoming.publish(shared, this.sequence()));
+      if (typeof published === 'string') return published;
+      if (published[0] !== 'discard') throw new Error('Invalid publication reply');
+      discard = true;
+      return published[1];
+    } finally {
+      if (discard) await this.#discard(key, file);
+    }
+  }
+
+  async #download(message, plan) {
+    const [source, delivery, error] = JSON.parse(plan);
+    const checked = JSON.stringify(source);
+    const confirm = bytes => turn(this.ctx, () => this.#remember(this.db.finish_file(message, this.sequence(), checked, bytes)));
+    const bucket = this.env.FILES;
+    if (!delivery) {
+      // Room for incoming bytes, the Wasm copy, and the encoded answer and its serialization.
+      if (!source.inline) return await present(bucket, source) ? confirm() : missing_download();
+      return withUploadBuffers(12 * source.file.size, async () => {
+        const bytes = await downloadInline(bucket, source);
+        return bytes ? confirm(bytes) : missing_download();
+      });
+    }
+    const { status, headers, start, count } = delivery;
+    if (status === 304) return new Response(null, { status, headers });
+    if (status === 416) return Response.json(error, { status, headers: [...headers, ['cache-control', 'no-store']] });
+    const release = await downloadSlot(this.#downloads, source);
+    if (typeof release === 'string') return release;
+    let body, streaming = false;
+    try {
+      if (JSON.parse(message).bytes.head) {
+        if (!await present(bucket, source)) return missing_download();
+      } else {
+        body = await downloadStream(bucket, source, start, count);
+        if (!body) return missing_download();
+      }
+      const result = await confirm();
+      if (typeof result !== 'string') throw new Error('Invalid read reply');
+      if (JSON.parse(result)[0] !== 200) return result;
+      if (!body) return new Response(null, { status, headers });
+      const { readable, writable } = new FixedLengthStream(count);
+      const response = new Response(readable, { status, headers });
+      this.ctx.waitUntil(stream(body, writable, release));
+      streaming = true;
+      return response;
+    } finally {
+      if (!streaming) {
+        body?.cancel().catch(() => {});
+        release();
+      }
+    }
+  }
+
+  async alarm() {
+    const { purges } = await this.repair(false);
+    // Do not keep another alarm (including the heartbeat) waiting for R2.
+    for (const work of purges) this.ctx.waitUntil(work);
+  }
+
+  repair = async (force = true) => {
+    const plan = await turn(this.ctx, async () => {
+      const storage = this.ctx.storage;
+      const now = Date.now();
+      // Each task keeps its own retry. Discover an older database on the first delivery.
+      const { earlier, repair, due, accessDue, access } = await this.streams.wakeAt(now + 5000, { alarm: now, force });
+      let nextAccess = access;
+      if (accessDue) {
+        try { nextAccess = this.db.expire_access(this.sequence()) ?? null; }
+        catch { nextAccess = now + minute; }
+        finally { this.memory.holdUntil(this.db.memory_until()); }
+        if (nextAccess !== null && nextAccess < now + 5000) await this.streams.wakeAt(nextAccess);
+      }
+      let result = { failed: false, sealed: [] };
+      let next = repair;
+      const deadline = now + handoffBudget;
+      if (due) {
+        try {
+          result = JSON.parse(await this.db.repair(this.sequence(deadline), deadline));
+          if (!result.failed && !result.sealed.length) next = result.next;
+        } catch { result.failed = true; }
+      }
+      const live = await this.streams.flush(true);
+      await this.streams.wakeAt(Math.min(earlier, live), { finish: next, access: nextAccess });
+      await storage.sync();
+      return { ...result, deadline };
+    });
+    return { failed: plan.failed, purges: plan.sealed.map(key => this.#purge(key, plan.deadline)) };
+  };
+
+  async #purge(key, deadline) {
+    if (this.#purging.has(key.id)) return false;
+    this.#purging.add(key.id);
+    try {
+      if (!await purgePage(this.env.FILES, key)) return false;
+      // Leave the retry in place: a new earlier alarm may also have arrived during I/O.
+      await turn(this.ctx, () => {
+        // If R2 used the remaining budget, record the drain but leave Forget to the retry.
+        return this.db.files_removed(this.sequence(deadline), JSON.stringify(key));
+      });
+      return true;
+    } catch { return false; } // The next alarm resumes from the last durable step.
+    finally { this.#purging.delete(key.id); }
   }
 }
 
@@ -272,40 +792,192 @@ async function pushKey() {
   return Uint8Array.from(atob(d.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 }
 
+function owns(workspace, id) {
+  return Number.isSafeInteger(id) && id >= 0 && workspace.ctx.id.toString() ===
+    workspace.env.WORKSPACES.idFromName(String(id)).toString();
+}
+
+// One contributor to the Workspace alarm. A stale alarm after a touch simply reads the new deadline.
+function membershipExpiry(workspace, now, cleanup) {
+  const [key, at] = JSON.parse(workspace.db.membership_expiry() ?? '[]');
+  if (!key || !owns(workspace, key.id)) return null;
+  if (!cleanup || at > now) return at;
+  return workspace.db.expire_membership(JSON.stringify(key), BigInt(now)) ?? null;
+}
+
+// Keep absolute deadlines together with the alarm they select. A change can advance
+// the guard, never consume a due batch or discard a displaced, unrelated wake.
+function wake(storage, now, deadlines, { consuming, deadline } = {}) {
+  return storage.transaction(async tx => {
+    const current = await tx.getAlarm();
+    const saved = await tx.get('deadlines');
+    if (deadline !== undefined) handoffTime(deadline);
+    const state = { ...saved };
+    if (current !== null && current !== state.membership && current !== state.uploads && current !== state.guard) {
+      state.other = current;
+    }
+    if (consuming) {
+      for (const task of ['membership', 'uploads', 'other', 'guard']) {
+        if (state[task] <= now) delete state[task];
+      }
+    }
+    // A fallback after a failed turn is not a paced continuation. An earlier retry
+    // must still discover the batch that rolled back.
+    if (!deadlines) state.guard = Math.min(state.guard ?? Infinity, now + minute);
+    else {
+      delete state.guard;
+      for (const [task, at] of Object.entries(deadlines)) {
+        if (at === null) delete state[task];
+        else if (at > now) state[task] = at;
+        else state[task] = Math.min(state[task] ?? Infinity, now + (task === 'membership' ? 1000 : 100));
+      }
+    }
+    const next = Math.min(state.membership ?? Infinity, state.uploads ?? Infinity,
+      state.other ?? Infinity, state.guard ?? Infinity);
+    if (next !== (current ?? Infinity)) {
+      if (next === Infinity) await tx.deleteAlarm();
+      else await tx.setAlarm(next);
+    }
+    if (next === Infinity) {
+      if (saved) await tx.delete('deadlines');
+    } else if (saved?.membership !== state.membership || saved?.uploads !== state.uploads ||
+               saved?.other !== state.other || saved?.guard !== state.guard) {
+      await tx.put('deadlines', state);
+    }
+    if (deadline !== undefined) handoffTime(deadline); // Roll back a slow prearm.
+    // A due guard means the write may have committed without a new plan. Check
+    // both tasks then, and discover any missing deadline on an older database.
+    if (consuming) {
+      const retry = saved?.guard <= now;
+      return {
+        membership: retry || saved?.membership == null || saved.membership <= now,
+        uploads: retry || saved?.uploads == null || saved.uploads <= now,
+      };
+    }
+  });
+}
+
+async function schedule(workspace, cleanup) {
+  const now = workspace.now();
+  const membership = membershipExpiry(workspace, now, cleanup?.membership);
+  const plan = take => JSON.parse(workspace.db.upload_plan(BigInt(now), take));
+  let batch = plan(false);
+  if (batch && (!owns(workspace, batch.key.id) || batch.key.id === 0)) throw new Error('Wrong object');
+  if (cleanup?.uploads && batch?.wake != null && batch.wake <= now) batch = plan(true);
+  await wake(workspace.ctx.storage, now, { membership, uploads: batch?.wake ?? null });
+  await workspace.ctx.storage.sync();
+  workspace.planned = true;
+  return batch;
+}
+
 export class Workspace extends DurableObject {
-  receive(message) {
+  // An empty object has no durable high-water mark, including after deleteAll.
+  // Only the very next dispatch after a negative probe may initialize it.
+  #reservation;
+  now = () => Date.now();
+
+  tokenCalls = (user, value) => {
+    const kv = this.ctx.storage.kv;
+    const key = `token-calls:${user}`;
+    if (value === undefined) return kv.get(key);
+    if (value === '') kv.delete(key);
+    else kv.put(key, value);
+  };
+
+  async alarm() {
+    const batch = await turn(this.ctx, async () => {
+      if (!this.db && isEmpty(this.ctx.storage)) return;
+      const due = await wake(this.ctx.storage, this.now(), null, { consuming: true });
+      this.db ??= open(this.ctx.storage, 'workspace');
+      return schedule(this, due);
+    });
+    if (!batch?.removals.length) return;
+    const db = this.db;
+    try { await removeUploads(this.env.FILES, batch.key, batch.removals); }
+    catch { return; } // The claim already armed its retry.
+    await turn(this.ctx, async () => {
+      if (db !== this.db) return;
+      db.uploads_removed(JSON.stringify(batch.key), JSON.stringify(batch.removals), BigInt(this.now()));
+      await schedule(this);
+    });
+  }
+
+  receive(message, deadline, order) {
     return turn(this.ctx, async () => {
+      // A newer projection may have cleared Server's repair mark while this RPC waited.
+      handoffTime(deadline);
       const [key, command] = JSON.parse(message);
-      if (!Number.isSafeInteger(key.id) || key.id < 0 || this.ctx.id.toString() !==
-          this.env.WORKSPACES.idFromName(String(key.id)).toString()) throw new Error('Wrong object');
+      if (!owns(this, key.id)) throw new Error('Wrong object');
       const storage = this.ctx.storage;
       const creating = Object.hasOwn(command, 'Initialize');
       const forgetting = command === 'Forget';
+      const sequenced = key.id !== 0 && ordered(command);
+      if (sequenced) {
+        const probe = this.#reservation;
+        if (!key.id || !Number.isSafeInteger(order) || order <= lastOrder(storage.kv) || (probe && order <= probe.order)) {
+          throw new Error('Stale handoff');
+        }
+        this.#reservation = undefined;
+        if (creating && (probe?.order !== order - 1 || probe.key !== JSON.stringify(key))) {
+          throw new Error('Missing probe');
+        }
+      }
       // A lookup, restore or purge must not create a missing database.
       const empty = !this.db && isEmpty(storage);
       if (empty && !creating && key.id !== 0) {
         // Forget is issued only after the directory recorded successful removal of all files.
-        if (forgetting) return JSON.stringify({ Ok: null });
-        if (command === 'Probe') return JSON.stringify({ Ok: false });
+        if (forgetting) return { reply: JSON.stringify({ Ok: null }) };
+        if (command === 'Probe') {
+          this.#reservation = { key: JSON.stringify(key), order };
+          return { reply: JSON.stringify({ Ok: false }) };
+        }
         throw new Error('Missing workspace');
       }
+      // Only a private confirmed command can introduce earlier cleanup. Merely sending a
+      // file removes a loose reference, so it only needs a replan after a successful write.
+      const change = command.Directory?.pending.change;
+      const member = change?.Member;
+      const changing = key.id !== 0 && (command.Advance || command.Create || command.UndoToken || command.Commit?.op === 'token.revoke' ||
+        command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account) ||
+        command.Stage || command.Discarded || command.Call?.staged || removesFiles(command.Commit?.op) ||
+        change?.Profile?.changes_avatar);
+      if (changing) await wake(storage, this.now(), null, { deadline });
+      const push = creating ? await pushKey() : undefined;
+      // No await from here through the command's synchronous transaction and callbacks.
+      handoffTime(deadline);
       this.db ??= open(storage, 'workspace');
-      const reply = this.db.receive(message, creating ? await pushKey() : undefined);
-      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
-      if (command === 'VerifyPurge') {
-        // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
-        const prefix = `workspaces/${key.id}/${key.stamp}/`;
-        const page = await this.env.FILES.list({ prefix, limit: 500 });
-        if (page.objects.length) await this.env.FILES.delete(page.objects.map(item => item.key));
-        if (page.truncated) throw new Error('More files to remove');
+      // Keep the fence outside the command's SQL transaction, even for rolled-back reads.
+      if (sequenced) storage.kv.put('handoffOrder', order);
+      let reply, signal, count, check;
+      try { [reply, signal] = this.db.receive(message, push, this.tokenCalls); }
+      finally { [count, check] = this.db.take_changes(); }
+      const recheck = check || Object.hasOwn(command, 'Advance');
+      const result = JSON.parse(reply);
+      if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };
+      const ok = Object.hasOwn(result, 'Ok');
+      const admitted = ok && result.Ok?.Ok !== 'NoMembership' && !result.Ok?.Err &&
+        (!command.Listen || result.Ok.some(answer => answer?.Admitted));
+      const attached = command.Call?.op === 'message.send' && result.Ok?.Ok?.Answer?.files?.length;
+      if (changing || attached || (!this.planned && admitted && key.id !== 0 && !forgetting)) {
+        try { await schedule(this); }
+        catch {
+          this.planned = false;
+          // Never turn a committed result into a retry. Writes already armed recovery.
+          if (!changing) {
+            try { await wake(storage, this.now()); } catch { /* Retry after the next admission. */ }
+          }
+        }
       }
+      if (!ok) return { reply, recheck, count, key };
       if (forgetting) {
         await storage.deleteAlarm();
+        handoffTime(deadline);
         await storage.deleteAll();
         this.db?.free();
         this.db = undefined;
+        this.planned = false;
       }
-      return reply;
+      return { reply, recheck, count, key: count || signal ? key : undefined, signal };
     });
   }
 }

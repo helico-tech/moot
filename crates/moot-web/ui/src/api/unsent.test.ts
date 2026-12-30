@@ -1,16 +1,19 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo } from "@/lib/kept";
+import { belongTo, forget, keep, kept, writtenIn } from "@/lib/kept";
 import { applyEvent, type Event } from "./events";
 import { listKey, type Message, type Page } from "./messages";
 import { drop, dropAll, inOrder, listed, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
 
 const ME = 1;
 /** What the browser has kept, as `localStorage`. */
-const disk = new Map<string, string>();
 beforeEach(() => {
-  disk.clear();
-  vi.stubGlobal("localStorage", { getItem: (key: string) => disk.get(key) ?? null, setItem: (key: string, value: string) => disk.set(key, value), removeItem: (key: string) => disk.delete(key) });
+  const all: Record<string, string> = {};
+  vi.stubGlobal("localStorage", Object.defineProperties(all, {
+    getItem: { value: (key: string) => all[key] ?? null },
+    setItem: { value: (key: string, value: string) => { all[key] = value; } },
+    removeItem: { value: (key: string) => { delete all[key]; } },
+  }));
   belongTo(ME, { id: 3, address: "test" });
   vi.useFakeTimers();
 });
@@ -26,7 +29,7 @@ function browser() {
     stop,
     unsent: () => qc.getQueryData<Unsent[]>(["unsent"])!.map(({ text, failed }) => (failed ? `${text}: not sent` : text)),
     sent: () => qc.getQueryData<Page>(listKey(1))!.items.map(({ id, text }) => `${id} ${text}`),
-    kept: () => (JSON.parse(disk.get("moot.3.unsent") ?? "[]") as { text: string }[]).map(({ text }) => text),
+    kept: () => (JSON.parse(localStorage.getItem("moot.3.unsent") ?? "[]") as { text: string }[]).map(({ text }) => text),
   };
 }
 type Asked = { channel: number; thread_id?: number; text: string; nonce: string };
@@ -53,7 +56,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 
 test("my own message shows once, whichever comes first: its event or its answer", async () => {
   for (const event of ["first", "last"]) {
-    disk.delete("moot.3.unsent");
+    localStorage.removeItem("moot.3.unsent");
     const { qc, unsent, sent, kept } = browser(), asked = server();
     send(qc, ME, 1, "hello");
     expect([unsent(), kept(), sent()], event).toEqual([["hello"], ["hello"], []]);
@@ -77,7 +80,7 @@ test("what was not sent goes with a channel that I am out of, and with no other"
 
 test("an answer that comes after an edit or a delete of the message does not undo it", async () => {
   for (const [type, more, left] of [["message.updated", { text: "three", edited_at: 5 }, ["1 three"]], ["message.deleted", { text: "", deleted_at: 5 }, []]] as const) {
-    disk.clear();
+    localStorage.removeItem("moot.3.unsent");
     const { qc, unsent, sent } = browser(), asked = server();
     send(qc, ME, 1, "thre");
     send(qc, ME, 1, "next");
@@ -127,6 +130,44 @@ test("one that is refused waits, and the next one goes on; without an answer all
   expect([unsent(), kept(), sent()]).toEqual([["three: not sent"], ["three"], ["4 two"]]);
 });
 
+test("a lost reply survives a reload, and replay settles only that nonce after a failed retry", async () => {
+  const before = browser(), asked = server();
+  // Same words, different messages. The second has not even gone out yet.
+  for (let i = 0; i < 2; i++) send(before.qc, ME, 1, "hello");
+  keep("draft.1", "still writing");
+  expect(writtenIn()).toContain(1);
+  const first = asked[0]!;
+  first.lose();
+  await settle();
+  const waiting = ["hello: not sent", "hello: not sent"];
+  expect(before.unsent()).toEqual(waiting);
+  before.stop();
+
+  const after = browser();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveLength(1); // only a person retries
+  expect(after.unsent()).toEqual(waiting);
+  const nonces = (qc: QueryClient) => qc.getQueryData<Unsent[]>(["unsent"])!.map(({ nonce }) => nonce);
+  const [one, two] = nonces(after.qc);
+  expect(one).toBe(first.nonce);
+  expect(two).not.toBe(one);
+  sendAgain(after.qc, one!);
+  expect(asked[1]).toMatchObject({ channel: 1, text: "hello", nonce: first.nonce });
+  asked[1]!.refuse(503); // the platform's plain text, not a refusal from moot
+  await settle();
+  expect(after.unsent()).toEqual(waiting);
+  expect(after.kept()).toEqual(["hello", "hello"]);
+
+  for (let i = 0; i < 2; i++) {
+    applyEvent(after.qc, created(first.message));
+    expect([after.sent(), after.unsent(), after.kept()]).toEqual([["1 hello"], ["hello: not sent"], ["hello"]]);
+    expect(nonces(after.qc)).toEqual([two]);
+    expect(nonces(browser().qc)).toEqual([two]);
+    expect(kept("draft.1")).toBe("still writing");
+    expect(asked).toHaveLength(2);
+  }
+});
+
 test("fifteen seconds without an answer is not sent, and an event that comes after all has the last word", async () => {
   const { qc, unsent, sent, kept } = browser(), asked = server();
   send(qc, ME, 1, "hello");
@@ -147,7 +188,7 @@ test("after a reload they are back as not sent, and nonsense in the storage is n
   expect(asked.length).toBe(0); // a person says when
 
   for (const junk of ["{", "null", "7", '[null,{"nonce":1},{"nonce":"a","text":"x","channel":"1","at":1}]', `[{"nonce":"a","text":"x","channel":1,"at":${Number.MAX_SAFE_INTEGER}}]`]) {
-    disk.set("moot.3.unsent", junk);
+    localStorage.setItem("moot.3.unsent", junk);
     expect(browser().unsent()).toEqual([]);
   }
 });
@@ -180,15 +221,15 @@ test("nothing comes back when somebody has signed out meanwhile", async () => {
   expect(unsent()).toEqual(["hello"]);
   stop();
   qc.removeQueries({ queryKey: ["unsent"] });
-  disk.clear(); // as `forget` does
+  forget();
   asked[0]!.lose();
   await settle();
-  expect([qc.getQueryData(["unsent"]), [...disk]]).toEqual([undefined, []]);
+  expect([qc.getQueryData(["unsent"]), Object.keys(localStorage)]).toEqual([undefined, []]);
 });
 
 test("what another tab has not sent stays kept, whatever this one does", async () => {
   const { qc, unsent, kept } = browser(), asked = server();
-  disk.set("moot.3.unsent", JSON.stringify([{ nonce: "from another tab", channel: 1, text: "theirs", at: 1 }]));
+  localStorage.setItem("moot.3.unsent", JSON.stringify([{ nonce: "from another tab", channel: 1, text: "theirs", at: 1 }]));
   send(qc, ME, 1, "one");
   expect(kept()).toEqual(["theirs", "one"]);
   asked[0]!.answer();
@@ -218,7 +259,7 @@ test("one that was tried again is not later than those below it", async () => {
 test("a reply waits for its thread, and not for the channel", async () => {
   const { qc, unsent, sent } = browser(), asked = server(), thread = (root: number) => qc.getQueryData<Page>(listKey(1, root))?.items.map(({ text }) => text);
   send(qc, ME, 1, "a reply", 7);
-  expect([asked[0]!.thread_id, JSON.parse(disk.get("moot.3.unsent")!)[0].thread]).toEqual([7, 7]);
+  expect([asked[0]!.thread_id, JSON.parse(localStorage.getItem("moot.3.unsent")!)[0].thread]).toEqual([7, 7]);
   asked[0]!.answer();
   await settle();
   // There is no list of the thread yet, and that of the channel does not take it.
@@ -242,19 +283,19 @@ test("its files go with it and are there after a reload, but no address that som
   expect([asked[0]!.file_ids, files(before.qc), files(browser().qc)]).toEqual([[5], [[file]], [[file]]]);
 
   for (const junk of [{ ...file, url: "javascript:alert(1)" }, { ...file, url: "//example.com/x" }, { ...file, url: "/other/files/5/plan.pdf" }, { ...file, id: "5" }, null]) {
-    disk.set("moot.3.unsent", JSON.stringify([{ nonce: "a", text: "x", channel: 1, at: 1, files: [junk] }]));
+    localStorage.setItem("moot.3.unsent", JSON.stringify([{ nonce: "a", text: "x", channel: 1, at: 1, files: [junk] }]));
     expect(browser().unsent()).toEqual([]);
   }
 });
 
 test("a message with a file that an older version kept is sent after the upgrade, and shows the file where it is now", async () => {
   const file = { id: 5, user_id: ME, message_id: null, name: "plan.pdf", type: "application/pdf", size: 9, width: null, height: null, created_at: 1 };
-  disk.set("moot.3.unsent", JSON.stringify([{ nonce: "a", channel: 1, text: "The plan", files: [{ ...file, url: "/files/5/plan.pdf" }], at: 1 }]));
+  localStorage.setItem("moot.3.unsent", JSON.stringify([{ nonce: "a", channel: 1, text: "The plan", files: [{ ...file, url: "/files/5/plan.pdf" }], at: 1 }]));
   const { qc, unsent } = browser(), asked = server() as (Held & { file_ids: number[] })[];
   expect([unsent(), qc.getQueryData<Unsent[]>(["unsent"])![0]!.files]).toEqual([["The plan: not sent"], [{ ...file, url: "/test/files/5/plan.pdf" }]]);
   sendAgain(qc, "a");
   expect(asked).toMatchObject([{ nonce: "a", text: "The plan", file_ids: [5] }]);
   asked[0]!.answer();
   await settle();
-  expect([unsent(), disk.has("moot.3.unsent")]).toEqual([[], false]);
+  expect([unsent(), Object.hasOwn(localStorage, "moot.3.unsent")]).toEqual([[], false]);
 });

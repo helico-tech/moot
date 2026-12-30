@@ -15,9 +15,11 @@ export async function accessExpiry(config, dir, migrations) {
     finally { await mf.dispose(); }
   };
 
-  const files = ['server', 'worker/server'].flatMap(folder => readdirSync(join(migrations, folder)).sort()
-    .filter(file => file.endsWith('.sql') && file < '0013_access_expiry.sql')
-    .map(file => readFileSync(join(migrations, folder, file), 'utf8')));
+  const files = [
+    ...readdirSync(join(migrations, 'server')).sort().filter(file => file.endsWith('.sql')).slice(0, 5).map(file => `server/${file}`),
+    ...['0001_directory', '0003_limits', '0004_bucket_clock', '0005_special_limits', '0002_access']
+      .map(file => `worker/server/${file}.sql`),
+  ].map(file => readFileSync(join(migrations, file), 'utf8'));
   const address = [...createHash('sha256').update('192.0.2.9').digest()];
   const full = at + 120_000;
   await run('disabled', async (server, mf) => {

@@ -1,5 +1,7 @@
 //! The web app, compiled into the binary.
 
+mod page;
+
 use axum::Router;
 use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
@@ -19,10 +21,6 @@ pub struct Asset {
 
 /// Every file of `ui/dist`. Empty when the binary was built without the web app.
 pub static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
-
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; \
-    font-src 'self'; connect-src 'self'; media-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; \
-    form-action 'self'; frame-ancestors 'none'";
 
 /// What a binary without the web app answers instead of a page. No file has this path.
 const NOT_BUILT: Asset =
@@ -71,11 +69,9 @@ async fn file_page(req: Request, next: Next) -> Response {
     }
 }
 
-/// Whether somebody opens this address in a browser. On plain HTTP that says only what it would like to get. A picture in a page
-/// and a program ask for no HTML.
 fn is_opened(headers: &HeaderMap) -> bool {
-    let has = |name, what| headers.get(name).and_then(|v| v.to_str().ok()).is_some_and(|v: &str| v.contains(what));
-    has("sec-fetch-mode", "navigate") || has("accept", "text/html")
+    let get = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+    page::is_opened(get("sec-fetch-mode"), get("accept"))
 }
 
 /// `http://localhost:8484` for who asks this machine by its number: browsers have no passkeys there, and another cookie.
@@ -102,7 +98,7 @@ pub fn answer(assets: &[Asset], method: &Method, path: &str) -> Response {
     };
     let headers = [
         (header::CONTENT_TYPE, file.kind),
-        (header::CONTENT_SECURITY_POLICY, if file.path == NOT_BUILT.path { NOT_BUILT_POLICY } else { POLICY }),
+        (header::CONTENT_SECURITY_POLICY, if file.path == NOT_BUILT.path { NOT_BUILT_POLICY } else { page::POLICY }),
         (header::CACHE_CONTROL, if hashed { "public, max-age=31536000, immutable" } else { "no-cache" }),
     ];
     let mut res = (headers, file.bytes).into_response();

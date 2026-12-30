@@ -1,7 +1,8 @@
 //! A workspace token asks here. Its bearer, both question secrets and the proof stay in Server.
 use super::{Command, Key, Principal, Request, Result, Server, unavailable};
 use crate::workspace::{
-    Authority, Grant, Mutation, MutationOutcome, Prepared, Preview, Reviewed, RoleReceipt, RoleTarget, target_changed,
+    Authority, Grant, Mutation, MutationOutcome, PreparedApproval, Preview, Reviewed, RoleReceipt, RoleTarget,
+    target_changed,
 };
 use moot_api::{ApiError, ErrorCode, NewInvite, NewToken, Time, Token, UserKind, UserRef};
 use moot_server::{
@@ -37,10 +38,13 @@ impl Authority {
     fn of(question: &Question) -> Option<(&Key, Self)> {
         let place = question.workspace.as_ref()?;
         let By::Token { id, hash, user, workspace } = question.by else { return None };
-        if workspace != place.key.id || !Preview::handles(question.op.id) {
+        if user != place.membership.user || workspace != place.key.id || !Preview::handles(question.op.id) {
             return None;
         }
-        Some((&place.key, Self { uid: question.uid, user, role: place.role, grant: Grant::Token(id, hash) }))
+        Some((
+            &place.key,
+            Self { uid: question.uid, membership: place.membership, role: place.role, grant: Grant::Token(id, hash) },
+        ))
     }
 }
 
@@ -53,7 +57,10 @@ impl Server {
         key: Key,
         principal: Principal,
     ) -> Result<Value> {
-        let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
+        let body = input::json(
+            request.content_type.as_deref(),
+            request.body.as_deref().ok_or_else(input::broke_off)?.as_bytes(),
+        );
         let mut requester = self.requester(asks, request);
         requester.workspace = Some(key.clone());
         // A completed answer outlives the grant, not the workspace incarnation that issued it.
@@ -65,13 +72,14 @@ impl Server {
         let typed = body.and_then(|body| op.in_full(Value::Object(input::fields(&op, body)?)));
         let prepare =
             Command::PrepareApproval { principal, op: op.id.into(), site: request.site.clone(), valid: typed.is_ok() };
-        let prepared: Prepared = self.call(&key, prepare).await?;
+        let prepared: PreparedApproval = self.call(&key, prepare).await?;
         let typed = typed?;
         if let Some(me) = &asks.account {
             self.check_session(me)?;
             self.touch(asks, request);
         }
-        let Prepared { uid, user, role, workspace, asked_with } = prepared;
+        let PreparedApproval { uid, membership, role, workspace, asked_with } = prepared;
+        let user = membership.user;
         let grant = match (&asked_with, requester.bearer) {
             (Some(one), Some(hash)) => {
                 requester.by = Some(By::Token { id: one.token_id, hash, user, workspace: key.id });
@@ -80,7 +88,7 @@ impl Server {
             (None, None) if asks.account()?.uid == uid => Grant::Session(asks.account()?.session()?.id),
             _ => return Err(unavailable()),
         };
-        let authority = Authority { uid, user, role, grant };
+        let authority = Authority { uid, membership, role, grant };
         if let Some(secret) = approval::question_in(Some(&typed)) {
             requester.now = Clock.now();
             let question = requester.asked(&op, secret).ok_or_else(questions::over)?;
@@ -135,7 +143,7 @@ impl Server {
             how: approval::how(true, request.user_agent.as_deref()),
             from: request.address(),
             op,
-            workspace: Some(Workspace { key, role, role_target }),
+            workspace: Some(Workspace { key, membership, role, role_target }),
             about: preview::about(Some(workspace), &op, found.lines.unwrap_or_default(), &found.input),
             input: found.input,
             target_id: found.target_id,
@@ -158,8 +166,17 @@ impl Server {
         self.retire_workspace_questions(key, |who| who == authority);
     }
 
+    pub(super) fn retire_departure(&self, key: &Key, target: super::Departure) {
+        self.retire_workspace_questions(key, |who| match target {
+            super::Departure::Member(member) => who.membership == member,
+            super::Departure::Token(token) => {
+                who.membership.user == token.user && matches!(who.grant, Grant::Token(id, _) if id == token.token)
+            }
+        });
+    }
+
     fn retire_management(&self, key: &Key, target: RoleTarget) {
-        self.retire_workspace_questions(key, |who| who.user == target.user && who.uid == target.uid);
+        self.retire_workspace_questions(key, |who| who.membership.user == target.user && who.uid == target.uid);
     }
 
     fn retire_workspace_questions(&self, key: &Key, ended: impl Fn(Authority) -> bool) {

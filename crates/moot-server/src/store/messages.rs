@@ -108,15 +108,15 @@ fn count_replies(tx: &Transaction, reply: i64) -> Result<()> {
 pub fn root_of(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>> {
     let sql = format!(
         "SELECT m.id FROM messages m WHERE {SHOWN}
-           AND m.id = (SELECT coalesce(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2)"
+           AND m.id = (SELECT coalesce(thread_id, id) FROM messages WHERE id = CAST(?1 AS BIGINT) AND channel_id = ?2)"
     );
-    Ok(tx.prepare_cached(&sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
+    Ok(tx.prepare_cached(&sql)?.query_row(params![super::bind::comparison(id), channel_id], |r| r.get(0)).optional()?)
 }
 
 /// The same, also when that root or the message no longer shows.
 pub fn thread_with(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>> {
-    let sql = "SELECT coalesce(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2";
-    Ok(tx.prepare_cached(sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
+    let sql = "SELECT coalesce(thread_id, id) FROM messages WHERE id = CAST(?1 AS BIGINT) AND channel_id = ?2";
+    Ok(tx.prepare_cached(sql)?.query_row(params![super::bind::comparison(id), channel_id], |r| r.get(0)).optional()?)
 }
 
 pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<()> {
@@ -179,8 +179,8 @@ pub fn message_with_nonce(tx: &Transaction, user_id: i64, nonce: &str) -> Result
 
 /// The channel that a message is in, also when it is a reply or deleted.
 pub fn channel_of_message(tx: &Transaction, id: i64) -> Result<Option<i64>> {
-    let sql = "SELECT channel_id FROM messages WHERE id = ?1";
-    Ok(tx.prepare_cached(sql)?.query_row([id], |r| r.get(0)).optional()?)
+    let sql = "SELECT channel_id FROM messages WHERE id = CAST(?1 AS BIGINT)";
+    Ok(tx.prepare_cached(sql)?.query_row([super::bind::comparison(id)], |r| r.get(0)).optional()?)
 }
 
 /// How many somebody can read in a channel, replies too.
@@ -203,8 +203,9 @@ pub fn message(tx: &Transaction, id: i64) -> Result<Message> {
 
 /// The same, when it still shows and this person can read its channel.
 pub fn message_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<Message>> {
-    let sql = format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.id = ?1 AND {SHOWN}", message_lists(tx));
-    let found = tx.prepare_cached(&sql)?.query_row([id], message_of).optional()?;
+    let sql =
+        format!("SELECT {MESSAGE}, {} FROM messages m WHERE m.id = CAST(?1 AS BIGINT) AND {SHOWN}", message_lists(tx));
+    let found = tx.prepare_cached(&sql)?.query_row([super::bind::comparison(id)], message_of).optional()?;
     let Some(message) = found else { return Ok(None) };
     Ok(can_read(tx, message.channel_id, user_id)?.then_some(message))
 }
@@ -232,27 +233,30 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
         None => (channel_id, "m.channel_id = ?1 AND m.thread_id IS NULL"),
     };
     let from = format!("FROM messages m WHERE {of} AND {SHOWN}");
+    let bound = place.map(super::bind::comparison);
     let read = |sql: &str, count: u32| -> Result<Vec<Message>> {
         let sql = format!("SELECT {MESSAGE}, {} {from} {sql} LIMIT ?3", message_lists(tx));
         let mut found = tx.prepare_cached(&sql)?;
-        Ok(found.query_map(params![list, place, count], message_of)?.collect::<QueryResult<_>>()?)
+        Ok(found.query_map(params![list, bound, count], message_of)?.collect::<QueryResult<_>>()?)
     };
-    let mut items = read("AND m.id <= coalesce(?2, 9223372036854775807) ORDER BY m.id DESC", older)?;
+    let mut items = read("AND m.id <= coalesce(CAST(?2 AS BIGINT), 9223372036854775807) ORDER BY m.id DESC", older)?;
     items.reverse();
-    items.extend(read("AND m.id > ?2 ORDER BY m.id", newer)?);
+    items.extend(read("AND m.id > CAST(?2 AS BIGINT) ORDER BY m.id", newer)?);
 
     let there_is = |sql: &str, id: i64| -> Result<bool> {
-        Ok(tx.prepare_cached(&format!("SELECT 1 {from} {sql} LIMIT 1"))?.exists([list, id])?)
+        Ok(tx
+            .prepare_cached(&format!("SELECT 1 {from} AND m.id {sql} CAST(?2 AS BIGINT) LIMIT 1"))?
+            .exists(params![list, super::bind::comparison(id)])?)
     };
     let has_older = match items.first() {
-        Some(first) => there_is("AND m.id < ?2", first.id)?,
+        Some(first) => there_is("<", first.id)?,
         None => match place {
-            Some(id) => there_is("AND m.id <= ?2", id)?,
+            Some(id) => there_is("<=", id)?,
             None => false,
         },
     };
     let has_newer = match items.last().map(|last| last.id).or(place) {
-        Some(id) => there_is("AND m.id > ?2", id)?,
+        Some(id) => there_is(">", id)?,
         None => false,
     };
     let count = items.len() as u32;
@@ -328,14 +332,23 @@ pub fn search(tx: &Transaction, user_id: i64, search: &Search, most: u32) -> Res
     // and sort all; and with a plain JOIN it may begin at the channel, and look up each of its messages in the index.
     let sql = format!(
         "SELECT {MESSAGE}, {SQLITE_LISTS} FROM messages_fts CROSS JOIN messages m ON m.id = messages_fts.rowid CROSS JOIN channels c ON c.id = m.channel_id
-         WHERE messages_fts MATCH ?1 AND messages_fts.rowid < coalesce(?2, 9223372036854775807) AND m.deleted_at IS NULL
+         WHERE messages_fts MATCH ?1 AND messages_fts.rowid < coalesce(CAST(?2 AS BIGINT), 9223372036854775807) AND m.deleted_at IS NULL
            AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM members p WHERE p.channel_id = c.id AND p.user_id = ?3))
            AND (?4 IS NULL OR c.id = ?4) AND (?5 IS NULL OR m.user_id = ?5)
-           AND (?6 IS NULL OR m.created_at >= ?6) AND (?7 IS NULL OR m.created_at < ?7)
+           AND (?6 IS NULL OR m.created_at >= CAST(?6 AS BIGINT)) AND (?7 IS NULL OR m.created_at < CAST(?7 AS BIGINT))
          ORDER BY messages_fts.rowid DESC LIMIT ?8"
     );
     let words = sqlite_query(words);
-    let values = params![words, before, user_id, channel, author, from.map(|at| at.0), to.map(|at| at.0), most];
+    let values = params![
+        words,
+        before.map(super::bind::comparison),
+        user_id,
+        channel,
+        author,
+        from.map(|at| super::bind::comparison(at.0)),
+        to.map(|at| super::bind::comparison(at.0)),
+        most
+    ];
     Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<QueryResult<_>>()?)
 }
 

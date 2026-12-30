@@ -329,6 +329,7 @@ impl Server {
         // The Server turn excludes competing joins, bot changes and cancellations while the
         // workspace rechecks the invitation and we commit the account. No remote I/O in SQLite.
         self.may_join(key, &invited).await?;
+        self.arm(false).await?;
         let Invited { token, handle, name } = invited;
         let account = self.write_credentials(
             |tx, out| {
@@ -361,6 +362,7 @@ impl Server {
         let Person { uid, handle, name, made } = person;
         let new = passkeys::new_one(site, &made, input.credential, called)?;
         let (secret, opening) = request.opening(asks)?;
+        self.arm(false).await?;
         let (account, pending) = self.write_credentials(
             |tx, out| {
                 self.access.keys.check_setup(tx, token)?;

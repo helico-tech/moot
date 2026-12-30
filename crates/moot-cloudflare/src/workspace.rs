@@ -1,42 +1,63 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 mod allow;
 pub use allow::{
-    Authority, Grant, Mutation, MutationOutcome, Prepared, Preview, Reviewed, RoleReceipt, RoleTarget, target_changed,
+    Authority, Grant, Mutation, MutationOutcome, PreparedApproval, Preview, Reviewed, RoleReceipt, RoleTarget,
+    target_changed,
 };
-use moot_api::{ApiError, May, OneChat, Scope, Time};
+mod calls;
+mod confirm;
+mod directory;
+pub use confirm::Checked;
+pub use directory::{Change, Pending};
+use js_sys::{Function, Uint8Array};
+use moot_api::{ApiError, DownloadFile, File, Limit, ListEvents, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
-    self, Handles, Kind, Uid,
-    lifecycle::{self, Key},
+    self, Handles, Kind, Store, Uid,
+    lifecycle::{self, Key, Membership},
+    upload_cleanup, uploads,
 };
-use moot_server::{Clock, access, input, row};
+use moot_server::{
+    Clock, access, addresses, attachments, chat, download, history, input, invitations, row, upload,
+    workspace_tokens::Target,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 use crate::Database;
-use crate::server::{json, unavailable};
+use crate::server::{json, stream, unavailable};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Principal {
     Session { uid: Uid, id: i64, used_at: Option<Time> },
     Bearer([u8; 32]),
 }
 
 impl Principal {
-    fn identify(&self, tx: &store::Transaction, key: &Key, page: Option<&str>, now: Time) -> store::Result<Asks> {
-        lifecycle::gate(tx, key, false)?;
-        let caller = match self {
-            Self::Session { uid, id, used_at } => {
-                let (user, role) = store::user_of_account(tx, uid)?.ok_or_else(identity::no_workspace)?;
-                Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
-            }
-            Self::Bearer(hash) => {
-                store::token_caller(tx, key.id, page, hash, now)?.ok_or_else(identity::sign_in_first)?
-            }
-        };
+    fn recheck(&self, tx: &store::Transaction, key: &Key, page: Option<&str>, now: Time) -> store::Result<Asks> {
+        let caller = self.identify(tx, key, page, now)?.ok_or_else(|| match self {
+            Self::Session { .. } => identity::no_workspace(),
+            Self::Bearer(_) => identity::sign_in_first(),
+        })?;
         Ok(Asks { account: None, caller: Some(caller) })
+    }
+
+    fn identify(
+        &self,
+        tx: &store::Transaction,
+        key: &Key,
+        page: Option<&str>,
+        now: Time,
+    ) -> store::Result<Option<Caller>> {
+        lifecycle::gate(tx, key, false)?;
+        match self {
+            Self::Session { uid, id, used_at } => Ok(store::user_of_account(tx, uid)?.map(|(user, role)| {
+                Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
+            })),
+            Self::Bearer(hash) => store::token_caller(tx, key.id, page, hash, now),
+        }
     }
 }
 
@@ -59,39 +80,238 @@ impl From<Names> for Handles {
     }
 }
 
+/// The workspace supplies the owner for slots and the identity checked after storage I/O.
+#[derive(Serialize, Deserialize)]
+pub struct Owner {
+    pub key: Key,
+    pub membership: Membership,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct UploadPlan {
+    pub key: Key,
+    pub membership: Membership,
+    pub digest: String,
+    pub checked: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Prepared {
+    Address(Owner, upload::Coming),
+    Inline(UploadPlan, String),
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Staged {
+    pub plan: UploadPlan,
+    pub name: String,
+    pub intent: Option<i64>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Stream {
+    Start { length: Option<u64> },
+    Inspect { membership: Membership, size: u64, digest: String },
+    Publish { coming: upload::Coming, head: Vec<u8>, size: u64 },
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ByteAccess {
+    pub id: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    pub key: Key,
+    pub membership: Membership,
+    pub file: File,
+    pub digest: String,
+    pub name: String,
+    pub inline: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Probe,
-    Initialize { owner: Person, name: String },
-    Advance { closed: bool },
-    Reconcile { closed: bool, names: Names },
+    Initialize {
+        owner: Person,
+        name: String,
+    },
+    Advance {
+        closed: bool,
+    },
+    Reconcile {
+        closed: bool,
+        names: Names,
+    },
     Mine(Uid),
-    HandleOfBot { uid: Uid, handle: String },
-    Invite { hash: [u8; 32], uid: Option<Uid> },
-    Registration { hash: [u8; 32], site: String, op: String, valid: bool },
-    MayJoin { hash: [u8; 32], handle: String },
-    Join { hash: [u8; 32], person: Person, names: Names },
-    Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
+    HandleOfBot {
+        uid: Uid,
+        handle: String,
+    },
+    Registration {
+        hash: [u8; 32],
+        site: String,
+        op: String,
+        valid: bool,
+    },
+    MayJoin {
+        hash: [u8; 32],
+        handle: String,
+    },
     CheckScope,
-    PrepareApproval { principal: Principal, op: String, site: String, valid: bool },
-    CheckApproval { authority: Authority, input: Option<Preview> },
+    PrepareApproval {
+        principal: Principal,
+        op: String,
+        site: String,
+        valid: bool,
+    },
+    CheckApproval {
+        authority: Authority,
+        input: Option<Preview>,
+    },
     // Keep the existing private wire names during a rolling update.
-    Create { authority: Authority, session: i64, creation: Mutation },
+    Create {
+        authority: Authority,
+        session: i64,
+        creation: Mutation,
+    },
     CheckRoleLoss(RoleTarget),
-    ConfirmToken { authority: Authority, id: i64, hash: [u8; 32] },
-    UndoToken { id: i64, hash: [u8; 32] },
+    ConfirmToken {
+        authority: Authority,
+        id: i64,
+        hash: [u8; 32],
+    },
+    UndoToken {
+        id: i64,
+        hash: [u8; 32],
+    },
+    Listen(Vec<(stream::Reader, Option<i64>)>),
+    Invite {
+        hash: [u8; 32],
+        uid: Option<Uid>,
+    },
+    Join {
+        hash: [u8; 32],
+        person: Person,
+        names: Names,
+    },
+    Call {
+        principal: Principal,
+        site: String,
+        op: String,
+        content_type: Option<String>,
+        body: Option<String>,
+        oversized: bool,
+        bytes: Option<ByteAccess>,
+        granted: Option<Membership>,
+        initial: bool,
+        stream: Option<Box<Stream>>,
+        staged: Option<Box<Staged>>,
+    },
+    Directory {
+        principal: Principal,
+        pending: Pending,
+        of_an_account: bool,
+    },
+    Commit {
+        principal: Principal,
+        op: String,
+        checked: Checked,
+    },
+    Stage {
+        name: String,
+        digest: String,
+    },
+    Discarded {
+        name: String,
+        intent: i64,
+    },
+    TokenWorks(Target),
+    SameMember(lifecycle::Membership),
     VerifyPurge,
     Forget,
 }
 
+/// Private RPC result, separate from anything an operation can return.
+#[derive(Serialize, Deserialize)]
+pub enum CallResult {
+    Answer(Value),
+    Commit(Checked),
+    Directory(Pending),
+    NoMembership,
+}
+
+/// A private instruction for connected sockets, never part of the HTTP result or event log.
+#[derive(Serialize)]
+enum Signal {
+    Typing { users: Vec<i64>, frame: String },
+    Presence { key: Key, user: i64, session: Option<i64>, token: Option<i64>, active: bool },
+}
+
 #[wasm_bindgen]
 impl Database {
+    /// The alarm has no request key. Have the host verify the object name before any deletion.
+    pub fn membership_expiry(&self) -> Result<Option<String>, JsError> {
+        if self.0.kind() != Kind::Workspace {
+            return Err(JsError::new("Not a workspace"));
+        }
+        self.0
+            .read(|tx| {
+                let Some(key) = lifecycle::active_key(tx)? else { return Ok(None) };
+                let Some(at) = store::membership_expiry(tx)? else { return Ok(None) };
+                Ok(Some(serde_json::to_string(&(key, at))?))
+            })
+            .map_err(|_| JsError::new("Could not schedule membership cleanup"))
+    }
+
+    pub fn expire_membership(&self, key: &str, now: i64) -> Result<Option<f64>, JsError> {
+        if self.0.kind() != Kind::Workspace {
+            return Err(JsError::new("Not a workspace"));
+        }
+        self.0
+            .write(
+                |tx, _| {
+                    lifecycle::gate(tx, &serde_json::from_str(key)?, false)?;
+                    store::expire_membership(tx, Time(now))
+                },
+                |_| {},
+            )
+            .map(|next| next.map(|at| at.0 as f64))
+            .map_err(|_| JsError::new("Could not clean up memberships"))
+    }
+
+    /// Claim in a synchronous turn. The only R2 work is outside it, after the next alarm is durable.
+    pub fn upload_plan(&self, now: i64, claim: bool) -> Result<String, JsError> {
+        let plan = |tx: &store::Transaction| upload_cleanup::plan(tx, Time(now), claim);
+        let result = if claim { self.0.write(|tx, _| plan(tx), |_| {}) } else { self.0.read(plan) };
+        result
+            .and_then(|plan| Ok(serde_json::to_string(&plan)?))
+            .map_err(|_| JsError::new("Upload cleanup unavailable"))
+    }
+
+    pub fn uploads_removed(&self, key: &str, removals: &str, now: i64) -> Result<(), JsError> {
+        self.0
+            .write(
+                |tx, _| {
+                    let removed: Vec<_> = serde_json::from_str(removals)?;
+                    upload_cleanup::finish(tx, &serde_json::from_str(key)?, &removed, Time(now))
+                },
+                |_| {},
+            )
+            .map_err(|_| JsError::new("Upload cleanup unavailable"))
+    }
+
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, push: Option<Vec<u8>>) -> Result<String, JsError> {
+    pub fn receive(&self, message: &str, push: Option<Vec<u8>>, counts: &Function) -> Result<js_sys::Array, JsError> {
+        let mut signal = None;
         let result = serde_json::from_str(message)
             .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, push));
-        serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
+            .and_then(|(key, command)| self.apply(key, command, push, &mut signal, counts));
+        let invalid = |_| JsError::new("Invalid workspace response");
+        let reply = serde_json::to_string(&result).map_err(invalid)?;
+        let signal = signal.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?;
+        Ok(js_sys::Array::of2(&reply.into(), &signal.into()))
     }
 }
 
@@ -105,18 +325,28 @@ impl Database {
         }
     }
 
-    fn apply(&self, key: Key, command: Command, push: Option<Vec<u8>>) -> Result<Value, ApiError> {
+    fn apply(
+        &self,
+        key: Key,
+        command: Command,
+        push: Option<Vec<u8>>,
+        signal: &mut Option<Signal>,
+        counts: &Function,
+    ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
         }
         let now = Clock.now();
-        if key.id == 0 {
+        if key.id == 0 && !matches!(command, Command::Listen(_)) {
             // Do the same indexed lookup for a missing address, but never accept a result.
             return db
                 .read(|tx| match command {
-                    Command::Call { principal: Principal::Session { uid, .. }, .. }
-                    | Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
+                    Command::Call { principal: Principal::Session { uid, .. }, .. } => {
+                        store::user_of_account(tx, &uid)?;
+                        Ok(json(Ok::<_, ApiError>(CallResult::NoMembership))?)
+                    }
+                    Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
                         store::user_of_account(tx, &uid)?;
                         Err(identity::no_workspace().into())
                     }
@@ -137,7 +367,11 @@ impl Database {
                 })
                 .map_err(Into::into);
         }
+        let calls = calls::Calls { kv: counts, key: &key };
         match command {
+            Command::Listen(readers) => json(stream::pages(db, &key, readers, |user, token| {
+                calls.record(db, user, token, now);
+            })?),
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
                 let push: [u8; 32] = push.and_then(|bytes| bytes.try_into().ok()).ok_or_else(unavailable)?;
@@ -180,6 +414,12 @@ impl Database {
                 })?;
                 // A foreign token is anonymous here. A local token must have the right to write.
                 let asks = Asks { account: None, caller };
+                db.charge(&asks, row.limit, now)?;
+                if let Some(caller) = &asks.caller
+                    && let Some(token) = caller.token()
+                {
+                    calls.record(db, caller.id, token, now);
+                }
                 access::key_opens(&asks, &row, None)?;
                 if valid && let Some(caller) = &asks.caller {
                     self.touch_token(caller, now);
@@ -202,7 +442,7 @@ impl Database {
             )?),
             Command::CheckScope => json(db.read(|tx| lifecycle::gate(tx, &key, false))?),
             Command::PrepareApproval { principal, op, site, valid } => {
-                json(self.prepare_approval(&key, principal, &op, &site, valid, now)?)
+                json(self.prepare_approval(&calls, principal, &op, &site, valid, now)?)
             }
             Command::CheckApproval { authority, input } => json(db.read(|tx| {
                 let caller = authority.check(tx, &key, now)?;
@@ -234,29 +474,250 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Call { principal, site, op, content_type, body } => {
+            Command::Call {
+                principal,
+                site,
+                op,
+                content_type,
+                body,
+                oversized,
+                staged,
+                bytes,
+                granted,
+                stream,
+                initial,
+            } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
                 let page = matches!(principal, Principal::Bearer(_))
                     .then(|| format!("{site}/{}/settings/tokens", key.address));
-                let asks = db.read(|tx| principal.identify(tx, &key, page.as_deref(), now))?;
+                let Some(caller) = db.read(|tx| principal.identify(tx, &key, page.as_deref(), now))? else {
+                    if granted.is_some() {
+                        return Err(addresses::ended());
+                    }
+                    if matches!(principal, Principal::Bearer(_)) {
+                        return Err(identity::sign_in_first());
+                    }
+                    return json(Ok::<_, ApiError>(CallResult::NoMembership));
+                };
+                let asks = Asks { account: None, caller: Some(caller) };
+                let caller = asks.caller()?;
+                // JSON admission counts once. Neither keyed downloads nor rechecks take another allowance.
+                if initial && stream.is_none() && bytes.is_none() {
+                    db.charge(&asks, row.limit, now)?;
+                }
+                if initial
+                    && stream.is_none()
+                    && granted.is_none()
+                    && let Some(token) = caller.token()
+                {
+                    calls.record(db, caller.id, token, now);
+                }
                 access::admit(&asks, row.who)?;
-                let input = input::json(content_type.as_deref(), body.as_bytes());
+                if let Some(original) = granted
+                    && db.read(|tx| lifecycle::active_membership(tx, caller.id))? != original
+                {
+                    return Err(addresses::ended());
+                }
+                if let Some(step) = stream {
+                    // As on native, count a raw attempt before token rights and header checks.
+                    if matches!(*step, Stream::Start { .. }) {
+                        db.charge_upload(caller, now)?;
+                        if let Some(token) = caller.token() {
+                            calls.record(db, caller.id, token, now);
+                        }
+                    }
+                    access::key_opens(&asks, &row, None)?;
+                    let answer = streamed_upload(db, key, caller.id, *step, staged.map(|s| *s));
+                    if initial && granted.is_none() {
+                        self.touch_token(caller, now);
+                    }
+                    return json(answer.map(CallResult::Answer));
+                }
+                let input = match bytes {
+                    Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
+                    None if oversized => Err(input::too_large()),
+                    None => body
+                        .ok_or_else(input::broke_off)
+                        .and_then(|b| input::json(content_type.as_deref(), b.as_bytes())),
+                };
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
-                let caller = asks.caller()?;
+                if matches!(
+                    row.id,
+                    "user.update" | "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate"
+                ) {
+                    let pending = Pending::prepare(self, &asks, &row, fields, now);
+                    if pending.is_err() {
+                        self.touch_token(caller, now);
+                    }
+                    return json(pending);
+                }
+                if row.on_top == Some(Limit::Destroys) {
+                    let answer = Checked::prepare(self, &key, &principal, &asks, &row, fields, now);
+                    // A self-revoke must compare the same last-used line on both turns.
+                    if !matches!(answer, Ok(CallResult::Commit(_))) {
+                        self.touch_token(caller, now);
+                    }
+                    return json(answer);
+                }
+                let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "token.list" => {
+                        let input = input::read(fields)?;
+                        let (user, mut list) =
+                            db.read(|tx| moot_server::workspace_tokens::list(tx, caller, input, now))?;
+                        calls.fill(user, &mut list.items, now);
+                        json(list)
+                    }
+                    "invite.list" => {
+                        let _: moot_api::Nothing = input::read(fields)?;
+                        json(db.read(|tx| invitations::list(tx, caller, now))?)
+                    }
+                    "channel.create" => {
+                        let create = chat::create(caller.id, input::read(fields)?, now, make)?;
+                        json(db.write(create, |_| {})?)
+                    }
+                    "dm.open" => {
+                        let open = chat::open_dm(caller.id, input::read(fields)?, now, make)?;
+                        json(db.write(open, |_| {})?)
+                    }
+                    "message.send" => {
+                        let send = history::send(caller.id, input::read(fields)?, now, make)?;
+                        let (message, _created) = db.write(send, |_| {})?;
+                        json(message)
+                    }
+                    "message.react" | "message.unreact" => {
+                        let change = if row.id == "message.react" {
+                            history::Reaction::Add(now)
+                        } else {
+                            history::Reaction::Remove
+                        };
+                        let react = history::react(caller.id, input::read(fields)?, change)?;
+                        json(db.write(react, |_| {})?)
+                    }
+                    "message.list" => {
+                        let input = input::read(fields)?;
+                        json(db.read(|tx| history::list(tx, caller.id, input))?)
+                    }
+                    "message.show" => {
+                        let input: moot_api::OneMessage = input::read(fields)?;
+                        json(db.read(|tx| history::show(tx, caller.id, input.message_id))?)
+                    }
+                    "message.search" => {
+                        let search = history::search(caller.id, input::read(fields)?, now)?;
+                        json(db.read(search)?)
+                    }
+                    "client.boot" => {
+                        let _: moot_api::Nothing = input::read(fields)?;
+                        // shortcut: the upload default, until the Worker reads max_upload in M5.9-09.
+                        json(db.read(|tx| membership::boot(tx, caller.id, Vec::new(), upload::DEFAULT_LIMIT))?)
+                    }
+                    "typing.start" => {
+                        let chat = input::read(fields)?;
+                        let (body, users) = db.read(|tx| chat::typing(tx, caller.id, chat))?;
+                        let frame = store::Frame::passing(now, body, None)?.text;
+                        *signal = Some(Signal::Typing { users, frame });
+                        json(moot_api::Done {})
+                    }
+                    "presence.set" => {
+                        let state: moot_api::SetPresence = input::read(fields)?;
+                        db.read(|tx| access::people_only(tx, caller.id))?;
+                        let session = match caller.key {
+                            identity::Key::Session(id) => Some(id),
+                            identity::Key::Token(_) => None,
+                        };
+                        *signal = Some(Signal::Presence {
+                            key: key.clone(),
+                            user: caller.id,
+                            session,
+                            token: caller.token(),
+                            active: state.state == moot_api::Presence::Active,
+                        });
+                        json(moot_api::Done {})
+                    }
+                    "event.list" => {
+                        let input: ListEvents = input::read(fields)?;
+                        json(db.read(|tx| store::list_events(tx, caller.id, input))?)
+                    }
+                    "user.list" => json(db.read(membership::list_users(input::read(fields)?)?)?),
+                    "user.show" => {
+                        let input = input::read(fields)?;
+                        json(db.read(|tx| membership::show_user(tx, input))?)
+                    }
+                    "channel.update" => {
+                        let update = chat::update(caller.id, input::read(fields)?)?;
+                        json(db.write(update, |_| {})?)
+                    }
+                    "channel.join" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, out| chat::join(tx, out, caller.id, input, now), |_| {})?)
+                    }
+                    "channel.unarchive" => {
+                        let input = input::read(fields)?;
+                        let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
+                        json(db.write(|tx, out| chat::unarchive(tx, out, caller.id, input, actor), |_| {})?)
+                    }
+                    "channel.list" => json(db.read(chat::list(caller.id, input::read(fields)?)?)?),
+                    "channel.list_members" => json(db.read(chat::list_members(caller.id, input::read(fields)?)?)?),
+                    "channel.mark_read" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, out| chat::mark_read(tx, out, caller.id, input), |_| {})?)
+                    }
+                    "channel.set_notify" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, out| chat::set_notify(tx, out, caller.id, input), |_| {})?)
+                    }
                     "channel.show" => {
                         let chat: OneChat = input::read(fields)?;
                         json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
                     }
+                    "file.show" => {
+                        let file: OneFile = input::read(fields)?;
+                        let id = exact_id(file.file_id, attachments::gone)?;
+                        json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
+                    }
+                    "file.download" => source(db, key.clone(), caller.id, input::read(fields)?),
+                    "file.upload" => inline_upload(db, key.clone(), caller, input::read(fields)?, staged.map(|s| *s)),
                     _ => Err(unavailable()),
                 })();
-                self.touch_token(caller, now);
-                json(answer)
+                if initial && granted.is_none() {
+                    self.touch_token(caller, now);
+                }
+                json(answer.map(CallResult::Answer))
+            }
+            Command::Directory { principal, pending, of_an_account } => {
+                json(pending.commit(self, &key, principal, of_an_account, now))
+            }
+            Command::Commit { principal, op, checked } => {
+                let row = row::find(&op).ok_or_else(unavailable)?;
+                // Keep an explicit refusal distinct from transport loss.
+                let target = checked.revoking;
+                let result = checked.commit(self, &key, &principal, &row, now);
+                if result.is_ok()
+                    && let Some(target) = target
+                {
+                    calls.remove(target);
+                }
+                json(result)
+            }
+            Command::SameMember(original) => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(!store::is_deactivated(tx, original.user)?
+                    && lifecycle::active_membership(tx, original.user)? == original)
+            })?),
+            Command::TokenWorks(target) => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(store::listening(tx, target.token, target.user, now)?.is_some())
+            })?),
+            Command::Stage { name, digest } => {
+                json(db.write(|tx, _| upload_cleanup::stage(tx, &key, &name, &digest, now), |_| {})?)
+            }
+            Command::Discarded { name, intent } => {
+                json(db.write(|tx, _| upload_cleanup::consume(tx, &key, &name, intent), |_| {})?)
             }
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;
@@ -264,4 +725,136 @@ impl Database {
             }
         }
     }
+}
+
+// An out-of-range id cannot name a Worker row. Never round it to a neighbour in SQL.
+fn exact_id(id: i64, gone: fn() -> ApiError) -> Result<i64, ApiError> {
+    if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(gone()) } else { Ok(id) }
+}
+
+fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value, ApiError> {
+    let id = exact_id(input.file_id, attachments::gone)?;
+    let (membership, file, digest, name) = db.read(|tx| {
+        let membership = lifecycle::active_membership(tx, user)?;
+        let (file, digest) = attachments::find(tx, user, id)?;
+        if !download::valid_digest(&digest) {
+            return Err(attachments::gone().into());
+        }
+        if input.inline {
+            download::check_inline(&file)?;
+        }
+        let name = uploads::key(tx, &digest)?.filter(|s| download::valid_digest(s)).ok_or_else(attachments::gone)?;
+        Ok((membership, file, digest, name))
+    })?;
+    if file.size == 0 || file.size > js_sys::Number::MAX_SAFE_INTEGER as u64 {
+        return Err(unavailable());
+    }
+    json(Source { key, membership, file, digest, name, inline: input.inline })
+}
+
+fn inline_upload(
+    db: &Store,
+    key: Key,
+    caller: &Caller,
+    input: UploadFile,
+    staged: Option<Staged>,
+) -> Result<Value, ApiError> {
+    let me = caller.id;
+    let (coming, content) = upload::split(input);
+    let Some(content) = content else {
+        let membership = db.read(|tx| lifecycle::active_membership(tx, me))?;
+        return json(Prepared::Address(Owner { key, membership }, coming));
+    };
+    if staged.is_none() {
+        db.charge_upload(caller, Clock.now())?;
+    }
+    let bytes = upload::decoded(&content)?;
+    let file = coming.inline(&bytes);
+    let Some(staged) = staged else {
+        let plan = plan(db, key, me, file.size, file.sha256)?;
+        // Canonical base64 transports only bytes accepted by the shared Rust decoder.
+        let content = String::from(Uint8Array::from(bytes.as_slice()).to_base64());
+        return json(Prepared::Inline(plan, content));
+    };
+    json(publish(db, key, me, file, staged)?.map(upload::uploaded))
+}
+
+fn streamed_upload(db: &Store, key: Key, me: i64, step: Stream, staged: Option<Staged>) -> Result<Value, ApiError> {
+    match step {
+        Stream::Start { length } => {
+            // For a known length, avoid a doomed write. Report the refusal only after
+            // the slot and header checks, in the same order as for an unknown length.
+            let (membership, quota) = db.read(|tx| {
+                let membership = lifecycle::active_membership(tx, me)?;
+                let quota = length
+                    .filter(|n| (1..=upload::DEFAULT_LIMIT).contains(n))
+                    .map_or(Ok(()), |size| store::check_upload_size(tx, me, size))
+                    .map_err(ApiError::from);
+                Ok((membership, quota))
+            })?;
+            json((Owner { key, membership }, quota))
+        }
+        Stream::Inspect { membership, size, digest } => {
+            let plan = plan(db, key, me, size, digest)?;
+            if membership != plan.membership {
+                return Err(identity::no_workspace());
+            }
+            json(plan)
+        }
+        Stream::Publish { coming, head, size } => {
+            let staged = staged.ok_or_else(unavailable)?;
+            let file = coming.complete(&head, size, staged.plan.digest.clone());
+            json(publish(db, key, me, file, staged)?)
+        }
+    }
+}
+
+fn plan(db: &Store, key: Key, me: i64, size: u64, digest: String) -> Result<UploadPlan, ApiError> {
+    let (membership, checked) = db.read(|tx| {
+        store::check_upload_size(tx, me, size)?;
+        Ok((lifecycle::active_membership(tx, me)?, uploads::key(tx, &digest)?))
+    })?;
+    Ok(UploadPlan { key, membership, digest, checked })
+}
+
+fn publish(db: &Store, key: Key, me: i64, file: store::NewFile, staged: Staged) -> Result<Option<File>, ApiError> {
+    let Staged { plan, name, intent } = staged;
+    if key != plan.key || me != plan.membership.user {
+        return Err(identity::no_workspace());
+    }
+    if file.sha256 != plan.digest {
+        return Err(unavailable());
+    }
+    let object = if plan.checked.as_ref() == Some(&name) {
+        uploads::Object::Shared(name)
+    } else {
+        uploads::Object::Fresh { name, missing: plan.checked }
+    };
+    let kept = db.write(
+        |tx, _| {
+            lifecycle::gate(tx, &plan.key, false)?;
+            if lifecycle::active_membership(tx, me)? != plan.membership {
+                return Err(identity::no_workspace().into());
+            }
+            let fresh = if let uploads::Object::Fresh { name, .. } = &object {
+                let id = intent.ok_or(store::Error::Value)?;
+                if !upload_cleanup::staged(tx, &key, name, &file.sha256, id)? {
+                    return Ok(None);
+                }
+                Some((name, id))
+            } else {
+                None
+            };
+            let kept = uploads::record(tx, me, &file, &object, Clock.now())?;
+            if kept.is_some()
+                && let Some((name, id)) = fresh
+            {
+                upload_cleanup::consume(tx, &key, name, id)?;
+            }
+            Ok(kept)
+        },
+        |_| {},
+    )?;
+    // None is a confirmed stale generation, distinct from a lost commit reply.
+    Ok(kept)
 }

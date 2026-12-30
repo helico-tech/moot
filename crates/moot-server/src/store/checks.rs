@@ -1,4 +1,6 @@
-//! One writer scenario for native SQLite, PostgreSQL and local workerd. Not in distribution builds.
+//! Transaction scenarios for native storage and local workerd. Not in distribution builds.
+pub mod upload_metadata;
+
 use moot_api::{EventBody, Time, Workspace};
 
 use super::{Error, Out, Result, Sent, Transaction};
@@ -37,7 +39,12 @@ pub fn values(store: &super::Store) -> Result<()> {
                     && r.get::<_, Vec<u8>>(9)?.is_empty())
             },
         )?;
-        if !same {
+        let exact: bool = tx.query_row(
+            "SELECT CAST(?1 AS BIGINT) = 9007199254740993 AND CAST(?1 AS BIGINT) <> 9007199254740992",
+            [super::bind::comparison(9_007_199_254_740_993)],
+            |r| r.get(0),
+        )?;
+        if !same || !exact {
             return Err(Error::Value);
         }
         for n in [max + 1, -max - 1, i64::MAX, i64::MIN] {

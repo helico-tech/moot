@@ -117,7 +117,8 @@ impl Provider {
         };
         let browser = request.cookie("__Host-moot_oidc=").map(|tie| Browser::new(tie, account.as_ref()));
         let asks = Asks { account, caller: None };
-        let mut said: HashMap<String, String> = serde_json::from_str(&request.body).map_err(|_| Why::Late)?;
+        let mut said: HashMap<String, String> =
+            serde_json::from_str(request.body.as_deref().ok_or(Why::Late)?).map_err(|_| Why::Late)?;
         let take = |field: &str| oidc::take(&access.attempts, said.get(field), site, browser, now);
         match request.op.as_str() {
             "/oidc/start" => {
@@ -342,11 +343,8 @@ impl ProviderRedirect {
         Why::Failed.back(&format!("{}{}", self.site.address(), self.page))
     }
 
-    pub fn joining(&self) -> bool {
-        matches!(&self.next, Ok(Next::Verified(answer)) if matches!(answer.aim, Aim::Join { .. }))
-    }
-
-    pub fn finish(self) -> Promise {
+    pub fn finish(mut self, arm: Function) -> Promise {
+        self.server.arm = Some(arm);
         future_to_promise(async move {
             let result = match self.next {
                 Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await,

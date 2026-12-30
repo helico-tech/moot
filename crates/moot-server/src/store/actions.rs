@@ -46,7 +46,6 @@ impl Change {
         self
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn in_channel(mut self, channel: i64) -> Self {
         self.channel = Some(channel);
         self

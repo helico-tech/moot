@@ -26,14 +26,17 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use crate::addresses::{self, Addresses, Claim, Coming};
+use crate::addresses::{self, Addresses, Claim};
 use crate::auth::{self, Address, Browser};
+use crate::download::{self, valid_digest};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
 use crate::log::{self, Request, event, via, within};
+use crate::ops::Cx;
 use crate::ops::file::{find, gone};
-use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
+use crate::upload::{Coming, HEAD, empty, too_big};
+pub use crate::upload::{said, size};
 use crate::uploads::Remote;
 use crate::{App, limits, text};
 
@@ -118,7 +121,7 @@ impl Part {
                 file.sync_all()?;
             }
             self.hash.update(&self.waiting);
-            let sha256 = self.hash.finalize_reset().iter().map(|b| format!("{b:02x}")).collect();
+            let sha256 = crate::upload::digest(&self.hash.finalize_reset());
             Ok((self, sha256))
         });
         Ok(written.await?)
@@ -306,10 +309,6 @@ fn path(folder: &Path, sha256: &str) -> Option<PathBuf> {
     valid_digest(sha256).then(|| folder.join(&sha256[..2]).join(sha256))
 }
 
-fn valid_digest(sha256: &str) -> bool {
-    sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 /// Moves an upload to where its bytes stay. After a power cut they are still there: the row comes next.
 fn place(files: &Path, temp: &Temp, sha256: &str) -> io::Result<()> {
     let to = path(files, sha256).ok_or(io::ErrorKind::InvalidInput)?;
@@ -454,80 +453,16 @@ impl HttpBody for Pieces {
     }
 }
 
-/// What a browser shows in place. Everything else is a download.
-const SHOWN: [&str; 13] = [
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-    "image/avif",
-    "video/mp4",
-    "video/quicktime",
-    "audio/mp4",
-    "video/webm",
-    "audio/mpeg",
-    "audio/ogg",
-    "audio/wav",
-    "application/pdf",
-];
-/// How many bytes `found` looks at.
-const HEAD: usize = 12;
-
-/// The one of [`SHOWN`] that these first bytes are.
-fn found(head: &[u8]) -> Option<&'static str> {
-    let at = |from: usize| head.get(from..).unwrap_or_default();
-    Some(match head {
-        _ if head.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
-        _ if head.starts_with(b"\xff\xd8\xff") => "image/jpeg",
-        _ if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") => "image/gif",
-        _ if head.starts_with(b"RIFF") && at(8).starts_with(b"WEBP") => "image/webp",
-        _ if head.starts_with(b"RIFF") && at(8).starts_with(b"WAVE") => "audio/wav",
-        _ if at(4).starts_with(b"ftyp") => match at(8) {
-            b"avif" => "image/avif",
-            b"qt  " => "video/quicktime",
-            b"M4A " => "audio/mp4",
-            b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V " => "video/mp4",
-            _ => return None,
-        },
-        _ if head.starts_with(b"\x1a\x45\xdf\xa3") => "video/webm",
-        _ if [&b"ID3"[..], b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"].iter().any(|b| head.starts_with(b)) => "audio/mpeg",
-        _ if head.starts_with(b"OggS") => "audio/ogg",
-        _ if head.starts_with(b"%PDF-") => "application/pdf",
-        _ => return None,
-    })
-}
-
-/// What a client says of the type of a file: `text/plain`, when it has the form of one. What `curl` says of all that it sends is none.
-pub fn said(text: &str) -> Option<String> {
-    let said = text.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
-    let token =
-        |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&-^_.+".contains(&b));
-    let fine = said.len() <= 127 && said.split_once('/').is_some_and(|(kind, sub)| token(kind) && token(sub));
-    (fine && said != "application/x-www-form-urlencoded").then_some(said)
-}
-
-/// The type of a file: what its first bytes are, and else what the client says, as long as nothing is shown because of that.
-fn kind(head: &[u8], said: Option<&str>) -> String {
-    match (found(head), said.and_then(self::said)) {
-        (Some(kind), _) => kind.into(),
-        (None, Some(said)) if !SHOWN.contains(&said.as_str()) && said != "text/html" => said,
-        _ => "application/octet-stream".into(),
-    }
-}
-
-/// `50 MB`
-pub fn size(bytes: u64) -> String {
-    let (count, unit) = match bytes {
-        1_000_000.. => (bytes as f64 / 1e6, "MB"),
-        1_000.. => (bytes as f64 / 1e3, "KB"),
-        _ => (bytes as f64, "bytes"),
-    };
-    format!("{} {unit}", (count * 10.0).round() / 10.0)
-}
-
 /// The word for the log. Whoever has an address from `file.upload` or `file.download` is a program, and sends no token.
 fn over(asked: &HashMap<String, String>, browser: &Browser) -> &'static str {
     via(if asked.contains_key("key") { AskedHow::Http } else { browser.how })
+}
+
+impl App {
+    /// A file has to fit on its own before it can be sent with a message.
+    pub(crate) fn upload_limit(&self) -> u64 {
+        self.max_upload.min(store::MAX_LOOSE_BYTES)
+    }
 }
 
 /// `POST /<workspace>/api/v1/files?name=plan.pdf`: the bytes are the body. With `?key=…` it is an address of `file.upload`: who sends it
@@ -613,23 +548,16 @@ async fn take(
     let me = caller.id;
     let place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
     let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
-    let kind = header(header::CONTENT_TYPE).unwrap_or_default();
-    // Not every `multipart/`: a browser says `multipart/related` of a web page that was saved as one file.
-    if said(kind).as_deref() == Some("multipart/form-data") {
-        let text = "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf";
-        return Err(invalid(text));
-    }
-    let Coming { name, said, shown } = match &claim {
-        Some(claim) => claim.coming.clone(),
-        None => {
-            let name = asked.get("name");
-            let name = name.ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
-            let side = |name: &str| asked.get(name)?.parse::<u16>().ok().filter(|side| *side > 0);
-            Coming { name: text::file_name(name), said: said(kind), shown: side("width").zip(side("height")) }
-        }
-    };
-    let limit = app.max_upload;
-    let too_big = || too_big(&name, limit);
+    let query = |key: &str| asked.get(key).map(String::as_str);
+    let coming = crate::upload::raw(
+        claim.as_ref().map(|one| one.coming.clone()),
+        header(header::CONTENT_TYPE),
+        query("name"),
+        query("width"),
+        query("height"),
+    )?;
+    let limit = app.upload_limit();
+    let too_big = || too_big(&coming.name, limit);
     if header(header::CONTENT_LENGTH).and_then(|v| v.parse().ok()).is_some_and(|length: u64| length > limit) {
         return Err(too_big());
     }
@@ -655,7 +583,7 @@ async fn take(
     let to_the_end = auth::to_the_end(async move {
         let _place = place;
         let mut claim = claim;
-        let file = keep(&app, me, part, name, said.as_deref(), shown).await?;
+        let file = keep(&app, me, part, coming).await?;
         if let Some(claim) = &mut claim {
             claim.used_up();
         }
@@ -664,27 +592,9 @@ async fn take(
     to_the_end.await
 }
 
-fn too_big(name: &str, limit: u64) -> ApiError {
-    ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)))
-}
-
-fn empty() -> ApiError {
-    invalid("This file is empty.")
-}
-
-/// All of it has come in. `said`: its type, as the client has it.
-async fn keep(
-    app: &App,
-    me: i64,
-    part: Part,
-    name: String,
-    said: Option<&str>,
-    shown: Option<(u16, u16)>,
-) -> Result<File, ApiError> {
-    let (kind, size) = (kind(&part.head, said), part.size);
-    let shown = shown.filter(|_| kind.starts_with("image/"));
+async fn keep(app: &App, me: i64, part: Part, coming: Coming) -> Result<File, ApiError> {
     let (part, sha256) = part.end().await?;
-    let file = NewFile { name, kind, size, sha256, shown };
+    let file = coming.complete(&part.head, part.size, sha256);
     app.files.keep(app, part, me, file, app.clock.now()).await
 }
 
@@ -697,12 +607,17 @@ pub async fn add(
     said: Option<&str>,
     shown: Option<(u16, u16)>,
 ) -> Result<File, ApiError> {
-    let name = text::file_name(name);
+    let coming = Coming { name: text::file_name(name), said: said.map(str::to_owned), shown };
+    add_bytes(app, me, coming, bytes).await
+}
+
+pub(crate) async fn add_bytes(app: &App, me: i64, coming: Coming, bytes: &[u8]) -> Result<File, ApiError> {
     if bytes.is_empty() {
         return Err(empty());
     }
-    if bytes.len() as u64 > app.max_upload {
-        return Err(too_big(&name, app.max_upload));
+    let limit = app.upload_limit();
+    if bytes.len() as u64 > limit {
+        return Err(too_big(&coming.name, limit));
     }
     // Inline uploads are already in the detached task. They share the remote transfer limit with streamed uploads.
     let _place = if app.limits && app.files.remote.is_some() {
@@ -711,7 +626,7 @@ pub async fn add(
         None
     };
     let part = app.files.begin().await?.push(bytes).await?;
-    keep(app, me, part, name, said, shown).await
+    keep(app, me, part, coming).await
 }
 
 /// `GET /<workspace>/files/{id}/{name}`: any name gives the file. With `?key=…` it is an address of `file.download`.
@@ -753,102 +668,43 @@ async fn give(
     let id = id.ok_or_else(gone)?;
     let (file, sha256) = find(&app, me, id).await?;
 
-    let tag = format!("\"{sha256}\"");
-    let has = |given: &HeaderValue| {
-        let given = given.to_str().unwrap_or_default();
-        given.trim() == "*" || given.split(',').any(|one| one.trim().trim_start_matches("W/") == tag)
-    };
-    if headers.get_all(header::IF_NONE_MATCH).iter().any(has) {
-        let mut res = StatusCode::NOT_MODIFIED.into_response();
-        describe(res.headers_mut(), &file, &tag);
-        return Ok(res);
-    }
-
-    // With `If-Range` a client goes on with what it has, when that is of this file.
-    let goes_on = headers.get(header::IF_RANGE).is_none_or(|has| has.as_bytes() == tag.as_bytes());
-    let part = match headers.get(header::RANGE).filter(|_| goes_on) {
-        Some(asked) => range(asked.to_str().unwrap_or_default(), file.size),
-        None => Range::Whole,
-    };
-    let (status, start, count) = match part {
-        Range::Whole => (StatusCode::OK, 0, file.size),
-        Range::Part { start, count } => (StatusCode::PARTIAL_CONTENT, start, count),
-        Range::Bad => {
-            let mut res = Fail::from(invalid("This file has no such part.")).into_response();
+    let delivery = download::delivery(
+        &file,
+        &sha256,
+        headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
+        headers.get(header::IF_RANGE).map(HeaderValue::as_bytes),
+        headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok()),
+    );
+    let mut res = match delivery.status {
+        304 => StatusCode::NOT_MODIFIED.into_response(),
+        416 => {
+            let mut res = Fail::from(download::no_part()).into_response();
             *res.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
-            put(res.headers_mut(), header::CONTENT_RANGE, &format!("bytes */{}", file.size));
-            return Ok(res);
+            res
+        }
+        _ => {
+            let place = match app.limits {
+                true => Some(tokio::select! {
+                    place = log::apart(app.files.going.wait(me, limits::DOWNLOADS, app.times.body)) => place?,
+                    () = app.closed() => return Err(auth::no_workspace().into()),
+                }),
+                false => None,
+            };
+            let body = app
+                .files
+                .read(id, &sha256, delivery.start, delivery.count, place)
+                .await
+                .map_err(|e| app.files.not_read(id, e))?;
+            let status = if delivery.status == 206 { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+            (status, body).into_response()
         }
     };
-    let place = match app.limits {
-        true => Some(tokio::select! {
-            place = log::apart(app.files.going.wait(me, limits::DOWNLOADS, app.times.body)) => place?,
-            () = app.closed() => return Err(auth::no_workspace().into()),
-        }),
-        false => None,
-    };
-    let body = app.files.read(id, &sha256, start, count, place).await.map_err(|e| app.files.not_read(id, e))?;
-    let mut res = (status, body).into_response();
-    describe(res.headers_mut(), &file, &tag);
-    put(res.headers_mut(), header::CONTENT_LENGTH, &count.to_string());
-    if status == StatusCode::PARTIAL_CONTENT {
-        let range = format!("bytes {start}-{}/{}", start + count - 1, file.size);
-        put(res.headers_mut(), header::CONTENT_RANGE, &range);
+    for (name, value) in delivery.headers {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            res.headers_mut().insert(HeaderName::from_static(name), value);
+        }
     }
     Ok(res)
-}
-
-fn put(headers: &mut HeaderMap, name: HeaderName, value: &str) {
-    if let Ok(value) = HeaderValue::from_str(value) {
-        headers.insert(name, value);
-    }
-}
-
-/// What a browser is told about a file. Whatever is in it, it never runs as a page of moot.
-fn describe(headers: &mut HeaderMap, file: &File, tag: &str) {
-    let shown = SHOWN.contains(&file.r#type.as_str());
-    let plain = |c: char| if c.is_ascii() && !matches!(c, '"' | '\\') { c } else { '_' };
-    let (way, name) = (if shown { "inline" } else { "attachment" }, file.name.chars().map(plain).collect::<String>());
-    let name = format!("{way}; filename=\"{name}\"; filename*=UTF-8''{}", text::percent_encoded(&file.name));
-    let policy = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
-    for (header, value) in [
-        (header::CONTENT_TYPE, if shown { &file.r#type } else { "application/octet-stream" }),
-        (header::CONTENT_DISPOSITION, &name),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::CONTENT_SECURITY_POLICY, policy),
-        (HeaderName::from_static("cross-origin-resource-policy"), "same-origin"),
-        // The browser asks each time, so whoever leaves the channel has no more access.
-        (header::CACHE_CONTROL, "private, no-cache"),
-        (header::ETAG, tag),
-        (header::ACCEPT_RANGES, "bytes"),
-    ] {
-        put(headers, header, value);
-    }
-}
-
-#[derive(Debug, PartialEq)]
-enum Range {
-    Whole,
-    Part { start: u64, count: u64 },
-    Bad,
-}
-
-/// `bytes=0-499`, `bytes=500-` or `bytes=-500`: the last 500. In another unit it asks for nothing that moot knows, so it gets all of it.
-fn range(asked: &str, size: u64) -> Range {
-    // More than one part: the whole file is a right answer too.
-    if asked.contains(',') {
-        return Range::Whole;
-    }
-    let number = |text: &str| if text.bytes().all(|b| b.is_ascii_digit()) { text.parse::<u64>().ok() } else { None };
-    let Some(part) = asked.trim().strip_prefix("bytes=") else { return Range::Whole };
-    let Some((from, to)) = part.split_once('-') else { return Range::Bad };
-    let (start, end) = match (number(from), number(to)) {
-        (Some(start), Some(last)) if start <= last => (start, size.min(last.saturating_add(1))),
-        (Some(start), None) if to.is_empty() => (start, size),
-        (None, Some(count)) if from.is_empty() => (size.saturating_sub(count), size),
-        _ => return Range::Bad,
-    };
-    if start < end { Range::Part { start, count: end - start } } else { Range::Bad }
 }
 
 #[cfg(test)]
@@ -881,27 +737,49 @@ mod tests {
         assert_eq!(old_bytes(folder.path(), i64::MAX, false).unwrap(), (vec![digest], (0, 0)));
     }
 
-    #[tokio::test]
-    async fn a_disconnected_remote_upload_holds_its_place_against_inline_uploads() {
-        use std::time::Duration;
-
-        use crate::uploads::Uploads;
-        use crate::{Clock, Server, Settings};
-        use moot_api::{Role, UploadFile};
-
-        let data = tempfile::tempdir().unwrap();
-        let server = Server::open_with_uploads(data.path(), Settings::default(), Uploads::in_memory()).await.unwrap();
-        let store = Store::in_memory(store::Kind::Workspace, Clock::default()).unwrap();
+    async fn workspace(server: &crate::Server) -> (App, i64) {
+        let store = Store::in_memory(store::Kind::Workspace, crate::Clock::default()).unwrap();
         let app = server.app(1, "team", store);
         let me = app
             .store
             .write(|tx, _| {
                 store::set_place(tx, 1, "team")?;
-                let user = store::NewUser { account: None, handle: "ada", name: "Ada", role: Role::Member };
+                let user = store::NewUser { account: None, handle: "ada", name: "Ada", role: moot_api::Role::Member };
                 store::add_user(tx, &user, Time(0))
             })
             .await
             .unwrap();
+        (app, me)
+    }
+
+    #[tokio::test]
+    async fn rejected_uploads_in_memory_leave_only_shared_bytes() {
+        let server = crate::Server::demo(crate::Settings::default()).unwrap();
+        let (app, me) = workspace(&server).await;
+        // Stand in for a full allowance without allocating the gigabyte.
+        let mut part = app.files.begin().await.unwrap().push(b"keep").await.unwrap();
+        part.size = 1_000_000_000;
+        keep(&app, me, part, Coming { name: "first".into(), said: None, shown: None }).await.unwrap();
+        for bytes in [b"keep", b"drop"] {
+            let error = add(&app, me, "next", bytes, None, None).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::TooLarge);
+        }
+        let memory = app.files.memory();
+        assert_eq!(memory.len(), 1);
+        assert_eq!(memory.values().next().unwrap(), "keep");
+    }
+
+    #[tokio::test]
+    async fn a_disconnected_remote_upload_holds_its_place_against_inline_uploads() {
+        use std::time::Duration;
+
+        use crate::uploads::Uploads;
+        use crate::{Server, Settings};
+        use moot_api::{Role, UploadFile};
+
+        let data = tempfile::tempdir().unwrap();
+        let server = Server::open_with_uploads(data.path(), Settings::default(), Uploads::in_memory()).await.unwrap();
+        let (app, me) = workspace(&server).await;
         let caller = auth::Caller::new(me, app.id, Role::Member, auth::Key::Token(1), May::Write, None);
         let asks = auth::Asks { account: None, caller: Some(caller) };
         let cx = Cx { asks, address: Address::here(), browser: Browser::default() };
@@ -953,72 +831,6 @@ mod tests {
         assert!(pieces.is_end_stream());
         drop(pieces);
         assert_eq!(places.available_permits(), 1);
-    }
-
-    #[test]
-    fn the_first_bytes_say_what_it_is() {
-        for (head, said, is) in [
-            (&b"\x89PNG\r\n\x1a\nIHDR"[..], Some("text/html"), "image/png"),
-            (b"\xff\xd8\xff\xe0", None, "image/jpeg"),
-            (b"GIF87a", None, "image/gif"),
-            (b"GIF89a=1;/*<script", Some("text/javascript"), "image/gif"),
-            (b"RIFF\0\0\0\0WEBP", None, "image/webp"),
-            (b"RIFF\0\0\0\0WAVE", None, "audio/wav"),
-            (b"RIFF\0\0\0\0AVI ", Some("video/avi"), "video/avi"),
-            (b"\0\0\0\x1cftypavif", None, "image/avif"),
-            (b"\0\0\0\x1cftypqt  ", None, "video/quicktime"),
-            (b"\0\0\0\x1cftypM4A ", None, "audio/mp4"),
-            (b"\0\0\0\x1cftypisom", None, "video/mp4"),
-            (b"\0\0\0\x1cftypM4V ", None, "video/mp4"),
-            (b"\0\0\0\x1cftypheic", Some("image/heic"), "image/heic"),
-            (b"\0\0\0\x1cftypheic", Some("video/mp4"), "application/octet-stream"),
-            (b"\x1a\x45\xdf\xa3", None, "video/webm"),
-            (b"ID3\x04", None, "audio/mpeg"),
-            (b"\xff\xfb\x90", None, "audio/mpeg"),
-            (b"OggS", None, "audio/ogg"),
-            (b"%PDF-1.7", Some("text/plain"), "application/pdf"),
-            (b"<html>", Some("image/png"), "application/octet-stream"),
-            (b"<html>", Some("Text/HTML; charset=utf-8"), "application/octet-stream"),
-            (b"<svg>", Some("image/svg+xml"), "image/svg+xml"),
-            (b"hi", Some("Text/Plain; charset=utf-8"), "text/plain"),
-            (b"hi", None, "application/octet-stream"),
-            (b"hi", Some("text"), "application/octet-stream"),
-            (b"hi", Some("text/"), "application/octet-stream"),
-            (b"hi", Some("a/b/c"), "application/octet-stream"),
-            (b"hi", Some("te xt/plain"), "application/octet-stream"),
-            (b"hi", Some("application/x-www-form-urlencoded"), "application/octet-stream"),
-            (b"hi", Some(&format!("a/{}", "b".repeat(126))), "application/octet-stream"),
-            (b"", None, "application/octet-stream"),
-        ] {
-            assert_eq!(kind(head, said), is, "{head:?}, {said:?}");
-        }
-    }
-
-    #[test]
-    fn a_part_of_a_file() {
-        let part = |start, count| Range::Part { start, count };
-        for (asked, is) in [
-            ("bytes=0-0", part(0, 1)),
-            ("bytes=2-4", part(2, 3)),
-            ("bytes=2-", part(2, 8)),
-            ("bytes=2-99", part(2, 8)),
-            ("bytes=0-18446744073709551615", part(0, 10)),
-            ("bytes=-3", part(7, 3)),
-            ("bytes=-99", part(0, 10)),
-            ("bytes=0-1,4-5", Range::Whole),
-            ("bytes=10-", Range::Bad),
-            ("bytes=-0", Range::Bad),
-            ("bytes=4-2", Range::Bad),
-            ("bytes=-", Range::Bad),
-            ("bytes=+1-2", Range::Bad),
-            ("bytes=a-b", Range::Bad),
-            ("bytes=99999999999999999999-", Range::Bad),
-            ("bytes=2", Range::Bad),
-            ("lines=1-2", Range::Whole),
-            ("", Range::Whole),
-        ] {
-            assert_eq!(range(asked, 10), is, "{asked}");
-        }
     }
 
     #[test]

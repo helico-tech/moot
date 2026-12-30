@@ -592,7 +592,7 @@ Upload a file, to send it with a message
 
 - **Usage:** `moot file upload [OPTIONS] <name>`
 - **Example:** `moot file upload plan.pdf`
-- **Rules:** One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes. moot sends the file there itself. Use a workspace address and its token. With `--content`, the name is not a path. Give `--width` and `--height` together for picture dimensions.
+- **Rules:** You can have up to 1 GB of unsent files per workspace. Each copy counts. Avatars do not count. To make room, send or delete unsent files or wait for them to expire after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes. moot sends the file there itself. Use a workspace address and its token. With `--content`, the name is not a path. Give `--width` and `--height` together for picture dimensions.
 
 **Arguments and flags**
 

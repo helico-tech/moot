@@ -25,7 +25,7 @@ impl Ended {
     }
 }
 
-pub fn remove(tx: &Transaction, now: Time) -> Result<Ended> {
+pub fn remove(tx: &Transaction, out: &mut super::Out, now: Time) -> Result<Ended> {
     tx.execute(
         "DELETE FROM old_handles WHERE handle IN
          (SELECT handle FROM old_handles WHERE until <= ?1 ORDER BY until LIMIT ?2)",
@@ -34,9 +34,9 @@ pub fn remove(tx: &Transaction, now: Time) -> Result<Ended> {
     let sessions = tx
         .prepare_cached(
             "DELETE FROM sessions WHERE id IN
-             (SELECT id FROM sessions WHERE last_used_at <= ?1 ORDER BY last_used_at LIMIT ?2) RETURNING id",
+             (SELECT id FROM sessions WHERE last_used_at <= ?1 ORDER BY last_used_at LIMIT ?2) RETURNING id, account_id",
         )?
-        .query_map([now.0 - SESSION, BATCH], |r| r.get(0))?
+        .query_map([now.0 - SESSION, BATCH], |r| { out.check.push(r.get(1)?); r.get(0) })?
         .collect::<QueryResult<_>>()?;
     let tokens = tx
         .prepare_cached(

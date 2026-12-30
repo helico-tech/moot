@@ -200,6 +200,7 @@ mod channels {
     use super::files::file_url;
     use super::*;
     use crate::{Uid, text};
+    use moot_server::secrets;
     use moot_api::{ChannelKind, ChannelRef, Role, User, UserKind, UserRef, Workspace};
     use std::collections::BTreeSet;
     include!("channels.rs");
