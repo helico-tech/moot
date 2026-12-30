@@ -68,8 +68,26 @@ impl RequestLog {
         }
     }
 
+    pub fn apart(&mut self, ms: f64) {
+        self.request.apart(ms as i64);
+    }
+
     pub fn finish(self, status: u16, code: Option<String>, field: Option<String>) -> Option<String> {
-        self.request.finish(status, code.as_deref(), field.as_deref())
+        self.request.finish(status, code.as_deref(), field.as_deref(), None).0
+    }
+
+    /// Only the private Server's reply can provide context for an observation.
+    #[cfg(feature = "worker-checks")]
+    pub fn check_finish(
+        self,
+        status: u16,
+        code: Option<String>,
+        field: Option<String>,
+        context: &str,
+    ) -> js_sys::Array {
+        let context = serde_json::from_str(context).ok();
+        let (line, observation) = self.request.finish(status, code.as_deref(), field.as_deref(), context);
+        js_sys::Array::of2(&line.into(), &observation.into())
     }
 }
 

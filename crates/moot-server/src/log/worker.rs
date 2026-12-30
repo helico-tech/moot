@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use moot_api::{AskedHow, ErrorCode, Number, Time};
 
 use crate::{Clock, input, report, row, secrets, settings::Config};
-use line::{Field, Row, via};
+pub(crate) use line::Row;
+use line::{Field, via};
 pub(crate) use line::{KEYS, LINES_A_MINUTE, NUMBERS, PROBLEMS};
 pub use line::{Level, Levels};
 pub use policy::Policy;
@@ -70,29 +71,33 @@ impl Request {
         }
     }
 
+    /// Waiting for a client's JSON body is not time spent handling the operation.
+    pub fn apart(&mut self, ms: i64) {
+        self.began.0 = self.began.0.saturating_add(ms.max(0));
+    }
+
     /// Consume the request once. Do not invent database or wait times for remote turns.
-    pub fn finish(self, status: u16, code: Option<&str>, field: Option<&str>) -> Option<String> {
+    pub fn finish(
+        self,
+        status: u16,
+        code: Option<&str>,
+        field: Option<&str>,
+        context: Option<HttpContext>,
+    ) -> (Option<String>, Option<String>) {
         use event::http;
         let now = Clock.now();
-        let took = Duration::from_millis(now.0.saturating_sub(self.began.0).max(0) as u64);
-        let ms = took.as_millis() as f64;
-        let record: Record = match status {
-            503 => http::unavailable {
-                ms: Some(ms),
-                db_ms: None,
-                waited_ms: None,
-                held_by: None,
-                cause: if self.configured { "unavailable" } else { "invalid settings" }.into(),
-            }
-            .into(),
-            500.. => {
-                http::failed { ms: Some(ms), db_ms: None, waited_ms: None, held_by: None, cause: "internal".into() }
-                    .into()
-            }
-            _ if self.slow.is_some_and(|most| took >= most) => {
-                http::slow { ms, db_ms: None, waited_ms: None, held_by: None }.into()
-            }
-            400.. => {
+        let elapsed = now.0.saturating_sub(self.began.0).max(0);
+        let ms = elapsed as f64;
+        let problem = match status {
+            503 => Some(HttpKind::Unavailable),
+            500.. => Some(HttpKind::Failed),
+            _ if self.slow.is_some_and(|most| Duration::from_millis(elapsed as u64) >= most) => Some(HttpKind::Slow),
+            _ => None,
+        };
+        let context = context.filter(|_| self.configured && problem.is_some());
+        let record: Record = match (problem, status) {
+            (Some(kind), _) => kind.record(ms, self.configured),
+            (None, 400..) => {
                 let error = code
                     .and_then(ErrorCode::named)
                     .filter(|e| e.status() == status)
@@ -102,11 +107,114 @@ impl Request {
             }
             _ => http::request { code: "ok", ms, db_ms: None, waited_ms: None, seq: None }.into(),
         };
-        record.json(now, self.levels, |fields| {
+        let line = record.json(now, self.levels, |fields| {
             line::put(fields, true, "op", &self.op.into());
+            line::put(fields, true, "workspace", &context.as_ref().and_then(|c| c.workspace).into());
             line::put(fields, true, "via", &self.via.into());
+            line::put(fields, true, "user", &context.as_ref().and_then(|c| c.user).into());
+            line::put(fields, true, "account", &context.as_ref().and_then(|c| c.account).into());
             line::put(fields, true, "request", &self.number.into());
-        })
+        });
+        let observation = context.and_then(|context| {
+            let http = Http { kind: problem?, op: self.op.into(), workspace: context.workspace, ms: elapsed };
+            serde_json::to_string(&HttpObservation {
+                version: context.version,
+                generation: context.generation,
+                number: self.number?,
+                http,
+                enabled: line.is_some(),
+            })
+            .ok()
+        });
+        (line, observation)
+    }
+}
+
+/// Private return path from the Server. Only individual warning and error lines can name a caller.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpContext {
+    pub version: [u8; 32],
+    pub generation: i64,
+    pub workspace: Option<i64>,
+    pub user: Option<i64>,
+    pub account: Option<i64>,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+enum HttpKind {
+    Failed,
+    Unavailable,
+    Slow,
+}
+
+impl HttpKind {
+    fn record(self, ms: f64, configured: bool) -> Record {
+        use event::http;
+        match self {
+            Self::Unavailable => http::unavailable {
+                ms: Some(ms),
+                db_ms: None,
+                waited_ms: None,
+                held_by: None,
+                cause: if configured { "unavailable" } else { "invalid settings" }.into(),
+            }
+            .into(),
+            Self::Failed => {
+                http::failed { ms: Some(ms), db_ms: None, waited_ms: None, held_by: None, cause: "internal".into() }
+                    .into()
+            }
+            Self::Slow => http::slow { ms, db_ms: None, waited_ms: None, held_by: None }.into(),
+        }
+    }
+}
+
+/// A separate RPC after the response. No line, caller, path, via or untrusted cause.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpObservation {
+    pub(crate) version: [u8; 32],
+    pub(crate) generation: i64,
+    pub(crate) number: Number,
+    pub(crate) http: Http,
+    pub(crate) enabled: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Http {
+    kind: HttpKind,
+    op: String,
+    workspace: Option<i64>,
+    ms: i64,
+}
+
+impl Http {
+    fn record(&self) -> Option<Record> {
+        if !(0..=9_007_199_254_740_991).contains(&self.ms) {
+            return None;
+        }
+        let op = match row::find(&self.op) {
+            Some(op) => {
+                if self.workspace.is_some_and(|id| {
+                    op.scope != moot_api::Scope::Workspace || !(1..=9_007_199_254_740_991).contains(&id)
+                }) {
+                    return None;
+                }
+                op.id
+            }
+            None if self.workspace.is_none() && self.op == "/api/v1/{op}" => "/api/v1/{op}",
+            None if self.workspace.is_none() && self.op == "/{workspace}/api/v1/{op}" => "/{workspace}/api/v1/{op}",
+            _ => return None,
+        };
+        let mut record = self.kind.record(self.ms as f64, true);
+        record.fields.extend([("op", op.into()), ("workspace", self.workspace.into())]);
+        Some(record)
+    }
+
+    pub(crate) fn group(&self) -> Option<(&'static Row, String)> {
+        let record = self.record()?;
+        Some((record.row, record.row.key(&record.fields)))
     }
 }
 
@@ -154,7 +262,7 @@ pub struct Report {
 /// No line, account, request context, build or asset name. Decode through the allowlists again.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Saved {
+pub(crate) struct Browser {
     kind: String,
     page: String,
     error: String,
@@ -163,7 +271,7 @@ pub(crate) struct Saved {
     position: Option<([u8; 32], u32, u32)>,
 }
 
-impl Saved {
+impl Browser {
     fn record(self, assets: &[&'static str]) -> Option<Record> {
         let Self { kind, page, error, version, answer_request, position } = self;
         let input = moot_api::ReportFailure {
@@ -182,16 +290,42 @@ impl Saved {
         });
         Some(failure.record())
     }
+}
 
-    pub(crate) fn problem(self) -> Option<String> {
-        let record = self.record(&[])?;
+/// Preserve the existing browser payload format across upgrades.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Saved {
+    Browser(Browser),
+    Http(Http),
+}
+
+impl Saved {
+    fn record(self, row: &Row, assets: &[&'static str]) -> Option<Record> {
+        let record = match self {
+            Self::Browser(browser) => browser.record(assets)?,
+            Self::Http(http) => http.record()?,
+        };
+        (record.row.event == row.event).then_some(record)
+    }
+
+    pub(crate) fn problem(self, row: &Row) -> Option<String> {
+        let record = self.record(row, &[])?;
         Some(format!("{}{}", record.row.says, line::problem(&record.fields)))
     }
 }
 
 pub(crate) const APP: &Row = &event::app::failed::ROW;
 
+pub(crate) const DIAGNOSTICS: [&Row; 4] =
+    [APP, &event::http::failed::ROW, &event::http::unavailable::ROW, &event::http::slow::ROW];
+
+pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
+    DIAGNOSTICS.into_iter().find(|row| row.event == name)
+}
+
 pub(crate) fn counted(
+    row: &Row,
     saved: Option<Saved>,
     assets: &[&'static str],
     count: u64,
@@ -200,11 +334,12 @@ pub(crate) fn counted(
 ) -> Option<String> {
     let (name, mut fields) = match saved {
         None => ("others", String::new()),
-        Some(saved) => ("count", APP.shared(&saved.record(assets)?.fields, true)),
+        Some(saved) if !row.each => ("count", row.shared(&saved.record(row, assets)?.fields, true)),
+        Some(_) => return None,
     };
     line::counted(&mut fields, true, name, count, stamp(since));
     let mut json = String::new();
-    line::json(&mut json, stamp(now), APP, &fields).ok()?;
+    line::json(&mut json, stamp(now), row, &fields).ok()?;
     Some(json)
 }
 
@@ -216,7 +351,7 @@ impl event::app::failed {
     }
 
     pub fn report(self, now: Time, levels: Levels, account: i64, number: Number) -> Report {
-        let saved = Saved {
+        let saved = Browser {
             kind: self.kind.into(),
             page: self.page.into(),
             error: self.error.into(),
@@ -237,6 +372,6 @@ impl event::app::failed {
             line::put(fields, true, "account", &account.into());
             line::put(fields, true, "request", &number.into());
         });
-        Report { key, shared, problem, line, saved }
+        Report { key, shared, problem, line, saved: Saved::Browser(saved) }
     }
 }

@@ -8,6 +8,7 @@ use crate::log::Policy;
 
 pub struct LogRun {
     version: [u8; 32],
+    generation: i64,
     active: Option<Temporary>,
 }
 
@@ -18,6 +19,16 @@ struct Temporary {
 }
 
 impl LogRun {
+    pub fn http_context(&self) -> crate::log::HttpContext {
+        crate::log::HttpContext {
+            version: self.version,
+            generation: self.generation,
+            workspace: None,
+            user: None,
+            account: None,
+        }
+    }
+
     pub fn expires(&self) -> Option<Time> {
         self.active.as_ref().map(|one| one.expires)
     }
@@ -60,8 +71,8 @@ impl LogRun {
                     let words = one.extra.show(None);
                     let written = tx.execute(
                         "UPDATE temporary_log SET by_id = ?1, seen = ?2, expires = ?3, levels = ?4, slow = ?5
-                         WHERE version = ?6",
-                        params![one.by, now.0, one.expires.0, words.log, words.slow, self.version],
+                         WHERE version = ?6 AND generation = ?7",
+                        params![one.by, now.0, one.expires.0, words.log, words.slow, self.version, self.generation],
                     )?;
                     if written != 1 {
                         return Err(Error::Storage);
@@ -120,17 +131,29 @@ impl Store {
                     clear(tx)?;
                     return Ok(None);
                 };
-                let previous =
-                    tx.query_row("SELECT version FROM temporary_log", [], |r| r.get::<_, [u8; 32]>(0)).optional()?;
-                let mut run = LogRun { version, active: None };
-                if previous != Some(version) {
-                    // Bounded by the problem and hold caps. Never attribute old assets to a new run.
+                let previous = tx
+                    .query_row("SELECT version, generation, started_at FROM temporary_log", [], |r| {
+                        Ok((r.get::<_, [u8; 32]>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?))
+                    })
+                    .optional()?;
+                let mut run = LogRun { version, generation: previous.map_or(0, |row| row.1), active: None };
+                if previous.is_none_or(|row| row.0 != version) {
+                    // A transition and its new generation commit together, even on rollback to
+                    // a previously observed version. Never wrap or reuse a generation.
+                    run.generation = run.generation.checked_add(1).ok_or(Error::Value)?;
                     tx.execute("DELETE FROM diagnostic_repeats", [])?;
                     tx.execute("DELETE FROM diagnostic_budgets", [])?;
                     tx.execute("DELETE FROM diagnostic_clock", [])?;
                     tx.execute("DELETE FROM diagnostic_problems", [])?;
-                    tx.execute("INSERT OR REPLACE INTO temporary_log(singleton, version) VALUES (1, ?1)", [version])?;
+                    tx.execute(
+                        "INSERT OR REPLACE INTO temporary_log(singleton, version, generation, started_at)
+                                VALUES (1, ?1, ?2, ?3)",
+                        params![version, run.generation, now.0],
+                    )?;
                 } else {
+                    if previous.is_some_and(|row| row.2.is_none()) {
+                        tx.execute("UPDATE temporary_log SET started_at = ?1", [now.0])?;
+                    }
                     run.active = resume(tx, now)?;
                 }
                 Ok(Some(run))

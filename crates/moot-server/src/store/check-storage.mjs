@@ -54,13 +54,29 @@ export class Fixture extends DurableObject {
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
 
+  stamp(kind, source) {
+    const sql = this.ctx.storage.sql, files = JSON.parse(source);
+    for (const file of files) sql.exec(`${file}\n;\nSELECT 1;`);
+    sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
+    sql.exec('INSERT INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+  }
+
+  seedLogRun() {
+    this.ctx.storage.transactionSync(() => {
+      this.stamp('server', this.env.BEFORE_LOG_RUN);
+      this.ctx.storage.sql.exec(`INSERT INTO temporary_log VALUES (1, zeroblob(32), 11, 100, 60100, 'debug', 'off')`);
+    });
+    return this.logRun();
+  }
+  logRun() {
+    const { version, ...row } = this.ctx.storage.sql.exec('SELECT * FROM temporary_log').one();
+    return JSON.stringify({ ...row, version: Array.from(new Uint8Array(version)) });
+  }
+
   seedDebt(kind) {
     const sql = this.ctx.storage.sql;
-    const files = JSON.parse(kind === 'server' ? this.env.BEFORE_SERVER : this.env.BEFORE_WORKSPACE);
     this.ctx.storage.transactionSync(() => {
-      for (const file of files) sql.exec(`${file}\n;\nSELECT 1;`);
-      sql.exec('CREATE TABLE moot_schema(singleton INTEGER PRIMARY KEY, kind TEXT, version INTEGER)');
-      sql.exec('INSERT INTO moot_schema VALUES (1, ?, ?)', kind, files.length);
+      this.stamp(kind, kind === 'server' ? this.env.BEFORE_SERVER : this.env.BEFORE_WORKSPACE);
       for (const key of kind === 'server' ? ['session', 'token', 'creator'] : ['token']) {
         sql.exec(`INSERT INTO rate_buckets (kind, owner, full_at, charged_at) VALUES
           (?, 1, 15100, 100), (?, 2, 15100, NULL)`, key, key);

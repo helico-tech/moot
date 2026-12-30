@@ -89,7 +89,17 @@ impl Request {
 }
 
 #[cfg(feature = "worker-checks")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckRequest {
+    number: moot_api::Number,
+    cli: bool,
+    http: bool,
+}
+
+#[cfg(feature = "worker-checks")]
 struct CheckLog {
+    context: Option<moot_server::log::HttpContext>,
     number: moot_api::Number,
     base: moot_server::log::Policy,
     run: Option<store::LogRun>,
@@ -359,6 +369,16 @@ impl Server {
                 body: request.body,
                 oversized: request.oversized,
             };
+            #[cfg(feature = "worker-checks")]
+            let answer = self.call::<(i64, Result<Value>)>(&key, command).await.map(|(user, answer)| {
+                // No workspace context on a failed lookup, failed handoff or missing membership.
+                if let Some(context) = self.log.as_mut().and_then(|check| check.context.as_mut()) {
+                    context.workspace = Some(key.id);
+                    context.user = Some(user);
+                }
+                answer
+            });
+            #[cfg(not(feature = "worker-checks"))]
             let answer = self.call::<Result<Value>>(&key, command).await;
             // The outer 401 is a failed lookup. Never count an admitted handler's own error.
             if bearer && op.who != Who::Anyone && matches!(&answer, Err(e) if e.code == ErrorCode::Unauthorized) {
@@ -374,6 +394,10 @@ impl Server {
             let answer = answer?;
             self.touch(&asks);
             return answer;
+        }
+        #[cfg(feature = "worker-checks")]
+        if let Some(context) = self.log.as_mut().and_then(|check| check.context.as_mut()) {
+            context.account = asks.account.as_ref().map(|me| me.id);
         }
         let body = operation_input(request.content_type.as_deref(), request.body.as_deref(), request.oversized);
         access::admit(&asks, op.who).map_err(|mut e| {
@@ -536,12 +560,15 @@ impl Server {
                     let approved = approved_delete && request.op == "workspace.delete";
                     let result = self.request(request, approved).await;
                     #[cfg(feature = "worker-checks")]
-                    let extra = self.log.and_then(|check| check.run?.extra(&self.db, Clock.now()));
+                    let (extra, context) = self.log.map_or((None, None), |check| {
+                        let extra = check.run.and_then(|run| run.extra(&self.db, Clock.now()));
+                        (extra, check.context.and_then(|context| serde_json::to_string(&context).ok()))
+                    });
                     #[cfg(not(feature = "worker-checks"))]
-                    let extra = None;
-                    response(result, extra)
+                    let (extra, context) = (None, None);
+                    response(result, extra, context)
                 }
-                _ => response(Err(unavailable()), None),
+                _ => response(Err(unavailable()), None, None),
             }
         })
     }
@@ -563,18 +590,23 @@ impl Database {
 pub fn wrong_method(id: &str, workspace: bool) -> std::result::Result<JsValue, JsValue> {
     let Some(op) = row::find(id) else { return Ok(JsValue::NULL) };
     let error = if (op.scope == Scope::Workspace) == workspace { row::not_with_post(&op) } else { row::elsewhere(&op) };
-    response(Err(error), None)
+    response(Err(error), None, None)
 }
 
-fn response(result: Result<Value>, extra: Option<(String, String, Time)>) -> std::result::Result<JsValue, JsValue> {
+fn response(
+    result: Result<Value>,
+    extra: Option<(String, String, Time)>,
+    context: Option<String>,
+) -> std::result::Result<JsValue, JsValue> {
     // Keep successful bodies opaque in JS: event integers need not fit in a Number.
     let (status, body) = match result {
         Ok(value) => (200, serde_json::to_string(&value)),
         Err(error) => (error.code.status(), serde_json::to_string(&ErrorBody { error })),
     };
-    body.and_then(|body| match extra {
-        Some(extra) => serde_json::to_string(&(status, body, extra)),
-        None => serde_json::to_string(&(status, body)),
+    body.and_then(|body| match (extra, context) {
+        (extra, Some(context)) => serde_json::to_string(&(status, body, extra, context)),
+        (Some(extra), None) => serde_json::to_string(&(status, body, extra)),
+        (None, None) => serde_json::to_string(&(status, body)),
     })
     .map(JsValue::from)
     .map_err(|_| JsValue::UNDEFINED)
@@ -592,18 +624,28 @@ impl Database {
         &self,
         message: &str,
         binding: Function,
-        number: &str,
+        metadata: &str,
         env: &JsValue,
         inspect: Function,
-        cli: bool,
     ) -> Promise {
         let mut server = self.server(binding);
-        let run = self.0.log_run(deployment(env), Clock.now()).ok().flatten();
-        if let (Some(number), Ok(settings)) = (moot_api::Number::read(number), crate::config(env)) {
+        let version = deployment(env);
+        let run = self.0.log_run(version, Clock.now()).ok().flatten();
+        if let (Ok(CheckRequest { number, cli, http }), Ok(settings)) =
+            (serde_json::from_str(metadata), crate::config(env))
+        {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
-            server.log = Some(CheckLog { number, base, run, inspect, cli });
+            let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
+            server.log = Some(CheckLog { number, base, run, inspect, cli, context });
         }
         server.dispatch(message, false)
+    }
+
+    /// A positive decision lets the entry emit its filtered individual line. None means no commit.
+    #[cfg(feature = "worker-checks")]
+    pub fn check_http(&self, observation: &str, env: &JsValue) -> Option<bool> {
+        let observation = serde_json::from_str(observation).ok()?;
+        self.0.record_http(observation, deployment(env)?, Clock.now()).ok()
     }
 
     /// Publish only once the entire batch has committed. A failed sink never replays a batch.

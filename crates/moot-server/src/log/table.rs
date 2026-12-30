@@ -65,7 +65,6 @@ macro_rules! events {
                                 $(per = Some(&[$(stringify!($by)),+]);)?
                                 per
                             },
-                            #[cfg(not(target_arch = "wasm32"))]
                             each: false $(|| $each)?,
                             #[cfg(not(target_arch = "wasm32"))]
                             all: false $(|| $all)?,

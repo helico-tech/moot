@@ -29,7 +29,7 @@ Deletion and restoration advance the generation on both sides. Closing copies th
 
 Read at most 256 KiB into one buffer, with one 30-second deadline for the whole body. Keep the same operation promise alive with `waitUntil` if the client disconnects. Never dispatch a second time. A complete empty body is an empty string. On overflow send only the `oversized` flag in place of the body. On interruption omit both. Neither headers nor JSON fields can supply these signals. Apply the normal identity, allowance and rights checks before reporting the input error. A failed read cannot run a handler.
 
-The Server returns a status and a JSON string, followed only in the private logging checks by optional temporary settings. Forward successful JSON without parsing it in JavaScript: old event payloads may contain integers that do not fit in a `Number`. Parse errors to attach the request number and set `Retry-After`. The Workspace binding reports authorization separately from its opaque reply. An empty membership lookup is a successful RPC, not permission to schedule cleanup.
+The Server returns a status and a JSON string, followed only in the private logging checks by optional temporary settings and request context. Forward successful JSON without parsing it in JavaScript: old event payloads may contain integers that do not fit in a `Number`. Parse errors to attach the request number and set `Retry-After`. The Workspace binding reports authorization separately from its opaque reply. An empty membership lookup is a successful RPC, not permission to schedule cleanup.
 
 ## Workspace alarm
 
@@ -47,6 +47,12 @@ Bucket refill uses the exact stored time. Only collection of a bucket that is no
 - Requests that end before a Server reply (including wrong methods and an unavailable object) use the entry Worker’s configured levels. A returned override can only add to those levels. Check the cost and availability of covering these early outcomes before activation.
 
 Only the Server’s trusted version metadata (`VERSION.id`) identifies the run. Entry Workers from either side of a rollout may call the same Server. Never take a deployment id from them or from a browser. Reopening on the same version keeps the override and recent problems. A committed change of Server version, including a rollback, starts fresh. A failed check uses the configured levels and retries; a deployment never observed in durable storage cannot mark a restart. Missing metadata disables temporary logging. Do not publish counts from an unverified run.
+
+The Server keeps a generation and start time with that version. A committed change advances the generation and clears the previous run in the same transaction. An upgrade from a version without a start time uses the first trusted observation after the upgrade. A missing binding cannot reset the generation. Check both the version and the generation when recording a delayed observation: a rollback to the same version is still a new run.
+
+The private checks record `http.failed`, `http.unavailable` and `http.slow` alongside `app.failed`. The entry measures the request without the body read. It gets an account from the Server or a user and workspace from an admitted Workspace call. Only individual warning and error lines may name the caller. The Server gets no caller, path, exception or log line in the observation. It keeps problems even when the level filters the line. An ordinary request or refusal needs no extra call.
+
+Only the entry prints the individual HTTP line. It uses `waitUntil` to ask the Server for a decision without delaying the response. A committed repeat belongs to the Server’s count. If no call was made or the Server confirms no commit, print the filtered line once. If the reply is lost or takes more than two seconds, do not print or retry: the Server may already have counted it. An individual line can be lost. There is no durable HTTP history without a numbered request and a trusted Server reply. These checks do not expose the diagnostic operations publicly.
 
 ## Local check
 

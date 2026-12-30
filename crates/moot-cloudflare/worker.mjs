@@ -24,9 +24,9 @@ function answer(number, status, body) {
 
 // Rust owns successful JSON all the way to the wire. Only errors need a request number added.
 function unpack(result) {
-  const [status, body, extra] = JSON.parse(result);
+  const [status, body, extra, context] = JSON.parse(result);
   if (typeof body !== 'string') throw Error('Invalid operation response');
-  return [status, status >= 400 ? JSON.parse(body) : body, extra];
+  return [status, status >= 400 ? JSON.parse(body) : body, extra, context];
 }
 
 function decode(buffer) {
@@ -72,14 +72,17 @@ export function settings(env) {
   return { site, max_upload };
 }
 
-async function route(request, env, site, url, match, number, cli) {
+async function route(request, env, log, url, match, number, cli) {
+  const site = log.site;
   if (!site) throw Error('Invalid Worker settings');
   if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
   if (request.method !== 'POST') {
     const refusal = wrong_method(match[2], !!match[1]);
     return refusal ? unpack(refusal) : [404];
   }
+  const began = Date.now();
   const body = await timedText(request);
+  log.apart(Date.now() - began);
   const get = name => request.headers.get(name);
   const message = JSON.stringify({ site, workspace: match[1], op: match[2],
     ...(body === null ? { oversized: true } : { body }),
@@ -94,24 +97,25 @@ export default {
   fetch(request, env, ctx) {
     const url = new URL(request.url);
     const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-    const response = respond(request, env, url, match);
+    const response = respond(request, env, url, match, ctx);
     // Keep this one bounded read and its admission alive across a client disconnect. Never redispatch.
     if (match && request.method === 'POST') ctx?.waitUntil(response);
     return response;
   },
 };
 
-async function respond(request, env, url, match) {
-  let log, number, response, error, temporary;
+async function respond(request, env, url, match, ctx) {
+  let log, number, response, error, temporary, context;
   try {
     const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
     const cli = request.headers.get('user-agent')?.startsWith('moot/');
     log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
     number = log.number;
-    const [status, body, extra] = number ? await route(request, env, log.site, url, match, number, cli)
+    const [status, body, extra, trusted] = number ? await route(request, env, log, url, match, number, cli)
       : [500, { error: { code: 'internal', message: didNotWork } }];
     response = answer(number, status, body);
     temporary = extra;
+    context = trusted;
     if (status >= 400) error = body?.error;
   } catch {
     error = { code: 'unavailable', message: didNotWork };
@@ -120,15 +124,37 @@ async function respond(request, env, url, match) {
   // A private Server reply may raise this request's levels. Never forward it to the browser.
   try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
   try {
-    const json = log?.finish(response.status, error?.code, error?.field);
-    if (json) {
-      const record = JSON.parse(json);
-      console[record.level](record);
-    }
+    const args = [response.status, error?.code, error?.field];
+    const [line, observation] = context && log?.check_finish
+      ? log.check_finish(...args, context) : [log?.finish(...args)];
+    if (observation && ctx) ctx.waitUntil(observe(env, observation, line));
+    else publish(line);
   } catch {
     // A broken log must not turn a committed operation into a retry.
   }
   return response;
+}
+
+function publish(line) {
+  if (!line) return;
+  try {
+    const record = JSON.parse(line);
+    console[record.level](record);
+  } catch { /* Never replay a sink failure. */ }
+}
+
+// Only the private Server supplies an observation context. It counts but never prints the
+// individual line. An ambiguous reply might have counted us: do not retry or print twice.
+async function observe(env, observation, line) {
+  let server, timer;
+  try { server = env.SERVER.getByName('server'); }
+  catch { publish(line); return; }
+  try {
+    const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); });
+    const emit = await Promise.race([server.httpProblem(observation), deadline]);
+    if (emit === true) publish(line);
+  } catch { /* Unknown commit. The operation has already returned. */ }
+  finally { clearTimeout(timer); }
 }
 
 // A rejected turn must not reset the object and cancel unrelated requests. No workspace calls

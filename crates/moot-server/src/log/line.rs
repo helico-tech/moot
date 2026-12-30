@@ -132,8 +132,7 @@ pub struct Row {
     /// The fields that make it the same again. `None`: nothing holds it back but the 60 lines a minute.
     pub(super) per: Option<&'static [&'static str]>,
     /// Whether each has its line, though it has a key. Somebody may quote the number of one.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) each: bool,
+    pub(crate) each: bool,
     /// Whether not even the 60 lines a minute hold it back. Only for what nobody can do without a key: else a stranger fills the log.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) all: bool,

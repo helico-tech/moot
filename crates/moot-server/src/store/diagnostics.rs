@@ -15,15 +15,16 @@ impl Store {
         if self.kind() != Kind::Server {
             return Err(Error::WrongSchema);
         }
-        let digest = secrets::hash(&report.key);
-        let fields = serde_json::to_string(&report.saved)?;
         let send = self.write(
             |tx, _| {
-                note(tx, &digest, &fields, number, now)?;
-                if report.line.is_none() {
-                    return Ok(false);
-                }
-                hold(tx, &digest, &fields, now)
+                let item = Observation {
+                    row: APP,
+                    key: &report.key,
+                    saved: &report.saved,
+                    number,
+                    enabled: report.line.is_some(),
+                };
+                note(tx, item, now)
             },
             |_| {},
         )?;
@@ -31,6 +32,30 @@ impl Store {
             report.line = None;
         }
         Ok(report)
+    }
+
+    /// Never change the current run from a delayed entry observation. The binding checks the
+    /// Server's deployment and this transaction checks the committed version and generation.
+    pub fn record_http(&self, observation: log::HttpObservation, version: [u8; 32], now: Time) -> Result<bool> {
+        if self.kind() != Kind::Server || observation.version != version {
+            return Err(Error::WrongSchema);
+        }
+        let (row, key) = observation.http.group().ok_or(Error::Value)?;
+        let saved = Saved::Http(observation.http);
+        let item =
+            Observation { row, key: &key, saved: &saved, number: observation.number, enabled: observation.enabled };
+        self.write(
+            |tx, _| {
+                if !tx
+                    .prepare_cached("SELECT 1 FROM temporary_log WHERE version = ?1 AND generation = ?2")?
+                    .exists((version, observation.generation))?
+                {
+                    return Err(Error::Value);
+                }
+                note(tx, item, now)
+            },
+            |_| {},
+        )
     }
 
     /// Drain a bounded batch before any remote repair. The returned deadline competes with the other Server work.
@@ -42,12 +67,23 @@ impl Store {
     }
 }
 
+struct Observation<'a> {
+    row: &'static log::Row,
+    key: &'a str,
+    saved: &'a Saved,
+    number: Number,
+    enabled: bool,
+}
+
 /// The cursor is a new sequence on every occurrence, even at the same or a lower wall time.
-fn note(tx: &Transaction, digest: &[u8; 32], fields: &str, number: Number, now: Time) -> Result<()> {
+fn note(tx: &Transaction, item: Observation<'_>, now: Time) -> Result<bool> {
+    let Observation { row, key, saved, number, enabled } = item;
+    let digest = &secrets::hash(key);
+    let fields = serde_json::to_string(saved)?;
     let (first, last, count, mut requests): (i64, i64, i64, Vec<Number>) = tx
         .query_row(
             "SELECT first_at, last_at, occurrences, requests FROM diagnostic_problems WHERE event = ?1 AND digest = ?2",
-            (APP.event, digest),
+            (row.event, digest),
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.json(3)?)),
         )
         .optional()?
@@ -58,12 +94,12 @@ fn note(tx: &Transaction, digest: &[u8; 32], fields: &str, number: Number, now: 
         "INSERT OR REPLACE INTO diagnostic_problems(event, digest, first_at, last_at, occurrences, fields, requests)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
-            APP.event,
+            row.event,
             digest,
             first,
             last.max(now.0),
             (count + 1).min(MAX),
-            fields,
+            &fields,
             serde_json::to_string(&requests)?
         ],
     )?;
@@ -71,18 +107,22 @@ fn note(tx: &Transaction, digest: &[u8; 32], fields: &str, number: Number, now: 
         tx.execute(
             "DELETE FROM diagnostic_problems WHERE seq = (SELECT seq FROM diagnostic_problems
              WHERE event = ?1 ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
-            (APP.event, log::PROBLEMS as i64),
+            (row.event, log::PROBLEMS as i64),
         )?;
     }
-    Ok(())
+    if !enabled {
+        return Ok(false);
+    }
+    hold(tx, row, digest, &fields, now)
 }
 
 pub fn problems(tx: &Transaction) -> Result<Vec<(i64, Problem)>> {
     let mut statement = tx.prepare_cached(
-        "SELECT seq, first_at, last_at, occurrences, fields, requests FROM diagnostic_problems
-         WHERE event = ?1 ORDER BY seq DESC LIMIT ?2",
+        "SELECT seq, first_at, last_at, occurrences, fields, requests, event FROM diagnostic_problems
+         ORDER BY seq DESC LIMIT ?1",
     )?;
-    let rows = statement.query_map((APP.event, log::PROBLEMS as i64), |r| {
+    let rows = statement.query_map([(log::DIAGNOSTICS.len() * log::PROBLEMS) as i64], |r| {
+        let row = log::diagnostic(&r.text(6)?).ok_or(super::QueryError::Value)?;
         let fields: Saved = r.json(4)?;
         let requests: Vec<Number> = r.json(5)?;
         if requests.len() > log::NUMBERS {
@@ -91,12 +131,12 @@ pub fn problems(tx: &Transaction) -> Result<Vec<(i64, Problem)>> {
         Ok((
             r.get(0)?,
             Problem {
-                event: APP.event.into(),
-                level: APP.level.word().into(),
+                event: row.event.into(),
+                level: row.level.word().into(),
                 first_at: Time(r.get(1)?),
                 last_at: Time(r.get(2)?),
                 count: r.get::<_, i64>(3)? as u64,
-                line: fields.problem().ok_or(super::QueryError::Value)?,
+                line: fields.problem(row).ok_or(super::QueryError::Value)?,
                 requests,
             },
         ))
@@ -114,54 +154,68 @@ fn advance(tx: &Transaction, now: Time) -> Result<i64> {
     )?)
 }
 
-fn reserve(tx: &Transaction, elapsed: i64) -> Result<bool> {
+fn reserve(tx: &Transaction, row: &log::Row, elapsed: i64) -> Result<bool> {
     Ok(tx.execute(
         "INSERT INTO diagnostic_budgets VALUES (?1, ?2, 1) ON CONFLICT(event) DO UPDATE
          SET lines = CASE WHEN ends <= ?3 THEN 1 ELSE lines + 1 END,
              ends = CASE WHEN ends <= ?3 THEN excluded.ends ELSE ends END
          WHERE ends <= ?3 OR lines < ?4",
-        params![APP.event, elapsed + MINUTE, elapsed, log::LINES_A_MINUTE],
+        params![row.event, elapsed + MINUTE, elapsed, log::LINES_A_MINUTE],
     )? == 1)
 }
 
-fn hold(tx: &Transaction, digest: &[u8; 32], fields: &str, now: Time) -> Result<bool> {
+fn hold(tx: &Transaction, row: &log::Row, digest: &[u8; 32], fields: &str, now: Time) -> Result<bool> {
     let elapsed = advance(tx, now)?;
-    // An alarm may be late. A quiet key whose deadline has passed cannot hide a new first line.
-    tx.execute(
-        "DELETE FROM diagnostic_repeats WHERE event = ?1 AND digest = ?2 AND repeats = 0 AND due <= ?3",
-        (APP.event, digest, elapsed),
-    )?;
-    if tx.execute(
-        "UPDATE diagnostic_repeats SET repeats = min(?1, repeats + 1), fields = ?2 WHERE event = ?3 AND digest = ?4",
-        params![MAX, fields, APP.event, digest],
-    )? > 0
-    {
-        return Ok(false);
-    }
-    let keys: usize = tx.query_row("SELECT count(*) FROM diagnostic_repeats WHERE digest != x''", [], |r| r.get(0))?;
-    if keys >= log::KEYS || !reserve(tx, elapsed)? {
+    let full = if row.each {
+        false
+    } else {
+        // An alarm may be late. A quiet key whose deadline has passed cannot hide a new first line.
+        tx.execute(
+            "DELETE FROM diagnostic_repeats WHERE event = ?1 AND digest = ?2 AND repeats = 0 AND due <= ?3",
+            (row.event, digest, elapsed),
+        )?;
+        let updated = tx.execute(
+            "UPDATE diagnostic_repeats SET repeats = min(?1, repeats + 1), fields = ?2 WHERE event = ?3 AND digest = ?4",
+            params![MAX, fields, row.event, digest],
+        )?;
+        if updated > 0 {
+            return Ok(false);
+        }
+        let keys: usize =
+            tx.query_row("SELECT count(*) FROM diagnostic_repeats WHERE digest != x''", [], |r| r.get(0))?;
+        keys >= log::KEYS
+    };
+    if full || !reserve(tx, row, elapsed)? {
         tx.execute(
             "INSERT INTO diagnostic_repeats VALUES (?1, x'', ?2, ?3, ?4, 1, NULL)
              ON CONFLICT(event, digest) DO UPDATE SET repeats = min(?5, repeats + 1)",
-            params![APP.event, now.0, MINUTE, elapsed + MINUTE, MAX],
+            params![row.event, now.0, MINUTE, elapsed + MINUTE, MAX],
         )?;
         return Ok(false);
     }
-    tx.execute(
-        "INSERT INTO diagnostic_repeats VALUES (?1, ?2, ?3, ?4, ?5, 0, NULL)",
-        params![APP.event, digest, now.0, MINUTE, elapsed + MINUTE],
-    )?;
+    if !row.each {
+        tx.execute(
+            "INSERT INTO diagnostic_repeats VALUES (?1, ?2, ?3, ?4, ?5, 0, NULL)",
+            params![row.event, digest, now.0, MINUTE, elapsed + MINUTE],
+        )?;
+    }
     Ok(true)
 }
 
 /// Discard quiet or malformed holds before reserving a line. A failed storage read still aborts the batch.
-fn repeat_line(row: &Row, others: bool, assets: &[&'static str], now: Time) -> QueryResult<Option<String>> {
+fn repeat_line(
+    row: &Row,
+    others: bool,
+    assets: &[&'static str],
+    now: Time,
+) -> QueryResult<Option<(&'static log::Row, String)>> {
+    let Some(event) = log::diagnostic(&row.text(1)?) else { return Ok(None) };
     let count: i64 = row.get(5)?;
-    if count == 0 || row.get::<_, String>(1)? != APP.event {
+    if count == 0 {
         return Ok(None);
     }
     let since = Time(row.get(3)?);
-    let counted = |saved| log::counted(saved, assets, count as u64, since, now);
+    let counted = |saved| log::counted(event, saved, assets, count as u64, since, now).map(|line| (event, line));
     Ok(match (others, row.optional_text(6)?) {
         (true, None) => counted(None),
         (false, Some(fields)) => serde_json::from_str(&fields).ok().and_then(|saved| counted(Some(saved))),
@@ -185,16 +239,16 @@ fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<Stri
     while let Some(row) = selected.next()? {
         let id: i64 = row.get(0)?;
         let others: bool = row.get(2)?;
-        let Some(line) = repeat_line(&row, others, assets, now)? else {
+        let Some((event, line)) = repeat_line(&row, others, assets, now)? else {
             tx.execute("DELETE FROM diagnostic_repeats WHERE rowid = ?1", [id])?;
             continue;
         };
         // As on native, the one overflow count has its own allowance.
-        if !others && !reserve(tx, elapsed)? {
+        if !others && !reserve(tx, event, elapsed)? {
             tx.execute(
                 "UPDATE diagnostic_repeats SET due = (SELECT ends FROM diagnostic_budgets WHERE event = ?1)
                         WHERE rowid = ?2",
-                (APP.event, id),
+                (event.event, id),
             )?;
             continue;
         }

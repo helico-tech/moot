@@ -229,11 +229,13 @@ async function history(run) {
     assert.equal(back.wake, back.seen + back.due - back.elapsed);
     assert.deepEqual(await counts(server), []);
     const minute = await alarm(server, 60_000);
-    assert.equal(minute.due - minute.elapsed, 600_000);
-    assert.equal(minute.wake, minute.seen + 60_000); // The earlier budget expiry.
     const lines = await counts(server);
     assert.equal(lines.length, 1);
     const { since, time } = lines[0];
+    // A duplicate alarm can advance elapsed time again before we inspect the hold.
+    // Its absolute deadline still runs from the moment the count was emitted.
+    assert.equal(minute.seen + minute.due - minute.elapsed, Date.parse(time) + 600_000);
+    assert.equal(minute.wake, Date.parse(time) + 60_000); // The earlier budget expiry.
     assert.equal(new Date(since).toISOString(), since);
     assert.equal(new Date(time).toISOString(), time);
     assert.deepEqual(lines[0], { event: 'app.failed', level: 'warn', time, since, count: 19, kind: 'answer',
@@ -243,8 +245,8 @@ async function history(run) {
     assert.equal((await send(answer, 200, browser('ana'))).record, null);
     await server.replaceAsset(); // a later deployment no longer knows this file
     const ten = await alarm(server, 600_000);
-    assert.equal(ten.due - ten.elapsed, 3_600_000);
     const [changed] = await counts(server);
+    assert.equal(ten.seen + ten.due - ten.elapsed, Date.parse(changed.time) + 3_600_000);
     assert.equal(changed.count, 1);
     assert.ok(!('at' in changed));
     assert.equal((await send(answer, 200, browser('ana'))).record, null);

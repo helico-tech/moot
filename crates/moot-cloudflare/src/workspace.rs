@@ -268,6 +268,9 @@ impl Database {
                     }
                 }
                 // Admission succeeded even if the handler could not find a channel.
+                // The user id stays in the private object handoff, outside the operation result.
+                #[cfg(feature = "worker-checks")]
+                let answer = (caller.id, answer);
                 authorized(answer)
             }
             Command::VerifyPurge | Command::Forget => {

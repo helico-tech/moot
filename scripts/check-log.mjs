@@ -76,17 +76,39 @@ export async function checkLog(env) {
 // A private fixture can vary the entry independently of the Server and inspect the RPC envelope.
 export async function capture(request, env) {
   const lines = [], saved = {};
-  let extra = null, dispatches = 0, retained, cancelled = false, wire, sent;
+  let extra = null, dispatches = 0, cancelled = false, wire, sent, returned = false, lateAfterResponse;
+  const tasks = [], observations = [];
+  let late;
+  const fault = request.headers.get('x-check-observation');
   const read = request.headers.get('x-check-read');
   const timer = globalThis.setTimeout;
   const entry = { ...env, MOOT_LOG: request.headers.get('x-check-log'), MOOT_LOG_SLOW: request.headers.get('x-check-slow') ?? 'off',
     VERSION: { id: request.headers.get('x-check-entry') },
-    SERVER: { getByName: name => ({ async request(...args) {
+    SERVER: { getByName: name => ({ async httpProblem(data) {
+      observations.push(JSON.parse(data));
+      if (fault === 'defer') return false;
+      const server = env.SERVER.getByName(name);
+      if (fault === 'bad') data = JSON.stringify({ ...JSON.parse(data), account: 777 });
+      if (fault === 'version') await server.serverVersion('00000000-0000-4000-8000-000000000002');
+      const pending = server.httpProblem(data);
+      if (fault === 'late') {
+        late = pending.then(async decision => {
+          await new Promise(resolve => timer(resolve, 50));
+          lateAfterResponse = returned;
+          return decision;
+        });
+        return late;
+      }
+      const decision = await pending;
+      if (fault === 'reject') throw Error('not-a-real-secret');
+      return decision;
+    }, async request(...args) {
       dispatches++;
       const message = JSON.parse(args[0]);
       sent = { bytes: message.body?.length, oversized: message.oversized };
       const reply = await env.SERVER.getByName(name).request(...args);
       if (request.headers.has('x-check-lost')) throw Error('not-a-real-secret');
+      if (fault === 'binding') entry.SERVER.getByName = () => { throw Error('not-a-real-secret'); };
       const tuple = JSON.parse(reply);
       if (tuple[0] === 200) wire = tuple[1];
       extra = tuple[2] ?? null;
@@ -110,6 +132,7 @@ export async function capture(request, env) {
       const body = new ReadableStream({
         pull(controller) {
           if (first) { first = false; controller.enqueue(bytes); }
+          else if (read === 'slow') return new Promise(resolve => timer(() => { controller.close(); resolve(); }, 250));
           else if (read === 'broken') controller.error(Error('not-a-real-secret'));
           else return new Promise(() => {});
         },
@@ -118,13 +141,17 @@ export async function capture(request, env) {
       request = new Request(request.url, { method: request.method, headers: request.headers, body });
       if (read === 'stall') globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 30_000 ? 10 : ms, ...args);
     }
-    const pending = worker.fetch(request, entry, { waitUntil(task) { retained = task; } });
+    if (fault === 'late') globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 2000 ? 10 : ms, ...args);
+    const pending = worker.fetch(request, entry, { waitUntil(task) { tasks.push(task); } });
     const response = await pending;
+    returned = true;
     const text = await response.text();
+    await Promise.all(tasks);
+    if (late) await late;
     if (wire != null && text !== wire) throw Error('Changed a successful Rust response');
     return Response.json({ status: response.status, number: response.headers.get('x-request-id'),
       retry: response.headers.get('retry-after'), body: text ? JSON.parse(text) : null, lines, extra,
-      dispatches, retained: retained === pending, cancelled, sent });
+      dispatches, retained: tasks.includes(pending), cancelled, sent, observations, lateAfterResponse });
   } finally {
     globalThis.setTimeout = timer;
     Object.assign(console, saved);

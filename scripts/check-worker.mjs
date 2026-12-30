@@ -1,5 +1,6 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { reports } from './check-report.mjs';
+import { httpProblems } from './check-http-problems.mjs';
 import { temporary } from './check-temporary-log.mjs';
 import { bodyAdmission, routing, workspaceExpiry } from './check-routing.mjs';
 import assert from 'node:assert/strict';
@@ -11,10 +12,10 @@ import { Miniflare } from 'miniflare';
 const migrations = '../../crates/moot-server/migrations';
 const version = kind => [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)))
   .filter(name => name.endsWith('.sql')).length;
-// The actual files that preceded the rate_buckets replacement, with a matching stamp.
-function beforeSpecialLimits(kind) {
+// The actual files that preceded a Worker migration, with a matching stamp.
+function before(kind, migration) {
   const files = [kind, `worker/${kind}`].flatMap(dir => readdirSync(join(migrations, dir)).sort()
-    .filter(name => name.endsWith('.sql') && (dir === kind || name < '0005_special_limits.sql'))
+    .filter(name => name.endsWith('.sql') && (dir === kind || name < migration))
     .map(name => readFileSync(join(migrations, dir, name), 'utf8')));
   return { type: 'text', value: JSON.stringify(files) };
 }
@@ -99,8 +100,9 @@ const config = {
     WORKSPACES: { type: 'durable-object', worker: 'check', exportName: 'CheckWorkspace' },
     FILES: { type: 'r2' },
     OBJECTS: { type: 'durable-object', worker: 'check', exportName: 'Fixture' },
-    BEFORE_SERVER: beforeSpecialLimits('server'),
-    BEFORE_WORKSPACE: beforeSpecialLimits('workspace'),
+    BEFORE_SERVER: before('server', '0005_special_limits.sql'),
+    BEFORE_LOG_RUN: before('server', '0012_log_run.sql'),
+    BEFORE_WORKSPACE: before('workspace', '0005_special_limits.sql'),
     FIRST: { type: 'text', value: readFileSync(join(migrations, 'workspace/0001_start.sql'), 'utf8') + '\nSELECT 1;' },
   },
 };
@@ -171,6 +173,13 @@ try {
       assert.equal(await db.migrate(kind), version(kind));
     }
     console.log('PASS: both populated bucket upgrades preserve clocks, legacy debt, expiry index and exact refill');
+    const previous = object('log-run-upgrade');
+    const active = await previous.seedLogRun();
+    assert.equal(await previous.migrate('server', 'commit'), failed);
+    assert.equal(await previous.logRun(), active);
+    assert.equal(await previous.migrate('server'), version('server'));
+    assert.deepEqual(JSON.parse(await previous.logRun()), { ...JSON.parse(active), generation: 1, started_at: null });
+    console.log('PASS: log run upgrade preserves an active override across rollback and retry');
     const team = object('writers');
     assert.equal(await team.values(), true);
     assert.equal(await team.nameOfTeam(), '');
@@ -226,5 +235,6 @@ try {
   await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
   await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
+  await httpProblems((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
 } finally { rmSync(dir, { recursive: true, force: true }); }
