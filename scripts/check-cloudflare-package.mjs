@@ -29,11 +29,15 @@ function checkSecrets(bytes) {
 }
 
 const wasm = 'moot_cloudflare_bg.wasm';
-function checkWorker(bytes) {
+function workerExports(bytes) {
   assert.ok(bytes, 'Missing Worker Wasm');
-  const names = WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(item => item.name);
-  assert.ok(['worker_settings', 'database_mcp', 'database_incoming', 'database_delivery_run'].every(name => names.includes(name)));
-  assert.ok(!names.some(name => /^(check_|database_(check_|end_test_|webhook_step|seed|attach_files|push_protocol)|mcp_(tools|wire|file_case))/.test(name)),
+  return WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(item => item.name);
+}
+
+function checkExports(names) {
+  const required = ['worker_settings', 'database_mcp', 'database_incoming', 'database_delivery_run', 'web_asset', 'openapi'];
+  assert.ok(required.every(name => names.includes(name)), 'Missing production export in Worker Wasm');
+  assert.ok(!names.some(name => /^(browser_fixture$|check_|database_(check_|end_test_|webhook_step|seed|attach_files|push_protocol)|mcp_(tools|wire|file_case))/.test(name)),
     'Test-only exports in Worker Wasm');
 }
 
@@ -58,7 +62,7 @@ function checkAssets(files) {
 
 export function verifyPackage(files, inputs) {
   checkConfig(files.get('wrangler.json'));
-  checkWorker(files.get(wasm));
+  checkExports(workerExports(files.get(wasm)));
   checkAssets(files);
   assert.ok(files.get('.dev.vars.example')?.toString() === 'MOOT_URL=\nMOOT_SETUP_KEY=\n', 'Expected empty deployment prompts');
   assert.ok(files.size === inputs.size, 'Unexpected package contents');
@@ -87,6 +91,13 @@ export function negativeChecks(files) {
     o => o.logs.invocation_logs = true, o => o.traces.enabled = true, o => o.redact_query_string = false,
     o => delete o.logs.invocation_logs, o => delete o.traces, o => delete o.redact_query_string,
   ]) reject(c => change(c.observability), /logging/);
+  const names = workerExports(files.get(wasm));
+  for (const extra of ['browser_fixture', 'check_fixture']) {
+    assert.throws(() => checkExports([...names, extra]), /Test-only exports/);
+  }
+  for (const missing of ['web_asset', 'openapi']) {
+    assert.throws(() => checkExports(names.filter(name => name !== missing)), /Missing production export/);
+  }
   const broken = new Map(files);
   broken.delete(wasm);
   assert.throws(() => verifyPackage(broken, files), /Missing Worker Wasm/);
