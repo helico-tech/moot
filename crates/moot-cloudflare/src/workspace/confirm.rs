@@ -1,19 +1,23 @@
 //! Workspace alone can preview a change. Only Server can charge a session across workspaces.
 use moot_api::{ApiError, ErrorCode, Limit, Scope, Time};
 use moot_server::identity::Asks;
-use moot_server::store::{self, Store, Transaction, lifecycle::Key};
-use moot_server::{access, chat, history, input, invitations, preview, row::Row};
+use moot_server::store::{self, Transaction, lifecycle::Key};
+use moot_server::{
+    access, chat, history, input, invitations, preview,
+    row::Row,
+    workspace_tokens::{self, Target},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::Principal;
+use super::{Database, Principal};
 use crate::server::unavailable;
 
 /// Private RPC result, separate from anything an operation can return.
 #[derive(Serialize, Deserialize)]
 pub enum CallResult {
     Answer(Value),
-    Charge(Checked),
+    Commit(Checked),
 }
 
 /// Never read from the public request. Names have already been replaced with ids.
@@ -23,31 +27,40 @@ pub struct Checked {
     token: Option<i64>,
     input: Value,
     lines: Option<Vec<String>>,
+    pub(crate) revoking: Option<Target>,
 }
 
 impl Checked {
     fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
         let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
+        let mut revoking = None;
         let found = match row.id {
+            "token.revoke" => {
+                let (asked, target) = workspace_tokens::ask_revoke(tx, caller, input::read(fields)?, now)?;
+                revoking = Some(target);
+                asked
+            }
             "invite.revoke" => invitations::asks::revoke(tx, caller, input::read(fields)?, now)?,
             "channel.archive" => chat::asks::archive(tx, caller, input::read(fields)?)?,
             "channel.leave" => chat::asks::leave(tx, caller, input::read(fields)?)?,
             "channel.add_member" => chat::asks::add_member(tx, caller, input::read(fields)?)?,
             "channel.remove_member" => chat::asks::remove_member(tx, caller, input::read(fields)?)?,
             // Every overwrite counts after input validation, even if the handler later refuses it.
-            "message.edit" => return Ok(Self { user: caller.id, token: caller.token(), input: fields, lines: None }),
+            "message.edit" => {
+                return Ok(Self { user: caller.id, token: caller.token(), input: fields, lines: None, revoking });
+            }
             _ => return Err(unavailable().into()),
         };
         if !sure && let Some(lines) = found.lines {
             let workspace = Some(store::workspace(tx)?.name);
             return Err(preview::sure_first(preview::about(workspace, row, lines, &found.input)).into());
         }
-        Ok(Self { user: caller.id, token: caller.token(), input: found.input, lines: found.lines })
+        Ok(Self { user: caller.id, token: caller.token(), input: found.input, lines: found.lines, revoking })
     }
 
     pub(super) fn prepare(
-        db: &Store,
+        db: &Database,
         key: &Key,
         principal: &Principal,
         asks: &Asks,
@@ -55,13 +68,17 @@ impl Checked {
         fields: Value,
         now: Time,
     ) -> Result<CallResult, ApiError> {
-        let checked = db.read(|tx| Self::look(tx, asks, row, fields, now))?;
+        let checked = db.0.read(|tx| Self::look(tx, asks, row, fields, now))?;
         // As in question::meant, no charge for a harmless change or a browser adding someone.
         if checked.lines.is_some() || row.id == "message.edit" {
             if checked.token.is_some() {
-                db.charge_destroys(asks, now)?;
+                db.0.charge_destroys(asks, now)?;
+                // Server needs the authorized ids before a lost reply can make revocation uncertain.
+                if checked.revoking.is_some() {
+                    return Ok(CallResult::Commit(checked));
+                }
             } else if row.id != "channel.add_member" {
-                return Ok(CallResult::Charge(checked));
+                return Ok(CallResult::Commit(checked));
             }
         }
         checked.commit(db, key, principal, row, now).map(CallResult::Answer)
@@ -71,7 +88,7 @@ impl Checked {
     /// the write, so even a changed membership count cannot turn one answer into another.
     pub(super) fn commit(
         self,
-        db: &Store,
+        db: &Database,
         key: &Key,
         principal: &Principal,
         row: &Row,
@@ -80,9 +97,13 @@ impl Checked {
         if row.scope != Scope::Workspace || row.on_top != Some(Limit::Destroys) || row.needs_a_person() {
             return Err(unavailable());
         }
-        Ok(db.write(
+        let mut touch = None;
+        let result = db.0.write(
             |tx, out| {
                 let asks = principal.identify(tx, key, None, now)?;
+                if self.revoking.is_some() && self.token.is_some() {
+                    touch = Some(asks.caller()?.clone());
+                }
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, row, Some(&self.input))?;
                 let fields = Value::Object(input::fields(row, self.input.clone())?);
@@ -93,6 +114,14 @@ impl Checked {
                 let actor = || asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None);
                 let fields = self.input;
                 Ok(match row.id {
+                    "token.revoke" => serde_json::to_value(workspace_tokens::revoke(
+                        tx,
+                        out,
+                        caller,
+                        input::read(fields)?,
+                        actor()?,
+                        now,
+                    )?)?,
                     "invite.revoke" => serde_json::to_value(invitations::revoke(
                         tx,
                         out,
@@ -119,6 +148,10 @@ impl Checked {
                 })
             },
             |_| {},
-        )?)
+        );
+        if let Some(caller) = touch {
+            db.touch_token(&caller, now);
+        }
+        Ok(result?)
     }
 }

@@ -397,6 +397,94 @@ async function invitations(call, server, team) {
   console.log('PASS: invite visibility, fixed previews, atomic cancellation, lost replies, per-key charges and no leaked links');
 }
 
+async function revokeTokens(call, server, team) {
+  const ids = await team.seedRevocations();
+  const cal = session('cal');
+  const manager = { authorization: 'Bearer moot_not-a-real-invite-manager-token' };
+  const bot = { authorization: 'Bearer moot_not-a-real-bot-token' };
+  const spare = { authorization: 'Bearer moot_not-a-real-spare-token' };
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  const revoke = (who, token_id, status, sure = true) => call('bikes/token.revoke', { token_id, sure }, who, status);
+  const ask = async (who, id) => {
+    const { error } = await revoke(who, id, 400, false);
+    assert.equal(error.field, 'sure');
+    assert.equal(error.about.workspace, 'Team bikes');
+    assert.doesNotMatch(JSON.stringify(error), /not-a-real|hash/i);
+    return error.about;
+  };
+  const boot = await call('bikes/client.boot', {});
+  await revoke(serverToken, 1, 401);
+  await revoke({}, 1, 401);
+  await revoke(member, 1, 404);
+  assert.equal((await revoke(admin, undefined, 400)).error.field, 'token_id');
+  await revoke(admin, '1', 400);
+  await revoke(admin, ids.writer, 400, 'true');
+  const hidden = await revoke(admin, ids.cal, 404);
+  assert.equal(hidden.error.message, 'That token doesn’t exist.');
+  for (const id of [999, JSON.rawJSON('-9223372036854775808'), JSON.rawJSON('9223372036854775807')]) {
+    assert.deepEqual(await revoke(admin, id, 404), hidden);
+  }
+  for (const id of [ids.manager, ids.bot, 999]) assert.deepEqual(await revoke(cal, id, 404), hidden);
+  for (const who of [workspaceToken, writer, bot]) await revoke(who, ids.helper, 403);
+  // The token of the owner may take away a bot's, never another person's. The
+  // private commit must not spend a second ordinary or destructive allowance.
+  const before = await team.tokenAllowances(ids.manager, true);
+  assert.deepEqual(await revoke(manager, ids.cal, 404), hidden);
+  const askBot = await ask(manager, ids.bot);
+  assert.deepEqual(askBot.lines, ['“bot”, of @helper, never used']);
+  assert.deepEqual(askBot.input, { token_id: ids.bot });
+  const asked = await team.tokenAllowances(ids.manager, false);
+  assert.equal(asked.token_destroys, before.token_destroys);
+  assert.deepEqual(await revoke(manager, ids.bot), {});
+  const after = await team.tokenAllowances(ids.manager, false);
+  assert.equal(after.token - asked.token, 50);
+  assert.equal(after.token_destroys - asked.token_destroys, 10_000);
+  await revoke(manager, ids.helper, 429);
+  await revoke(bot, undefined, 401);
+  assert.deepEqual(await revoke(manager, ids.bot, 404), hidden);
+  await team.tokenAllowances(ids.manager, true);
+  await server.faultAt('expire manage');
+  await revoke(manager, ids.helper, 403);
+  await server.faultAt(null);
+  assert.equal(await server.lastLookup(), '2:Commit'); // refusal, not an uncertain reply
+  await revoke(manager, ids.writer, 403);
+  const allowance = await server.allowances(true);
+  await ask(admin, ids.helper);
+  await team.failNextAction();
+  await revoke(admin, ids.helper, 500);
+  assert.equal((await server.allowances(false)).session_destroys, allowance.session_destroys + 10_000);
+  await ask(admin, ids.helper);
+  await revoke(admin, ids.helper, 429);
+  await server.expireRequests();
+  assert.deepEqual(await revoke(admin, ids.helper), {});
+  // A token that expires after preview must neither revoke itself nor be revived by a late touch.
+  const idle = { authorization: 'Bearer moot_not-a-real-cal-token' };
+  await server.faultAt('expire token');
+  await revoke(idle, undefined, 401);
+  await server.faultAt(null);
+  await call('bikes/client.boot', {}, idle, 401);
+  assert.deepEqual((await ask(cal, ids.cal)).lines, ['“cal”, of @cal, last used 90 days ago']);
+  assert.deepEqual(await revoke(cal, ids.cal), {});
+  const own = await ask(spare);
+  assert.deepEqual(own.input, { token_id: ids.spare });
+  assert.deepEqual(own.lines, ['“spare”, of @helper, never used', 'This is the one that you are using.']);
+  assert.equal((await ask(spare)).lines[0], '“spare”, of @helper, last used in the last hour');
+  assert.deepEqual(await revoke(spare), {});
+  assert.deepEqual(await revoke(workspaceToken, ids.check), {});
+  assert.deepEqual(await revoke(writer), {});
+  await team.tokenAllowances(ids.manager, true);
+  assert.deepEqual(await revoke(manager), {}); // even after manage ended
+  for (const who of [spare, workspaceToken, writer, manager]) await call('bikes/client.boot', {}, who, 401);
+  // Own tokens are private. Only the two committed admin actions on a bot appear.
+  assert.deepEqual(await team.tokenActions(), [
+    { by_id: 1, key: 'token', token_id: ids.manager, asked_by: null, on: 'token', target_id: ids.bot, owner_id: 3 },
+    { by_id: 1, key: 'session', token_id: null, asked_by: null, on: 'token', target_id: ids.helper, owner_id: 3 },
+  ]);
+  assert.deepEqual(await call('bikes/client.boot', {}), boot);
+  assert.deepEqual((await call('bikes/event.list', { since: boot.seq })).items, []);
+  console.log('PASS: token self-revoke, hidden targets, changed rights, single charges, rollback and private audit');
+}
+
 async function confirming(mf, call, server, team) {
   const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
   const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
@@ -743,6 +831,7 @@ export async function routing(run) {
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
     await call('workspace.restore', { address: 'bikes' });
     await invitations(call, server, team(2));
+    await revokeTokens(call, server, team(2));
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
     await server.faultAt('after Initialize');
     await create('repair', 503);

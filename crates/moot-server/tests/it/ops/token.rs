@@ -450,6 +450,31 @@ mod age {
         assert!(works(&bot).await);
     }
 
+    #[tokio::test]
+    async fn a_late_touch_cannot_revive_a_token() {
+        use moot_server::store::{self, View};
+
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let (never, used, bot) = (ada.with_token().await, ada.with_token().await, s.bot("bot").await);
+        assert!(works(&used).await);
+        s.clock().advance(90 * DAY);
+        let now = s.clock().now();
+        let touched = s.app.store.write(move |tx, _| {
+            let mut used = Vec::new();
+            for id in 1..=3 {
+                store::use_token(tx, id, now, now)?;
+                used.push(store::token(tx, id, View { now, mine: None })?.last_used_at);
+            }
+            Ok(used)
+        });
+        let used_at = touched.await.unwrap();
+        assert_eq!(used_at[0], None);
+        assert!(used_at[1].is_some_and(|at| at < now));
+        assert_eq!(used_at[2], Some(now));
+        assert!(!works(&never).await && !works(&used).await && works(&bot).await);
+    }
+
     /// Whoever only listens, or only downloads, uses it too.
     #[tokio::test]
     async fn a_stream_and_a_download_are_use() {

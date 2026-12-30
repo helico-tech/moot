@@ -8,7 +8,7 @@ use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, chat, history, input, invitations, row};
+use moot_server::{Clock, access, chat, history, input, invitations, row, workspace_tokens::Target};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -16,7 +16,7 @@ use wasm_bindgen::prelude::*;
 use crate::Database;
 use crate::server::{json, stream, unavailable};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Principal {
     Session { uid: Uid, id: i64, used_at: Option<Time> },
     Bearer([u8; 32]),
@@ -68,7 +68,8 @@ pub enum Command {
     Invite { hash: [u8; 32], uid: Option<Uid> },
     Join { hash: [u8; 32], person: Person, names: Names },
     Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
-    Commit { uid: Uid, session: i64, op: String, checked: Checked },
+    Commit { principal: Principal, op: String, checked: Checked },
+    TokenWorks(Target),
     VerifyPurge,
     Forget,
 }
@@ -194,8 +195,11 @@ impl Database {
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
                 if row.on_top == Some(Limit::Destroys) {
-                    let answer = Checked::prepare(db, &key, &principal, &asks, &row, fields, now);
-                    self.touch_token(caller, now);
+                    let answer = Checked::prepare(self, &key, &principal, &asks, &row, fields, now);
+                    // A self-revoke must compare the same last-used line on both turns.
+                    if !matches!(answer, Ok(CallResult::Commit(_))) {
+                        self.touch_token(caller, now);
+                    }
                     return json(answer);
                 }
                 let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
@@ -308,11 +312,15 @@ impl Database {
                 self.touch_token(caller, now);
                 json(answer.map(CallResult::Answer))
             }
-            Command::Commit { uid, session, op, checked } => {
+            Command::Commit { principal, op, checked } => {
                 let row = row::find(&op).ok_or_else(unavailable)?;
-                let principal = Principal::Session { uid, id: session, used_at: None };
-                checked.commit(db, &key, &principal, &row, now)
+                // Keep an explicit refusal distinct from transport loss.
+                json(checked.commit(self, &key, &principal, &row, now))
             }
+            Command::TokenWorks(target) => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(store::listening(tx, target.token, target.user, now)?.is_some())
+            })?),
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;
                 Ok(Value::Null)

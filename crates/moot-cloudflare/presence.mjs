@@ -3,7 +3,7 @@
 const activeFor = 10 * 60_000;
 const lookingFor = 2 * 60_000;
 const leaveAfter = 10_000;
-const room = key => `${key.id}:${key.stamp}:${key.generation}`;
+const room = key => `${key.id}:${key.stamp}:${key.generation}:${key.address}`;
 
 export class Presence {
   constructor(db) {
@@ -75,7 +75,12 @@ export class Presence {
       open.get(id).add(state.next.user);
       if (!this.started) this.restore(state);
     }
-    if (change) this.say(change, now);
+    // Restore every copy first, then remove only the token that last spoke, before
+    // computing the new lists or writing any attachment (including spare words).
+    if (change?.revoked != null) {
+      const users = this.rooms.get(room(change.key));
+      if (users?.get(change.user)?.token === change.revoked) users.delete(change.user);
+    } else if (change) this.say(change, now);
     const sessions = !this.started || check ? this.sessions() : null;
     const lists = new Map(), waiting = new Map();
     let wake = Infinity;

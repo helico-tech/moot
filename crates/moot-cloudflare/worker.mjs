@@ -151,7 +151,12 @@ export class Server extends DurableObject {
         const snapshot = this.streams.presence.snapshot(this.streams.readers(), null, Date.now(), true);
         return JSON.stringify(snapshot.active(JSON.parse(room)));
       };
-      try { return await this.db.request(message, this.send, active); }
+      const withdraw = source => {
+        const [key, { user, token }] = JSON.parse(source);
+        this.streams.changed.add(String(key.id));
+        this.streams.said = { key, user, revoked: token };
+      };
+      try { return await this.db.request(message, this.send, active, withdraw); }
       finally { await this.streams.flush(); }
     });
   }

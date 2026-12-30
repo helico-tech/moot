@@ -1,11 +1,13 @@
 use moot_api::{
-    ApiError, CreateToken, Done, ErrorCode, List, ListTokens, May, NewToken, RevokeToken, Role, Time, Token, User,
-    UserKind, UserRef,
+    ApiError, CreateToken, Done, ErrorCode, List, ListTokens, May, NewToken, RevokeToken, Time, Token, User, UserKind,
+    UserRef,
 };
 
-use super::{ADMINS, Cx, invalid};
+use super::{Cx, invalid};
 use crate::auth::Caller;
 use crate::store::{self, Transaction, View};
+pub(super) use crate::tokens::{lines, which_one};
+use crate::workspace_tokens::{self, whose};
 use crate::{App, auth, text, time};
 
 /// How many one person or bot can have.
@@ -39,13 +41,6 @@ pub fn what_it_may(may: May, manage_days: Option<u32>, now: Time) -> String {
         (May::Manage, Some(at)) => format!("may manage until {}", time::day(at, now)),
         _ => "may write".into(),
     }
-}
-
-/// And about one that would end: its name, whose it is, and when it was last used.
-pub fn lines(name: &str, of: &str, last_used_at: Option<Time>, current: bool, now: Time) -> Vec<String> {
-    let used = last_used_at.map_or("never used".into(), |at| format!("last used {}", time::ago(at, now)));
-    let own = current.then(|| "This is the one that you are using.".into());
-    [format!("{}, of @{of}, {used}", text::quoted(name))].into_iter().chain(own).collect()
 }
 
 /// Whom a new token would act as, when it can be made.
@@ -114,15 +109,7 @@ pub async fn list(app: &App, cx: &Cx, input: ListTokens) -> Result<List<Token>, 
 
 pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken, actor: store::Actor) -> Result<Done, ApiError> {
     let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-    let revoked = app.store.write(move |tx, out| {
-        let token = theirs(tx, &caller, &input, now)?;
-        store::remove_token(tx, token.id)?;
-        out.note(actor.on("token", token.id).of(token.user_id));
-        out.check.push(token.user_id);
-        Ok(())
-    });
-    revoked.await?;
-    Ok(Done {})
+    Ok(app.store.write(move |tx, out| workspace_tokens::revoke(tx, out, &caller, input, actor, now)).await?)
 }
 
 pub mod asks {
@@ -142,46 +129,7 @@ pub mod asks {
 
     pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-        let asked = app.store.read(move |tx| {
-            let token = theirs(tx, &caller, &input, now)?;
-            let of = store::user(tx, &UserRef::Id(token.user_id))?.handle;
-            let lines = lines(&token.name, &of, token.last_used_at, token.current, now);
-            Asked::new(RevokeToken { token_id: Some(token.id), ..input }, Some(lines))
-        });
-        Ok(asked.await?)
-    }
-}
-
-/// Whoever is in a browser asks with none.
-pub fn which_one() -> ApiError {
-    invalid("token_id is missing. It is a whole number.").at("token_id")
-}
-
-/// The token that somebody may take away: without an id the one that they ask with.
-fn theirs(tx: &Transaction, caller: &Caller, input: &RevokeToken, now: Time) -> store::Result<Token> {
-    let id = input.token_id.or(caller.token());
-    let id = id.ok_or_else(which_one)?;
-    let token = store::token(tx, id, View { now, mine: caller.token() })?;
-    whose(tx, caller, Some(&UserRef::Id(token.user_id)), now).map_err(|e| match e {
-        store::Error::Api(e) if e.code == ErrorCode::Forbidden => store::no_token(),
-        e => e,
-    })?;
-    Ok(token)
-}
-
-/// Whose tokens somebody may make, see and take away: their own, and for an admin also those of a bot. Nobody those of another
-/// person: they are as good as that person.
-fn whose(tx: &Transaction, caller: &Caller, user: Option<&UserRef>, now: Time) -> store::Result<i64> {
-    let caller = store::rights(tx, caller, now)?;
-    let Some(user) = user else { return Ok(caller.id) };
-    let of = store::user(tx, user)?;
-    match of.kind {
-        _ if of.id == caller.id => Ok(of.id),
-        UserKind::Bot if caller.role != Role::Member => Ok(of.id),
-        UserKind::Bot => Err(caller.refusal(ADMINS).into()),
-        UserKind::Human => {
-            let text = "Only they can do this: a token acts as its person.";
-            Err(ApiError::new(ErrorCode::Forbidden, text).into())
-        }
+        let (asked, _) = app.store.read(move |tx| workspace_tokens::ask_revoke(tx, &caller, input, now)).await?;
+        Ok(asked)
     }
 }

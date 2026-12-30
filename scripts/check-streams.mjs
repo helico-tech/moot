@@ -68,6 +68,15 @@ function looking() {
   assert.deepEqual(live.looking(key, 1001, 5), []);
   live.db.here = () => '[]';
   assert.deepEqual(live.looking(key, 1001), [3]);
+  live.db.presence = ids => [ids, ids];
+  for (const other of [{ id: 1 }, { stamp: 'other' }, { generation: 2 }, { address: 'another' }]) {
+    live.snapshot([], { key: { ...key, ...other }, user: 3, revoked: 9 }, 1001, false);
+    assert.deepEqual(live.looking(key, 1001), [3]);
+  }
+  live.snapshot([], { key, user: 3, revoked: 8 }, 1001, false);
+  assert.deepEqual(live.looking(key, 1001, 3), [3]);
+  live.snapshot([], { key, user: 3, revoked: 9 }, 1001, false);
+  assert.deepEqual(live.looking(key, 1001, 3), []);
 }
 
 export async function streams(config, resourcePersistencePath) {
@@ -81,7 +90,7 @@ export async function streams(config, resourcePersistencePath) {
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {
-    const prefix = ['typing.start', 'presence.set', 'client.boot'].includes(op) ? '/harbour' : '';
+    const prefix = ['typing.start', 'presence.set', 'client.boot', 'token.revoke', 'event.list'].includes(op) ? '/harbour' : '';
     const response = await mf.dispatchFetch(`${site}${prefix}/api/v1/${op}`, { method: 'POST',
       headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal(response.status, status, op);
@@ -121,11 +130,22 @@ export async function streams(config, resourcePersistencePath) {
       await frame(stream, 'member.joined', 7);
     }
     const say = (who, state, status) => post('presence.set', { state }, who, status);
+    const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+    const revoke = (who, token_id, status) => post('token.revoke', { token_id, sure: true }, who, status);
     await fixture('bot');
     const bot = { authorization: 'Bearer moot_not-a-real-bot-token' };
     assert.equal((await say(bot, 'active', 403)).error.message, 'Only a person can do this.');
     await say(token, 'active', 403);
     await say(member, 'busy', 400);
+    // The member has no stream yet. The owner's attachment carries the token's
+    // word, which suppresses a push but does not light a dot.
+    await fixture('member writer');
+    await say(writer, 'active');
+    assert.equal(await fixture('looking'), '[2]');
+    await hibernateServer(mf, 'CheckServer');
+    assert.deepEqual(await revoke(writer), {});
+    await hibernateServer(mf, 'CheckServer');
+    assert.equal(await fixture('looking'), '[]');
     assert.deepEqual(await say(member, 'active'), {});
     await assert.rejects(one.next(30), /timed out/); // no stream for this person yet
     await hibernateServer(mf, 'CheckServer'); // the person has spoken but has no socket yet
@@ -169,22 +189,68 @@ export async function streams(config, resourcePersistencePath) {
     for (const stream of all) await presence(stream, [1]);
     await fixture('age presence');
     for (const stream of all) await presence(stream, []);
-    const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+    // A socketless token can be the source of the dot on both owner sockets.
+    const id = Number(await fixture('give writer'));
+    await say(writer, 'active');
+    for (const stream of all) await presence(stream, [1]);
+    await revoke(member, id, 404);
+    await revoke(token, id, 403);
+    await post('token.revoke', { token_id: id, revoking: { token: id, user: 1 }, sure: true }, owner, 400);
+    await post('token.revoke', { token_id: id }, owner, 400);
+    await fixture('stop revoke');
+    await revoke(owner, id, 503);
+    await fixture('reset fault');
+    assert.equal(await fixture('looking'), '[1]');
+    assert.deepEqual((await boot(writer)).active_user_ids, [1]);
+    await assert.rejects(one.next(40), /timed out/);
+    // If neither RPC answers, drop only the confirmed source, not the credential.
+    await fixture('stop both');
+    await revoke(writer, undefined, 503);
+    await fixture('reset fault');
+    for (const stream of all) await presence(stream, []);
+    assert.equal(await fixture('looking'), '[]');
+    await say(writer, 'active');
+    for (const stream of all) await presence(stream, [1]);
+    await fixture('lose revoke');
+    await hibernateServer(mf, 'CheckServer');
+    await revoke(owner, id, 503); // commit succeeded, but Workspace dropped the reply
+    for (const stream of all) await presence(stream, []);
+    await hibernateServer(mf, 'CheckServer');
+    assert.equal(await fixture('looking'), '[]');
+    assert.deepEqual((await boot(owner)).active_user_ids, []);
+    await boot(writer, 401);
+    await revoke(owner, id, 404);
+    // First call in days: updating last_used_at between preview and commit would
+    // change the very line being rechecked. This revoke must still succeed.
+    await fixture('give writer');
+    await say(writer, 'active');
+    for (const stream of all) await presence(stream, [1]);
+    await fixture('age writer');
+    await hibernateServer(mf, 'CheckServer');
+    assert.deepEqual(await revoke(writer), {});
+    for (const stream of all) await presence(stream, []);
+    assert.equal(await fixture('looking'), '[]');
+    assert.deepEqual((await post('event.list', { since: 8 }, member)).items, []);
+    let revoked;
     for (const later of [false, true]) {
-      await fixture('give writer');
+      const id = Number(await fixture('give writer'));
       const writes = await openSocket(mf, url, writer);
       await caughtUp(writes, 8);
       await say(writer, 'active');
       for (const stream of [...all, writes]) await presence(stream, [1]);
       if (later) await say(owner, 'active');
       await hibernateServer(mf, 'CheckServer');
-      await fixture('end writer');
       if (later) {
+        assert.deepEqual(await revoke(owner, id), {});
+        revoked = writes;
+        await hibernateServer(mf, 'CheckServer');
+        assert.equal(await fixture('looking'), '[1]');
         await assert.rejects(one.next(40), /timed out/);
         await say(owner, 'away');
-      }
+      } else await fixture('end writer'); // also catch revocation discovered by a reader check
       for (const stream of all) await presence(stream, []);
     }
+    console.log('PASS: token withdrawal on wake, spare words, lost commit replies, latest claim and push suppression');
     const typing = (channel, who, status) => post('typing.start', { channel }, who, status);
     await typing('plans', member, 404);
     await typing('general', token, 403);
@@ -226,7 +292,8 @@ export async function streams(config, resourcePersistencePath) {
     assert.equal(await fixture('readers'), '1', 'over capacity: identify but never read history');
     await post('workspace.create', { address: 'broken', name: 'Broken' }, fresh);
     assert.equal(await fixture('repair failure'), '2:19', 'only the old generation closes; current readers keep getting pings');
-    await Promise.all([close(excess, 4429, 'too many streams'), close(reset, 1000, 'reset'), close(bad, 4400, 'bad since'),
+    await Promise.all([close(revoked, 4401, 'signed out'),
+      close(excess, 4429, 'too many streams'), close(reset, 1000, 'reset'), close(bad, 4400, 'bad since'),
       close(absent, 4401, 'deactivated'), close(invalid, 4401, 'signed out'),
       close(one, 1001, 'new cookie'), close(program, 4401, 'signed out'), close(other, 4401, 'signed out')]);
     console.log('PASS: WebSocket admission and cap, lost join, presence and typing, heartbeat, immediate revocation, interrupted replay and private removal across hibernation');

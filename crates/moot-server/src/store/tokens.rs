@@ -1,7 +1,11 @@
 use moot_api::{ApiError, ErrorCode, May, Role, Time, Token};
 
 use super::people::role_of;
-use super::{Error, OptionalExtension, QueryResult, Result, Row, Transaction, bind::params, is_deactivated};
+use super::{
+    Error, OptionalExtension, QueryResult, Result, Row, Transaction,
+    bind::{comparison, params},
+    is_deactivated,
+};
 use crate::auth::{self, Caller, Key};
 
 /// How long that of a person works after its last use: 90 days, as a session. That of a bot stays: a program can run once in a quarter.
@@ -94,8 +98,8 @@ pub fn tokens_of(tx: &Transaction, user_id: i64, at: View) -> Result<Vec<Token>>
 }
 
 pub fn token(tx: &Transaction, id: i64, at: View) -> Result<Token> {
-    let sql = format!("SELECT {TOKEN}, {MAY} FROM tokens t WHERE t.id = ?2");
-    let values = params![at.now.0, id, at.mine];
+    let sql = format!("SELECT {TOKEN}, {MAY} FROM tokens t WHERE t.id = CAST(?2 AS BIGINT)");
+    let values = params![at.now.0, comparison(id), at.mine];
     tx.prepare_cached(&sql)?.query_row(values, token_of).optional()?.ok_or_else(no_token)
 }
 
@@ -134,10 +138,12 @@ fn delete_tokens(tx: &Transaction, which: &str, user_id: i64) -> Result<Vec<i64>
     Ok(delete.query_map([user_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
-/// Notes that this token is used now, unless it was after `before`.
+/// A delayed hourly touch must not revive an expired human token. Bots have no idle limit.
 pub fn use_token(tx: &Transaction, id: i64, now: Time, before: Time) -> Result<()> {
-    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE id = ?1 AND coalesce(last_used_at, 0) <= ?3";
-    tx.execute(sql, [id, now.0, before.0])?;
+    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE id = ?1 AND coalesce(last_used_at, 0) <= ?3
+               AND (coalesce(last_used_at, created_at) > ?4 OR EXISTS (
+                   SELECT 1 FROM users WHERE id = tokens.user_id AND kind = 'bot'))";
+    tx.execute(sql, [id, now.0, before.0, now.0 - UNUSED])?;
     Ok(())
 }
 

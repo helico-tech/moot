@@ -17,9 +17,13 @@ export class CheckServer extends Server {
       const [, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
-      if (this.fault === `before ${op}`) throw new Error('Interrupted');
+      if (this.fault === `before ${op}` || (this.fault === 'stop both' && ['Commit', 'TokenWorks'].includes(op))) {
+        throw new Error('Interrupted');
+      }
       if (op === 'Commit') {
         const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'expire token') await team.expireToken();
+        if (this.fault === 'expire manage') await team.expireManage();
         if (this.fault === 'use before commit') await team.useInvite();
         if (this.fault === 'rename before commit') await team.renameBoats();
         if (this.fault === 'deactivate before commit') await team.deactivate();
@@ -53,7 +57,13 @@ export class CheckServer extends Server {
       reader.socket.close(1000, 'leaving');
       await this.streams.leave(reader.socket);
     }
-    if (step === 'give writer') await team.writer(true);
+    if (step === 'give writer') return String(await team.writer(true));
+    if (step === 'member writer') return String(await team.writer(true, 2));
+    if (step === 'age writer') await team.ageWriter();
+    if (step === 'lose revoke') await team.loseCommit();
+    if (step === 'stop revoke') this.fault = 'before Commit';
+    if (step === 'stop both') this.fault = step;
+    if (step === 'reset fault') this.fault = null;
     if (step === 'end writer') {
       await team.writer(false);
       this.streams.changed.add('1');
@@ -227,13 +237,18 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
-  loseJoin() { this.lose = true; }
-  async writer(give) {
+  loseJoin() { this.lose = 'Join'; }
+  loseCommit() { this.lose = 'Commit'; }
+  async writer(give, owner = 1) {
     const sql = this.ctx.storage.sql;
     if (give) {
-      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'writer', 'write', 1, ?)`,
-        await hash('moot_not-a-real-presence-token'), Date.now());
+      return sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+        VALUES (?, ?, 'writer', 'write', ?, ?) RETURNING id`,
+        owner, await hash('moot_not-a-real-presence-token'), owner, Date.now()).one().id;
     } else sql.exec("DELETE FROM tokens WHERE name = 'writer'");
+  }
+  ageWriter() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'writer'", Date.now() - 3 * day);
   }
   async presenceBot() {
     const sql = this.ctx.storage.sql, now = Date.now();
@@ -243,9 +258,9 @@ export class CheckWorkspace extends Workspace {
   }
   async receive(message) {
     const result = await super.receive(message);
-    if (this.lose && JSON.parse(message)[1].Join) {
-      this.lose = false;
-      throw new Error('Lost reply after join');
+    if (this.lose && JSON.parse(message)[1][this.lose]) {
+      this.lose = null;
+      throw new Error('Lost reply after commit');
     }
     return result;
   }
@@ -267,6 +282,36 @@ export class CheckWorkspace extends Workspace {
       await hash('moot_not-a-real-token'), now);
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
+  }
+  async seedRevocations() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    await this.presenceBot();
+    for (const [user, name] of [[2, 'cal'], [3, 'helper'], [3, 'spare']]) {
+      sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at)
+        VALUES (?, ?, ?, 'read', ?, ?)`, user, await hash(`moot_not-a-real-${name}-token`), name, user === 3 ? 1 : user, name === 'spare' ? now - 100 * day : now);
+    }
+    return Object.fromEntries(sql.exec('SELECT name, id FROM tokens').raw());
+  }
+  expireToken() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET last_used_at = ? WHERE name = 'cal'", Date.now() - 90 * day);
+  }
+  expireManage() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET manage_until = ? WHERE name = 'manager'", Date.now() - 1);
+  }
+  tokenAllowances(id, prime) {
+    const sql = this.ctx.storage.sql;
+    if (prime) {
+      const now = Date.now();
+      for (const [kind, debt] of [['token', 5000], ['token_destroys', 290000]]) {
+        sql.exec('INSERT OR REPLACE INTO rate_buckets (kind, owner, full_at, charged_at) VALUES (?, ?, ?, ?)',
+          kind, id, now + debt, now);
+      }
+    }
+    return Object.fromEntries(sql.exec('SELECT kind, full_at FROM rate_buckets WHERE owner = ?', id).raw());
+  }
+  tokenActions() {
+    return this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, asked_by, "on", target_id, owner_id
+      FROM actions WHERE op = 'token.revoke' ORDER BY seq`).toArray();
   }
   async seedInvites() {
     const sql = this.ctx.storage.sql, now = Date.now();

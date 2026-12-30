@@ -76,6 +76,7 @@ struct Server {
     db: Rc<Store>,
     binding: Function,
     active: Option<Function>,
+    withdraw: Option<Function>,
 }
 
 impl Server {
@@ -281,26 +282,57 @@ impl Server {
     }
 
     /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
-    /// workspace before spending its shared allowance. No SQLite transaction spans the RPC.
-    async fn commit(&self, key: &Key, asks: &Asks, op: row::Row, checked: Checked) -> Result<Value> {
+    /// workspace before spending its shared allowance. Workspace already charged a bearer.
+    async fn commit(
+        &self,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        op: row::Row,
+        checked: Checked,
+    ) -> Result<Value> {
         if op.on_top != Some(Limit::Destroys) || op.needs_a_person() || op.id == "channel.add_member" {
             return Err(unavailable());
         }
-        let me = asks.account()?;
-        let session = me.session()?.id;
         let now = Clock.now();
         self.db.read(|tx| {
-            let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
-            if current.id != me.id || current.uid != me.uid || current.session_id() != Some(session) {
-                return Err(identity::sign_in_first().into());
+            if let Principal::Session { uid, id, .. } = principal {
+                let me = asks.account()?;
+                let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
+                if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
+                    return Err(identity::sign_in_first().into());
+                }
+            } else if checked.revoking.is_none() {
+                return Err(unavailable().into());
             }
             if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
                 return Err(identity::no_workspace().into());
             }
             Ok(())
         })?;
-        self.db.charge_destroys(asks, now)?;
-        self.call(key, Command::Commit { uid: me.uid, session, op: op.id.into(), checked }).await
+        if matches!(principal, Principal::Session { .. }) {
+            self.db.charge_destroys(asks, now)?;
+        }
+        let target = checked.revoking;
+        let command = Command::Commit { principal, op: op.id.into(), checked };
+        let reply = self.call::<Result<Value>>(key, command).await;
+        if let Some(target) = target {
+            // A lost reply is never success. If even the read fails, forget only this
+            // ephemeral claim. A definite refusal, or a token that still works, keeps it.
+            let withdraw = match &reply {
+                Ok(result) => result.is_ok(),
+                Err(_) => !matches!(self.call::<bool>(key, Command::TokenWorks(target)).await, Ok(true)),
+            };
+            if withdraw {
+                let source = serde_json::to_string(&(key, target)).map_err(|_| unavailable())?;
+                self.withdraw
+                    .as_ref()
+                    .ok_or_else(unavailable)?
+                    .call1(&JsValue::UNDEFINED, &source.into())
+                    .map_err(|_| unavailable())?;
+            }
+        }
+        reply?
     }
 
     async fn request(&self, request: Request, approved: bool) -> Result<Value> {
@@ -342,7 +374,7 @@ impl Server {
             }
             let answer = match answer? {
                 Ok(CallResult::Answer(value)) => Ok(value),
-                Ok(CallResult::Charge(checked)) => self.commit(&key, &asks, op, checked).await,
+                Ok(CallResult::Commit(checked)) => self.commit(&key, &asks, principal, op, checked).await,
                 Err(error) => Err(error),
             };
             self.touch(&asks);
@@ -458,8 +490,15 @@ impl Server {
 }
 
 impl Database {
-    fn dispatch(&self, message: &str, binding: Function, active: Option<Function>, approved_delete: bool) -> Promise {
-        let server = Server { db: self.0.clone(), binding, active };
+    fn dispatch(
+        &self,
+        message: &str,
+        binding: Function,
+        active: Option<Function>,
+        withdraw: Option<Function>,
+        approved_delete: bool,
+    ) -> Promise {
+        let server = Server { db: self.0.clone(), binding, active, withdraw };
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
@@ -491,18 +530,18 @@ impl Database {
         })
     }
 
-    pub fn request(&self, message: &str, binding: Function, active: Function) -> Promise {
-        self.dispatch(message, binding, Some(active), false)
+    pub fn request(&self, message: &str, binding: Function, active: Function, withdraw: Function) -> Promise {
+        self.dispatch(message, binding, Some(active), Some(withdraw), false)
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, None, true)
+        self.dispatch(message, binding, None, None, true)
     }
 
     pub fn repair(&self, binding: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding, active: None };
+        let server = Server { db: self.0.clone(), binding, active: None, withdraw: None };
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
