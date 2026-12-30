@@ -5,19 +5,20 @@ use js_sys::{
     Array, Function, Promise, Uint8Array,
     futures::{JsFuture, future_to_promise},
 };
-use moot_api::Time;
+use moot_api::{Done, Time};
 use moot_server::{
-    Clock,
-    identity::{self, Asks, ProviderIdentity},
+    Clock, credentials,
+    identity::{self, Asks, ProviderIdentity, SignedIn},
     oidc::{self, Aim, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why},
     passkeys::{self, Site, What},
+    questions::{Question, State},
     secrets,
-    session::Opening,
+    session::{self, Opening},
     store::{self, Kind, Store, lifecycle},
 };
 use wasm_bindgen::prelude::*;
 
-use super::{Request, Server, login::same_session};
+use super::{Request, Server, json, login::same_session};
 use crate::{Access, Database};
 
 pub(crate) struct Provider {
@@ -138,9 +139,7 @@ impl Provider {
         let take = |field: &str| oidc::take(&access.attempts, said.get(field), site, browser, now);
         match request.op.as_str() {
             "/oidc/start" => {
-                let Some(What::ToProvider { aim: aim @ (Aim::SignIn { .. } | Aim::Join { .. }), browser }) =
-                    take("attempt")
-                else {
+                let Some(What::ToProvider { aim, browser }) = take("attempt") else {
                     return Err(Why::Late);
                 };
                 *page = aim.page();
@@ -152,17 +151,14 @@ impl Provider {
                 Ok(Next::Authorize(url))
             }
             "/oidc/callback" => {
-                let Some(What::AtProvider {
-                    aim: aim @ (Aim::SignIn { .. } | Aim::Join { .. }), nonce, verifier, ..
-                }) = take("state")
-                else {
+                let Some(What::AtProvider { aim, nonce, verifier, .. }) = take("state") else {
                     return Err(Why::Late);
                 };
                 *page = aim.page();
                 let (who, asked_at) =
                     self.protocol.check(site, &mut said, &nonce, verifier, || Clock.now()).await.map_err(failure)?;
                 let agent = request.agent();
-                Ok(Next::SignIn(Box::new(SignIn { aim, asks, agent, who, asked_at })))
+                Ok(Next::Verified(Box::new(Verified { aim, asks, agent, who, asked_at })))
             }
             _ => Err(Why::Late),
         }
@@ -171,10 +167,10 @@ impl Provider {
 
 enum Next {
     Authorize(String),
-    SignIn(Box<SignIn>),
+    Verified(Box<Verified>),
 }
 
-struct SignIn {
+struct Verified {
     aim: Aim,
     asks: Asks,
     agent: String,
@@ -182,9 +178,109 @@ struct SignIn {
     asked_at: Option<Time>,
 }
 
-impl SignIn {
-    async fn open(self, server: &Server, site: &Site) -> Result<String, Why> {
+impl Server {
+    /// Questions can be cancelled or lose their requester while the provider answers.
+    fn live_question(&self, link: &[u8; 32], me: &SignedIn, now: Time) -> Result<Question, Why> {
+        let one = self.access.questions.by_link(link, &me.uid, now).ok_or(Why::Late)?;
+        self.may_still_ask(&one).map_err(|_| Why::Late)?;
+        Ok(one)
+    }
+}
+
+impl Verified {
+    /// Reload the exact session under the Server gate. No await between here and the write.
+    fn current(&self, server: &Server, session: i64, now: Time) -> Result<SignedIn, Why> {
+        let before = self.asks.account.as_ref().ok_or(Why::Late)?;
+        server
+            .db
+            .read(|tx| store::session(tx, &before.hash, now))
+            .map_err(|_| Why::Failed)?
+            .filter(|me| me.session_id() == Some(session) && me.id == before.id && me.uid == before.uid)
+            .ok_or(Why::Late)
+    }
+
+    fn connect(
+        &self,
+        server: &Server,
+        site: &Site,
+        session: i64,
+        question: Option<&Question>,
+        now: Time,
+    ) -> Result<(), Why> {
+        let me = self.current(server, session, now)?;
+        server.fresh(&me, std::slice::from_ref(site), now).map_err(|_| Why::Late)?;
+        if let Some(question) = question {
+            let live = server.live_question(&question.link, &me, now)?;
+            if live.op.id != "provider.connect" || !matches!(live.state, State::Going(id) if id == session) {
+                return Err(Why::Late);
+            }
+        }
+        let connected = server
+            .db
+            .write(
+                |tx, _| {
+                    // Another callback must not silently replace the connection that won the race.
+                    credentials::not_connected(tx, me.id, &self.who.issuer)?;
+                    credentials::connect(tx, &me, &self.who, now)
+                },
+                |_| {},
+            )
+            .map_err(|_| Why::Failed)?;
+        if !connected {
+            return Err(Why::Taken);
+        }
+        if let Some(question) = question {
+            server.access.questions.finish(question, json(Done {}), now);
+        }
+        Ok(())
+    }
+
+    fn again(&self, server: &Server, site: &Site, session: i64, link: Option<[u8; 32]>, now: Time) -> Result<(), Why> {
+        let me = self.current(server, session, now)?;
+        if let Some(link) = link
+            && !matches!(server.live_question(&link, &me, now)?.state, State::Open)
+        {
+            return Err(Why::Late);
+        }
+        let sites = std::slice::from_ref(site);
+        let (cookie, opening) = Opening::prepare(&self.asks, self.agent.clone(), now).map_err(|_| Why::Failed)?;
+        server
+            .db
+            .write(
+                |tx, out| {
+                    let account = store::account_at(tx, &self.who)?;
+                    if let Err(why) = oidc::check_again(account, me.id, self.asked_at, now) {
+                        return Ok(Err(why));
+                    }
+                    if session::has_passkey(tx, me.id, sites)? {
+                        return Ok(Err(Why::Late));
+                    }
+                    opening.open_from_provider(tx, out, me.id, sites, self.asked_at)?;
+                    Ok(Ok(()))
+                },
+                |_| {},
+            )
+            .map_err(|_| Why::Failed)??;
+        if let Some(link) = link {
+            server.access.questions.change(&link, now, |one| one.proved = Some(session));
+        }
+        let _ = server.cookie.set(cookie);
+        Ok(())
+    }
+
+    async fn finish(self, server: &Server, site: &Site) -> Result<String, Why> {
         let now = Clock.now();
+        match &self.aim {
+            Aim::Connect { session, to, question } => {
+                self.connect(server, site, *session, question.as_deref(), now)?;
+                return Ok(format!("{}{}", site.address(), to));
+            }
+            Aim::Again { session, to, question } => {
+                self.again(server, site, *session, *question, now)?;
+                return Ok(format!("{}{}", site.address(), to));
+            }
+            Aim::SignIn { .. } | Aim::Join { .. } => {}
+        }
         let (cookie, opening) = Opening::prepare(&self.asks, self.agent, now).map_err(|_| Why::Failed)?;
         let bound = self.asks.account.as_ref();
         let connected = server
@@ -245,14 +341,14 @@ impl ProviderRedirect {
     }
 
     pub fn joining(&self) -> bool {
-        matches!(&self.next, Ok(Next::SignIn(answer)) if matches!(answer.aim, Aim::Join { .. }))
+        matches!(&self.next, Ok(Next::Verified(answer)) if matches!(answer.aim, Aim::Join { .. }))
     }
 
     pub fn finish(self) -> Promise {
         future_to_promise(async move {
             let result = match self.next {
                 Ok(Next::Authorize(url)) => Ok(url),
-                Ok(Next::SignIn(sign_in)) => sign_in.open(&self.server, &self.site).await,
+                Ok(Next::Verified(answer)) => answer.finish(&self.server, &self.site).await,
                 Err(why) => Err(why),
             };
             let reply = match result {

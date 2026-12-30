@@ -17,7 +17,8 @@ use openidconnect::{
     RequestTokenError,
 };
 
-use crate::identity::{ProviderIdentity, SignedIn};
+use crate::credentials::{self, Shows};
+use crate::identity::{FRESH, ProviderIdentity, SignedIn};
 use crate::input::invalid;
 use crate::passkeys::{Attempts, Site, What, Whose};
 use crate::questions::Question;
@@ -118,6 +119,27 @@ pub async fn join(
         }
     }
     Ok(format!("/{workspace}/invite"))
+}
+
+pub fn again(shows: Shows, me: &SignedIn, to: String, question: Option<[u8; 32]>) -> Result<Aim, ApiError> {
+    match shows {
+        Shows::Provider => Ok(Aim::Again { session: me.session()?.id, to, question }),
+        Shows::Passkey => Err(credentials::passkey_first()),
+        Shows::OldProvider | Shows::Nothing => {
+            Err(ApiError::new(ErrorCode::Conflict, "Your account is not connected."))
+        }
+    }
+}
+
+/// A signed token alone is not proof of a recent sign-in by the person who asked.
+pub fn check_again(account: Option<i64>, me: i64, asked_at: Option<Time>, now: Time) -> Result<(), Why> {
+    if account != Some(me) {
+        return Err(Why::Other);
+    }
+    if asked_at.is_none_or(|at| at.0 < now.0 - FRESH) {
+        return Err(Why::Stale);
+    }
+    Ok(())
 }
 
 /// Why it did not work, in a word that the page knows: contract.md has the list.

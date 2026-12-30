@@ -1,8 +1,8 @@
 //! Browser effects stay in this Server turn. Neither the cookie nor the key crosses into a workspace.
 use super::{Command, Request, Result, Server, json, unavailable};
 use moot_api::{
-    Account, DeletePasskey, Done, Finish, FinishPasskey, KeepPasskey, MakeSignInLink, MyWorkspace, Nothing,
-    RevokeSession, ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseProvider, UseSignInLink,
+    Account, AskProvider, DeletePasskey, Done, Finish, FinishPasskey, KeepPasskey, MakeSignInLink, MyWorkspace,
+    Nothing, RevokeSession, ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseProvider, UseSignInLink,
 };
 use moot_server::{
     Clock, VERSION, credentials,
@@ -41,15 +41,22 @@ impl Request {
 }
 
 impl Server {
+    pub(super) fn provider(&self) -> Result<&super::provider::Provider> {
+        self.access.provider.as_ref().ok_or_else(credentials::no_provider)
+    }
+
+    pub(super) fn shows(&self, me: &SignedIn, sites: &[Site]) -> Result<credentials::Shows> {
+        let issuer = self.access.provider.as_ref().map(|p| p.protocol.issuer());
+        Ok(self.db.read(|tx| credentials::shows(tx, me.id, sites, issuer.as_deref()))?)
+    }
+
     pub(super) fn fresh(&self, me: &SignedIn, sites: &[Site], now: Time) -> Result<()> {
         let session = me.session()?;
         if session.verified_at.0 >= now.0 - FRESH {
             return Ok(());
         }
         let provider = self.access.provider.as_ref();
-        let issuer = provider.map(|p| p.protocol.issuer());
-        let shows = self.db.read(|tx| credentials::shows(tx, me.id, sites, issuer.as_deref()))?;
-        credentials::prove(session, shows, provider.map(|p| p.name.as_str()))
+        credentials::prove(session, self.shows(me, sites)?, provider.map(|p| p.name.as_str()))
     }
 
     fn begin_provider(&self, asks: &Asks, request: &Request, site: &Site, aim: oidc::Aim) -> Result<Value> {
@@ -120,9 +127,33 @@ impl Server {
             }
             "auth.use_provider" => {
                 let UseProvider { to } = input::read(input)?;
-                self.access.provider.as_ref().ok_or_else(credentials::no_provider)?;
+                self.provider()?;
                 let aim = oidc::Aim::SignIn { to: oidc::path(to)? };
                 self.begin_provider(asks, request, &site, aim)
+            }
+            "provider.start" | "provider.again" => {
+                let provider = self.provider()?;
+                let me = asks.account()?;
+                let AskProvider { to, secret } = input::read(input)?;
+                let to = oidc::path(to)?;
+                let aim = if op.id == "provider.start" {
+                    let question = secret
+                        .as_deref()
+                        .map(|secret| self.going(me, secret, "provider.connect").map(Box::new))
+                        .transpose()?;
+                    self.db.read(|tx| credentials::not_connected(tx, me.id, &provider.protocol.issuer()))?;
+                    oidc::Aim::Connect { session: me.session()?.id, to, question }
+                } else {
+                    let link = secret.as_deref().map(secrets::hash);
+                    oidc::again(self.shows(me, std::slice::from_ref(&site))?, me, to, link)?
+                };
+                self.begin_provider(asks, request, &site, aim)
+            }
+            "provider.disconnect" => {
+                self.provider()?;
+                input::read::<moot_api::OnlyQuestion>(input)?;
+                let me = asks.account()?;
+                json(self.db.write(|tx, out| credentials::disconnect(tx, out, me, Some(site.host()), now), |_| {})?)
             }
             "auth.use_link" => {
                 let UseSignInLink { token } = input::read(input)?;
@@ -184,15 +215,8 @@ impl Server {
             "passkey.finish" => {
                 let me = asks.account()?;
                 let input: KeepPasskey = input::read(input)?;
-                let question = input
-                    .secret
-                    .as_deref()
-                    .map(|secret| {
-                        let one = self.access.questions.going(me, secret, "passkey.create", None, now)?;
-                        self.may_still_ask(&one)?;
-                        Ok::<_, moot_api::ApiError>(one)
-                    })
-                    .transpose()?;
+                let question =
+                    input.secret.as_deref().map(|secret| self.going(me, secret, "passkey.create")).transpose()?;
                 let name = credentials::passkey_name(question.as_ref(), &input.name)?;
                 passkeys::check_size(&input.credential)?;
                 let made = match self.access.attempts.take(&input.attempt, &site, now)? {
@@ -251,7 +275,7 @@ impl Server {
             "invite.start" | "invite.use_provider" => {
                 let provider = op.id == "invite.use_provider";
                 if provider {
-                    self.access.provider.as_ref().ok_or_else(credentials::no_provider)?;
+                    self.provider()?;
                 }
                 let invited = Invited::of(&input::read(input)?)?;
                 self.may_join(key, &invited).await?;

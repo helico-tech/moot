@@ -215,8 +215,12 @@ impl Questions {
 
     /// The one that a link leads to, for the person whose yes it needs and for nobody else.
     pub fn behind(&self, link: &str, uid: &Uid, now: Time) -> Option<Question> {
-        let link = secrets::hash(link);
-        self.with(now, |all| all.iter().find(|one| one.link == link && one.uid == *uid).cloned())
+        self.by_link(&secrets::hash(link), uid, now)
+    }
+
+    /// Look up the current state by the hash kept for a provider callback.
+    pub fn by_link(&self, link: &[u8; 32], uid: &Uid, now: Time) -> Option<Question> {
+        self.with(now, |all| all.iter().find(|one| one.link == *link && one.uid == *uid).cloned())
     }
 
     /// Changes one that is still there.

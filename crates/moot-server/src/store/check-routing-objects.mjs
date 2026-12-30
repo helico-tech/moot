@@ -63,11 +63,14 @@ export class CheckServer extends Server {
     if (age) sql.exec('UPDATE sessions SET last_used_at = ? WHERE hash = ?', Date.now() - day, digest);
     return JSON.stringify(sql.exec('SELECT id, account_id, verified_at FROM sessions WHERE hash = ?', digest).one());
   }
-  providerPasskey() {
+  providerPasskey(host = 'moot.example') {
     this.ctx.storage.sql.exec(`INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
-      VALUES (11, X'01', '{}', 'moot.example', 'Test', 1, 1)`);
+      VALUES (11, ?, '{}', ?, 'Test', 1, 1)`, new TextEncoder().encode(host).buffer, host);
   }
-  authorize(url, test, subject) { return this.provider.authorize(url, test, subject); }
+  async staleProviderSession(cookie) {
+    this.ctx.storage.sql.exec('UPDATE sessions SET verified_at = ? WHERE hash = ?', Date.now() - day, await hash(cookie.split('=')[1]));
+  }
+  authorize(url, test, subject, op) { return this.provider.authorize(url, test, subject, op); }
   providerState() {
     return JSON.stringify({ calls: this.provider.calls, paused: !!this.provider.resume, aborted: this.provider.aborted });
   }

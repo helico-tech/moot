@@ -156,7 +156,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   await call(issue, q.again, 410);
   await check(410, make, q.again, program.headers);
   await check(400, issue, { ...q.again, may: 'manage' }, program.headers);
-  await check(503, 'provider.connect', {}, program.headers);
+  assert.equal((await check(404, 'provider.connect', {}, program.headers)).error.message, 'This server has no login provider.');
   await check(503, 'invite.create', {}, await here(), '/first');
   const yes = { ...q.page, allow: true };
   assert.equal((await call(answer, yes, 403)).error.prove, 'passkey');
@@ -381,17 +381,56 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   console.log('PASS: first passkey needs a session-bound preview, another account cannot prove, and a revoked requester cannot finish');
 }
 
+// A real passkey protects both steps for a program. Only the local provider receives the synthetic code.
+async function providerApproval({ call, check, page, sign, server, mf }) {
+  const made = await call('account.create_token', { name: 'Program', may: 'manage' });
+  const headers = { authorization: `Bearer ${made.secret}` };
+  const approve = async (op, outcome) => {
+    const { error } = await check(403, op, {}, headers);
+    const secret = new URL(error.open_url).hash.slice(1);
+    const view = await call('allow.show', { secret });
+    assert.equal(view.prove, 'passkey');
+    assert.ok(view.lines[0].startsWith('Harbour ID'));
+    const yes = { secret, allow: true };
+    assert.equal((await call('allow.answer', yes, 403)).error.prove, 'passkey');
+    const proof = await sign(view.start);
+    assert.equal((await call('allow.answer', { ...yes, ...proof })).outcome, outcome);
+    return { secret, poll: () => check(200, op, { question: error.question }, headers) };
+  };
+  const connect = await approve('provider.connect', 'go');
+  const to = '/account/allow';
+  const { url } = await call('provider.start', { to, secret: connect.secret });
+  const jar = await page.context().cookies(original);
+  const cookies = jar.map(c => `${c.name}=${c.value}`).join('; ');
+  const get = path => mf.dispatchFetch(original + path, { redirect: 'manual', headers: { cookie: cookies } });
+  const location = (await get(url)).headers.get('location');
+  assert.ok(!location.includes(connect.secret) && jar.every(c => !location.includes(c.value)));
+  const callback = await server.authorize(location, 'ok', 'private-subject-owner', 'provider.start');
+  const reply = await get(callback);
+  assert.ok(reply.status === 303 && reply.headers.get('location') === original + to && !reply.headers.has('set-cookie'));
+  samePrivate(await connect.poll(), {});
+  assert.ok((await call('account.show')).connected);
+  const disconnect = await approve('provider.disconnect', 'done');
+  // The token ended because of the approved action. It may still collect that one answer.
+  await check(401, 'account.show', {}, headers);
+  samePrivate(await disconnect.poll(), {});
+  assert.equal((await call('account.show')).connected, false);
+  assert.equal((await call('passkey.list')).count, 1);
+  console.log('PASS: Chromium passkey approval for a program to connect and disconnect, including collection after self-revocation');
+}
+
 export async function login(config, resourcePersistencePath) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   const setup = { token: secret(), workspace_name: 'First', workspace_address: 'first', name: 'Owner', handle: 'owner' };
   const owner = (key, at = Date.now()) => `owner:${at}:${key}`;
   let mf, site, server, pages = false, storage = resourcePersistencePath;
-  const deploy = async (rescue = '', version = 'one', address = original, key = setup.token) => {
+  const deploy = async (rescue = '', version = 'one', address = original, key = setup.token, provider = false) => {
     await mf?.dispose();
     site = address;
     const env = { ...config.env, MOOT_URL: text(site), MOOT_SETUP_KEY: text(key), MOOT_RESCUE_KEY: text(rescue),
       VERSION: { type: 'json', value: { id: version } } };
+    if (provider) env.TEST_PROVIDER = text('on');
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
       resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
     server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
@@ -653,6 +692,14 @@ export async function login(config, resourcePersistencePath) {
     await call('setup.finish', await create(await call('setup.start', setup)));
     await server.seed();
     await approvals({ call, check, post, session, sign, create, server, deploy, clearKeys });
+
+    storage = join(resourcePersistencePath, 'provider-approval');
+    await page.context().clearCookies();
+    await clearKeys();
+    await deploy('', 'provider', original, setup.token, true);
+    await page.goto(site);
+    await call('setup.finish', await create(await call('setup.start', setup)));
+    await providerApproval({ call, check, page, sign, server, mf });
 
     storage = join(resourcePersistencePath, 'registration');
     await page.context().clearCookies();

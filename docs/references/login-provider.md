@@ -118,7 +118,12 @@ and looks up the issuer and subject in the same transaction. The test signs out 
 
 With an invite, a connected person signs in and chooses whether to join. A new person registers through the same checks as with a
 passkey. The test interrupts the handoff on either side of the workspace write, restarts the Server and signs in again. It checks
-that a retry uses the invitation only once. There is no deployment setting or live provider in this check.
+that a retry uses the invitation only once.
+
+The local Worker also checks connecting, disconnecting and signing in again. It checks the session and any pending approval
+again after the provider answers. A new proof belongs to just one question in one session. `scripts/check-login.mjs` uses
+Chromium and a virtual passkey for a program's requests to connect and disconnect. There is no deployment setting or live
+provider in these checks.
 
 ## Not checked
 

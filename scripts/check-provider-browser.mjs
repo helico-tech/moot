@@ -19,11 +19,11 @@ function cookie(response, prefix, age) {
 
 export async function providerBrowser(config, resourcePersistencePath) {
   let mf, server;
-  async function deploy(fault) {
+  async function deploy(fault, storage = resourcePersistencePath) {
     await mf?.dispose();
     const env = { ...config.env, TEST_PROVIDER: { type: 'text', value: fault } };
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-      resourcePersistencePath, workers: [{ config: { ...config, env } }] });
+      resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
     server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
   }
   async function post(op, input = {}, browser = '', status = 200, headers = {}, workspace = '') {
@@ -37,6 +37,9 @@ export async function providerBrowser(config, resourcePersistencePath) {
   const sessionOf = async (browser, age) => JSON.parse(await server.providerSession(browser, age));
   async function begin(session = '', invite) {
     const response = invite ? await post('invite.use_provider', invite, session, 200, {}, '/team') : await post(use, { to }, session);
+    return started(response, session);
+  }
+  async function started(response, session) {
     assert.equal(response.headers.has('moot-deployment'), false);
     const tied = cookie(response, tie, 300);
     const body = await response.json();
@@ -82,6 +85,159 @@ export async function providerBrowser(config, resourcePersistencePath) {
   async function waitForExchange() {
     for (let i = 0; i < 100 && !(await providerState()).paused; ++i) await wait(10);
     assert.ok((await providerState()).paused);
+  }
+  async function management() {
+    await deploy('on', resourcePersistencePath + '-management');
+    await server.seed();
+    await server.connectProvider();
+    const cal = session + 'not-a-real-session-cal';
+    const start = 'provider.start', again = 'provider.again', connect = 'provider.connect', disconnect = 'provider.disconnect';
+    const program = { authorization: 'Bearer moot_server_not-a-real-token-manage' };
+    const path = '/account/settings?section=login', page = site + path;
+    const call = async (...args) => (await post(...args)).json();
+    const account = browser => call('account.show', {}, browser);
+    async function go(op, current, subject, test = 'ok', secret) {
+      const response = await post(op, { to: path, secret }, current);
+      const { start, browser } = await started(response, current);
+      const { location } = await follow(start, browser);
+      for (const value of [secret, current.split('=')[1], browser.split(tie)[1], 'not-a-real-secret', path].filter(Boolean)) {
+        assert.ok(!decodeURIComponent(location).includes(value), 'Private management data escaped to the provider');
+      }
+      const callback = await server.authorize(location, test, subject, op);
+      return { callback, browser };
+    }
+    const back = ({ callback, browser }, expected, signed = false) => follow(callback, browser, expected, signed);
+    const prove = async step => cookie((await back(step, page, true)).response, session, 7776000);
+    for (const op of [start, again]) {
+      await post(op, {}, '', 401);
+      await post(op, {}, ana, 403, program);
+      await post(op, {}, ana, 403, { origin: other });
+      await post(op, { to: '//elsewhere.example' }, ana, 400);
+    }
+    await post(connect, {}, '', 401);
+    await post(disconnect, {}, '', 401);
+    await post(disconnect, {}, cal);
+    await post(again, {}, cal, 409);
+    await post(start, { secret: 'not-a-real-question' }, cal, 410);
+    await back(await go(start, cal, '7'), page + '&provider=taken');
+    assert.equal((await account(cal)).connected, false);
+    // The old issuer may be replaced, but not after the original session loses freshness.
+    const stale = await go(start, ben, '9', 'pause');
+    const pending = back(stale, late);
+    await waitForExchange();
+    await server.staleProviderSession(ben);
+    await server.resumeProvider();
+    await pending;
+    await post(start, {}, ben, 403);
+    assert.equal((await account(ben)).connected, false);
+    const recovery = await call('account.sign_in_link', { account: 'ben' }, ana);
+    const restored = cookie(await post('auth.use_link', { token: new URL(recovery.url).hash.slice(1) }), session, 7776000);
+    const replacing = await go(start, restored, '8');
+    assert.equal((await get(replacing.callback, replacing.browser, other)).status, 404);
+    await back(replacing, page);
+    assert.equal((await account(restored)).connected, true);
+    assert.equal((await account(await finish(await authorize('', 'ok', undefined, '8')))).account.handle, 'ben');
+    const ask = async () => {
+      const { error } = await call(connect, {}, cal, 403);
+      assert.deepEqual(error.about.lines, ['Harbour ID']);
+      const secret = new URL(error.open_url).hash.slice(1);
+      await post(start, { secret }, cal, 410);
+      await post('allow.show', { secret }, cal);
+      assert.equal((await call('allow.answer', { secret, allow: true }, cal)).outcome, 'go');
+      return { secret, question: error.question };
+    };
+    const cancelled = await ask();
+    const stopped = await go(start, cal, '9', 'pause', cancelled.secret);
+    const blocked = back(stopped, late);
+    await waitForExchange();
+    await post('allow.answer', { secret: cancelled.secret, allow: false }, cal);
+    await server.resumeProvider();
+    await blocked;
+    assert.equal((await account(cal)).connected, false);
+    const accepted = await ask();
+    const losing = await go(start, cal, 'private-subject-loser');
+    const winning = await go(start, cal, '9', 'ok', accepted.secret);
+    await back(winning, page);
+    await back(winning, late);
+    await back(losing, page + '&provider=failed');
+    await post(connect, { question: accepted.question }, cal);
+    await post(connect, {}, cal, 409);
+    await post(start, {}, cal, 409);
+    assert.equal((await account(cal)).connected, true);
+    assert.equal((await account(await finish(await authorize('', 'ok', undefined, '9')))).account.handle, 'cal');
+    console.log('PASS: provider linking, trusted return path, taken identity, freshness, cancellation during Fetch, one-use approval and competing links');
+
+    const missing = await finish(await authorize('', 'missing'));
+    assert.equal((await call(start, {}, missing, 403)).error.prove, 'provider');
+    for (const [subject, test, reason] of [['9', 'ok', 'other'], ['7', 'old', 'stale'], ['7', 'missing', 'stale'], ['7', 'signature', 'failed']]) {
+      await back(await go(again, missing, subject, test), page + '&provider=' + reason);
+      assert.equal((await sessionOf(missing)).verified_at, 0);
+    }
+    const wrong = await go(again, missing, '7');
+    await follow(wrong.callback, wrong.browser.replace(missing, ana), late);
+    await back(wrong, late);
+    const rotating = await go(again, missing, '7', 'pause');
+    const rotation = back(rotating, late);
+    await waitForExchange();
+    const fresh = await prove(await go(again, missing, '7', 'ahead'));
+    await server.resumeProvider();
+    await rotation;
+    await post('account.show', {}, missing, 401);
+    const verified = (await sessionOf(fresh)).verified_at;
+    assert.ok(verified > 0 && verified <= Date.now());
+    await post('passkey.start', {}, fresh);
+    console.log('PASS: provider reauthentication rejects wrong or stale proofs, binds the original session through Fetch, rotates and caps freshness');
+
+    const link = 'account.sign_in_link';
+    const question = async () => {
+      const { error } = await call(link, {}, '', 403, program);
+      return { secret: new URL(error.open_url).hash.slice(1), question: error.question };
+    };
+    const show = (q, browser) => call('allow.show', { secret: q.secret }, browser);
+    const yes = (q, browser, status) => call('allow.answer', { secret: q.secret, allow: true }, browser, status);
+    const first = await question(), second = await question();
+    assert.equal((await show(first, fresh)).prove, 'provider');
+    assert.equal((await yes(first, fresh, 403)).error.prove, 'provider');
+    const approved = await prove(await go(again, fresh, '7', 'ok', first.secret));
+    assert.equal((await show(first, ana)).prove, 'provider');
+    assert.equal((await show(second, approved)).prove, 'provider');
+    assert.equal((await yes(second, approved, 403)).error.prove, 'provider');
+    await yes(first, approved, 409); // a preview after the proof is still required
+    assert.equal((await show(first, approved)).prove, null);
+    const result = await yes(first, approved, 200);
+    assert.equal(result.outcome, 'done');
+    const made = await call(link, { question: first.question }, '', 200, program);
+    assert.ok(made.url.startsWith(site + '/link#') && !JSON.stringify(result).includes(made.url));
+    const revoked = await go(again, approved, '7', 'pause', second.secret);
+    const awaiting = back(revoked, late);
+    await waitForExchange();
+    await post('account.revoke_token', { sure: true }, '', 200, program);
+    await server.resumeProvider();
+    await awaiting;
+    await post('allow.show', { secret: second.secret }, approved, 410);
+    console.log('PASS: provider Allow proof is for one question and session, requires a new preview and fails closed on requester revocation');
+
+    await post(disconnect, {}, approved, 409);
+    await server.providerPasskey('elsewhere.example');
+    await post(disconnect, {}, approved, 409);
+    const replaced = await go(again, approved, '7', 'pause');
+    const stronger = back(replaced, late);
+    await waitForExchange();
+    await server.providerPasskey();
+    await server.resumeProvider();
+    await stronger;
+    assert.equal((await call(again, {}, approved, 403)).error.prove, 'passkey');
+    const weak = await finish(await authorize());
+    assert.equal((await call(disconnect, {}, weak, 403)).error.prove, 'passkey');
+    await post(disconnect, {}, approved);
+    assert.equal((await account(approved)).connected, false);
+    await post(disconnect, {}, approved);
+    await post('account.show', {}, weak, 401);
+    await post('account.show', {}, ana, 401);
+    await post('account.show', {}, '', 401, { authorization: 'Bearer moot_server_not-a-real-token' });
+    await post('auth.use_link', { token: new URL(made.url).hash.slice(1) }, '', 404);
+    await back(await authorize(), site + '/login?provider=unknown');
+    console.log('PASS: final-credential and host protections, passkey priority after Fetch, unlink revokes other sessions, links and account tokens');
   }
   async function invitations(anotherAna) {
     await post('workspace.create', { name: 'Team', address: 'team' }, session + 'not-a-real-session-cal');
@@ -229,6 +385,9 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await server.connectProvider();
     assert.equal((await (await post('server.info')).json()).provider, null);
     await post(use, {}, '', 404);
+    for (const op of ['provider.connect', 'provider.disconnect', 'provider.start', 'provider.again']) {
+      assert.equal((await (await post(op, {}, ana, 404)).json()).error.message, 'This server has no login provider.');
+    }
     for (const path of ['/oidc/start', '/oidc/callback']) assert.equal((await get(path)).status, 404);
     await server.faultAt('previous server.info');
     const previous = await post('server.info');
@@ -247,10 +406,10 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await post(use, {}, '', 403, { origin: other });
     await post(use, {}, '', 403, { 'sec-fetch-site': 'cross-site' });
     await post(use, {}, ana, 403, { authorization: 'Bearer moot_server_not-a-real-token' });
-    await post('provider.connect', {}, ana, 503);
-    await post('provider.disconnect', {}, ana, 503);
-    await post('provider.start', {}, ana, 503);
-    await post('provider.again', {}, ana, 503);
+    await post('provider.connect', {}, ana, 409);
+    await post('provider.disconnect', {}, ana, 409);
+    await post('provider.start', {}, ana, 409);
+    await post('provider.again', {}, ben, 409);
     assert.deepEqual((await providerState()).calls, []);
     const invite = await mf.dispatchFetch(`${site}/team/api/v1/invite.use_provider`, { method: 'POST',
       headers: { origin: site, 'content-type': 'application/json' }, body: JSON.stringify({ token: 'test', name: 'Test', handle: 'test' }) });
@@ -348,5 +507,6 @@ export async function providerBrowser(config, resourcePersistencePath) {
       if (fault === 'timeout') assert.ok(state.aborted);
     }
     console.log('PASS: private provider transport, HTTPS destinations, manual redirects, bounded bodies, deadline through body reads and sanitized failures');
+    await management();
   } finally { await mf?.dispose(); }
 }

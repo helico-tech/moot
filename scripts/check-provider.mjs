@@ -83,11 +83,16 @@ export class TestProvider {
   aborted = false;
   constructor(fault) { this.fault = fault; }
 
-  authorize(url, test, subject) {
+  authorize(url, test, subject, op) {
     const p = Object.fromEntries(new URL(url).searchParams);
     if (!url.startsWith(`${issuer}/authorize?tenant=1&`) || p.client_id !== 'moot' || p.scope !== 'openid'
       || p.response_type !== 'code' || p.redirect_uri !== back || p.code_challenge_method !== 'S256'
-      || ![p.state, p.nonce, p.code_challenge].every(valid) || p.prompt || p.max_age || p.claims) throw Error('authorization');
+      || ![p.state, p.nonce, p.code_challenge].every(valid)) throw Error('authorization');
+    const login = op === 'provider.start' || op === 'provider.again';
+    const claims = op === 'provider.again' ? '{"id_token":{"auth_time":{"essential":true}}}' : undefined;
+    if (p.prompt !== (login ? 'login' : undefined) || p.max_age !== (login ? '0' : undefined) || p.claims !== claims) {
+      throw Error('Unexpected provider proof request');
+    }
     const code = crypto.randomUUID();
     this.codes.set(code, { ...p, test, subject });
     return '/oidc/callback?' + new URLSearchParams({ state: p.state, code, iss: issuer });
@@ -138,6 +143,8 @@ export class TestProvider {
     const now = Math.floor(Date.now() / 1000);
     const claims = { iss: issuer, sub: asked.subject ?? (asked.test === 'unknown' ? '8' : '7'), aud: 'moot', iat: now, exp: now + 60,
       nonce: asked.nonce, auth_time: asked.test === 'missing' ? undefined : now };
+    if (asked.test === 'old') claims.auth_time -= 660;
+    if (asked.test === 'ahead') claims.auth_time += 86400;
     const id_token = await sign(this.pair, claims, asked.test === 'signature');
     return Response.json({ access_token: 'nothing', token_type: 'Bearer', id_token });
   };

@@ -10,7 +10,7 @@ use std::time::Duration;
 use moot_api::{ApiError, Done, Time, ToProvider};
 use reqwest::redirect::Policy;
 
-use crate::auth::{self, FRESH, Opening, still_there};
+use crate::auth::{self, Opening};
 use crate::log::{self, event};
 use crate::oidc::{self, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why};
 pub use crate::oidc::{Aim, issuer, name, path};
@@ -271,14 +271,7 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
                 cx.asks.account.clone().filter(|me| me.session_id() == Some(session)).ok_or(Why::Late)?,
                 server.clock.now(),
             );
-            let connected = server.accounts.write(move |tx, _| {
-                still_there(tx, &me, now)?;
-                if store::account_at(tx, &who)?.is_some_and(|other| other != me.id) {
-                    return Ok(false);
-                }
-                store::connect_to_provider(tx, me.id, &who)?;
-                Ok(true)
-            });
+            let connected = server.accounts.write(move |tx, _| crate::credentials::connect(tx, &me, &who, now));
             if !connected.await? {
                 return Err(Why::Taken);
             }
@@ -290,12 +283,8 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
         Aim::Again { session, to, question } => {
             let me = cx.asks.account.as_ref().filter(|me| me.session_id() == Some(session)).ok_or(Why::Late)?;
             let (id, there) = (me.id, who.clone());
-            if server.accounts.read(move |tx| store::account_at(tx, &there)).await? != Some(id) {
-                return Err(Why::Other);
-            }
-            if asked_at.is_none_or(|at| at.0 < server.clock.now().0 - FRESH) {
-                return Err(Why::Stale);
-            }
+            let account = server.accounts.read(move |tx| store::account_at(tx, &there)).await?;
+            oidc::check_again(account, id, asked_at, server.clock.now())?;
             if !sign_in(server, cx, who, asked_at).await? {
                 return Err(Why::Other);
             }

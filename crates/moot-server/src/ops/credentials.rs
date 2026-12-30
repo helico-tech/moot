@@ -1,19 +1,88 @@
 //! The same ways in and freshness checks on both hosts. A session is not a permanent approval.
-use crate::identity::{OpenSession, SignedIn, With, still_there};
+use crate::identity::{OpenSession, ProviderIdentity, SignedIn, With, still_there};
 use crate::passkeys::{New, Site};
 use crate::preview::Asked;
 use crate::session::{Opening, has_passkey};
 use crate::store::{self, Out, Transaction};
 use crate::{directory, secrets, text};
 use moot_api::{
-    Account, ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, List, MakeSignInLink, Passkey, Prove,
-    RevokeSession, SignInLink, Time,
+    Account, ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, List, MakeSignInLink, OnlyQuestion, Passkey,
+    Prove, RevokeSession, SignInLink, Time,
 };
 
 const MOST: u32 = 20;
 
 pub fn no_provider() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "This server has no login provider.")
+}
+
+/// A connection with a previous issuer does not prevent connecting with the current one.
+pub fn not_connected(tx: &Transaction, account: i64, issuer: &str) -> store::Result<()> {
+    if store::connected_to(tx, account)?.as_deref() == Some(issuer) {
+        return Err(ApiError::new(ErrorCode::Conflict, "Your account is connected already.").into());
+    }
+    Ok(())
+}
+
+pub fn ask_connect(
+    tx: &Transaction,
+    account: i64,
+    issuer: &str,
+    name: &str,
+    input: OnlyQuestion,
+) -> store::Result<Asked> {
+    not_connected(tx, account, issuer)?;
+    Asked::new(input, Some(vec![name.to_owned()]))
+}
+
+/// False if this identity belongs to a different account.
+pub fn connect(tx: &Transaction, me: &SignedIn, who: &ProviderIdentity, now: Time) -> store::Result<bool> {
+    still_there(tx, me, now)?;
+    if store::account_at(tx, who)?.is_some_and(|other| other != me.id) {
+        return Ok(false);
+    }
+    store::connect_to_provider(tx, me.id, who)?;
+    Ok(true)
+}
+
+/// A passkey on a different host cannot replace the provider here.
+fn can_disconnect(tx: &Transaction, me: &SignedIn, here: Option<&str>) -> store::Result<bool> {
+    if store::connected_to(tx, me.id)?.is_none() {
+        return Ok(false);
+    }
+    if !store::passkeys(tx, me, here)?.iter().any(|one| one.works_here) {
+        return Err(ApiError::new(ErrorCode::Conflict, "Make a passkey first.").into());
+    }
+    Ok(true)
+}
+
+pub fn ask_disconnect(
+    tx: &Transaction,
+    me: &SignedIn,
+    here: Option<&str>,
+    name: &str,
+    input: OnlyQuestion,
+) -> store::Result<Asked> {
+    if can_disconnect(tx, me, here)? {
+        Asked::new(input, Some(vec![format!("{name}. {ENDS}")]))
+    } else {
+        Asked::already(input, Done {})
+    }
+}
+
+pub fn disconnect(
+    tx: &Transaction,
+    out: &mut Out,
+    me: &SignedIn,
+    here: Option<&str>,
+    now: Time,
+) -> store::Result<Done> {
+    still_there(tx, me, now)?;
+    if can_disconnect(tx, me, here)? {
+        store::disconnect_from_provider(tx, me.id)?;
+        only_here(tx, out, me)?;
+    }
+    Ok(Done {})
 }
 
 /// Never by a number: in a workspace the same person has another one.

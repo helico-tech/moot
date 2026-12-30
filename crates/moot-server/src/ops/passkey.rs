@@ -5,7 +5,6 @@ use moot_api::{
 use super::Cx;
 use super::allow::{did, going};
 use crate::auth::Opening;
-pub use crate::credentials::{ENDS, only_here};
 use crate::passkeys::{self, What, Whose};
 use crate::{Server, credentials, push, store, text};
 

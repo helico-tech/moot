@@ -4,8 +4,7 @@ use moot_api::{AllowDone, AllowShown, AnswerAllow, Prove, Right, ShowAllow};
 use moot_server::{
     Clock, access,
     approval::{self, Decision, Proof, Requester},
-    credentials::{self, Shows},
-    directory,
+    credentials, directory,
     identity::{self, Asks, SignedIn},
     input,
     passkeys::{self, Site},
@@ -43,6 +42,13 @@ impl Server {
             "account.create_token" => tokens::ask_create(tx, me, input::read(input)?, now),
             "account.sign_in_link" => credentials::ask_link(tx, me, input::read(input)?, now),
             "auth.revoke_session" => credentials::ask_revoke(tx, me, input::read(input)?, now),
+            "provider.connect" => {
+                let provider = self.provider()?;
+                credentials::ask_connect(tx, me.id, &provider.protocol.issuer(), &provider.name, input::read(input)?)
+            }
+            "provider.disconnect" => {
+                credentials::ask_disconnect(tx, me, Some(site.host()), &self.provider()?.name, input::read(input)?)
+            }
             "passkey.create" => credentials::ask_create(tx, me, input::read(input)?),
             "passkey.delete" => credentials::ask_delete(tx, me, Some(site.host()), input::read(input)?),
             _ => Err(unavailable().into()),
@@ -107,12 +113,14 @@ impl Server {
         Ok(())
     }
 
+    pub(super) fn going(&self, me: &SignedIn, secret: &str, op: &str) -> Result<Question> {
+        let question = self.access.questions.going(me, secret, op, None, Clock.now())?;
+        self.may_still_ask(&question)?;
+        Ok(question)
+    }
+
     fn proof(&self, me: &SignedIn, site: &Site, question: &Question) -> Result<Proof> {
-        let shows = self.db.read(|tx| credentials::shows(tx, me.id, std::slice::from_ref(site), None))?;
-        // No provider can vouch for a browser on this host yet.
-        if matches!(shows, Shows::Provider | Shows::OldProvider) {
-            return Err(unavailable());
-        }
+        let shows = self.shows(me, std::slice::from_ref(site))?;
         Ok(approval::proof(shows, me, question))
     }
 
@@ -135,7 +143,7 @@ impl Server {
                 shown.prove = Some(Prove::Passkey);
                 shown.start = Some(approval::challenge(&self.access.attempts, site, &question, me, seen, now)?);
             }
-            Proof::Provider => return Err(unavailable()),
+            Proof::Provider => shown.prove = Some(Prove::Provider),
         }
         Ok(shown)
     }
@@ -168,7 +176,7 @@ impl Server {
             }
             Proof::MakePasskey => return Err(approval::make_passkey()),
             Proof::None => (me.clone(), question.seen_by(me)?, None),
-            Proof::Provider => return Err(unavailable()),
+            Proof::Provider => return Err(credentials::provider_first(&self.provider()?.name)),
         };
         let answer = self.settle(me, site, &question, seen, request).await;
         // Revoking this session takes precedence. Even a changed preview must return a rotated cookie.
