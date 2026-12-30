@@ -123,8 +123,65 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  cloudflare:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+      tree: ${{ steps.package.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
+      - run: node scripts/check-cloudflare-distribution.mjs
+      - run: just build-cloudflare
+      - id: package
+        run: node scripts/distribute-cloudflare.mjs build >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cloudflare
+          path: target/cloudflare/${{ steps.package.outputs.archive }}
+          retention-days: 3
+          if-no-files-found: error
+
+  distribution:
+    needs: [image, program, cloudflare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WORKER_TREE: ${{ needs.cloudflare.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/distribute-cloudflare.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: cloudflare
+          path: target/cloudflare
+      - id: verify
+        env:
+          WORKER_SHA256: ${{ needs.cloudflare.outputs.sha256 }}
+        run: node scripts/distribute-cloudflare.mjs verify >> "$GITHUB_OUTPUT"
+      - name: Publish the verified tree to helico-tech/moot-cloudflare
+        env:
+          WORKER_REPO: ${{ steps.verify.outputs.repo }}
+          MOOT_DISTRIBUTION_GITHUB_TOKEN: ${{ secrets.MOOT_DISTRIBUTION_GITHUB_TOKEN }}
+        run: node scripts/distribute-cloudflare.mjs publish
+
   manifest:
-    needs: [image, program]   # no version of the image without the programs
+    needs: distribution   # no version of the image without all four downloads
     permissions:
       contents: read
       packages: write
@@ -178,7 +235,7 @@ jobs:
           helm push "$RUNNER_TEMP/moot-${GITHUB_REF_NAME#v}.tgz" "oci://ghcr.io/$GITHUB_REPOSITORY_OWNER/charts"
 
   notes:
-    needs: chart
+    needs: [chart, cloudflare]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -189,15 +246,22 @@ jobs:
           pattern: program-*
           path: programs
           merge-multiple: true
-      - name: Make the GitHub release from CHANGELOG.md, with the programs
+      - uses: actions/download-artifact@v8
+        with:
+          name: cloudflare
+          path: programs
+      - name: Make the GitHub release from CHANGELOG.md, with the programs and Worker
         env:
           GH_TOKEN: ${{ github.token }}
+          WORKER_SHA256: ${{ needs.cloudflare.outputs.sha256 }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "::error::no section $version in CHANGELOG.md"; exit 1; }
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs"
           printf '\nFor %s: [Guide](%s/guide.md) · [Settings](%s/configuration.md) · [Example](%s/config.example.toml) · [Commands](%s/commands.md)\n' "$version" "$docs" "$docs" "$docs" "$docs" >> notes.md
-          cd programs   # sha256sum fails when one of the three is missing, and then there is no release
-          sha256sum "moot-$version-"{x86_64-linux,aarch64-linux,aarch64-macos}.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file ../notes.md SHA256SUMS ./*.tar.gz
+          cd programs
+          printf '%s  moot-%s-cloudflare.tar.gz\n' "$WORKER_SHA256" "$version" | sha256sum --check --strict -
+          archives=("moot-$version-"{x86_64-linux,aarch64-linux,aarch64-macos,cloudflare}.tar.gz)
+          sha256sum "${archives[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file ../notes.md SHA256SUMS "${archives[@]}"

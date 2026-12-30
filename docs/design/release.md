@@ -877,10 +877,21 @@ not the product site in section 9. Use the same version, tag and release workflo
   hosted evidence for the candidate. Verify a fresh install and an explicit, browser-only upgrade of a populated copy.
   Test through the official button using an isolated candidate template before the first publication. Repeat affected
   checks if the code or package changes. No Cloudflare credentials in CI or the distribution repository.
-- **Step 8:** generate the Worker entry point, precompiled Wasm, web assets, Wrangler configuration, package metadata,
-  secret prompts with no real values, licences and instructions. Include a versioned archive in the GitHub release and
-  its digest in `SHA256SUMS`. Publish the same contents to `helico-tech/moot-cloudflare` with permission scoped to that
-  repository. No hand edits there. A missing or mismatched package fails the release. A retry must not move a tag.
+- **Before first publication, with the owner's approval:** start `helico-tech/moot-cloudflare` as an empty public
+  repository with `main` as the default branch. Protect `main` and `v*` as in section 2. No hand edits. Set the
+  `MOOT_DISTRIBUTION_GITHUB_TOKEN` Actions secret in `helico-tech/moot` to a fine-grained GitHub token with
+  **Contents: read and write** for `helico-tech/moot-cloudflare` only. Only the push step needs it.
+- **Step 8:** [release.yml](../../.github/workflows/release.yml) runs `just build-cloudflare` on the tag without
+  publishing permission. It verifies the Worker entry point, precompiled Wasm, web assets, Wrangler configuration,
+  package metadata, empty secret prompts, licences and instructions. A separate job checks the archive's SHA-256
+  before unpacking it. Its Git tree must match `target/cloudflare/repository` byte for byte, including hidden files.
+  The GitHub release checks the digest again and includes `moot-<version>-cloudflare.tar.gz` and its line in
+  `SHA256SUMS` beside the three programs.
+- **Order and retries:** after the image builds and programs pass, publish `main` and the annotated `v<version>`
+  together in the generated repository. Check the branch and tag before tagging the image. A later failure can
+  leave this copy published. A retry accepts only the same files at the latest tag. Stop if `main` no longer
+  points to that tag's commit, the package is missing or the version is older. Never move a tag.
+  `node scripts/check-cloudflare-distribution.mjs` tests this with local files under `target/`, without an account.
 - **Check outbound routing in both copies.** Require `global_fetch_strictly_public` in the Worker’s `compatibility_flags`.
   Reject a missing or conflicting flag. [Public HTTPS routing](../adr/0022-worker-public-https.md) matters even within the same zone.
 - **Check the log settings in both copies.** Keep structured application logs on. In Wrangler’s `observability`, set
