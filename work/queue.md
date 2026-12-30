@@ -78,7 +78,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M5-09 | [What nobody has tried by hand with Claude Code](issues/by-hand-with-claude-code.md) |
 | M5-09 | [The design review of M5 has no verdicts and no missions](issues/design-review-of-m5.md) |
 | M6-03 | [Raise the limit of ten open workspaces](issues/open-files.md) |
-| M5.9-06 | [The Worker cannot send a WebSocket Ping](issues/worker-socket-ping.md) |
+| M5.9-12 | [Measure dead socket cleanup without protocol Ping](issues/worker-socket-ping.md) |
 | Fixed in M5.9-07 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | M5.9-08 | [Worker fetch does not say which address it connects to](issues/worker-outbound.md) |
 | M5.9-09 | [Logging more when the Server cannot write](issues/worker-temporary-log.md) |

@@ -1,6 +1,6 @@
 # Logging more when the Server cannot write
 
-M5.9-09. Keep `server.set_log` private until these two cases are settled. The native [contract](../../docs/design/contract.md) still applies.
+M5.9-09. [ADR 0020](../../docs/adr/0020-worker-host-differences.md) settles the policy. Verify both cases before enabling `server.set_log`. Native behavior stays unchanged.
 
 ## A full disk
 
@@ -10,7 +10,7 @@ In the Worker, the Server object must be able to sleep. The temporary change and
 
 In local workerd 1.20261217.1, a disposable SQLite object refused `PRAGMA page_count`, `PRAGMA max_page_count` and `PRAGMA max_page_count=16` with `SQLITE_AUTH`. These failures, a duplicate primary key and a missing table all produced `Error` with `message` and `stack` but no `code`. This did **not** fill a database or establish how a hosted quota failure is reported. The binding exposes `databaseSize`, not proof that a particular write failed for lack of space.
 
-Before enabling the operation, establish whether a supported signal distinguishes a full store from other failures and whether logging can still be changed for the requested period. Do not match error text, print exceptions, skip authorization or treat an arbitrary audit failure as a full disk. If the promise cannot be kept, get a decision on the difference. Keep the native behavior and test.
+Refuse the change if it cannot be saved together with its audit action, including on a full store. Do not match error text, print exceptions, skip authorization or treat an arbitrary audit failure as a full disk.
 
 ## Before the Server replies
 

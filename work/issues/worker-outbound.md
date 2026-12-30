@@ -2,6 +2,8 @@
 
 Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-webhooks-and-mcp). Keep the production senders off until each meets its contract. A local fake receiver tests ordering and retries, not connection safety.
 
+[ADR 0020](../../docs/adr/0020-worker-host-differences.md) approves pursuing a Worker policy: HTTPS only, no redirects, strict timeouts and destination restrictions. Document and test Cloudflare's isolation before enabling either sender. This does not approve any weaker guarantee. If it cannot be done on this host, return to the owner.
+
 ## Outgoing webhooks
 
 A workspace admin can choose the receiver. [Where it may send](../../docs/design/contract.md#where-it-may-send) requires checking the destination when creating the hook and again on every delivery, with the maker's current rights. Link-local addresses are never allowed. Native checks the addresses, including the network it would send from, then gives the HTTP client only the checked addresses. It does not follow redirects, use a proxy or keep a connection for the next event.

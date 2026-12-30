@@ -1569,8 +1569,9 @@ an error among the last 20 of each entry.
 **`server.set_log`** — In: `{<log>?: string, slow?: string, for?: string = "15m"}`. Out: `LogLevels`. Who: server admin.
 Give `log`, `slow` or both, as in the [settings](log.md#2-the-settings). For each part the louder level counts, and for `slow` the shorter time.
 `for` takes minutes or hours, up to a day. The change ends then, on restart or with an empty call. Repeating a call starts its time again and records another action.
-`by_id` is the account that asked; it and `expires_at` are null when no change is in effect. It works even when the disk is full and the
-server cannot record the action. Events: none.
+`by_id` is the account that asked; it and `expires_at` are null when no change is in effect. On native it works even when the disk is full and the
+server cannot record the action. On Cloudflare the change and action must both be saved or the call fails. Requests that end before a trusted
+Server reply use the configured logging level. Events: none.
 
 **Health checks** — Anyone can ask. `GET /healthz` answers `200 ok`. `GET /healthz/full` answers `200 ok` or `503 not well` when
 the disk is full or a database cannot be written. It uses the last check, made once a minute. Do not use it to decide when to restart.
@@ -2280,8 +2281,10 @@ than the one that this socket came with. It does the same with every ping. A dat
 | `user.deactivate`, `token.revoke`, and `user.set_role` to member | those of the user, in this workspace; and those of the bots whose tokens went with it |
 
 `{"seq":812,"type":"ping","at":…,"data":{"version":"0.4.0"}}`: `seq` is as far as this socket has looked,
-so a quiet client's place moves on too. The server also sends a protocol ping, and drops a client that leaves
-one without an answer for 45 seconds. On `SIGTERM` it closes every socket with 1001. `seq` has gaps for a reader: the numbers between were for others.
+so a quiet client's place moves on too. The native server also sends a protocol ping, and drops a client that leaves
+one without an answer for 45 seconds. On `SIGTERM` it closes every socket with 1001. [Cloudflare](../adr/0020-worker-host-differences.md)
+detects dead connections itself, with no fixed server cutoff. The 15-second JSON heartbeat, access checks and the client's 35-second
+silence timeout still apply. `seq` has gaps for a reader: the numbers between were for others.
 
 | Close | Reason text | The client |
 |---|---|---|

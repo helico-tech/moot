@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T08:25:24.670Z",
+  "updated": "2026-12-30T08:45:01.830Z",
   "phase": "build",
-  "now": "M5.9: combining delivery and diagnostics with the same approval, limit and alarm handling. Measuring workspace refresh in parallel.",
+  "now": "M5.9: applying the four Cloudflare decisions in ADR 0020. Verifying delivery and diagnostics locally. Production senders remain disabled.",
   "milestones": [
     {
       "id": "M0",
@@ -951,7 +951,7 @@
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "Verified live sessions, grants and replay on lane/M5.9-all. Measuring visible and hidden tab requests and wakeups in lane/M5.9-06. Protocol Ping decision pending.",
+          "note": "Owner accepted Cloudflare-managed dead connections. Reviewed a 61-second trace: one visible poll, no hidden poll, current unread and mention counts after menu and tab changes. Combine the measurement script with 08; measure dead-peer cost before release.",
           "ui": true
         },
         {
@@ -965,14 +965,14 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Reviewed 02d9564f with login, push and webhook approvals, session cleanup, CLI and MCP. Fixed six review findings, completed interrupted fixture groups separately. Combining with 1a7c07d3 in lane/M5.9-08. Outbound transports remain off.",
+          "note": "Combining 02d9564f with diagnostics. Owner approved pursuing a Worker outbound policy, not weaker protections. Collect documented isolation guarantees and verify the checks before enabling either sender.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "Integrated 1a7c07d3 on lane/M5.9-all. 214 Worker checks on cb67e3cd, then five targeted regressions. Native CI, Wasm docs, dependency comparison and 112 PostgreSQL cases passed. Checking delivery measures with 08. Temporary logging and counted address decisions pending.",
+          "note": "Integrated 1a7c07d3 on lane/M5.9-all. Owner approved atomic log changes, configured level before a Server reply and no addresses in delayed warnings. Implementing and testing these rules in lane/M5.9-09.",
           "ui": true
         },
         {
@@ -1081,6 +1081,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T08:45:01.806Z",
+      "text": "M5.9-09 doing: Integrated 1a7c07d3 on lane/M5.9-all. Owner approved atomic log changes, configured level before a Server reply and no addresses in delayed warnings. Implementing and testing these rules in lane/M5.9-09."
+    },
+    {
+      "at": "2026-12-30T08:45:01.780Z",
+      "text": "M5.9-08 doing: Combining 02d9564f with diagnostics. Owner approved pursuing a Worker outbound policy, not weaker protections. Collect documented isolation guarantees and verify the checks before enabling either sender."
+    },
+    {
+      "at": "2026-12-30T08:45:01.751Z",
+      "text": "M5.9-06 doing: Owner accepted Cloudflare-managed dead connections. Reviewed a 61-second trace: one visible poll, no hidden poll, current unread and mention counts after menu and tab changes. Combine the measurement script with 08; measure dead-peer cost before release."
+    },
+    {
       "at": "2026-12-30T08:25:24.646Z",
       "text": "M5.9-06 doing: Verified live sessions, grants and replay on lane/M5.9-all. Measuring visible and hidden tab requests and wakeups in lane/M5.9-06. Protocol Ping decision pending."
     },
@@ -1187,18 +1199,6 @@
     {
       "at": "2026-12-30T03:30:55.723Z",
       "text": "M5.9-08 doing: lane/M5.9-08 through 50336b30: reviewed bounded event cleanup, delivery cancellation, retry deadlines and webhook allowances. 46 Worker groups, both 530-probe MCP checks and 40 native tests passed. Partial refill at clock reversal, incoming hooks and push registration remain. Production senders off pending transport guarantees."
-    },
-    {
-      "at": "2026-12-30T03:30:55.700Z",
-      "text": "M5.9-07 doing: lane/M5.9-07: reviewed message deletion at de5b3774. Profiles and avatars at b907a50a passed 55 Worker groups, eight R2 groups and 30 PostgreSQL cases. Review found a retry by old handle can miss a renamed bot. Fix on both hosts. File pages, grant retirement and shared alarms remain."
-    },
-    {
-      "at": "2026-12-30T03:30:55.675Z",
-      "text": "M5.9-06 doing: lane/M5.9-06 through 33fb96cb: reviewed invitation IDs and expiry, reconnect, drafts and a lost reply using two Chromium tabs over local HTTPS and WSS. 494 UI tests, five native browser cases and 24 Worker groups passed. Strengthen read-state and request-count checks. Protocol Ping decision and load checks pending."
-    },
-    {
-      "at": "2026-12-30T03:30:55.646Z",
-      "text": "M5.9-05 doing: lane/M5.9-05: role approvals at 3e4c5494 passed 60 Worker groups, 163 native tests and 43 PostgreSQL cases. Review found a retryable failure stored as a final answer and stale approval details for an already completed change. Fixes, cleanup and provider settings remain."
     }
   ]
 }
