@@ -110,8 +110,8 @@ its page is at `moot.test`, so that coming back is from another site and only `S
 `just test-cloudflare` runs the same Rust verifier in local workerd. `scripts/check-provider.mjs` answers discovery, key and token
 requests in memory and signs with a fresh ES256 key. The expiry check advances only the time passed to `set_time_fn`.
 
-`scripts/check-provider-browser.mjs` also sends the sign-in step and both GETs to the local Worker. Only its test Server supplies
-settings and an in-memory replacement for Fetch. The Worker sends fresh HTTPS requests, refuses redirects and limits each answer
+`scripts/check-provider-browser.mjs` also sends the sign-in step and both GETs to the local Worker. Its test Server uses
+an in-memory replacement for Fetch. The Worker sends fresh HTTPS requests, refuses redirects and limits each answer
 to 1 MiB and 10 seconds, including the body. The browser's two attempts are bound to the site, tie cookie and any current session.
 While the provider answers, the Server can handle other calls. Before opening a session it checks the original session secret again
 and looks up the issuer and subject in the same transaction. The test signs out during an exchange to check that sign-out wins.
@@ -122,32 +122,30 @@ that a retry uses the invitation only once.
 
 The local Worker also checks connecting, disconnecting and signing in again. It checks the session and any pending approval
 again after the provider answers. A new proof belongs to just one question in one session. `scripts/check-login.mjs` uses
-Chromium and a virtual passkey for a program's requests to connect and disconnect. There is no deployment setting or live
-provider in these checks.
+Chromium and a virtual passkey for a program's requests to connect and disconnect. These checks use synthetic bindings and
+no live provider.
 
 ### Worker Fetch and HTTPS identity
 
-**The default Worker still refuses a configured provider.** A server without one works as before. The Server
-constructor supplies no transport and the default Wasm rejects even an injected one. A missing transport must not
-silently turn off sign-in.
+The default Worker has no provider unless the operator supplies `MOOT_OIDC_ISSUER`, `MOOT_OIDC_CLIENT_ID`,
+`MOOT_OIDC_CLIENT_SECRET` and `MOOT_OIDC_NAME`. Use a Worker secret for the client secret. Only Server reads the
+four bindings. A partial or invalid set stops Server before it opens storage. No file fallback and no HTTP localhost
+exception. The public `server.info` response includes the button name, not the credentials. `server.check` lists
+setting names and sources, never values.
 
-The issuer chooses the discovery host. The document can name other hosts for the signing keys and the token exchange.
-An exact issuer match does not authenticate the document or its keys. The token request carries the client secret, so
-checking a response after sending it is too late. The authorization redirect goes to the browser, not through Fetch.
+Use global Fetch with `global_fetch_strictly_public`. Under ADR 0022, moot trusts Cloudflare to authenticate the public
+HTTPS hostname, including internal routing. This does not imply a new certificate check on every call. The operator
+chooses the exact issuer. Its discovery document can name other hosts for the keys and token exchange. All three
+requests use the same limits and manual redirect mode. Never override the destination or `Host`. Only the protocol
+supplies the headers and body. The separate HTTPS authorization redirect goes to the browser. The shared Rust
+protocol still checks the exact issuer, signature, audience, time and nonce.
 
-[Workers error 526](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-526/#error-526-in-the-workers-context)
-documents [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) for hosts
-outside the zone that Cloudflare does not proxy. That is not evidence for every route above. In
-`@cloudflare/workers-types` 5.20261217.1 neither `RequestInit` nor `RequestInitCfProperties` offers a way to require
-that class of route or strict certificate and hostname checks on every call. Accepting Cloudflare's network isolation,
-proxy and connection reuse does not settle HTTPS identity. Before enabling the provider, establish that guarantee for
-all three server calls or enforce a documented, approved set of routes before sending anything.
-
-With the [local Worker tools and packages](worker.md#local-check) installed, run `sh scripts/check-default-provider.sh`.
-It builds both Wasm variants and checks the refusal above. Only the checks build completes a signed sign-in through
-Fetch. Miniflare intercepts the requests on loopback and blocks unexpected ones. The test covers all three server
-calls, redirects, non-HTTPS destinations, a wrong issuer, an oversized answer and a stalled body. It tests no TLS
-handshake, certificate or hosted route.
+With the [local Worker tools and packages](worker.md#local-check) and Chromium installed, run
+`sh scripts/check-default-provider.sh`. The private build runs the protocol fixture separately. The default release
+build runs setup with a virtual passkey, connects the account and signs in using a signed answer. Miniflare intercepts
+Fetch on loopback and blocks unexpected requests. The check covers all three server calls, redirects, non-HTTPS
+destinations, a wrong issuer, a bad signature, an unknown identity, an oversized answer, a stalled body, logout during
+exchange and redacted diagnostics. It tests no TLS handshake, certificate or hosted route.
 
 ## Not checked
 

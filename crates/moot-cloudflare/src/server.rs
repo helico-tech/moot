@@ -222,7 +222,6 @@ impl CheckLog {
 
 mod check;
 mod producers;
-#[cfg(feature = "worker-checks")]
 mod provider_log;
 
 enum Admitted {
@@ -244,7 +243,6 @@ struct Server {
     log: Option<CheckLog>,
     file_result: Option<Rc<FileResult>>,
     transport: OnceCell<producers::Transport>,
-    #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
     defer_upload_cookie: Option<Function>,
 }
@@ -277,7 +275,6 @@ impl Server {
             log: None,
             file_result: None,
             transport: Default::default(),
-            #[cfg(feature = "worker-checks")]
             visit: Default::default(),
         })
     }
@@ -1770,7 +1767,6 @@ impl Database {
         {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
-            #[cfg(feature = "worker-checks")]
             if measure.is_some() && server.access.provider.is_some() {
                 sources.extend(moot_server::settings::Login::sources());
             }

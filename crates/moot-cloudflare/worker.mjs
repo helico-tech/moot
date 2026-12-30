@@ -209,10 +209,11 @@ function https(url) {
   return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.hash;
 }
 
-// A private Fetch adapter for the Server constructor. No binding is installed by default.
+// Only Server gets this adapter. Use global Fetch with global_fetch_strictly_public, never a host override.
 function providerHttp(send) {
   return async (method, url, headers, body) => {
     if (!https(url) || !(method === 'POST' || (method === 'GET' && !body.length))) throw Error('Invalid destination');
+    if (headers.some(([name]) => !['accept', 'content-type', 'authorization'].includes(name))) throw Error('Invalid header');
     const controller = new AbortController();
     const read = async () => {
       const request = new Request(url, { method, headers, body: method === 'POST' ? body : undefined,
@@ -573,7 +574,7 @@ export class Server extends DurableObject {
 
   #cold = true;
 
-  constructor(ctx, env, sendProvider, keySink = [() => env, publish]) {
+  constructor(ctx, env, sendProvider = request => fetch(request), keySink = [() => env, publish]) {
     super(ctx, env);
     this.deployment = env.VERSION?.id ?? '';
     this.site = settings(env).site;
@@ -718,12 +719,27 @@ export class Server extends DurableObject {
     return request;
   }
 
+  providerCounts = (_, value) => {
+    if (value === undefined) return this.ctx.storage.kv.get('providerCounts');
+    this.ctx.storage.kv.put('providerCounts', value);
+  };
+
+  // Take the run under the gate, not after a deployment may have changed it during Fetch.
+  async #providerObservation() {
+    try {
+      return await turn(this.ctx, () => {
+        const bindings = this.diagnosticBindings();
+        if (bindings) return this.db.provider_snapshot(bindings.env, bindings.sink, this.providerCounts);
+      });
+    } catch { /* An observation is never needed for sign-in. */ }
+  }
+
   async redirect(message) {
     const { op } = this.#check(message);
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
     let send;
-    const observation = this.providerObservation && await this.providerObservation();
+    const observation = await this.#providerObservation();
     const redirect = await this.#remember(this.db.provider_redirect(message, (...args) => send(...args)));
     if (redirect === null && !this.#cold) return null;
     return turn(this.ctx, async () => {
@@ -734,7 +750,10 @@ export class Server extends DurableObject {
       }
       let wake;
       if (this.#cold || op === '/oidc/callback') {
-        try { wake = await this.arm(true); } catch { return JSON.stringify([redirect.failed(), null]); }
+        try { wake = await this.arm(true); } catch {
+          observation?.free();
+          return JSON.stringify([redirect.failed(), null]);
+        }
       }
       if (observation) {
         // Discovery may have outlasted the earlier wake. No diagnostic failure can cancel the redirect.
@@ -885,7 +904,7 @@ export class Server extends DurableObject {
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
             if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
-            if (what === 'provider') return this.ctx.storage.kv.get('providerCounts');
+            if (what === 'provider') return this.providerCounts(what);
             return this.ctx.storage.sql.databaseSize;
           };
           // A read may outlive the gate. Only the raw RPC, never a stream or repair update, can outlive it.

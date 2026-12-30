@@ -93,7 +93,8 @@ export class CheckServer extends Server {
     if (env.TEST_PROVIDER === 'throwing-getter') {
       env = Object.create(env, { MOOT_OIDC_CLIENT_SECRET: { get() { throw Error('not-a-real-secret'); } } });
     }
-    super(ctx, env, provider?.fetch, null); // keyMode installs the isolated transport sink.
+    // A missing fixture must never fall back to global Fetch. keyMode installs the isolated transport sink.
+    super(ctx, env, provider?.fetch ?? null, null);
     this.provider = provider;
     const before = this.beforeSend;
     this.beforeSend = async address => {
@@ -980,13 +981,6 @@ export class CheckServer extends Server {
     if (value === undefined) return this.ctx.storage.kv.get('providerCounts');
     this.ctx.storage.kv.put('providerCounts', value);
   };
-  async providerObservation() {
-    if (!this.provider || !this.producers && !this.health) return;
-    return this.ctx.blockConcurrencyWhile(async () => {
-      try { return this.db.check_provider(this.logEnv(), this.inspect, this.providerCounts); }
-      catch { /* An observation is never needed for sign-in. */ }
-    });
-  }
   async redirect(message) {
     if (this.fault === 'before redirect') throw Error('Interrupted');
     const reply = await super.redirect(message);

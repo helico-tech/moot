@@ -1,4 +1,4 @@
-//! The private fixture carries the run across provider I/O. Only a confirmed result under
+//! Server carries the run across provider I/O. Only a confirmed result under
 //! the Server gate can update the one bounded aggregate. A stale continuation cannot start a run.
 use std::cell::Cell;
 
@@ -20,7 +20,8 @@ pub struct Snapshot {
 
 #[wasm_bindgen]
 impl Database {
-    pub fn check_provider(&self, env: &JsValue, inspect: Function, counts: Function) -> Option<Snapshot> {
+    pub fn provider_snapshot(&self, env: &JsValue, inspect: Function, counts: Function) -> Option<Snapshot> {
+        self.1.as_ref()?.provider.as_ref()?;
         let settings = crate::config(env).ok()?;
         let run = self.0.log_run(Some(deployment(env)?), Clock.now()).ok()??;
         Some(Snapshot { run, base: Policy { levels: settings.log, slow: settings.log_slow }, inspect, counts })

@@ -84,9 +84,6 @@ impl Server {
         }
         let connected = connected.as_f64().filter(|n| *n >= 0.0).ok_or_else(unavailable)? as u64;
         let mut wrong = Vec::new();
-        #[cfg(not(feature = "worker-checks"))]
-        let provider = None;
-        #[cfg(feature = "worker-checks")]
         let provider = if self.access.provider.is_some() {
             let counts = provider_log::Counts::read(run, check.measure.as_ref().ok_or_else(unavailable)?)?;
             if counts.failing() {

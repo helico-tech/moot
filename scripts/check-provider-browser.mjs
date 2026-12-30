@@ -847,7 +847,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     console.log('PASS: provider credentials survive interruptions before and after Join, alarm repair and retry without double use or secret disclosure');
   }
   async function settings() {
-    // Use the real Server constructor, including the case with no private transport.
+    // CheckServer must explicitly omit transport rather than falling back to global Fetch.
     const storage = resourcePersistencePath + '-bindings';
     const key = n => text(Buffer.alloc(32, n).toString('base64url'));
     const previous = { MOOT_SETUP_KEY: key(1), MOOT_OIDC_CLIENT_SECRET_FILE: text('/not-a-real-file') };
@@ -879,7 +879,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     // A refused deployment must neither retire the existing setup key nor record a replacement.
     await deploy('', storage, previous);
     assert.deepEqual({ ...await server.operatorKeyCounts() }, { total: 1, active: 1 });
-    console.log('PASS: constructor-only provider bindings, malformed values and getter failure leave operator keys intact; no files or production transport');
+    console.log('PASS: constructor-only provider bindings, missing fixture transport and malformed values leave operator keys intact; no fallback');
   }
   try {
     await rejectedDestination();
