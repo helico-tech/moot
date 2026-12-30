@@ -2943,7 +2943,15 @@ webhook, in the same write that moves `cursor_seq`:
 
 #### Where it may send
 
-An admin of a workspace is not the one who runs the server. So a webhook sends to the open internet, and anywhere else **only while who
+An admin of a workspace is not the one who runs the server. Both hosts check the URL and the maker’s authority at creation and on every delivery.
+
+**On Cloudflare**, require HTTPS with a valid DNS name of at least two labels. Reject IP literals, credentials in the URL,
+`home.arpa` and its subdomains, and names ending in `.localhost`, `.local`, `.internal`, `.lan` or `.home`. Ignore case and a final dot
+for these checks. Explicit HTTPS ports, paths and queries are allowed. Refuse redirects. There is no exception for server admins.
+[Trust Cloudflare to authenticate the public destination and control the network](../adr/0022-worker-public-https.md), including DNS, proxying and connection reuse.
+The Worker does not inspect all DNS answers, pin an address or compare subnets. It does not probe the receiver at creation. A name blocked by the platform can fail only when it sends.
+
+**On the native server**, a webhook sends to the open internet, and anywhere else **only while who
 made it is a server admin too**. Else `webhook.create` is `invalid`, field `url`: "Only an admin of this workspace who is a server admin
 too can send to an address in the server’s own network."
 
@@ -2960,9 +2968,6 @@ too can send to an address in the server’s own network."
   native server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and
   goes through no proxy, whatever `HTTPS_PROXY` says: there it could not see where an event goes. When it may not send, the delivery fails
   like any other.
-- **On Cloudflare**, require HTTPS and refuse redirects. [Cloudflare manages network isolation](../adr/0021-worker-outbound-boundary.md),
-  proxying and connection reuse. Keep the sender off until the [remaining destination restrictions](../../work/issues/worker-outbound.md)
-  are verified at creation and on every attempt.
 - `webhook.create` looks the name up too, so that one hears it at once. A name that is not found, or not within 5 seconds, is taken: the
   receiver may come later. A workspace looks up 8 names at once, and the others wait: a name that nobody answers for holds a thread that
   the databases need.

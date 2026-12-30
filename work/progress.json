@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T10:04:01.439Z",
+  "updated": "2026-12-30T11:49:26.274Z",
   "phase": "build",
-  "now": "M5.9: combining default MCP and incoming hooks with 6a4ad4e1 and testing default diagnostics. Configured provider and senders remain off. Verify HTTPS identity and outgoing webhook restrictions separately.",
+  "now": "M5.9: applying ADR 0022 to provider login, Web Push and outgoing webhooks. All three are in local implementation. Hosted testing, spending and publication remain separate decisions.",
   "milestones": [
     {
       "id": "M0",
@@ -944,7 +944,7 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "Integrated 700df9d4. Both isolated Fetch groups, 20 synthetic provider groups and 33 native provider cases passed. Configured Worker sign-in remains closed pending the HTTPS identity decision.",
+          "note": "ADR 0022: owner accepts Cloudflare authentication of public HTTPS destinations including internal routes. Enabling the configured provider on bf05f36b with intercepted local tests.",
           "ui": true
         },
         {
@@ -965,14 +965,14 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Integrated private delivery in 99ee01a6. ADR 0021 accepts Cloudflare isolation, proxying, connection reuse and ten seconds total for push. Verify the default MCP and incoming paths, then push. Arbitrary outgoing webhook destinations still need evidence.",
+          "note": "ADR 0022: owner accepts Cloudflare public HTTPS identity and documented isolation instead of native IP controls. Enabling Web Push and outgoing webhooks on bf05f36b in separate lanes. Local intercepted Fetch only.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
-          "status": "doing",
-          "note": "Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build.",
+          "status": "done",
+          "note": "Reviewed and integrated at bf05f36b on lane/M5.9-all. 312 Worker, 12 standalone groups and eight R2 checks passed. Verified default diagnostic handlers, credential use, final receipts, logging, eviction and privacy. Native CI, 434 PostgreSQL and eight browser proof checks passed on 1d3cd2a5 before the final Worker-only receipt clock fix. Hosted metadata remains for 13.",
           "ui": true
         },
         {
@@ -1081,6 +1081,30 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T11:49:26.248Z",
+      "text": "M5.9-08 doing: ADR 0022: owner accepts Cloudflare public HTTPS identity and documented isolation instead of native IP controls. Enabling Web Push and outgoing webhooks on bf05f36b in separate lanes. Local intercepted Fetch only."
+    },
+    {
+      "at": "2026-12-30T11:49:26.222Z",
+      "text": "M5.9-05 doing: ADR 0022: owner accepts Cloudflare authentication of public HTTPS destinations including internal routes. Enabling the configured provider on bf05f36b with intercepted local tests."
+    },
+    {
+      "at": "2026-12-30T11:31:09.886Z",
+      "text": "M5.9-09 done: Reviewed and integrated at bf05f36b on lane/M5.9-all. 312 Worker, 12 standalone groups and eight R2 checks passed. Verified default diagnostic handlers, credential use, final receipts, logging, eviction and privacy. Native CI, 434 PostgreSQL and eight browser proof checks passed on 1d3cd2a5 before the final Worker-only receipt clock fix. Hosted metadata remains for 13."
+    },
+    {
+      "at": "2026-12-30T10:36:50.009Z",
+      "text": "M5.9-08 doing: Integrated MCP and incoming hooks through 4c973c16 and the push deadline fixture f1c6fb0f. 18 focused groups passed. Intercepted Fetch timed out in about ten seconds, accepted 3.5-second replies, refused redirects and stopped on closure. No production senders yet."
+    },
+    {
+      "at": "2026-12-30T10:36:49.977Z",
+      "text": "M5.9-09 doing: Integrated the isolated request log regression in 0bc1d5a5 on lane/M5.9-all. Default-concurrency just ci passed: 738 integration and 495 web tests. Combining the diagnostic handlers with MCP, file and approval observations in lane/M5.9-09."
+    },
+    {
+      "at": "2026-12-30T10:12:18.668Z",
+      "text": "M5.9-08 doing: Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off."
+    },
+    {
       "at": "2026-12-30T10:04:01.415Z",
       "text": "M5.9-09 doing: Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build."
     },
@@ -1175,30 +1199,6 @@
     {
       "at": "2026-12-30T05:44:34.735Z",
       "text": "M5.9-05 doing: lane/M5.9-05 reviewed through f8deb30d. Login error parity and 65 Worker groups passed, including Chromium. Provider transport stays off. Combine with live revocation, grants, limits and alarms before sign-off."
-    },
-    {
-      "at": "2026-12-30T04:53:31.778Z",
-      "text": "M5.9-09 doing: lane/M5.9-09: private R2 measurement and deadline fixes reviewed through c2636a53. 42 Worker groups and 158 focused tests passed. Resolve the routing fixture race and add diagnostic producers. Temporary logging decision pending. Combined schema check passed 20 Server and 24 Workspace steps, not a merged build."
-    },
-    {
-      "at": "2026-12-30T04:53:31.755Z",
-      "text": "M5.9-08 doing: lane/M5.9-08: private browser refresh and session cleanup at 705201ac passed 61 Worker groups and 58 PostgreSQL cases. Fix replacement before cleanup and recovery of a second due workspace. Delivery off pending outbound guarantees."
-    },
-    {
-      "at": "2026-12-30T04:53:31.730Z",
-      "text": "M5.9-06 doing: lane/M5.9-06: native CI and 494 UI tests at 18ab2ae6. Reviewed stream close reasons and 66 readers across two workspaces at af4d79ec, 29 Worker checks passed. Fix repair rotation when only part of the deadline remains. Protocol Ping decision pending."
-    },
-    {
-      "at": "2026-12-30T04:53:31.704Z",
-      "text": "M5.9-05 doing: lane/M5.9-05 through 7b1c3fab: reviewed access expiry, batch retirement and trusted provider settings. All 64 Worker checks including Chromium passed. Provider transport not active. Combined approvals, grants, limits and alarms still need testing."
-    },
-    {
-      "at": "2026-12-30T04:53:31.676Z",
-      "text": "M5.9-07 done: Reviewed and integrated from ad10e75d at 3ee0dc3a on lane/M5.9-all. Native CI, 426 PostgreSQL cases, 21 Chromium tests, 64 local Worker checks, eight isolated R2 checks and eight browser proof checks passed. Quota covers all backends. Verify combined sessions, attachments, delivery and alarms again in M5.9-10."
-    },
-    {
-      "at": "2026-12-30T04:26:59.395Z",
-      "text": "M5.9-09 doing: lane/M5.9-09: reviewed deployment and clock fixes, private database and timing measurements through 3af471a3. 39 Worker groups passed three times, 158 focused native and CLI cases passed. R2 measurement and other producers remain. Temporary logging needs a decision. Combined SQL smoke test passed 19 Server and 24 Workspace steps, not a merged build."
     }
   ]
 }

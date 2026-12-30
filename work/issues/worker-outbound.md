@@ -4,11 +4,11 @@ Open for [M5.9-08](../epics/M5.9-cloudflare.md#m59-08-alarms-push-notifications-
 
 [ADR 0021](../../docs/adr/0021-worker-outbound-boundary.md) accepts Cloudflare's documented isolation, mandatory proxy and connection reuse. Require HTTPS, no redirects, strict timeouts and destination restrictions. Native protection stays unchanged.
 
-[Documentation check, 30 December 2026](../../docs/references/worker-outbound.md): Cloudflare blocks several private and internal ranges, including link-local. This does not cover every restricted range or establish how a changed or mixed DNS answer is handled. Outgoing webhooks remain blocked.
+[Documentation check, 30 December 2026](../../docs/references/worker-outbound.md): Cloudflare blocks several private and internal ranges, including link-local. This does not cover every native exclusion or establish how a changed or mixed DNS answer is handled. [ADR 0022](../../docs/adr/0022-worker-public-https.md) accepts that difference. Check public HTTPS hostnames at creation and delivery, reject literal and local addresses and leave resolution and network isolation to Cloudflare.
 
 ## HTTPS identity
 
-[M5.9-05](../epics/M5.9-cloudflare.md#m59-05-passkeys-sessions-setup-and-recovery) also depends on [authenticated public routing](../../docs/references/worker-outbound.md#whose-https-identity-matters). The login provider can name different hosts for discovery, signing keys and the token exchange. The last call carries the client secret. Checking the issuer after a reply cannot authenticate the connection that sent it. Keep configured sign-in and delivery off until the owner accepts Cloudflare's handling of HTTPS identity on internal routes or the guarantee is established. This question is separate from the webhook address checks below.
+[M5.9-05](../epics/M5.9-cloudflare.md#m59-05-passkeys-sessions-setup-and-recovery) also depends on [authenticated public routing](../../docs/references/worker-outbound.md#whose-https-identity-matters). The login provider can name different hosts for discovery, signing keys and the token exchange. The last call carries the client secret. Checking the issuer after a reply cannot authenticate the connection that sent it. The owner accepts Cloudflare’s handling of HTTPS identity, including internal routes. Require `global_fetch_strictly_public` and never override the destination.
 
 ## Outgoing webhooks
 
@@ -20,8 +20,8 @@ In the pinned Worker types (`@cloudflare/workers-types` 5.20261217.1, `index.d.t
 
 ## Web Push
 
-Push has a different rule: HTTPS to the listed services, with the address checked again before sending. The Worker has one ten-second total timeout, without the [native three-second connection limit](../../docs/design/contract.md#who-is-notified). Test a slow response within the deadline, cancellation at the deadline, and redirects without contacting a real push service.
+Push has a different rule: HTTPS to the listed services, with the address checked again before sending. The Worker has one ten-second total timeout, without the [native three-second connection limit](../../docs/design/contract.md#who-is-notified). In `f1c6fb0f` the local intercepted Fetch check cancelled stalled requests after 10,016 and 10,177 ms. It accepted responses after 3,513 and 3,516 ms and did not follow a 307. Closing the workspace cancelled a pending request. This checks timing and cancellation, not hosted routing or HTTPS identity. No push service was contacted.
 
 ## What would close this
 
-Identify a supported transport with documented guarantees for the checks above. Test refusals, changes of address, TLS hostname and certificate failures, redirects and deadlines with isolated fixtures. A successful delivery does not prove which addresses the transport can reach. Hosted checks need separate permission. If the host cannot enforce a requirement, take the difference to the owner before changing the contract or adding any service. Do not change the native protections.
+Verify all three paths in the default Worker with intercepted Fetch. Test URL and permission checks, refusal of redirects, deadlines, cancellation and safe logging. The release package must enforce public routing. A successful local delivery does not prove which addresses the platform can reach. Hosted checks need separate permission. Do not change the native protections.
