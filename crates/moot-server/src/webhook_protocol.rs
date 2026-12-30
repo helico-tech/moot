@@ -58,11 +58,12 @@ fn markdown(text: &str) -> String {
 
 /// The address and the name of a link that starts here, behind its `<`, and what stands after it.
 fn link(text: &str) -> Option<(&str, &str, &str)> {
-    let (inside, after) = text.split_once('>')?;
+    // A second '<' starts its own candidate. Don't scan the rest of the body again for each one.
+    let (inside, end) = text.split_at(text.find(['<', '>'])?);
+    let after = end.strip_prefix('>')?;
     let (url, label) = inside.split_once('|')?;
     let is_url = url.starts_with("https://") || url.starts_with("http://");
-    (is_url && !label.is_empty() && !inside.contains('<') && !url.contains(char::is_whitespace))
-        .then_some((url, label, after))
+    (is_url && !label.is_empty() && !url.contains(char::is_whitespace)).then_some((url, label, after))
 }
 
 /// The host sends these bytes as they are, only to the destination it checked for this try.
@@ -126,6 +127,14 @@ mod tests {
         ] {
             assert_eq!(super::markdown(slack), markdown, "{slack}");
         }
+    }
+
+    #[test]
+    fn many_unclosed_links_before_one_valid_link() {
+        let prefix = "<".repeat(250_000);
+        let text = format!("{prefix}<https://x|last>");
+        let result = markdown(&text);
+        assert_eq!(result.strip_prefix(&prefix), Some("[last](https://x)"));
     }
 
     /// Worked out with `openssl dgst -sha256 -mac HMAC -macopt hexkey:…`, so that it is what a receiver finds.
