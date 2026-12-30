@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo } from "@/lib/kept";
+import { belongTo, keep, kept } from "@/lib/kept";
 import { applyEvent, type Event } from "./events";
 import { listKey, type Message, type Page } from "./messages";
 import { drop, dropAll, inOrder, listed, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
@@ -125,6 +125,41 @@ test("one that is refused waits, and the next one goes on; without an answer all
   await settle();
   drop(qc, [asked[0]!.nonce]);
   expect([unsent(), kept(), sent()]).toEqual([["three: not sent"], ["three"], ["4 two"]]);
+});
+
+test("a lost reply survives a reload, and replay settles only that nonce after a failed retry", async () => {
+  const before = browser(), asked = server();
+  // Same words, different messages. The second has not even gone out yet.
+  for (let i = 0; i < 2; i++) send(before.qc, ME, 1, "hello");
+  keep("draft.1", "still writing");
+  const first = asked[0]!;
+  first.lose();
+  await settle();
+  const waiting = ["hello: not sent", "hello: not sent"];
+  expect(before.unsent()).toEqual(waiting);
+  before.stop();
+
+  const after = browser();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveLength(1); // only a person retries
+  expect(after.unsent()).toEqual(waiting);
+  const nonces = (qc: QueryClient) => qc.getQueryData<Unsent[]>(["unsent"])!.map(({ nonce }) => nonce);
+  const [one, two] = nonces(after.qc);
+  expect(one).toBe(first.nonce);
+  expect(two).not.toBe(one);
+  sendAgain(after.qc, one!);
+  expect(asked[1]).toMatchObject({ channel: 1, text: "hello", nonce: first.nonce });
+  asked[1]!.refuse(503); // the platform's plain text, not a refusal from moot
+  await settle();
+  expect(after.unsent()).toEqual(waiting);
+  expect(after.kept()).toEqual(["hello", "hello"]);
+
+  for (let i = 0; i < 2; i++) applyEvent(after.qc, created(first.message));
+  expect([after.sent(), after.unsent(), after.kept()]).toEqual([["1 hello"], ["hello: not sent"], ["hello"]]);
+  expect(nonces(after.qc)).toEqual([two]);
+  expect(nonces(browser().qc)).toEqual([two]);
+  expect(kept("draft.1")).toBe("still writing");
+  expect(asked).toHaveLength(2);
 });
 
 test("fifteen seconds without an answer is not sent, and an event that comes after all has the last word", async () => {
