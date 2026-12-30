@@ -81,6 +81,21 @@ async function turn(ctx, work) {
   return result.value;
 }
 
+// Share the budget across all handoffs in one repair turn. Start each timer under
+// the current gate. Only the raw remote call may outlive that gate, never its caller.
+const repairBudget = 2000;
+async function repairReply(deadline, call) {
+  const left = deadline - Date.now();
+  if (left <= 0 || left > repairBudget) throw new Error('Repair interrupted');
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, left); });
+    const reply = await Promise.race([call(), timeout]);
+    if (Date.now() >= deadline) throw new Error('Repair interrupted');
+    return reply;
+  } finally { clearTimeout(timer); }
+}
+
 export class Server extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -115,9 +130,12 @@ export class Server extends DurableObject {
     return presence.looking(key, now, only);
   };
 
-  send = async (id, message) => {
+  handoff = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+
+  send = async (id, message, deadline) => {
     try {
-      const result = await this.env.WORKSPACES.getByName(id).receive(message);
+      const result = deadline === undefined ? await this.handoff(id, message) :
+        await repairReply(deadline, () => this.handoff(id, message));
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
@@ -193,13 +211,20 @@ export class Server extends DurableObject {
     });
   }
 
+  repair = () => {
+    const deadline = Date.now() + repairBudget;
+    return this.db.repair((id, message) => this.send(id, message, deadline), deadline);
+  };
+
   alarm() {
     return turn(this.ctx, async () => {
       const storage = this.ctx.storage;
       const now = Date.now();
+      const scheduled = await storage.getAlarm();
+      const earlier = scheduled > now ? scheduled : Infinity;
       // Even if interrupted mid-batch, a hibernated reader gets another turn. Keep this
       // fallback until *both* schedules are known. A null repair deadline means idle.
-      await storage.setAlarm(now + 5000);
+      await storage.setAlarm(Math.min(earlier, now + 5000));
       let repair = await storage.get('repairAt');
       // No repairAt on a pre-socket installation: preserve its scheduled repair.
       if (repair === undefined || (repair !== null && repair <= now)) {
@@ -207,12 +232,12 @@ export class Server extends DurableObject {
         // Record the retry first in case this object is interrupted during the remote call.
         repair = now + minute;
         await storage.put('repairAt', repair);
-        const delay = await this.db.repair(this.send).catch(() => minute);
+        const delay = await this.repair().catch(() => minute);
         const next = delay ? now + delay : null;
         if (next !== repair) await storage.put('repairAt', next);
         repair = next;
       }
-      const next = Math.min(repair ?? Infinity, await this.streams.flush(true));
+      const next = Math.min(earlier, repair ?? Infinity, await this.streams.flush(true));
       if (next === Infinity) await storage.deleteAlarm();
       else await storage.setAlarm(next);
     });
@@ -239,24 +264,27 @@ function membershipExpiry(workspace, now, cleanup) {
 }
 
 // Keep an earlier wake and give a displaced later one back. Only an alarm can consume a deadline.
-async function wake(storage, now, deadline, consuming = false) {
-  const current = await storage.getAlarm();
-  const saved = storage.kv.get('deadlines');
-  const state = { ...saved };
-  if (current !== null && current !== state.membership) state.other = current;
-  if (consuming && state.other <= now) delete state.other;
-  const previous = consuming && state.membership <= now ? null : state.membership;
-  state.membership = deadline(previous);
-  const next = Math.min(state.membership ?? Infinity, state.other ?? Infinity);
-  if (next !== (current ?? Infinity)) {
-    if (next === Infinity) await storage.deleteAlarm();
-    else await storage.setAlarm(next);
-  }
-  if (state.membership == null && state.other == null) {
-    if (saved) storage.kv.delete('deadlines');
-  } else if (saved?.membership !== state.membership || saved?.other !== state.other) {
-    storage.kv.put('deadlines', state);
-  }
+function wake(storage, now, deadline, consuming = false) {
+  // The replacement alarm and the deadline it displaced must survive or roll back together.
+  return storage.transaction(async tx => {
+    const current = await tx.getAlarm();
+    const saved = await tx.get('deadlines');
+    const state = { ...saved };
+    if (current !== null && current !== state.membership) state.other = current;
+    if (consuming && state.other <= now) delete state.other;
+    const previous = consuming && state.membership <= now ? null : state.membership;
+    state.membership = deadline(previous);
+    const next = Math.min(state.membership ?? Infinity, state.other ?? Infinity);
+    if (next !== (current ?? Infinity)) {
+      if (next === Infinity) await tx.deleteAlarm();
+      else await tx.setAlarm(next);
+    }
+    if (state.membership == null && state.other == null) {
+      if (saved) await tx.delete('deadlines');
+    } else if (saved?.membership !== state.membership || saved?.other !== state.other) {
+      await tx.put('deadlines', state);
+    }
+  });
 }
 
 function guardMembership(storage, now, consuming = false) {
@@ -322,8 +350,8 @@ export class Workspace extends DurableObject {
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       const ok = Object.hasOwn(result, 'Ok');
-      // An all-null Listen batch is a successful lookup, but admitted no reader.
-      const admitted = ok && (!command.Listen || result.Ok.some(page => page !== null));
+      // A successful lookup can still refuse every reader in a Listen batch.
+      const admitted = ok && (!command.Listen || result.Ok.some(answer => answer?.Admitted));
       // A pre-upgrade workspace may have rows but no alarm. A failed discovery must
       // neither change the answer nor suppress another attempt on the cached database.
       if (changing || (!this.membershipPlanned && admitted && key.id !== 0 && !forgetting)) {

@@ -161,7 +161,7 @@ impl Server {
         Ok(())
     }
 
-    async fn repair(&self) -> Result<u32> {
+    async fn repair(&self, deadline: Time) -> Result<u32> {
         let now = Clock.now();
         let (floor, pending) = self.db.write(
             |tx, _| {
@@ -172,6 +172,10 @@ impl Server {
         )?;
         let mut failed = false;
         for one in pending {
+            // Never rotate past a workspace that did not get a turn before the handoff deadline.
+            if !(now.0..deadline.0).contains(&Clock.now().0) {
+                return Err(unavailable());
+            }
             self.db.write(|tx, _| lifecycle::attempting(tx, one.key.id), |_| {})?;
             // One unavailable workspace must not prevent the others from recovering.
             if self.repair_one(one, now, floor).await.is_err() {
@@ -673,13 +677,13 @@ impl Database {
         })
     }
 
-    pub fn repair(&self, binding: Function) -> Promise {
+    pub fn repair(&self, binding: Function, deadline: f64) -> Promise {
         let server = Server { db: self.0.clone(), binding, active: None, withdraw: None };
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
             }
-            server.repair().await.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            server.repair(Time(deadline as i64)).await.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
         })
     }
 }

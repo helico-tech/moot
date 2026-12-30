@@ -989,6 +989,10 @@ async function membershipExpiry(run) {
     assert.equal((await room.sweep(at - 1000)).alarm, at);
     const later = at + day;
     await room.expiryWake(later);
+    await room.failAlarm('after');
+    await assert.rejects(room.sweep(at - 1));
+    assert.equal(await room.failAlarm(false), 1);
+    assert.equal(await room.expiryAlarm(), later, 'interrupted displacement rolls the alarm back');
     assert.equal((await room.sweep(at - 1)).alarm, at);
     await room.failExpiry(true);
     await call('bikes/client.boot', {}, workspaceToken, 401); // still present, already unusable

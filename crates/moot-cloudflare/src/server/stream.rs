@@ -17,6 +17,14 @@ pub(crate) enum Reader {
     Token { id: i64, user: i64 },
 }
 
+// A resumed token may have gone with its owner, or only its grant may have ended.
+#[derive(Serialize, Deserialize)]
+pub(crate) enum Access {
+    Admitted(Page),
+    Deactivated,
+    SignedOut,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Page {
     user: i64,
@@ -65,13 +73,13 @@ pub(crate) fn pages(
     key: &Key,
     requests: Vec<(Reader, Option<i64>)>,
     used: impl Fn(i64, i64),
-) -> Result<Vec<Option<Page>>> {
+) -> Result<Vec<Access>> {
     let mut budget = Budget { bytes: 1024 * 1024, frames: 500 };
     let mut pages = Vec::new();
     for (reader, after) in requests {
         let opening = matches!(reader, Reader::Bearer(_));
         let page = page(db, key, reader, after, &mut budget)?;
-        if opening && let Some(Page { user, token: Some(token), .. }) = &page {
+        if opening && let Access::Admitted(Page { user, token: Some(token), .. }) = &page {
             used(*user, *token);
         }
         pages.push(page);
@@ -82,7 +90,7 @@ pub(crate) fn pages(
     Ok(pages)
 }
 
-fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut Budget) -> Result<Option<Page>> {
+fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut Budget) -> Result<Access> {
     let now = Clock.now();
     let before = Time(now.0 - identity::HOUR);
     let mut touch = None;
@@ -92,18 +100,22 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
         }
         let (user, token) = match reader {
             Reader::Member(uid) => {
-                let Some((id, _)) = store::user_of_account(tx, &uid)? else { return Ok(None) };
+                let Some((id, _)) = store::user_of_account(tx, &uid)? else { return Ok(Access::Deactivated) };
                 (id, None)
             }
             Reader::Bearer(hash) => {
-                let Some(caller) = store::token_caller(tx, key.id, None, &hash, now)? else { return Ok(None) };
+                let Some(caller) = store::token_caller(tx, key.id, None, &hash, now)? else {
+                    return Ok(Access::SignedOut);
+                };
                 if caller.used_at.is_none_or(|at| at.0 <= before.0) {
                     touch = caller.token();
                 }
                 (caller.id, caller.token())
             }
             Reader::Token { id, user } => {
-                let Some(used) = store::listening(tx, id, user, now)? else { return Ok(None) };
+                let Some(used) = store::listening(tx, id, user, now)? else {
+                    return Ok(if store::is_deactivated(tx, user)? { Access::Deactivated } else { Access::SignedOut });
+                };
                 if after.is_some() && used.is_none_or(|at| at.0 <= before.0) {
                     touch = Some(id);
                 }
@@ -111,7 +123,7 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
             }
         };
         if key.id == 0 {
-            return Ok(None);
+            return Ok(Access::Deactivated);
         }
         let membership = lifecycle::active_membership(tx, user)?;
         let found = match after {
@@ -123,7 +135,7 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
             Some(page) => page,
             None => store::Page { seq: store::newest_seq(tx)?, frames: Vec::new(), more: false },
         };
-        Ok(Some(Page {
+        Ok(Access::Admitted(Page {
             user,
             membership,
             token,
@@ -133,7 +145,7 @@ fn page(db: &Store, key: &Key, reader: Reader, after: Option<i64>, budget: &mut 
             frames: frames.into_iter().map(|(_, text)| text).collect(),
         }))
     })?;
-    if page.is_some()
+    if matches!(page, Access::Admitted(_))
         && let Some(id) = touch
     {
         let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
@@ -196,7 +208,8 @@ impl Server {
         };
         // Identify the member before reserving a slot. Over-limit upgrades never read history.
         let read = Command::Listen(vec![(reader, None)]);
-        let Some(mut page) = self.call::<Vec<Option<Page>>>(&key, read).await?.pop().flatten() else {
+        let Access::Admitted(mut page) = self.call::<Vec<Access>>(&key, read).await?.pop().ok_or_else(unavailable)?
+        else {
             return Ok(end(if login.is_some() { Close::DEACTIVATED } else { Close::SIGNED_OUT }));
         };
         let Some(cursor) = cursor else { return Ok(end(Close::BAD_SINCE)) };
@@ -243,11 +256,11 @@ impl Server {
             Ok(())
         })?;
         if !requests.is_empty() {
-            let pages = self.call::<Vec<Option<Page>>>(&key, Command::Listen(requests)).await?;
-            // Unanswered readers keep their place. An explicit None means access ended.
+            let pages = self.call::<Vec<Access>>(&key, Command::Listen(requests)).await?;
+            // Unanswered readers keep their place. Only an explicit refusal ends access.
             for ((index, sub), page) in waiting.into_iter().zip(pages) {
                 results[index] = Some(match page {
-                    Some(page) if page.membership == sub.membership && page.user == sub.user => {
+                    Access::Admitted(page) if page.membership == sub.membership && page.user == sub.user => {
                         if sub.check {
                             Batch { next: Some(sub), ..Batch::default() }
                         } else {
@@ -255,9 +268,9 @@ impl Server {
                         }
                     }
                     // A later membership can have its own, newer presence declaration.
-                    Some(_) => Batch { superseded: true, ..end(Close::DEACTIVATED) },
-                    None if matches!(sub.login, Login::Token(_)) => end(Close::SIGNED_OUT),
-                    _ => end(Close::DEACTIVATED),
+                    Access::Admitted(_) => Batch { superseded: true, ..end(Close::DEACTIVATED) },
+                    Access::SignedOut => end(Close::SIGNED_OUT),
+                    Access::Deactivated => end(Close::DEACTIVATED),
                 });
             }
         }

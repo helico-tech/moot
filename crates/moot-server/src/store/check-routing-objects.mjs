@@ -15,7 +15,7 @@ export class CheckServer extends Server {
       this.readers.push(JSON.parse(message)[1].Listen.length);
       return send(id, message);
     };
-    this.send = async (id, message) => {
+    this.send = async (id, message, deadline) => {
       const [key, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
@@ -48,7 +48,7 @@ export class CheckServer extends Server {
         if (this.fault === 'deactivate before commit') await team.deactivate();
         if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
       }
-      const reply = await send(id, message);
+      const reply = await send(id, message, deadline);
       if (op === 'Call' && this.fault === 'revoke after preview') {
         this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', this.extra);
       }
@@ -212,6 +212,51 @@ export class CheckServer extends Server {
       const wake = await this.ctx.storage.getAlarm();
       if (!interrupted || !wake || wake > Date.now() + 5000 || before !== clock()) throw new Error('Lost alarm');
     }
+    if (step === 'delay repair') {
+      const { storage } = this.ctx;
+      storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address IN ('bikes', 'boats')");
+      const [reader] = this.streams.readers();
+      reader.socket.serializeAttachment({ ...reader.state, due: 0 });
+      const earlier = Date.now() + 4000;
+      await storage.setAlarm(earlier);
+      await storage.put('repairAt', 0);
+      // Hold the real reply after commit. Release only after the gate has returned.
+      const handoff = this.handoff, calls = [];
+      let release, timer, overran = false;
+      this.handoff = async (id, message) => {
+        const result = await handoff(id, message);
+        if (id === '1') return result;
+        if (await storage.getAlarm() !== earlier) throw new Error('Prearm displaced an earlier alarm');
+        calls.push(id);
+        if (release) return result;
+        return new Promise(resolve => {
+          release = () => resolve(result);
+          timer = setTimeout(() => { overran = true; release(); }, 8000);
+        });
+      };
+      try {
+        await this.alarm();
+        if (overran || !release || reader.socket.deserializeAttachment().due <= Date.now()) {
+          throw new Error('Healthy reader waited for repair');
+        }
+        if (await storage.getAlarm() !== earlier || !(await storage.get('repairAt') > Date.now())) {
+          throw new Error('Lost alarm or retry');
+        }
+      } finally {
+        this.handoff = handoff;
+        clearTimeout(timer);
+        release?.();
+      }
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (this.streams.changed.size || this.streams.publications.size) throw new Error('Late handoff');
+      const cursor = storage.sql.exec('SELECT after_id FROM cleanup_clock').one().after_id;
+      return JSON.stringify([calls, cursor, this.info('bikes').dirty, this.info('boats').dirty]);
+    }
+    if (step === 'retry repair') {
+      await this.ctx.storage.put('repairAt', 0);
+      await this.alarm();
+      return JSON.stringify([this.info('bikes').dirty, this.info('boats').dirty, await this.ctx.storage.get('repairAt')]);
+    }
     if (step === 'repair failure') {
       const { storage } = this.ctx;
       storage.sql.exec("UPDATE workspaces SET dirty = 1 WHERE address = 'broken'");
@@ -224,9 +269,9 @@ export class CheckServer extends Server {
       }
       let failed = 0;
       const send = this.send;
-      this.send = async (id, message) => {
+      this.send = async (id, message, deadline) => {
         if (id === '2') { failed++; throw new Error('Second object unavailable'); }
-        return send(id, message);
+        return send(id, message, deadline);
       };
       try {
         for (let i = 0; i < 2; i++) {
@@ -332,7 +377,7 @@ export class CheckServer extends Server {
   }
   async runRepair() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      try { await this.db.repair(this.send); return true; } catch { return false; }
+      try { await this.repair(); return true; } catch { return false; }
     });
   }
   allowances(prime) {
@@ -424,10 +469,18 @@ export class CheckWorkspace extends Workspace {
   failAlarm(fail) {
     const storage = this.ctx.storage;
     if (fail) {
-      this.originalAlarm = storage.setAlarm.bind(storage);
+      this.transaction = storage.transaction.bind(storage);
       this.attempts = 0;
-      storage.setAlarm = () => { this.attempts++; throw new Error('Alarm unavailable'); };
-    } else storage.setAlarm = this.originalAlarm;
+      storage.transaction = work => this.transaction(tx => {
+        const set = tx.setAlarm.bind(tx);
+        tx.setAlarm = async at => {
+          this.attempts++;
+          if (fail === 'after') await set(at);
+          throw new Error('Alarm unavailable');
+        };
+        return work(tx);
+      });
+    } else storage.transaction = this.transaction;
     return this.attempts;
   }
   expiryOf(id) {

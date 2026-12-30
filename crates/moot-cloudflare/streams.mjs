@@ -159,7 +159,7 @@ export class Streams {
     this.presence.snapshot(readers, { key, user, active: false, revoked: token }, this.now(), false);
     for (const { socket, state } of closing) {
       socket.serializeAttachment({ ...state, said: undefined, spare: undefined });
-      socket.close(4401, state.next.login.Token != null ? 'signed out' : 'deactivated');
+      socket.close(4401, token == null ? 'deactivated' : 'signed out');
     }
   }
 

@@ -208,6 +208,8 @@ async function membershipChanges(mf, fixture, post) {
     on: 'user', target_id: 2, owner_id: 2, role: 'member' });
   assert.deepEqual(restored.devices, [1]);
   await repair();
+  // A bot has no departure marker. Workspace must tell its resumed reader why access ended.
+  await hibernateServer(mf, 'CheckServer');
   const allowance = JSON.parse(await fixture('session bucket'));
   const preview = await deactivate('helper', owner, 400, false);
   assert.match(preview.error.about.lines[1], /Its tokens stop working/);
@@ -273,8 +275,8 @@ async function membershipChanges(mf, fixture, post) {
   assert.equal(await fixture('eligible'), '2');
   fresh.socket.close();
   // None of the old sockets can receive a frame from a later membership.
-  await Promise.all([close(old, 4401, 'deactivated'), close(program, 4401, 'signed out'),
-    close(grant, 4401, 'signed out'), close(independent, 4401, 'signed out'), close(stale, 4401, 'deactivated')]);
+  await Promise.all([close(old, 4401, 'deactivated'), close(program, 4401, 'deactivated'),
+    close(grant, 4401, 'signed out'), close(independent, 4401, 'deactivated'), close(stale, 4401, 'deactivated')]);
   observer.socket.close();
   console.log('PASS: membership previews, no-ops, charging, audit, token grants, subscriptions, repair, epochs and interrupted presence withdrawal');
 }
@@ -447,13 +449,80 @@ async function fanout(mf, fixture, post) {
   console.log('PASS: 50 live sockets after hibernation, one batched read per commit, ordered public and private events');
 }
 
+// One reader uses the whole frame budget. Both the rest of that room (over the
+// 64-reader limit with it) and the other workspace are already due when it yields.
+async function fairness(mf, fixture, post) {
+  await fixture('seed');
+  for (const address of ['harbour', 'bikes']) await post('workspace.create', { address, name: address }, owner);
+  await fixture('team');
+  const join = (who, secret) => post('invite.join', { url: `${site}/harbour/invite#not-a-real-${secret}` }, who);
+  await join(member, 'invite');
+  await fixture('bot');
+  await fixture('long history');
+  await fixture('member invite');
+  const third = session('cal');
+  await join(third, 'member-invite-1');
+  const { seq } = await post('client.boot', {}, owner);
+  const bot = { authorization: 'Bearer moot_not-a-real-bot-token' };
+  const waiting = [];
+  for (const [who, count] of [[owner, 19], [member, 20], [third, 20], [bot, 5]]) {
+    for (let i = 0; i < count; i++) {
+      const reader = await openSocket(mf, url, who);
+      await caughtUp(reader, seq);
+      waiting.push(reader);
+    }
+  }
+  const quiet = await openSocket(mf, url.replace('harbour', 'bikes'), owner);
+  await caughtUp(quiet, 5);
+  const replay = await openSocket(mf, url + '?since=8', owner);
+  for (let n = 9; n <= 508; n++) await frame(replay, 'old.event', n);
+  assert.equal(await fixture('eligible'), '66');
+  async function turn(elapsed) {
+    const before = await fixture('instance');
+    await hibernateServer(mf, 'CheckServer');
+    assert.notEqual(await fixture('instance'), before);
+    await fixture(`tick:${elapsed}`);
+    return fixture('readers');
+  }
+  assert.equal(await turn(15001), '64');
+  for (let n = 509; n <= 1008; n++) await frame(replay, 'old.event', n);
+  assert.deepEqual([await turn(15002), await turn(15003)].sort(), ['1', '64']);
+  await frame(quiet, 'ping', 5);
+  for (const reader of waiting) await frame(reader, 'ping', seq);
+  assert.equal(await turn(15004), '1'); // replay was still pending throughout both other turns
+  for (let n = 1009; n <= 1508; n++) await frame(replay, 'old.event', n);
+  assert.equal(await turn(15005), '1');
+  const tail = await post('event.list', { since: 1508 }, owner);
+  for (const event of tail.items) assert.deepEqual(JSON.parse((await replay.next()).data), event);
+  await caughtUp(replay, seq);
+  for (const reader of [...waiting, quiet, replay]) reader.socket.close();
+  console.log('PASS: 66 readers across two workspaces progress during multi-page replay across eviction');
+}
+
+async function delayedRepair(mf, fixture, post) {
+  await fixture('seed');
+  for (const address of ['harbour', 'bikes', 'boats']) await post('workspace.create', { address, name: address }, owner);
+  const healthy = await openSocket(mf, url, owner);
+  await caughtUp(healthy, 5);
+  for (const id of [2, 3]) {
+    await hibernateServer(mf, 'CheckServer');
+    assert.deepEqual(JSON.parse(await fixture('delay repair')), [[String(id)], id, 1, 1]);
+    await frame(healthy, 'ping', 5);
+  }
+  assert.deepEqual(JSON.parse(await fixture('retry repair')), [0, 0, null]);
+  healthy.socket.close();
+  console.log('PASS: delayed Workspace replies preserve the earlier alarm, retry cursor and healthy heartbeats');
+}
+
 export async function streams(config, resourcePersistencePath) {
   crowded();
   looking();
   const env = { ...config.env, TEST_STREAM_TIME: { type: 'text', value: String(Date.now() + 3_600_000) } };
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-fanout`, fanout);
+  await checkStreams({ ...config, env }, `${resourcePersistencePath}-fairness`, fairness);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-replay`, replayPressure);
   await checkStreams({ ...config, env }, `${resourcePersistencePath}-pressure`, pressure);
+  await checkStreams(config, `${resourcePersistencePath}-repair`, delayedRepair);
   await checkStreams(config, `${resourcePersistencePath}-members`, membershipChanges);
   await checkStreams(config, resourcePersistencePath);
 }
