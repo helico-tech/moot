@@ -24,10 +24,10 @@ An implementation-ready specification and phased plan for one message model, fro
 - [What belongs to a message document?](issues/04-document.md): Every message has one replaceable component tree. Attachments belong to the message; drafts and submissions stay separate.
 - [Who can act on a message and see each answer?](issues/05-audience.md): Eligible members answer privately to the author. Moot enforces submission rules; the author publishes results and the integration checks external permissions.
 - [Where, if anywhere, should moot use OpenUI?](issues/06-technology.md): Rust validates one versioned JSON tree for scripts and models. Moot renders it directly, without OpenUI.
+- [How should writers update one live message?](issues/07-live-writes.md): Writers stream through revision-checked, retry-safe operations. Readers recover the latest state, not every tick.
 
 ## Not yet specified
 
-- How the chosen document and update model will fit storage, event retention and cache budgets across supported hosts. Revisit migration and recovery details once we know what must survive.
 - What the prototypes expose about missing primitives, accessibility and performance in long conversations. Revisit the catalogue rather than baking in the examples.
 - How to stage compatibility, tests, documentation and rollout once we know the contract and the cost of each capability. The handoff must identify phase boundaries, acceptance checks and any ADRs needed.
 

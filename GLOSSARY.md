@@ -13,14 +13,26 @@ The shared body of a **Message**, made of **Message components** in reading orde
 **Message component**:
 A part of a **Message document**, such as a Markdown passage, a progress indicator or a control. Some components contain others.
 
+**Component occurrence**:
+One uninterrupted appearance of an identified **Message component**. Moving it preserves the occurrence; removing it and later reusing its identity starts another.
+
 **Attachment**:
 A file that belongs to a **Message**, whether or not its **Message document** shows the file inline.
 
 **Local presentation**:
 How one reader has a **Message document** open, including expanded sections, focus and unfinished answers.
 
+**Live message**:
+A **Message** whose author says when posting it that its content can change as work progresses. Updates can be interrupted, resumed or finished.
+
 **Live update**:
-A change to a **Message document** that reflects ongoing work, such as a build finishing a step. It is not a correction by the author or another post.
+A change to a **Message document** that reflects ongoing work, such as a build finishing a step. It is not a **Correction** or another post.
+
+**Correction**:
+A change the author marks as an edit to what they posted, even in a **Live message**.
+
+**Document revision**:
+One version of a particular **Message document**. A **Correction** or **Live update** changes the revision; a reaction or reply does not.
 
 **Message question**:
 One request for an answer in a **Message document**. Several controls can offer answers to the same question, such as Approve and Cancel.
