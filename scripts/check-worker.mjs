@@ -19,13 +19,50 @@ function beforeSpecialLimits(kind) {
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
-  import worker from './worker.mjs';
+  import worker, { settings } from './worker.mjs';
   import { openapi, scope } from './moot_cloudflare.js';
+  async function deployment() {
+    const site = 'https://moot.example:8443';
+    const other = 'https://other.example';
+    const sent = [];
+    const SERVER = { getByName: () => ({ request(message) {
+      sent.push(JSON.parse(message).site);
+      return '[200,{}]';
+    } }) };
+    const request = origin => new Request(origin + '/api/v1/server.info', { method: 'POST', headers: {
+      origin: site, host: 'moot.example:8443', 'x-forwarded-host': origin === site ? 'other.example' : 'moot.example:8443',
+      'x-forwarded-proto': 'https',
+    } });
+    const env = { SERVER, MOOT_URL: site };
+    const statuses = [];
+    for (const origin of [other, 'https://moot.example', 'http://moot.example:8443', site]) {
+      statuses.push((await worker.fetch(request(origin), env)).status);
+    }
+    const secret = 'not-a-real-secret';
+    for (const bad of [
+      { MOOT_URL: undefined }, { MOOT_URL: 123 }, { MOOT_URL: site + '/' }, { MOOT_URL: site + '?' + secret },
+      { MOOT_MAX_UPLOAD: null }, { MOOT_MAX_UPLOAD: 5 }, { MOOT_MAX_UPLOAD: '' }, { MOOT_MAX_UPLOAD: secret },
+      { get MOOT_MAX_UPLOAD() { throw Error(secret); } },
+    ]) {
+      const broken = Object.defineProperties({ ...env }, Object.getOwnPropertyDescriptors(bad));
+      let error;
+      try { settings(broken); } catch (e) { error = e.message; }
+      if (error !== 'Invalid Worker settings.') throw Error('Expected a redacted configuration error');
+      const response = await worker.fetch(request(site), broken);
+      if (response.status !== 503 || (await response.text()).includes(secret)) throw Error('Invalid settings accepted or disclosed');
+    }
+    const reads = [];
+    const extra = { ...env, MOOT_ADDR: secret, MOOT_DATA: secret, MOOT_DATABASE: secret, MOOT_LOG_FILE: secret,
+      MOOT_OIDC_CLIENT_SECRET_FILE: secret, MOOT_SETUP_KEY: secret, MOOT_RESCUE_KEY: secret };
+    const checked = settings(new Proxy(extra, { get(target, key) { reads.push(key); return target[key]; } }));
+    return { sent, statuses, reads, checked,
+      custom: settings({ ...env, MOOT_MAX_UPLOAD: '7 mb' }), capped: settings({ ...env, MOOT_MAX_UPLOAD: '2GB' }) };
+  }
   export default {
     async fetch(request, env) {
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
       const ids = await request.json();
-      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
+      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), deployment: await deployment() });
     }
   };
 `;
@@ -66,7 +103,13 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify([...ids, 'unknown.operation']),
   });
   assert.equal(response.status, 200);
-  const { document, scopes } = await response.json();
+  const { document, scopes, deployment } = await response.json();
+  const site = 'https://moot.example:8443';
+  assert.deepEqual(deployment, {
+    sent: [site], statuses: [404, 404, 404, 200], reads: ['MOOT_URL', 'MOOT_MAX_UPLOAD'],
+    checked: { site, max_upload: 50_000_000 }, custom: { site, max_upload: 7_000_000 }, capped: { site, max_upload: 1_000_000_000 },
+  });
+  console.log('PASS: trusted origin, direct bindings only, upload default and cap, invalid settings fail closed without disclosure');
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);

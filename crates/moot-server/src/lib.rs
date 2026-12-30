@@ -31,6 +31,9 @@ pub mod time;
 pub use text::{OURS, unseen};
 
 #[cfg(target_arch = "wasm32")]
+#[path = "settings/worker.rs"]
+pub mod settings;
+#[cfg(target_arch = "wasm32")]
 #[path = "store/worker.rs"]
 pub mod store;
 #[cfg(target_arch = "wasm32")]

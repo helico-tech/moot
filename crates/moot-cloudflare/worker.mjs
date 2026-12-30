@@ -1,7 +1,7 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
-import { initSync } from './moot_cloudflare.js';
+import { initSync, worker_settings } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -32,17 +32,23 @@ async function text(request) {
   }
 }
 
+export function settings(env) {
+  const [site, max_upload] = worker_settings(env);
+  return { site, max_upload };
+}
+
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.protocol !== 'https:' || url.origin !== env.MOOT_URL) return new Response(null, { status: 404 });
-    const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-    if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
     try {
+      const { site } = settings(env);
+      const url = new URL(request.url);
+      if (url.protocol !== 'https:' || url.origin !== site) return new Response(null, { status: 404 });
+      const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
+      if (!match || request.method !== 'POST') return new Response(null, { status: 404 });
       const body = await text(request);
       if (body === null) return failure(413, 'too_large', 'The request is too large.');
       const get = name => request.headers.get(name);
-      const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2], body,
+      const message = JSON.stringify({ site, workspace: match[1], op: match[2], body,
         address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
         fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
       const result = await env.SERVER.getByName('server').request(message);

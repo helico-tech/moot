@@ -6,9 +6,21 @@ mod workspace;
 
 use js_sys::Function;
 use moot_api::Scope;
+use moot_server::settings::{Config, InvalidBinding};
 use moot_server::store::{Error, Kind, Store};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
+
+/// Read only bindings selected by the settings table. Return just the public values.
+#[wasm_bindgen]
+pub fn worker_settings(env: &JsValue) -> Result<js_sys::Array, JsError> {
+    let config = Config::read(|name| {
+        let value = js_sys::Reflect::get(env, &name.into()).map_err(|_| InvalidBinding)?;
+        if value.is_undefined() { Ok(None) } else { value.as_string().map(Some).ok_or(InvalidBinding) }
+    })
+    .map_err(|_| JsError::new("Invalid Worker settings."))?;
+    Ok(js_sys::Array::of2(&config.url.into(), &(config.max_upload as f64).into()))
+}
 
 /// Held by one Durable Object, never returned over RPC.
 #[wasm_bindgen]
