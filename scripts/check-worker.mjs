@@ -152,6 +152,7 @@ try {
       assert.equal((await state(db)).version, version('workspace'));
       assert.equal(await db.migrate('workspace'), version('workspace'));
       assert.deepEqual(await db.tokenKinds(), [0, 1]);
+      assert.deepEqual(await db.inviteUpgrade(), [17, 18]);
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
       assert.equal(await db.searchPages(), true);
     }

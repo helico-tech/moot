@@ -805,6 +805,46 @@ mod tests {
     }
 
     #[test]
+    fn invite_ids_continue_above_retained_invites_and_actions_after_upgrade() {
+        let files = Kind::Workspace.migrations();
+        for (old, recorded, next) in [(Some(8), 3, 9), (Some(8), 15, 16), (None, 15, 16)] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            migrate(&mut conn, &files[..13]).unwrap();
+            conn.execute_batch(
+                "INSERT INTO users (id, account, kind, handle, name, created_at)
+                 VALUES (1, zeroblob(16), 'human', 'ada', 'Ada', 0);
+                 INSERT INTO actions (time, key, op, \"on\", target_id) VALUES (0, 'session', 'token.revoke', 'token', 99);",
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO actions (time, key, op, \"on\", target_id) VALUES (0, 'session', 'invite.revoke', 'invite', ?1)",
+                [recorded],
+            ).unwrap();
+            if let Some(id) = old {
+                conn.execute(
+                    "INSERT INTO invites (id, hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)
+                     VALUES (?1, x'01', 1, 2, 8, 4, 3, 6)",
+                    [id],
+                )
+                .unwrap();
+            }
+            migrate(&mut conn, files).unwrap();
+            if old.is_some() {
+                let sql = "SELECT id FROM invites WHERE hash = x'01' AND created_by = 1 AND created_at = 2
+                           AND expires_at = 8 AND max_uses = 4 AND uses = 3 AND revoked_at = 6";
+                assert_eq!(conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap(), 8);
+                assert!(conn.execute("UPDATE invites SET uses = 5", []).is_err());
+                assert!(conn.execute("UPDATE invites SET created_by = 2", []).is_err());
+                assert!(conn.execute("UPDATE invites SET hash = 'text'", []).is_err());
+            }
+            let insert =
+                "INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (x'02', 1, 4, 8) RETURNING id";
+            assert_eq!(conn.query_row(insert, [], |r| r.get::<_, i64>(0)).unwrap(), next);
+            assert!(conn.query_row(insert, [], |r| r.get::<_, i64>(0)).is_err());
+        }
+    }
+
+    #[test]
     fn a_broken_migration_leaves_nothing_of_any_new_one() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("moot.db")).unwrap();

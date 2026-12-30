@@ -76,13 +76,22 @@ pub mod asks {
 
     /// One that no longer works lets nobody in already.
     pub fn revoke(tx: &Transaction, caller: &Caller, input: RevokeInvite, now: Time) -> store::Result<Asked> {
-        let open = store::invite(tx, input.invite_id, whose(caller), now)?;
-        let lines = open.map(|invite| {
-            let by = store::user(tx, &UserRef::Id(invite.created_by))?.handle;
-            let (uses, most) = (thousands(invite.uses), thousands(invite.max_uses));
-            let until = time::day(invite.expires_at, now);
-            Ok::<_, store::Error>(vec![format!("made by @{by}, {uses} of {most} used, works until {until}")])
-        });
-        Asked::new(input, lines.transpose()?)
+        let Some(invite) = store::invite(tx, input.invite_id, whose(caller), now)? else {
+            return Asked::new(input, None);
+        };
+        let by = store::user(tx, &UserRef::Id(invite.created_by))?.handle;
+        let (uses, most) = (thousands(invite.uses), thousands(invite.max_uses));
+        let until = time::day(invite.expires_at, now);
+        let line = format!("made by @{by}, {uses} of {most} used, works until {until}");
+        // The displayed year can disappear at midnight. Compare the exact expiry instead.
+        Ok(Asked::new(input, Some(vec![line]))?.fixed(vec![
+            invite.id.to_string(),
+            invite.created_by.to_string(),
+            by,
+            invite.created_at.0.to_string(),
+            invite.uses.to_string(),
+            invite.max_uses.to_string(),
+            invite.expires_at.0.to_string(),
+        ]))
     }
 }

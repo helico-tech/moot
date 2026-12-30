@@ -41,6 +41,7 @@ export class CheckServer extends Server {
         if (this.fault === 'expire token') await team.expireToken();
         if (this.fault === 'expire manage') await team.expireManage();
         if (this.fault === 'use before commit') await team.useInvite();
+        if (this.fault === 'change invite expiry') await team.changeInviteExpiry(command.Commit.checked.input.invite_id);
         if (this.fault === 'rename before commit') await team.renameBoats();
         if (this.fault === 'deactivate before commit') await team.deactivate();
         if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
@@ -433,12 +434,17 @@ export class CheckWorkspace extends Workspace {
       VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
       await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
   }
-  async memberInvite(id) {
+  async memberInvite(id, label) {
     const now = Date.now();
     const { sql } = this.ctx.storage;
-    const n = sql.exec('SELECT count(*) AS n FROM invites').one().n;
-    sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)',
-      await hash(`not-a-real-member-invite-${n}`), id, now, now + day);
+    const n = label ?? sql.exec('SELECT count(*) AS n FROM invites').one().n;
+    return sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?) RETURNING id',
+      await hash(`not-a-real-member-invite-${n}`), id, now, now + day).one().id;
+  }
+  changeInviteExpiry(id) {
+    // Change the instant without changing the displayed UTC day.
+    this.ctx.storage.sql.exec(`UPDATE invites SET expires_at = expires_at +
+      CASE WHEN expires_at % ? = 0 THEN 1 ELSE -1 END WHERE id = ?`, day, id);
   }
   renameMember() { this.ctx.storage.sql.exec("UPDATE users SET name = 'Benjamin' WHERE id = 2"); }
   memberBucket(prime) {

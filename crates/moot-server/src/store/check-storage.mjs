@@ -52,6 +52,8 @@ export class Fixture extends DurableObject {
       INSERT INTO users (id, account, kind, handle, name, role, created_at) VALUES (2, zeroblob(16), 'human', 'ben', 'Ben', 'owner', 0);
       INSERT INTO tokens (user_id, name, hash, created_by, created_at) VALUES
         (1, 'bot', x'01', 2, 0), (2, 'person', x'02', 2, 0);
+      INSERT INTO invites (id, hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)
+        VALUES (17, x'03', 2, 1, 8, 5, 3, 6);
       INSERT INTO channels (id, kind, name, created_by, created_at) VALUES (1, 'public', 'general', 1, 0);
       INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)`);
   }
@@ -81,6 +83,16 @@ export class Fixture extends DurableObject {
     const tables = sql.exec("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").toArray().map(r => r.name);
     const version = tables.includes('moot_schema') ? sql.exec('SELECT version FROM moot_schema').toArray()[0]?.version : null;
     return JSON.stringify({ tables, version });
+  }
+
+  inviteUpgrade() {
+    const { sql } = this.ctx.storage;
+    const old = sql.exec(`SELECT id FROM invites WHERE hash = x'03' AND created_by = 2 AND created_at = 1
+      AND expires_at = 8 AND max_uses = 5 AND uses = 3 AND revoked_at = 6`).one();
+    sql.exec('DELETE FROM invites');
+    const fresh = sql.exec(`INSERT INTO invites (hash, created_by, created_at, expires_at)
+      VALUES (x'04', 2, 9, 10) RETURNING id`).one();
+    return [old.id, fresh.id];
   }
 
   tokenKinds() {

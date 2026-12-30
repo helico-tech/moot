@@ -317,10 +317,13 @@ export class Workspace extends DurableObject {
       this.db ??= open(storage, 'workspace');
       const [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls);
       const changed = this.db.take_changes() || Object.hasOwn(command, 'Advance');
-      const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
+      const result = JSON.parse(reply);
+      const ok = Object.hasOwn(result, 'Ok');
+      // An all-null Listen batch is a successful lookup, but admitted no reader.
+      const admitted = ok && (!command.Listen || result.Ok.some(page => page !== null));
       // A pre-upgrade workspace may have rows but no alarm. A failed discovery must
       // neither change the answer nor suppress another attempt on the cached database.
-      if (changing || (!this.membershipPlanned && ok && key.id !== 0 && !forgetting)) {
+      if (changing || (!this.membershipPlanned && admitted && key.id !== 0 && !forgetting)) {
         try { await scheduleMembership(this, false); }
         catch {
           this.membershipPlanned = false;

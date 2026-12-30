@@ -954,12 +954,17 @@ async function membershipExpiry(run) {
     const { server, call, team } = await fixture(mf);
     const room = team(2);
     const revoke = { invite_id: 1, sure: true };
+    const rejected = [];
     await room.failAlarm(true);
     for (const [who, status] of [[{ authorization: 'Bearer moot_not-a-real-bad-token' }, 401], [member, 404]]) {
       const denied = await call('bikes/invite.revoke', revoke, who, status);
       const absent = await call('missing/invite.revoke', revoke, who, status);
       assert.equal(denied.error.code, absent.error.code);
       assert.equal(denied.error.message, absent.error.message);
+      for (const address of ['bikes', 'missing']) {
+        const reader = await openSocket(mf, `${site}/${address}/api/v1/events`, who);
+        rejected.push([reader, status === 401 ? 'signed out' : 'deactivated']);
+      }
     }
     assert.equal(await room.failAlarm(false), 0);
     await room.failAlarm(true);
@@ -1007,9 +1012,10 @@ async function membershipExpiry(run) {
     }
     assert.deepEqual(await boot(), before);
     const live = team(1);
-    await call('harbour/client.boot', {});
+    const admitted = await openSocket(mf, `${site}/harbour/api/v1/events`, admin);
     const initial = await live.expiryOf(1);
     assert.equal(await live.expiryAlarm(), initial);
+    admitted.socket.close();
     const cancel = (invite_id, who, status) => call('harbour/invite.revoke', { invite_id, sure: true }, who, status);
     await live.interruptExpiry();
     await cancel(2, admin, 503);
@@ -1024,13 +1030,19 @@ async function membershipExpiry(run) {
     await cancel(3, manager, 503);
     assert.equal(await live.failAlarm(false), 1);
     assert.equal((await call('harbour/invite.list', {})).count, 1);
+    await server.faultAt('change invite expiry');
+    await cancel(3, manager, 409);
+    await server.faultAt(null);
     await cancel(3, manager);
     const second = await live.expiryOf(3);
     assert.equal(await live.expiryAlarm(), second);
     await live.sweep(second);
-    await live.memberInvite(1);
+    const replacement = await live.memberInvite(1, 'replacement');
+    assert.ok(replacement > 3); // cleanup removed both highest ids
+    for (const id of [2, 3]) await cancel(id, admin, 404);
+    assert.deepEqual((await call('harbour/invite.list', {})).items.map(item => item.id), [replacement]);
     await call('harbour/user.deactivate', { user: 2, sure: true });
-    assert.equal(await live.expiryAlarm(), await live.expiryOf(2));
+    assert.equal(await live.expiryAlarm(), await live.expiryOf(replacement));
     await live.sweep(Date.now() + 32 * day);
     for (const who of [workspaceToken, manager]) await call('harbour/token.revoke', { sure: true }, who);
     assert.equal(await live.expiryAlarm(), null); // only a bot grant remains
@@ -1046,6 +1058,9 @@ async function membershipExpiry(run) {
     const large = await room.sweep(later);
     assert.deepEqual([large.links, large.people, large.bots], [2936, 2936, 3000]);
     assert.ok(large.reads < 1000, `large expiry batch read ${large.reads} rows`);
+    await Promise.all(rejected.map(async ([reader, reason]) => {
+      assert.deepEqual(await reader.next(50_000), { code: 4401, reason });
+    }));
     console.log('PASS: membership expiry discovery, admission, indexed thresholds, rollback, restore, bounded alarms and idle bots');
   }, 'expiry');
 }

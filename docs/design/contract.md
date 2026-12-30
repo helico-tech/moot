@@ -768,6 +768,7 @@ whole, with columns that later milestones use.
 | M5.3 Observability | `workspace/0010_webhook_delivery.sql` | the last arrival and failure of a webhook. Its id is never used again |
 | M5.3 Who did what | `server/0004_actions.sql` | `actions`; token ids are never used again |
 | | `workspace/0011_actions.sql` | `actions` |
+| M5.9 Invites | `workspace/0014_invite_ids.sql` | SQLite no longer reuses invite ids. New ids start above those in retained invites and actions. Postgres already uses an identity column. |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
