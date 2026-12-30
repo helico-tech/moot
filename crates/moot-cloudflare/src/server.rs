@@ -986,14 +986,11 @@ impl Server {
         // start it. Only Server handles the credential and opens the session.
         let registration = matches!(op.id, "invite.start" | "invite.finish" | "invite.use_provider");
         let step = op.scope == Scope::Server && op.right.is_none();
-        if step || (registration && (request.origin.is_some() || request.fetch_site.is_some())) {
-            if let Err(error) = request.check_origin() {
-                self.charge_address(AddressLimit::WrongSite, from, now)?;
-                return Err(error);
-            }
-            if step && bearer {
-                return Err(identity::browsers_only());
-            }
+        if (step || (registration && (request.origin.is_some() || request.fetch_site.is_some())))
+            && let Err(error) = request.check_origin()
+        {
+            self.charge_address(AddressLimit::WrongSite, from, now)?;
+            return Err(error);
         }
         let asks = match grant.as_ref().map(|one| one.login) {
             Some(Login::Session(hash)) => {
@@ -1012,6 +1009,11 @@ impl Server {
                 error
             })?,
         };
+        // A server token cannot take a browser step. As on native, a wrong token is nobody:
+        // identify ignored the cookie, even for a public step that starts a new session.
+        if step && bearer && asks.account.is_some() {
+            return Err(identity::browsers_only());
+        }
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }

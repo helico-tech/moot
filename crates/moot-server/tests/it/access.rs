@@ -1,5 +1,7 @@
 //! Who may call what: every operation, called by every kind of caller.
 
+mod worker;
+
 use axum::http::Method;
 use moot_api::{ChannelKind, Kind, May, OPS, Right, Role, STEPS, Scope, Who};
 use moot_server::VERSION;
@@ -30,7 +32,8 @@ fn key_may_not(caller: &Client) -> String {
 pub const NO_WORKSPACE: &str = "There is no workspace here, or you are not in it.";
 
 /// Who may call an operation: testing.md, section 9.1.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "rule", content = "refusal")]
 enum Rule {
     Anyone,
     /// Who has a session, in no matter which workspace or in none.
