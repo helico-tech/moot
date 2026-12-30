@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T13:09:05.293Z",
+  "updated": "2026-12-30T13:30:11.180Z",
   "phase": "build",
-  "now": "M5.9: 01–09 integrated. Running 10 and 11 in parallel: local CI, shared scenarios, deployment packaging and upgrade checks. No hosted or publication permission.",
+  "now": "M5.9: 01–09 integrated. Local CI and deployment checks in progress. Hosted verification authorized on moot.helico.app with a $5 total additional budget, subject to safe preflight. Publication not authorized.",
   "milestones": [
     {
       "id": "M0",
@@ -986,7 +986,7 @@
           "id": "M5.9-11",
           "title": "Deployment package, button and upgrades",
           "status": "doing",
-          "note": "Local packaging and upgrade fixtures from 4c1d7a8d. No hosted deployment, publication, provisioning or cost authorization.",
+          "note": "Owner approved isolated hosted verification on moot.helico.app with $5 total additional cost. Local package, upgrade and browser checks first. No hosted resources created for this candidate. No release or permanent repository publication authorized.",
           "ui": false
         },
         {
@@ -1080,6 +1080,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-30T13:30:11.148Z",
+      "text": "M5.9-11 doing: Owner approved isolated hosted verification on moot.helico.app with $5 total additional cost. Local package, upgrade and browser checks first. No hosted resources created for this candidate. No release or permanent repository publication authorized."
+    },
     {
       "at": "2026-12-30T13:09:05.267Z",
       "text": "M5.9-11 doing: Local packaging and upgrade fixtures from 4c1d7a8d. No hosted deployment, publication, provisioning or cost authorization."
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-30T06:40:54.483Z",
       "text": "M5.9-08 doing: Reviewed through 96bcd070. 71 Worker groups and 64 focused PostgreSQL cases passed. Interrupted close, upgrade expiry, cursor reset, purge and receipt timing fixed. Shared webhook creation in progress. Production transports stay off."
-    },
-    {
-      "at": "2026-12-30T06:40:54.453Z",
-      "text": "M5.9-05 doing: Reviewed f8deb30d, 65 Worker checks. Combining login and approvals with a9e23afc in lane/M5.9-05, including sleeping sockets, membership epochs and file grants. Provider transport stays off."
     }
   ]
 }
