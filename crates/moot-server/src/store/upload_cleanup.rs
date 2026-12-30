@@ -95,11 +95,22 @@ pub fn plan(tx: &Transaction, now: Time, claim: bool) -> Result<Option<Plan>> {
                    WHERE id IN (SELECT id FROM upload_cleanup WHERE due <= ?1 ORDER BY due LIMIT ?3)
                    AND NOT EXISTS (SELECT 1 FROM upload_objects WHERE object_key = upload_cleanup.object_key)
                    RETURNING object_key, id, attempt";
-        tx.prepare(sql)?
+        let claimed = tx
+            .prepare(sql)?
             .query_map([now.0, now.0 + 60_000, BATCH], |r| {
                 Ok(Removal { name: r.get(0)?, id: r.get(1)?, attempt: r.get(2)? })
             })?
-            .collect::<QueryResult<_>>()?
+            .collect::<QueryResult<Vec<_>>>()?;
+        let mut valid = Vec::new();
+        for one in claimed {
+            if download::valid_digest(&one.name) {
+                valid.push(one);
+            } else {
+                // A malformed legacy name cannot identify an upload. Never send it to R2 or retry it forever.
+                tx.execute("DELETE FROM upload_cleanup WHERE id = ?1", [one.id])?;
+            }
+        }
+        valid
     } else {
         Vec::new()
     };

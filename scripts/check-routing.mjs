@@ -1277,6 +1277,19 @@ export async function uploadCleanup(run) {
     assert.equal(await ws.wake(), null);
     console.log('PASS: staging before R2, restart, lost publication and storage replies, two-pass removal, earliest alarm and concurrent reupload');
 
+    // A malformed legacy mapping must neither block the batch nor authorize an R2 delete.
+    const valid = 'a'.repeat(64);
+    for (const name of ['old', valid]) {
+      await bucket.put(prefix + name, 'retired');
+      await ws.retired(name);
+    }
+    await ws.sweep(later);
+    assert.deepEqual(await keys(), [prefix + 'old']);
+    assert.deepEqual(await state(), empty);
+    assert.equal(await ws.wake(), null);
+    await bucket.delete(prefix + 'old');
+    console.log('PASS: a malformed retirement leaves R2 untouched for that name without blocking valid cleanup or idle sleep');
+
     const bytes = Buffer.alloc(5 * 1024 * 1024 + 1, 97);
     await ws.seedWriter();
     const writer = { authorization: 'Bearer moot_not-a-real-writer' };

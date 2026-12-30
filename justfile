@@ -29,7 +29,7 @@ postgres:
     scripts/test-postgres.sh cargo test --locked -p moot --test postgres -- --ignored
     scripts/test-postgres.sh cargo test --locked -p moot --test cli -- --ignored --exact storage::postgres_local
     scripts/test-postgres.sh cargo test --locked -p moot-server --test it -- --ignored postgres
-    scripts/test-postgres.sh env MOOT_TEST_POSTGRES=1 cargo test --locked -p moot-server --test it -- ops:: access::
+    scripts/test-postgres.sh env MOOT_TEST_POSTGRES=1 cargo test --locked -p moot-server --test it -- ops:: access:: files::unsent_uploads
 
 # That nothing private is in the log of a release build either: section 6 of docs/design/log.md
 private:

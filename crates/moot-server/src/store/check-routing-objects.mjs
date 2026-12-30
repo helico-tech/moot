@@ -276,6 +276,9 @@ export class CheckWorkspace extends Workspace {
   }
   async wakeAt(at) { await this.ctx.storage.setAlarm(at); }
   async wake() { return this.ctx.storage.getAlarm(); }
+  retired(name) {
+    this.ctx.storage.sql.exec("INSERT INTO upload_cleanup(object_key, state, due) VALUES (?, 'retired', 0)", name);
+  }
   cleanup() {
     return JSON.stringify(this.ctx.storage.sql.exec(`SELECT (SELECT count(*) FROM files) AS files,
       (SELECT count(*) FROM loose_uploads) AS loose, (SELECT count(*) FROM upload_objects) AS live,
