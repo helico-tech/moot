@@ -11,11 +11,8 @@ const workspaceToken = { authorization: 'Bearer moot_not-a-real-token' };
 const general = { channel: 'general' };
 const link = { url: `${site}/harbour/invite#not-a-real-invite` };
 
-async function fixture(mf) {
-  const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
-  const teams = await mf.getDurableObjectNamespace('WORKSPACES');
-  const team = id => teams.getByName(String(id));
-  async function call(path, body, who = admin, expected = 200) {
+function operations(mf) {
+  return async function call(path, body, who = admin, expected = 200) {
     const url = site + '/' + path.replace(/^(.*\/)?([^/]+)$/, (_, prefix, op) => `${prefix ?? ''}api/v1/${op}`);
     const response = await mf.dispatchFetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...who },
       body: JSON.stringify(body) });
@@ -24,7 +21,14 @@ async function fixture(mf) {
     // A successful response can contain a live upload or download key.
     assert.equal(response.status, expected, path);
     return value;
-  }
+  };
+}
+
+async function fixture(mf) {
+  const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
+  const teams = await mf.getDurableObjectNamespace('WORKSPACES');
+  const team = id => teams.getByName(String(id));
+  const call = operations(mf);
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
   return { server, call, create, team };
 }
@@ -639,6 +643,39 @@ async function inlineFiles(mf, server, call, team) {
   return retry;
 }
 
+// Only HTTP requests in this runtime. Holding a test stub to Server across the wait
+// would hide workerd putting the idle object to sleep and dropping its address book.
+async function idleFileAddresses(_, mf) {
+  const call = operations(mf);
+  const issue = () => call('harbour/file.upload', { name: 'idle.txt' });
+  const state = async () => (await mf.dispatchFetch('http://127.0.0.1/', { headers: { 'file-memory': 'yes' } })).json();
+  const first = await issue();
+  await post(mf, first.upload_url, null, {}, 400);
+  assert.equal((await state()).until, first.expires_at);
+  await wait(16_000);
+  const file = await post(mf, first.upload_url, 'idle');
+  const released = await state();
+  assert.equal(released.until, 0);
+  await call('harbour/channel.show', general);
+  await wait(16_000);
+  assert.notEqual((await state()).born, released.born, 'Server should sleep after the last upload');
+
+  const download = await call('harbour/file.download', { file_id: file.id });
+  await wait(10);
+  const second = await issue();
+  assert.ok(second.expires_at > download.expires_at);
+  assert.equal((await state()).until, second.expires_at);
+  await post(mf, second.upload_url, 'two');
+  await call('harbour/channel.show', general);
+  assert.equal((await state()).until, download.expires_at);
+  await wait(16_000);
+  const bytes = await mf.dispatchFetch(download.download_url);
+  assert.equal(bytes.status, 200);
+  assert.equal(await bytes.text(), 'idle');
+  assert.equal((await state()).until, download.expires_at);
+  console.log('PASS: idle upload retry and download survive sleep intervals, last use releases Server and never extends a grant');
+}
+
 export async function routing(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -864,4 +901,5 @@ export async function routing(run) {
     assert.equal(await team(missing.id).state(), null);
     console.log('PASS: an empty database is not permission to remove any files or release the address');
   });
+  await run(idleFileAddresses);
 }

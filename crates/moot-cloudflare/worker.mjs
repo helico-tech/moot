@@ -1,5 +1,6 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
+import { MemoryLease } from './memory.mjs';
 import { discardFresh, downloadInline, downloadStream, present, shareable, stageInline, upload, withUploadBuffers } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { download_refusal, initSync, missing_download, upload_refusal } from './moot_cloudflare.js';
@@ -208,6 +209,7 @@ async function stream(body, output, release) {
 }
 
 export class Server extends DurableObject {
+  memory = new MemoryLease();
   #downloads = new Map();
   #uploads = new Map();
 
@@ -217,6 +219,11 @@ export class Server extends DurableObject {
   }
 
   send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+
+  async #remember(result) {
+    try { return await result; }
+    finally { this.memory.holdUntil(this.db.memory_until()); }
+  }
 
   async arm() {
     const storage = this.ctx.storage;
@@ -233,7 +240,7 @@ export class Server extends DurableObject {
     const first = await turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
-      return this.db.request(message, this.send);
+      return this.#remember(this.db.request(message, this.send));
     });
     if (typeof first === 'string') return first;
     if (first[0] === 'stream') {
@@ -242,7 +249,8 @@ export class Server extends DurableObject {
         const owner = JSON.parse(plan);
         return withUploadSlot(this.#uploads, owner, () => this.#upload(owner.key, incoming, body));
       });
-      return finish(this.ctx, transfer.finally(() => incoming.free()));
+      // Dropping the claim consumes or releases its address before we read the deadline.
+      return finish(this.ctx, this.#remember(transfer.finally(() => incoming.free())));
     }
     if (first[0] === 'download') {
       const budget = 2 * (message.length + 3 * first[1].length);
@@ -298,7 +306,7 @@ export class Server extends DurableObject {
   async #download(message, plan) {
     const [source, delivery, error] = JSON.parse(plan);
     const checked = JSON.stringify(source);
-    const confirm = bytes => turn(this.ctx, () => this.db.request(message, this.send, checked, bytes));
+    const confirm = bytes => turn(this.ctx, () => this.#remember(this.db.request(message, this.send, checked, bytes)));
     const bucket = this.env.FILES;
     if (!delivery) {
       // Room for incoming bytes, the Wasm copy, and the encoded answer and its serialization.

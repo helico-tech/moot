@@ -6,6 +6,9 @@ const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(te
 const day = 86_400_000;
 
 export class CheckServer extends Server {
+  born = Date.now();
+  fileMemory() { return { born: this.born, until: this.memory.until }; }
+
   constructor(ctx, env) {
     const bucket = env.FILES;
     const files = {

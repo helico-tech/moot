@@ -18,6 +18,7 @@ const worker = `
   export default {
     async fetch(request, env, ctx) {
       if (new URL(request.url).pathname !== '/') return worker.fetch(request, env, ctx);
+      if (request.headers.has('file-memory')) return Response.json(await env.SERVER.getByName('server').fileMemory());
       if (request.headers.has('slow-raw')) {
         const headers = { cookie: '__Host-moot_session=not-a-real-session-ana', origin: env.MOOT_URL };
         const issued = await worker.fetch(new Request(env.MOOT_URL + '/harbour/api/v1/file.upload', {
@@ -82,6 +83,7 @@ const config = {
     mainModule: 'check.mjs',
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
+      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },

@@ -39,17 +39,36 @@ struct Address<A> {
 
 /// By the hash of their key. A restart ends all of them. The owner is (workspace id, user id).
 #[derive(Debug)]
-pub struct Addresses<A = Asks>(Mutex<HashMap<[u8; 32], Address<A>>>);
+pub struct Addresses<A = Asks> {
+    all: Mutex<HashMap<[u8; 32], Address<A>>>,
+    #[cfg(target_arch = "wasm32")]
+    until: std::cell::Cell<i64>,
+}
 
 impl<A> Default for Addresses<A> {
     fn default() -> Self {
-        Self(Mutex::default())
+        Self {
+            all: Mutex::default(),
+            #[cfg(target_arch = "wasm32")]
+            until: std::cell::Cell::new(0),
+        }
     }
 }
 
 impl<A: Clone> Addresses<A> {
     fn all(&self) -> MutexGuard<'_, HashMap<[u8; 32], Address<A>>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The Worker also asks after unrelated requests. Never scan the book on a read.
+    #[cfg(target_arch = "wasm32")]
+    pub fn memory_until(&self) -> i64 {
+        self.until.get()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn refresh_deadline(&self, all: &HashMap<[u8; 32], Address<A>>) {
+        self.until.set(all.values().map(|one| one.until.0).max().unwrap_or(0));
     }
 
     pub fn for_upload(
@@ -79,7 +98,13 @@ impl<A: Clone> Addresses<A> {
         let mut all = self.all();
         if let Some(Address { what: For::Upload { busy, .. }, until, .. }) = all.get_mut(hash) {
             if used || *until <= now {
+                #[cfg(target_arch = "wasm32")]
+                let latest = until.0 == self.until.get();
                 all.remove(hash);
+                #[cfg(target_arch = "wasm32")]
+                if latest {
+                    self.refresh_deadline(&all);
+                }
             } else {
                 *busy = false;
             }
@@ -111,6 +136,13 @@ impl<A: Clone> Addresses<A> {
             all.remove(&first);
         }
         all.insert(secrets::hash(&key), Address { owner, what, asks: asks.clone(), until });
+        #[cfg(target_arch = "wasm32")]
+        if until.0 >= self.until.get() {
+            self.until.set(until.0);
+        } else {
+            // A clock change can put the new deadline before an evicted one.
+            self.refresh_deadline(&all);
+        }
         Ok((key, until))
     }
 }

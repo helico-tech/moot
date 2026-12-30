@@ -21,6 +21,11 @@ impl Database {
         self.0.version()
     }
 
+    /// Only the last deadline crosses into JS, not the grants. The lease ignores past dates.
+    pub fn memory_until(&self) -> f64 {
+        self.1.memory_until() as f64
+    }
+
     pub fn empty(exec: Function) -> Result<bool, JsError> {
         moot_server::store::empty(&exec).map_err(|_| JsError::new("Could not inspect storage."))
     }
