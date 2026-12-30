@@ -308,6 +308,17 @@ impl Questions {
         .ok_or_else(page_over)?
     }
 
+    /// A page can withdraw an unanswered request, but only the press holding the claim
+    /// can give up a running one before dispatch. Neither can erase an answer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn end_request(&self, link: &[u8; 32], claimed: bool, now: Time) {
+        self.with(now, |all| {
+            all.retain(|one| {
+                one.link != *link || one.state.is_answered() || matches!(one.state, State::Running) != claimed
+            });
+        });
+    }
+
     /// Reopening after a failed lookup or changed preview must not extend the original deadline.
     pub(crate) fn resume(&self, link: &[u8; 32], next: State, now: Time) -> Result<(), ApiError> {
         self.with(now, |all| {

@@ -128,20 +128,28 @@ async fn who_asks(
 
 /// Whether what asked is still there, and may still manage. Else its question is over.
 async fn may_still_ask(server: &Server, question: &Question) -> Result<(), ApiError> {
-    let now = server.clock.now();
+    if requester_live(server, question).await? {
+        return Ok(());
+    }
+    server.questions.end_request(&question.link, false, server.clock.now());
+    Err(questions::page_over())
+}
+
+async fn requester_live(server: &Server, question: &Question) -> Result<bool, ApiError> {
+    let clock = server.clock.clone();
     let may = match (question.by, &question.workspace) {
         (by @ By::Session(_), _) | (by @ By::AccountToken { .. }, None) => {
-            server.accounts.read(move |tx| approval::may_still_ask(tx, by, now)).await?
+            server.accounts.read(move |tx| approval::may_still_ask(tx, by, clock.now())).await?
         }
         (By::Token { hash, workspace, .. }, Some(questions::Workspace { address, .. })) => {
             let app = server.at(address);
             // By its hash: the id of one that is gone can be that of a new one.
-            let token = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, now)).await?;
+            let token = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, clock.now())).await?;
             app.id == workspace && token.is_some_and(|token| token.may == May::Manage)
         }
         (By::Token { .. }, None) | (By::AccountToken { .. }, Some(_)) => false,
     };
-    if may { Ok(()) } else { Err(questions::page_over()) }
+    Ok(may)
 }
 
 /// Where the operation runs, and as whom: the person who is at the page, in their browser.
@@ -182,13 +190,15 @@ async fn proof(server: &Server, me: &SignedIn, question: &Question) -> Result<Pr
     Ok(approval::proof(auth::shows(server, me).await?, me, question))
 }
 
-/// An already satisfied request can complete without a write. The browser's preview alone
-/// cannot say whether the change that satisfied it also ended the requesting grant.
-async fn check_no_op(server: &Server, question: &Question, found: &Result<Asked, ApiError>) -> Result<(), ApiError> {
-    if found.as_ref().is_ok_and(|asked| asked.already.is_some()) {
-        may_still_ask(server, question).await?;
+/// Check the browser that just proved its identity, not the cookie from before rotation.
+async fn current_page(server: &Server, me: &SignedIn) -> Result<(), ApiError> {
+    let (clock, hash, id) = (server.clock.clone(), me.hash, me.session()?.id);
+    let current = server.accounts.read(move |tx| store::session(tx, &hash, clock.now())).await?;
+    if current.is_some_and(|one| one.uid == me.uid && one.session_id() == Some(id)) {
+        Ok(())
+    } else {
+        Err(questions::page_over())
     }
-    Ok(())
 }
 
 async fn review(
@@ -200,7 +210,11 @@ async fn review(
 ) -> Result<Option<Seen>, ApiError> {
     let (place, inner) = at_the_page(server, cx, me, question).await?;
     let found = look(&place, &inner, question).await;
-    check_no_op(server, question, &found).await?;
+    // A no-op can complete here without another press or a write.
+    if found.as_ref().is_ok_and(|asked| asked.already.is_some()) {
+        current_page(server, me).await?;
+        may_still_ask(server, question).await?;
+    }
     server.questions.review(question, shown, found, server.clock.now())
 }
 
@@ -268,12 +282,32 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
         let is_handle = question.op.id.starts_with("account.");
         let _turn = if is_handle { Some(server.turn.clone().lock_owned().await) } else { None };
         let found = look(&place, &inner, &question).await;
-        if let Err(error) = check_no_op(&server, &question, &found).await {
-            // No dispatch and no answer. Release only this claim, under its original deadline.
-            server.questions.resume(&question.link, questions::State::Open, server.clock.now())?;
-            return Err(error);
+        // A preview can match again after the grant that asked for it has ended.
+        let live = async {
+            current_page(&server, &me).await?;
+            requester_live(&server, &question).await
         }
-        let told = match server.questions.decide(&question, &me, seen, found, server.clock.now())? {
+        .await;
+        let now = server.clock.now();
+        match live {
+            Ok(false) => {
+                server.questions.end_request(&question.link, true, now);
+                return Err(questions::page_over());
+            }
+            Err(error) => {
+                // A failed lookup or a stale browser says nothing about another browser's right to answer.
+                server.questions.resume(&question.link, questions::State::Open, now)?;
+                return Err(error);
+            }
+            Ok(true) => {
+                let running =
+                    server.questions.change(&question.link, now, |one| matches!(one.state, questions::State::Running));
+                if running != Some(true) {
+                    return Err(questions::page_over());
+                }
+            }
+        }
+        let told = match server.questions.decide(&question, &me, seen, found, now)? {
             Decision::Return(told) => told,
             Decision::Run(input) => {
                 let own = request(&place, &inner, &question.op);
@@ -335,22 +369,56 @@ mod tests {
             let asked = ops::call(&place, &program, op, Ok(input.clone())).await.unwrap_err();
             requester(&server, Some(&app), &program).asked(&op, &asked.question.unwrap()).unwrap()
         };
-        let (showing, deciding) = (ask().await, ask().await);
+        let (showing, deciding, waiting, running) = (ask().await, ask().await, ask().await, ask().await);
         let mut shown = approval::shown(&showing, &mia).unwrap();
         let mut earlier = approval::shown(&deciding, &mia).unwrap();
         let seen = review(&server, &page, &mia, &deciding, &mut earlier).await.unwrap().unwrap();
-        may_still_ask(&server, &showing).await.unwrap();
-        may_still_ask(&server, &deciding).await.unwrap();
+        // Losing just the browser does not retire the program's question.
+        let stale = SignedIn { hash: [0; 32], ..mia.clone() };
+        let rejected = settle(&server, &page, stale, deciding.clone(), seen.clone()).await;
+        assert_eq!(rejected.err(), Some(questions::page_over()));
+        let competing = server.questions.by_link(&deciding.link, &deciding.uid, now).unwrap();
+        assert!(matches!(competing.state, questions::State::Open));
+        for question in [&showing, &deciding, &competing, &waiting, &running] {
+            may_still_ask(&server, question).await.unwrap();
+        }
+        server.questions.begin(&running, now).unwrap();
 
         server.clock.advance(std::time::Duration::from_secs(60));
         ops::call(&place, &as_mia, op, Ok(input)).await.unwrap();
         let reviewed = review(&server, &page, &mia, &showing, &mut shown).await;
-        let decided = settle(&server, &page, mia, deciding.clone(), seen).await;
+        let decided = settle(&server, &page, mia.clone(), deciding.clone(), seen.clone()).await;
         assert_eq!((reviewed.err(), decided.err()), (Some(questions::page_over()), Some(questions::page_over())));
-        for question in [&showing, &deciding] {
-            let current = server.questions.by_link(&question.link, &question.uid, server.clock.now()).unwrap();
-            assert!(matches!(current.state, questions::State::Open));
+
+        // Restoring the original preview does not restore the grant. One competing press
+        // has the same question and another has not tried to claim its question yet.
+        let tom = server
+            .accounts
+            .write(move |tx, _| {
+                let id = store::account_with(tx, "tom")?.unwrap();
+                store::add_session(tx, id, &[42; 32], None, "test", now)?;
+                store::session(tx, &[42; 32], now)
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        let as_tom = cx(Some(tom.clone()), auth::caller(&app, &tom).await.unwrap());
+        ops::call(&place, &as_tom, op, Ok(json!({"user": "mia", "role": "owner"}))).await.unwrap();
+        let other = settle(&server, &page, mia.clone(), competing, seen.clone()).await;
+        let first = settle(&server, &page, mia.clone(), waiting.clone(), seen).await;
+        assert_eq!((other.err(), first.err()), (Some(questions::page_over()), Some(questions::page_over())));
+        assert_eq!(auth::caller(&app, &mia).await.unwrap().unwrap().role, moot_api::Role::Owner);
+        let current = |q: &Question| server.questions.by_link(&q.link, &q.uid, server.clock.now());
+        for question in [&showing, &deciding, &waiting] {
+            assert!(current(question).is_none());
         }
-        assert!(server.questions.by_link(&deciding.link, &deciding.uid, deciding.expires_at).is_none());
+
+        // A stale page cannot discard a different press's claim or completed answer.
+        let late = async || may_still_ask(&server, &running).await.unwrap_err();
+        assert_eq!(late().await, questions::page_over());
+        assert!(matches!(current(&running).unwrap().state, questions::State::Running));
+        server.questions.finish(&running, Ok(json!({})), server.clock.now());
+        assert_eq!(late().await, questions::page_over());
+        assert!(matches!(current(&running).unwrap().state, questions::State::Done(Ok(_))));
     }
 }
