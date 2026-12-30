@@ -1,7 +1,7 @@
 # What Workers Fetch guarantees for outbound calls
 
-**Keep outgoing webhooks off until the destination rules are verified.** Cloudflare documents some, but not all of
-[moot's restrictions](../design/contract.md#where-it-may-send). [ADR 0021](../adr/0021-worker-outbound-boundary.md) accepts
+**The hosts use different network controls.** [ADR 0022](../adr/0022-worker-public-https.md) trusts Cloudflare to authenticate
+public HTTPS destinations and enforce the documented blocks below instead of the [native IP checks](../design/contract.md#where-it-may-send). [ADR 0021](../adr/0021-worker-outbound-boundary.md) accepts
 Cloudflare's documented network isolation, proxy and connection reuse. Web Push can use a ten-second total deadline.
 The comparison below explains where Fetch differs from native.
 
@@ -31,7 +31,7 @@ Unlisted does not mean reachable. The documented blocks have no exception for a 
 
 ## Outgoing webhooks
 
-- **Creation and delivery: not established.** [Creation](../design/contract.md#where-it-may-send) checks the name, accepts
+- **Native address checks: not established for Workers.** [Creation](../design/contract.md#where-it-may-send) checks the name, accepts
   a missing answer or a five-second timeout and limits concurrent lookups to eight per workspace. A Fetch error after
   attempting delivery is not that check. [Each attempt](../design/contract.md#outgoing) needs the maker's current rights
   and a fresh check. Neither the IP rules nor [Request options](https://developers.cloudflare.com/workers/runtime-apis/request/#options)
@@ -78,7 +78,7 @@ the destination zone's security rules apply. [Custom Domains](https://developers
 issue certificates and [routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) select Workers by URL.
 Within the same zone, require `global_fetch_strictly_public` to use the public route. These documents do not say whether
 internal dispatch checks for a valid public edge certificate before sending a request. Relying on Cloudflare to authenticate
-that destination is a separate [trust decision](../../work/issues/worker-outbound.md#https-identity).
+that destination is an [accepted trust decision](../adr/0022-worker-public-https.md), not a claim about a new handshake.
 
 ## Other callers
 
@@ -91,6 +91,5 @@ keys and code exchange separately: verify HTTPS identity for their routes, keep 
 and check the ten-second `unreachable` result. The push connection limit and webhook address rules are not provider
 requirements. No provider path was verified here.
 
-[Before enabling outgoing webhooks](../../work/issues/worker-outbound.md#what-would-close-this), require documented coverage of the
-gaps and isolated checks of refusals, changed addresses, TLS failures, redirects, slow connections and slow responses. No
-hosted checks ran; they need separate permission. If the platform cannot enforce a requirement, return to the owner.
+[Check the Worker policy](../../work/issues/worker-outbound.md#what-would-close-this) with isolated receivers. Local interception does not
+establish hosted TLS or network behavior. Hosted checks need separate permission.

@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T11:31:09.911Z",
+  "updated": "2026-12-30T11:49:26.274Z",
   "phase": "build",
-  "now": "M5.9: 01–04, 06, 07 and 09 integrated. Default MCP and incoming hooks work. Awaiting HTTPS identity and webhook destination decisions for 05 and 08. No hosted checks or publication authorized.",
+  "now": "M5.9: applying ADR 0022 to provider login, Web Push and outgoing webhooks. All three are in local implementation. Hosted testing, spending and publication remain separate decisions.",
   "milestones": [
     {
       "id": "M0",
@@ -944,7 +944,7 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "Integrated 700df9d4. Both isolated Fetch groups, 20 synthetic provider groups and 33 native provider cases passed. Configured Worker sign-in remains closed pending the HTTPS identity decision.",
+          "note": "ADR 0022: owner accepts Cloudflare authentication of public HTTPS destinations including internal routes. Enabling the configured provider on bf05f36b with intercepted local tests.",
           "ui": true
         },
         {
@@ -965,7 +965,7 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Integrated MCP and incoming hooks through 4c973c16 and the push deadline fixture f1c6fb0f. 18 focused groups passed. Intercepted Fetch timed out in about ten seconds, accepted 3.5-second replies, refused redirects and stopped on closure. No production senders yet.",
+          "note": "ADR 0022: owner accepts Cloudflare public HTTPS identity and documented isolation instead of native IP controls. Enabling Web Push and outgoing webhooks on bf05f36b in separate lanes. Local intercepted Fetch only.",
           "ui": false
         },
         {
@@ -1081,6 +1081,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T11:49:26.248Z",
+      "text": "M5.9-08 doing: ADR 0022: owner accepts Cloudflare public HTTPS identity and documented isolation instead of native IP controls. Enabling Web Push and outgoing webhooks on bf05f36b in separate lanes. Local intercepted Fetch only."
+    },
+    {
+      "at": "2026-12-30T11:49:26.222Z",
+      "text": "M5.9-05 doing: ADR 0022: owner accepts Cloudflare authentication of public HTTPS destinations including internal routes. Enabling the configured provider on bf05f36b with intercepted local tests."
+    },
+    {
       "at": "2026-12-30T11:31:09.886Z",
       "text": "M5.9-09 done: Reviewed and integrated at bf05f36b on lane/M5.9-all. 312 Worker, 12 standalone groups and eight R2 checks passed. Verified default diagnostic handlers, credential use, final receipts, logging, eviction and privacy. Native CI, 434 PostgreSQL and eight browser proof checks passed on 1d3cd2a5 before the final Worker-only receipt clock fix. Hosted metadata remains for 13."
     },
@@ -1191,14 +1199,6 @@
     {
       "at": "2026-12-30T05:44:34.735Z",
       "text": "M5.9-05 doing: lane/M5.9-05 reviewed through f8deb30d. Login error parity and 65 Worker groups passed, including Chromium. Provider transport stays off. Combine with live revocation, grants, limits and alarms before sign-off."
-    },
-    {
-      "at": "2026-12-30T04:53:31.778Z",
-      "text": "M5.9-09 doing: lane/M5.9-09: private R2 measurement and deadline fixes reviewed through c2636a53. 42 Worker groups and 158 focused tests passed. Resolve the routing fixture race and add diagnostic producers. Temporary logging decision pending. Combined schema check passed 20 Server and 24 Workspace steps, not a merged build."
-    },
-    {
-      "at": "2026-12-30T04:53:31.755Z",
-      "text": "M5.9-08 doing: lane/M5.9-08: private browser refresh and session cleanup at 705201ac passed 61 Worker groups and 58 PostgreSQL cases. Fix replacement before cleanup and recovery of a second due workspace. Delivery off pending outbound guarantees."
     }
   ]
 }
