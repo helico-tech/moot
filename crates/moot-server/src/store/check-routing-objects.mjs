@@ -213,6 +213,11 @@ export class CheckServer extends Server {
     return sql.exec('SELECT changes() AS n').one().n;
   }
   specialLimits(resumed) { return this.db.special_limits(resumed); }
+  staleMembership() { this.ctx.storage.sql.exec('INSERT INTO memberships (account_id, workspace_id) VALUES (12, 1)'); }
+  debt(kind, owner) {
+    return this.ctx.storage.sql.exec('SELECT full_at - charged_at AS debt FROM rate_buckets WHERE kind = ? AND owner = ?',
+      kind, owner).toArray()[0]?.debt;
+  }
   bucket(kind, owner, debt) { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
@@ -230,7 +235,8 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      return JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      const [status, body] = JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      return [status, JSON.parse(body)];
     });
   }
   age(address, days, jumped) {

@@ -45,7 +45,17 @@ struct Request {
     fetch_site: Option<String>,
     content_type: Option<String>,
     address: Option<String>,
-    body: String,
+    body: Option<String>,
+    #[serde(default)]
+    oversized: bool,
+}
+
+/// The entry sends an empty string for a complete empty body, no string for an interrupted one.
+pub(super) fn operation_input(content_type: Option<&str>, body: Option<&str>, oversized: bool) -> Result<Value> {
+    if oversized {
+        return Err(input::too_large());
+    }
+    input::json(content_type, body.ok_or_else(input::broke_off)?.as_bytes())
 }
 
 impl Request {
@@ -347,6 +357,7 @@ impl Server {
                 op: request.op,
                 content_type: request.content_type,
                 body: request.body,
+                oversized: request.oversized,
             };
             let answer = self.call::<Result<Value>>(&key, command).await;
             // The outer 401 is a failed lookup. Never count an admitted handler's own error.
@@ -364,7 +375,7 @@ impl Server {
             self.touch(&asks);
             return answer;
         }
-        let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
+        let body = operation_input(request.content_type.as_deref(), request.body.as_deref(), request.oversized);
         access::admit(&asks, op.who).map_err(|mut e| {
             if op.id == "invite.join" {
                 e.open_url = body
@@ -556,13 +567,17 @@ pub fn wrong_method(id: &str, workspace: bool) -> std::result::Result<JsValue, J
 }
 
 fn response(result: Result<Value>, extra: Option<(String, String, Time)>) -> std::result::Result<JsValue, JsValue> {
-    let encoded = match (result, extra) {
-        (Ok(value), None) => serde_json::to_string(&(200, value)),
-        (Err(error), None) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
-        (Ok(value), Some(extra)) => serde_json::to_string(&(200, value, extra)),
-        (Err(error), Some(extra)) => serde_json::to_string(&(error.code.status(), ErrorBody { error }, extra)),
+    // Keep successful bodies opaque in JS: event integers need not fit in a Number.
+    let (status, body) = match result {
+        Ok(value) => (200, serde_json::to_string(&value)),
+        Err(error) => (error.code.status(), serde_json::to_string(&ErrorBody { error })),
     };
-    encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+    body.and_then(|body| match extra {
+        Some(extra) => serde_json::to_string(&(status, body, extra)),
+        None => serde_json::to_string(&(status, body)),
+    })
+    .map(JsValue::from)
+    .map_err(|_| JsValue::UNDEFINED)
 }
 
 #[wasm_bindgen]

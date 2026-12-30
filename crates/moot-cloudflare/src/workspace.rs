@@ -16,7 +16,7 @@ use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 use crate::Database;
-use crate::server::{json, unavailable};
+use crate::server::{json, operation_input, unavailable};
 
 #[derive(Serialize, Deserialize)]
 pub enum Principal {
@@ -46,13 +46,36 @@ impl From<Names> for Handles {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Probe,
-    Initialize { owner: Person, name: String },
-    Advance { closed: bool },
-    Reconcile { closed: bool, names: Names },
+    Initialize {
+        owner: Person,
+        name: String,
+    },
+    Advance {
+        closed: bool,
+    },
+    Reconcile {
+        closed: bool,
+        names: Names,
+    },
     Mine(Uid),
-    Invite { hash: [u8; 32], uid: Option<Uid> },
-    Join { hash: [u8; 32], person: Person, names: Names },
-    Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
+    Invite {
+        hash: [u8; 32],
+        uid: Option<Uid>,
+    },
+    Join {
+        hash: [u8; 32],
+        person: Person,
+        names: Names,
+    },
+    Call {
+        principal: Principal,
+        site: String,
+        op: String,
+        content_type: Option<String>,
+        body: Option<String>,
+        #[serde(default)]
+        oversized: bool,
+    },
     VerifyPurge,
     Forget,
 }
@@ -76,9 +99,16 @@ impl Database {
                 Ok((key, command)) => db.apply(key, command, push, prearm).await,
                 Err(_) => Err(unavailable()),
             };
-            serde_json::to_string(&result).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+            // Admission is not implied by an RPC success: a membership lookup may return None.
+            let authorized = matches!(result, Ok((true, _)));
+            let reply = serde_json::to_string(&result.map(|(_, reply)| reply)).map_err(|_| JsValue::UNDEFINED)?;
+            Ok(js_sys::Array::of2(&authorized.into(), &reply.into()).into())
         })
     }
+}
+
+fn authorized(value: impl Serialize) -> Result<(bool, Value), ApiError> {
+    Ok((true, json(value)?))
 }
 
 impl Database {
@@ -88,7 +118,7 @@ impl Database {
         command: Command,
         push: Option<Vec<u8>>,
         prearm: Function,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<(bool, Value), ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -115,20 +145,23 @@ impl Database {
                 .map_err(Into::into);
         }
         match command {
-            Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
+            Command::Probe => {
+                let found = db.read(|tx| lifecycle::probe(tx, &key))?;
+                Ok((found, Value::Bool(found)))
+            }
             Command::Initialize { owner, name } => {
                 let push: [u8; 32] = push.and_then(|bytes| bytes.try_into().ok()).ok_or_else(unavailable)?;
                 db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now, &push), |_| {})?;
-                Ok(Value::Null)
+                authorized(Value::Null)
             }
-            Command::Advance { closed } => json(db.write(
+            Command::Advance { closed } => authorized(db.write(
                 |tx, _| {
                     lifecycle::advance(tx, &key, closed)?;
                     closed.then(|| lifecycle::projection(tx)).transpose()
                 },
                 |_| {},
             )?),
-            Command::Reconcile { closed, names } => json(db.write(
+            Command::Reconcile { closed, names } => authorized(db.write(
                 |tx, out| {
                     lifecycle::gate(tx, &key, closed)?;
                     membership::settle(tx, out, &names.into(), None)?;
@@ -136,15 +169,18 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Mine(uid) => json(db.read(|tx| {
-                lifecycle::gate(tx, &key, false)?;
-                membership::mine(tx, &uid, key.id, key.address)
-            })?),
-            Command::Invite { hash, uid } => json(db.read(|tx| {
+            Command::Mine(uid) => {
+                let mine = db.read(|tx| {
+                    lifecycle::gate(tx, &key, false)?;
+                    membership::mine(tx, &uid, key.id, key.address)
+                })?;
+                Ok((mine.is_some(), json(mine)?))
+            }
+            Command::Invite { hash, uid } => authorized(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
                 membership::show_invite(tx, &hash, now, uid.as_ref())
             })?),
-            Command::Join { hash, person, names } => json(db.write(
+            Command::Join { hash, person, names } => authorized(db.write(
                 |tx, out| {
                     lifecycle::gate(tx, &key, false)?;
                     membership::bring_in(tx, out, &hash, &person, &names.into(), now)?;
@@ -154,7 +190,7 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Call { principal, site, op, content_type, body } => {
+            Command::Call { principal, site, op, content_type, body, oversized } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
@@ -209,7 +245,7 @@ impl Database {
                 // Workspace owns user and token buckets. Server counted ordinary sessions.
                 db.charge(&asks, row.limit, now)?;
                 access::admit(&asks, row.who)?;
-                let input = input::json(content_type.as_deref(), body.as_bytes());
+                let input = operation_input(content_type.as_deref(), body.as_deref(), oversized);
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
@@ -231,11 +267,11 @@ impl Database {
                         let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
                     }
                 }
-                json(answer)
+                Ok((answer.is_ok(), json(answer)?))
             }
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;
-                Ok(Value::Null)
+                authorized(Value::Null)
             }
         }
     }

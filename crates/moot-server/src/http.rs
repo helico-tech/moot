@@ -30,8 +30,9 @@ use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
 
 use crate::auth::{Asks, Browser};
+pub use crate::input::broke_off;
 use crate::log::{self, event, via, within};
-use crate::ops::{self, Cx, Place, invalid};
+use crate::ops::{self, Cx, Place};
 use crate::{App, Server, auth, events, files, hooks, mcp, passkeys, provider, push, store};
 
 /// The most bytes of JSON in one request.
@@ -231,10 +232,6 @@ async fn hook(
     Ok(([(header::CONTENT_TYPE, "text/plain"), (header::CACHE_CONTROL, "no-store")], "ok").into_response())
 }
 
-pub fn broke_off() -> ApiError {
-    invalid("The request broke off.")
-}
-
 /// The next bytes of a body. `None`: that was all of it.
 pub async fn frame(body: &mut Body) -> Result<Option<Bytes>, ApiError> {
     while let Some(frame) = poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await {
@@ -263,7 +260,7 @@ async fn read(mut body: Body) -> Result<Vec<u8>, ApiError> {
         }
     }
     if size > MAX_BODY {
-        return Err(ApiError::new(ErrorCode::TooLarge, "That is too much for one request."));
+        return Err(crate::input::too_large());
     }
     Ok(all)
 }

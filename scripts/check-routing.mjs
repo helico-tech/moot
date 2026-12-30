@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
+import { sample } from './check-report.mjs';
 
 const site = 'https://moot.example';
 const session = name => ({ cookie: `__Host-moot_session=not-a-real-session-${name}`, origin: site });
@@ -565,7 +566,7 @@ async function workspaceAlarm(team) {
   assert.fail('Workspace alarm did not finish');
 }
 
-async function beforeAdmission(call, harbour, nowhere) {
+async function beforeAdmission(server, call, harbour, nowhere) {
   await harbour.watchAlarms(true);
   await nowhere.watchAlarms(true);
   const wrong = { authorization: 'Bearer moot_not-a-real-invalid' };
@@ -578,6 +579,10 @@ async function beforeAdmission(call, harbour, nowhere) {
     }
     assert.deepEqual(errors[0], errors[1]);
   }
+  // Server's stale candidate membership yields a successful Mine(None), not an authorized reader.
+  await server.staleMembership();
+  assert.deepEqual((await call('account.show', {}, member)).workspaces, []);
+  assert.equal(await server.lastLookup(), '1:Mine');
   assert.deepEqual([await harbour.writes(), await nowhere.writes()], [0, 0]);
   await call('harbour/channel.show', general, workspaceToken, 503);
   await call('harbour/message.send', {}, admin, 503);
@@ -669,7 +674,7 @@ export async function workspaceExpiry(run) {
   await run(async mf => {
     const { server, call, team } = await fixture(mf);
     const harbour = team(1);
-    await beforeAdmission(call, harbour, team(0));
+    await beforeAdmission(server, call, harbour, team(0));
     await coldRetry(call, harbour, first);
     console.log('PASS: no alarm writes for failed lookups, prearm before admission, cold scheduling retry and coalesced token refill');
     await call('harbour/message.send', { unknown: true }, admin, 400);
@@ -730,4 +735,91 @@ export async function workspaceExpiry(run) {
     assert.deepEqual([untouched.oldest, untouched.buckets, untouched.actions], [other, 2, 1]);
   });
   console.log('PASS: indexed Workspace expiry batches, earlier wake, eviction, closure and restore, action anniversary, retry, idle and stale alarms');
+}
+
+// Real entry, Server and Workspace. The private capture can cut the stream after a valid prefix.
+export async function bodyAdmission(mf) {
+  const { call, create, server, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const harbour = team(1);
+  await harbour.seed();
+  const limit = 256 * 1024;
+  const big = { huge: 'x'.repeat(limit) };
+  const tooLarge = ({ error }) => assert.deepEqual([error.code, error.message, error.field],
+    ['too_large', 'That is too much for one request.', null]);
+  const plain = { 'content-type': 'text/plain' };
+  for (const [path, who, status] of [
+    ['account.show', {}, 401], ['account.show', { ...admin, origin: 'https://other.example' }, 403],
+    ['workspace.list', member, 403], ['workspace.list', serverToken, 403], ['client.report', serverManager, 403],
+    ['missing/channel.show', admin, 404], ['harbour/channel.show', member, 404], ['harbour/channel.show', serverToken, 401],
+    ['harbour/workspace.list_actions', workspaceToken, 403], ['bad.operation', {}, 404], ['harbour/account.show', admin, 404],
+  ]) await call(path, big, who, status);
+  for (const path of ['account.show', 'harbour/channel.show']) {
+    tooLarge(await call(path, big, { ...admin, ...plain }, 413));
+    for (const field of ['oversized', 'interrupted', 'body']) {
+      assert.equal((await call(path, { [field]: true }, admin, 400)).error.field, field);
+    }
+    const input = path === 'account.show' ? {} : general;
+    await call(path, input, { ...admin, oversized: 'true', interrupted: 'true' });
+    const url = site + '/' + path.replace(/([^/]+)$/, 'api/v1/$1') + '?oversized=true';
+    const headers = { ...admin, 'content-type': 'application/json' };
+    const exact = JSON.stringify(input).padEnd(limit);
+    const fits = await mf.dispatchFetch(url, { method: 'POST', headers, body: exact });
+    assert.equal(fits.status, 200);
+    assert.equal(fits.headers.get('content-type'), 'application/json');
+    await fits.text();
+    const over = await mf.dispatchFetch(url, { method: 'POST', headers, duplex: 'half', body: new Blob([exact, ' ']).stream() });
+    assert.equal(over.status, 413);
+    tooLarge(await over.json());
+  }
+  const empty = await mf.dispatchFetch(site + '/api/v1/account.show', { method: 'POST',
+    headers: { ...admin, 'content-type': 'application/json' } });
+  assert.equal(empty.status, 200);
+  await empty.text();
+  const page = await mf.dispatchFetch(site + '/not-an-operation', { method: 'POST', headers: { 'x-check-log': 'debug' },
+    body: JSON.stringify(big) });
+  const outside = await page.json();
+  assert.deepEqual([outside.status, outside.body, outside.dispatches, outside.retained], [404, null, 0, false]);
+  await server.reportMode('info');
+  async function captured(path, input, status, read, who = admin) {
+    const headers = { ...who, 'content-type': 'application/json', 'x-check-log': 'debug', ...(read && { 'x-check-read': read }) };
+    const response = await mf.dispatchFetch(site + '/' + path.replace(/([^/]+)$/, 'api/v1/$1'),
+      { method: 'POST', headers, body: JSON.stringify(input) });
+    const result = await response.json();
+    const { body: { error }, number, lines, sent } = result;
+    assert.equal(result.status, status, JSON.stringify(result));
+    assert.deepEqual([result.dispatches, result.retained, result.cancelled, sent], [1, true, read === 'stall', read ? {} : { oversized: true }]);
+    assert.equal(error.request, number);
+    assert.equal(lines.length, 1);
+    assert.deepEqual([lines[0].request, lines[0].event, lines[0].code], [number, 'http.refused', error.code]);
+    assert.doesNotMatch(JSON.stringify(result), /not-a-real|__Host|x-check/);
+    if (status === 400) assert.deepEqual([error.code, error.message], ['invalid', 'The request broke off.']);
+    if (status === 413) tooLarge(result.body);
+    if (status === 429) assert.equal(result.retry, String(error.retry_after));
+  }
+  for (const read of ['broken', 'stall', null]) {
+    const body = fields => read ? fields : big;
+    await server.bucket('creator', 11, 0);
+    await captured('workspace.create', body({ name: 'Never', address: 'never' }), read ? 400 : 413, read);
+    assert.equal(await server.debt('creator', 11), 60_000);
+    assert.equal(await server.info('never'), undefined);
+    await harbour.bucket(1, 0);
+    await captured('harbour/channel.show', body(general), read ? 400 : 413, read, { ...workspaceToken, ...plain });
+    assert.equal(await harbour.debt('token', 1), 50);
+    await harbour.bucket(1, 0, 'messages');
+    await captured('harbour/message.send', body({}), 403, read, workspaceToken);
+    assert.equal(await harbour.debt('messages', 1), 1000);
+    await captured('client.report', body(sample), read ? 400 : 413, read);
+    assert.equal(JSON.parse(await server.reportState()).charged, null);
+    assert.deepEqual(JSON.parse(await server.takeReports()), []);
+    await captured('client.report', body({}), 403, read, serverManager);
+    await captured('harbour/channel.show', body(general), 404, read, member);
+    await captured('account.show', body({}), 401, read, {});
+    await server.bucket('creator', 11, 600_000);
+    await captured('workspace.create', body({}), 429, read);
+    await harbour.bucket(1, 15_000);
+    await captured('harbour/workspace.list_actions', body({}), 429, read, workspaceToken);
+  }
+  console.log('PASS: bounded JSON, exact limit, interrupted and stalled streams, single admission, unforgeable flags, grant and rate precedence');
 }

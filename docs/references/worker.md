@@ -25,6 +25,12 @@ Serialize the handoff with [blockConcurrencyWhile](https://developers.cloudflare
 
 Deletion and restoration advance the generation on both sides. Closing copies the last active members, including joins whose replies never arrived. A stale call cannot reopen a closed workspace. Keep a reopening workspace out of routing and the switcher until it acknowledges the new generation. Before removal, mark the directory entry and seal the matching workspace against restoration. Only then remove [private R2 objects](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) under `workspaces/<id>/<stamp>/`, one page per turn. Record the confirmed removal of the last file page in the directory. Only then ask the workspace to forget its alarm and database, and free the address after confirmation. A lost reply can repeat that work safely. An empty database before file removal is not permission to remove anything. These are local checks, not measurements of hosted durability or limits.
 
+## JSON operation bodies
+
+Read at most 256 KiB into one buffer, with one 30-second deadline for the whole body. Keep the same operation promise alive with `waitUntil` if the client disconnects. Never dispatch a second time. A complete empty body is an empty string. On overflow send only the `oversized` flag in place of the body. On interruption omit both. Neither headers nor JSON fields can supply these signals. Apply the normal identity, allowance and rights checks before reporting the input error. A failed read cannot run a handler.
+
+The Server returns a status and a JSON string, followed only in the private logging checks by optional temporary settings. Forward successful JSON without parsing it in JavaScript: old event payloads may contain integers that do not fit in a `Number`. Parse errors to attach the request number and set `Retry-After`. The Workspace binding reports authorization separately from its opaque reply. An empty membership lookup is a successful RPC, not permission to schedule cleanup.
+
 ## Workspace alarm
 
 Keep one alarm per workspace. `workspaceWake` selects the earliest pending deadline. `Database.workspace_expiry` contributes an absolute UTC millisecond or no work. Combine other jobs there, not in separate alarm handlers. A closed workspace keeps its cleanup until final removal. An alarm after removal must not create another database.

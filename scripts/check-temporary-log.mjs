@@ -87,8 +87,18 @@ export async function temporary(run) {
     assert.deepEqual(stale.lines, []);
     const quicker = await call('account.show', {}, 200, ana, { 'x-check-slow': '1ms', 'x-check-delay': '1' });
     assert.equal(quicker.lines[0].event, 'http.slow');
-    const early = await call('account.show', { huge: 'x'.repeat(256 * 1024) }, 413);
-    assert.deepEqual([early.lines, early.extra], [[], null]); // No Server reply: documented private gap.
+    const large = await call('account.show', { huge: 'x'.repeat(256 * 1024) }, 413);
+    const interrupted = await call('account.show', {}, 400, ana, { 'x-check-read': 'broken' });
+    for (const result of [large, interrupted]) {
+      assert.deepEqual(result.extra, more.extra);
+      assert.equal(result.lines[0].event, 'http.refused');
+      assert.equal(result.lines[0].code, result.body.error.code);
+    }
+    const lost = await call('account.show', {}, 503, ana, { 'x-check-lost': '1' });
+    assert.deepEqual([lost.dispatches, lost.extra, lost.lines], [1, null, []]);
+    const method = await mf.dispatchFetch(`${site}/api/v1/account.show`, { headers: { ...ana, 'x-check-log': 'error' } });
+    const wrong = await method.json();
+    assert.deepEqual([wrong.status, wrong.dispatches, wrong.retained, wrong.lines, wrong.extra], [404, 0, false, [], null]);
     assert.equal((await send(sample)).record.event, 'app.failed');
     assert.equal((await send(sample)).record, null);
     const slow = await change({ slow: '1ms', for: '24h' }, 1440, admin);

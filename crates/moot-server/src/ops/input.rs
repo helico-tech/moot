@@ -13,6 +13,14 @@ pub fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::Invalid, message)
 }
 
+pub fn broke_off() -> ApiError {
+    invalid("The request broke off.")
+}
+
+pub fn too_large() -> ApiError {
+    ApiError::new(ErrorCode::TooLarge, "That is too much for one request.")
+}
+
 /// Decode a bounded request body. No form on another site can send this content type.
 pub fn json(content_type: Option<&str>, body: &[u8]) -> Result<Value, ApiError> {
     let kind = content_type.and_then(|v| v.split(';').next());

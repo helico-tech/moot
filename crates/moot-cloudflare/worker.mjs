@@ -16,24 +16,54 @@ function answer(number, status, body) {
     headers['x-request-id'] = number;
     if (error) error.request = number;
   }
-  return body === undefined ? new Response(null, { status, headers }) : Response.json(body, { status, headers });
+  if (body === undefined) return new Response(null, { status, headers });
+  if (error) return Response.json(body, { status, headers });
+  headers['content-type'] = 'application/json';
+  return new Response(body, { status, headers });
 }
 
-async function text(request) {
-  const bytes = [];
-  let length = 0;
-  if (request.body) {
-    for await (const chunk of request.body) {
-      length += chunk.byteLength;
-      if (length > limit) return null;
-      bytes.push(chunk);
-    }
-  }
-  const buffer = await new Blob(bytes).arrayBuffer();
+// Rust owns successful JSON all the way to the wire. Only errors need a request number added.
+function unpack(result) {
+  const [status, body, extra] = JSON.parse(result);
+  if (typeof body !== 'string') throw Error('Invalid operation response');
+  return [status, status >= 400 ? JSON.parse(body) : body, extra];
+}
+
+function decode(buffer) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
   catch {
     // A lone NUL is never valid JSON. Report the input error only after checking admission.
     return '\0';
+  }
+}
+
+// One deadline for the entire JSON body, not the idle interval for streamed files.
+// A fixed buffer avoids keeping an arbitrary number of tiny chunks alive.
+async function timedText(request) {
+  if (!request.body) return '';
+  let reader, timer;
+  const read = async () => {
+    const bytes = new Uint8Array(limit);
+    let used = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return decode(bytes.subarray(0, used));
+      if (value.byteLength > limit - used) return null;
+      bytes.set(value, used);
+      used += value.byteLength;
+      if (!value.byteLength) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  };
+  try {
+    reader = request.body.getReader();
+    const deadline = new Promise((_, reject) => { timer = setTimeout(reject, 30_000); });
+    return await Promise.race([read(), deadline]);
+  } catch { return undefined; }
+  finally {
+    clearTimeout(timer);
+    // A disconnected peer may never finish cancellation. Keep the original read outcome.
+    reader?.cancel().catch(() => {});
+    reader?.releaseLock();
   }
 }
 
@@ -47,52 +77,59 @@ async function route(request, env, site, url, match, number, cli) {
   if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
   if (request.method !== 'POST') {
     const refusal = wrong_method(match[2], !!match[1]);
-    return refusal ? JSON.parse(refusal) : [404];
+    return refusal ? unpack(refusal) : [404];
   }
-  const body = await text(request);
-  if (body === null) return [413, { error: { code: 'too_large', message: 'The request is too large.' } }];
+  const body = await timedText(request);
   const get = name => request.headers.get(name);
-  const message = JSON.stringify({ site, workspace: match[1], op: match[2], body,
+  const message = JSON.stringify({ site, workspace: match[1], op: match[2],
+    ...(body === null ? { oversized: true } : { body }),
     address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
     fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
   // The trusted request number travels separately from anything supplied by the browser.
   const result = await env.SERVER.getByName('server').request(message, number, cli);
-  return JSON.parse(result);
+  return unpack(result);
 }
 
 export default {
-  async fetch(request, env) {
-    let log, number, response, error, temporary;
-    try {
-      const url = new URL(request.url);
-      const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
-      const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
-      const cli = request.headers.get('user-agent')?.startsWith('moot/');
-      log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
-      number = log.number;
-      const [status, body, extra] = number ? await route(request, env, log.site, url, match, number, cli)
-        : [500, { error: { code: 'internal', message: didNotWork } }];
-      response = answer(number, status, body);
-      temporary = extra;
-      if (status >= 400) error = body?.error;
-    } catch {
-      error = { code: 'unavailable', message: didNotWork };
-      response = answer(number, 503, { error });
-    }
-    // A private Server reply may raise this request's levels. Never forward it to the browser.
-    try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
-    try {
-      const json = log?.finish(response.status, error?.code, error?.field);
-      if (json) {
-        const record = JSON.parse(json);
-        console[record.level](record);
-      }
-    } catch {
-      // A broken log must not turn a committed operation into a retry.
-    }
+  fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
+    const response = respond(request, env, url, match);
+    // Keep this one bounded read and its admission alive across a client disconnect. Never redispatch.
+    if (match && request.method === 'POST') ctx?.waitUntil(response);
     return response;
   },
 };
+
+async function respond(request, env, url, match) {
+  let log, number, response, error, temporary;
+  try {
+    const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
+    const cli = request.headers.get('user-agent')?.startsWith('moot/');
+    log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
+    number = log.number;
+    const [status, body, extra] = number ? await route(request, env, log.site, url, match, number, cli)
+      : [500, { error: { code: 'internal', message: didNotWork } }];
+    response = answer(number, status, body);
+    temporary = extra;
+    if (status >= 400) error = body?.error;
+  } catch {
+    error = { code: 'unavailable', message: didNotWork };
+    response = answer(number, 503, { error });
+  }
+  // A private Server reply may raise this request's levels. Never forward it to the browser.
+  try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
+  try {
+    const json = log?.finish(response.status, error?.code, error?.field);
+    if (json) {
+      const record = JSON.parse(json);
+      console[record.level](record);
+    }
+  } catch {
+    // A broken log must not turn a committed operation into a retry.
+  }
+  return response;
+}
 
 // A rejected turn must not reset the object and cancel unrelated requests. No workspace calls
 // back into Server. The lock spans the remote handoff, never a SQLite transaction.
@@ -208,17 +245,15 @@ export class Workspace extends DurableObject {
       }
       this.db ??= open(storage, 'workspace');
       let pending;
-      const reply = await this.db.receive(message, creating ? await pushKey() : undefined, async () => {
+      const [authorized, reply] = await this.db.receive(message, creating ? await pushKey() : undefined, async () => {
         pending = await arm(storage);
       });
-      const result = JSON.parse(reply);
-      const ok = Object.hasOwn(result, 'Ok');
       // Even a refused call can commit debt. Otherwise discover pre-upgrade rows only after
       // a successful lookup. Recheck on restoration even if this object stayed in memory.
-      const discover = ok && key.id !== 0 && !forgetting && !(command.Mine && !result.Ok)
+      const discover = authorized && key.id !== 0 && !forgetting
         && (!this.expiryKnown || command.Advance || command.Reconcile);
       if (pending != null || discover) this.expiryKnown = await workspaceWake(storage, this.db, pending, false);
-      if (!ok) return reply;
+      if (!authorized) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;

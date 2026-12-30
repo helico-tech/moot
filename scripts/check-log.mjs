@@ -22,7 +22,7 @@ export async function checkLog(env) {
   const delayed = reply => ({ getByName: () => ({ async request() {
     await new Promise(resolve => setTimeout(resolve, 12));
     if (!reply) throw Error(secret);
-    return JSON.stringify(reply);
+    return JSON.stringify([reply[0], JSON.stringify(reply[1])]);
   } }) });
   try {
     for (const level of ['debug', 'info', 'warn', 'error', 'log']) {
@@ -76,12 +76,19 @@ export async function checkLog(env) {
 // A private fixture can vary the entry independently of the Server and inspect the RPC envelope.
 export async function capture(request, env) {
   const lines = [], saved = {};
-  let extra = null;
+  let extra = null, dispatches = 0, retained, cancelled = false, wire, sent;
+  const read = request.headers.get('x-check-read');
+  const timer = globalThis.setTimeout;
   const entry = { ...env, MOOT_LOG: request.headers.get('x-check-log'), MOOT_LOG_SLOW: request.headers.get('x-check-slow') ?? 'off',
     VERSION: { id: request.headers.get('x-check-entry') },
     SERVER: { getByName: name => ({ async request(...args) {
+      dispatches++;
+      const message = JSON.parse(args[0]);
+      sent = { bytes: message.body?.length, oversized: message.oversized };
       const reply = await env.SERVER.getByName(name).request(...args);
+      if (request.headers.has('x-check-lost')) throw Error('not-a-real-secret');
       const tuple = JSON.parse(reply);
+      if (tuple[0] === 200) wire = tuple[1];
       extra = tuple[2] ?? null;
       if (extra && request.headers.has('x-check-stale')) {
         extra[2] = Date.now() - 1;
@@ -95,9 +102,31 @@ export async function capture(request, env) {
       saved[level] = console[level];
       console[level] = record => lines.push(record);
     }
-    const response = await worker.fetch(request, entry);
+    if (read) {
+      // Supply a complete, actionable JSON prefix, then fail or stall before EOF. Accelerate
+      // only the real 30-second deadline, not the admission or alarm clocks.
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      let first = true;
+      const body = new ReadableStream({
+        pull(controller) {
+          if (first) { first = false; controller.enqueue(bytes); }
+          else if (read === 'broken') controller.error(Error('not-a-real-secret'));
+          else return new Promise(() => {});
+        },
+        cancel() { cancelled = true; },
+      });
+      request = new Request(request.url, { method: request.method, headers: request.headers, body });
+      if (read === 'stall') globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 30_000 ? 10 : ms, ...args);
+    }
+    const pending = worker.fetch(request, entry, { waitUntil(task) { retained = task; } });
+    const response = await pending;
     const text = await response.text();
+    if (wire != null && text !== wire) throw Error('Changed a successful Rust response');
     return Response.json({ status: response.status, number: response.headers.get('x-request-id'),
-      body: text ? JSON.parse(text) : null, lines, extra });
-  } finally { Object.assign(console, saved); }
+      retry: response.headers.get('retry-after'), body: text ? JSON.parse(text) : null, lines, extra,
+      dispatches, retained: retained === pending, cancelled, sent });
+  } finally {
+    globalThis.setTimeout = timer;
+    Object.assign(console, saved);
+  }
 }

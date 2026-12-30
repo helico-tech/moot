@@ -1,7 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { reports } from './check-report.mjs';
 import { temporary } from './check-temporary-log.mjs';
-import { routing, workspaceExpiry } from './check-routing.mjs';
+import { bodyAdmission, routing, workspaceExpiry } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,7 @@ const worker = `
     const sent = [];
     const SERVER = { getByName: () => ({ request(message) {
       sent.push(JSON.parse(message).site);
-      return '[200,{}]';
+      return JSON.stringify([200, '{"id":9007199254740993}']);
     } }) };
     const request = origin => new Request(origin + '/api/v1/server.info', { method: 'POST', headers: {
       origin: site, host: 'moot.example:8443', 'x-forwarded-host': origin === site ? 'other.example' : 'moot.example:8443',
@@ -39,7 +39,9 @@ const worker = `
     const env = { SERVER, MOOT_URL: site };
     const statuses = [];
     for (const origin of [other, 'https://moot.example', 'http://moot.example:8443', site]) {
-      statuses.push((await worker.fetch(request(origin), env)).status);
+      const response = await worker.fetch(request(origin), env);
+      if (response.ok && await response.text() !== '{"id":9007199254740993}') throw Error('Lost opaque integer');
+      statuses.push(response.status);
     }
     const secret = 'not-a-real-secret';
     for (const bad of [
@@ -63,12 +65,12 @@ const worker = `
       custom: settings({ ...env, MOOT_MAX_UPLOAD: '7 mb' }), capped: settings({ ...env, MOOT_MAX_UPLOAD: '2GB' }) };
   }
   export default {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
       const path = new URL(request.url).pathname;
       if (path === '/check-assets') return Response.json(check_assets());
       if (path === '/check-log') return checkLog(env);
       if (request.headers.has('x-check-log')) return capture(request, env);
-      if (path !== '/') return worker.fetch(request, env);
+      if (path !== '/') return worker.fetch(request, env, ctx);
       const ids = await request.json();
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), deployment: await deployment() });
     }
@@ -221,6 +223,7 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
+  await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
   await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
