@@ -8,7 +8,7 @@ use moot_server::store::{
     self, Handles, Kind, Uid,
     lifecycle::{self, Key},
 };
-use moot_server::{Clock, access, chat, history, input, row};
+use moot_server::{Clock, access, chat, history, input, invitations, row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -201,6 +201,10 @@ impl Database {
                 let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "invite.list" => {
+                        let _: moot_api::Nothing = input::read(fields)?;
+                        json(db.read(|tx| invitations::list(tx, caller, now))?)
+                    }
                     "channel.create" => {
                         let create = chat::create(caller.id, input::read(fields)?, now, make)?;
                         json(db.write(create, |_| {})?)

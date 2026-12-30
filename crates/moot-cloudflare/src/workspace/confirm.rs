@@ -2,7 +2,7 @@
 use moot_api::{ApiError, ErrorCode, Limit, Scope, Time};
 use moot_server::identity::Asks;
 use moot_server::store::{self, Store, Transaction, lifecycle::Key};
-use moot_server::{access, chat, history, input, preview, row::Row};
+use moot_server::{access, chat, history, input, invitations, preview, row::Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -26,10 +26,11 @@ pub struct Checked {
 }
 
 impl Checked {
-    fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value) -> store::Result<Self> {
+    fn look(tx: &Transaction, asks: &Asks, row: &Row, fields: Value, now: Time) -> store::Result<Self> {
         let caller = asks.caller()?;
         let sure = fields.get("sure").and_then(Value::as_bool) == Some(true);
         let found = match row.id {
+            "invite.revoke" => invitations::asks::revoke(tx, caller, input::read(fields)?, now)?,
             "channel.archive" => chat::asks::archive(tx, caller, input::read(fields)?)?,
             "channel.leave" => chat::asks::leave(tx, caller, input::read(fields)?)?,
             "channel.add_member" => chat::asks::add_member(tx, caller, input::read(fields)?)?,
@@ -54,7 +55,7 @@ impl Checked {
         fields: Value,
         now: Time,
     ) -> Result<CallResult, ApiError> {
-        let checked = db.read(|tx| Self::look(tx, asks, row, fields))?;
+        let checked = db.read(|tx| Self::look(tx, asks, row, fields, now))?;
         // As in question::meant, no charge for a harmless change or a browser adding someone.
         if checked.lines.is_some() || row.id == "message.edit" {
             if checked.token.is_some() {
@@ -85,13 +86,21 @@ impl Checked {
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, row, Some(&self.input))?;
                 let fields = Value::Object(input::fields(row, self.input.clone())?);
-                if Self::look(tx, &asks, row, fields)? != self {
+                if Self::look(tx, &asks, row, fields, now)? != self {
                     return Err(ApiError::new(ErrorCode::Conflict, "This changed since you looked. Look again.").into());
                 }
                 let caller = asks.caller()?;
                 let actor = || asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None);
                 let fields = self.input;
                 Ok(match row.id {
+                    "invite.revoke" => serde_json::to_value(invitations::revoke(
+                        tx,
+                        out,
+                        caller,
+                        input::read(fields)?,
+                        actor()?,
+                        now,
+                    )?)?,
                     "channel.archive" => {
                         serde_json::to_value(chat::archive(tx, out, caller, input::read(fields)?, actor()?, now)?)?
                     }

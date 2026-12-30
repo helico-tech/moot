@@ -20,6 +20,7 @@ export class CheckServer extends Server {
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       if (op === 'Commit') {
         const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'use before commit') await team.useInvite();
         if (this.fault === 'rename before commit') await team.renameBoats();
         if (this.fault === 'deactivate before commit') await team.deactivate();
         if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
@@ -267,6 +268,21 @@ export class CheckWorkspace extends Workspace {
     sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash('not-a-real-invite'), now, now + day);
   }
+  async seedInvites() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    // The first invite was used up by Cal when joining.
+    for (const id of [2, 3, 4, 5, 6, 7]) {
+      sql.exec(`INSERT INTO invites (id, hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)
+        VALUES (?, ?, ?, ?, ?, 3, 1, ?)`, id, await hash(`not-a-real-invite-${id}`), id === 2 ? 1 : 2,
+        now - day, id === 4 ? now - 1 : now + day, id === 5 ? now : null);
+    }
+    await this.writer(true);
+    const token = sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
+      await hash('moot_not-a-real-invite-manager-token'), now + day, now).one().id;
+    return { token, created_at: now - day, expires_at: now + day };
+  }
+  useInvite() { this.ctx.storage.sql.exec('UPDATE invites SET uses = uses + 1 WHERE id = 2'); }
   async seedReplay() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

@@ -311,6 +311,92 @@ async function sending(mf, call, server) {
   console.log('PASS: shared creation allowance, private channels, first DM rollback, attachments, one live send and thread retries across eviction');
 }
 
+async function invitations(call, server, team) {
+  const cal = session('cal'); // server admin, ordinary member in bikes
+  const manager = { authorization: 'Bearer moot_not-a-real-invite-manager-token' };
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  const list = (who, status) => call('bikes/invite.list', {}, who, status);
+  const revoke = (invite_id, who, status, sure) => call('bikes/invite.revoke', { invite_id, sure }, who, status);
+  const url = id => ({ url: `${site}/bikes/invite#not-a-real-invite-${id}` });
+  const { token, created_at, expires_at } = await team.seedInvites();
+  const boot = await call('bikes/client.boot', {}, cal);
+  const page = (...ids) => ({ count: ids.length, limit: 100, truncated: false, next_cursor: null,
+    items: ids.map(id => ({ id, created_at, expires_at, created_by: id === 2 ? 1 : 2, max_uses: 3, uses: 1 })) });
+  assert.deepEqual(await list(), page(7, 6, 3, 2));
+  assert.deepEqual(await list(manager), page(7, 6, 3, 2));
+  assert.deepEqual(await list(cal), page(7, 6, 3));
+  for (const who of [workspaceToken, writer]) {
+    assert.deepEqual(await list(who), page(2));
+    await revoke(2, who, 403, true);
+  }
+  await list(serverToken, 401);
+  await list(member, 404);
+  await call('harbour/invite.list', {}, manager, 401);
+  await call('bikes/invite.list', { created_by: 1 }, cal, 400);
+  await call('bikes/invite.create', { sure: true }, admin, 400);
+  await call('bikes/invite.revoke', { invite_id: 3, checked: { sure: true } }, cal, 400);
+  await revoke('3', cal, 400, true);
+  await revoke(3, cal, 400, 'true');
+  const hidden = await revoke(2, cal, 404);
+  assert.equal(hidden.error.message, 'That invite doesn’t exist.');
+  for (const id of [1, 2, 99, JSON.rawJSON('-9223372036854775808'), JSON.rawJSON('9223372036854775807')]) {
+    assert.deepEqual(await revoke(id, cal, 404, true), hidden);
+  }
+  const { error } = await revoke(3, cal, 400);
+  assert.equal(error.field, 'sure');
+  assert.deepEqual(error.about.input, { invite_id: 3 });
+  assert.equal(error.about.workspace, 'Team bikes');
+  assert.match(error.about.lines[0], /^made by @cal, 1 of 3 used, works until \d+ [a-z]+( \d+)?$/i);
+  assert.doesNotMatch(JSON.stringify(error), /not-a-real|invite#|hash/i);
+  await server.faultAt('after Commit');
+  await revoke(3, cal, 503, true);
+  await server.faultAt(null);
+  assert.deepEqual(await revoke(3, cal), {});
+  assert.deepEqual(await list(cal), page(7, 6));
+  assert.equal((await call('invite.show', url(3), {}, 410)).error.message, 'This invite was cancelled.');
+  const gone = await call('invite.join', url(3), member, 410);
+  assert.doesNotMatch(JSON.stringify(gone), /not-a-real|invite#|hash/i);
+  assert.equal((await call('invite.join', url(3), cal)).address, 'bikes');
+  await list(member, 404);
+
+  await server.faultAt('use before commit');
+  const changed = await revoke(2, admin, 409, true);
+  assert.equal(changed.error.message, 'This changed since you looked. Look again.');
+  await server.faultAt(null);
+  assert.equal((await list(workspaceToken)).items[0].uses, 2);
+  const before = await server.allowances(true);
+  await revoke(6, admin, 400);
+  for (const id of [1, 3, 4, 5]) assert.deepEqual(await revoke(id), {});
+  assert.equal((await call('invite.show', url(4), {}, 410)).error.message, 'This invite has expired.');
+  const asked = await server.allowances(false);
+  assert.equal(asked.session_destroys, before.session_destroys);
+  assert.deepEqual(await revoke(6, admin, 200, true), {});
+  const after = await server.allowances(false);
+  assert.equal(after.session - asked.session, 50);
+  assert.equal(after.session_destroys - asked.session_destroys, 10_000);
+  await revoke(7, admin, 429, true);
+  assert.deepEqual(await revoke(6, admin, 200, true), {});
+  await revoke(7, manager, 400);
+  assert.equal(await team.managerDeadline(), null);
+  await team.failNextAction();
+  await revoke(7, manager, 500, true);
+  assert.deepEqual(await list(cal), page(7));
+  const deadline = await team.managerDeadline();
+  assert.ok(deadline);
+  assert.deepEqual(await revoke(7, manager, 200, true), {});
+  assert.deepEqual(await revoke(7, manager, 200, true), {});
+  assert.equal(await team.managerDeadline(), deadline + 10_000);
+  assert.deepEqual(await list(cal), page());
+  assert.deepEqual((await team.channelActions()).map(({ time, ...action }) => action), [
+    { by_id: 2, key: 'session', token_id: null, asked_by: null, op: 'invite.revoke', on: 'invite', target_id: 3, channel_id: null },
+    { by_id: 1, key: 'session', token_id: null, asked_by: null, op: 'invite.revoke', on: 'invite', target_id: 6, channel_id: null },
+    { by_id: 1, key: 'token', token_id: token, asked_by: null, op: 'invite.revoke', on: 'invite', target_id: 7, channel_id: null },
+  ]);
+  assert.deepEqual(await call('bikes/client.boot', {}, cal), boot);
+  assert.deepEqual((await call('bikes/event.list', { since: boot.seq }, cal)).items, []);
+  console.log('PASS: invite visibility, fixed previews, atomic cancellation, lost replies, per-key charges and no leaked links');
+}
+
 async function confirming(mf, call, server, team) {
   const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
   const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
@@ -656,6 +742,7 @@ export async function routing(run) {
     assert.equal((await server.info('bikes')).memberships, 2);
     assert.ok((await call('account.show', {}, session('cal'))).workspaces[0].deleted_at);
     await call('workspace.restore', { address: 'bikes' });
+    await invitations(call, server, team(2));
     console.log('PASS: trusted routing, UID membership, private channel, token scope, origin, switching and retry after lost invite reply');
     await server.faultAt('after Initialize');
     await create('repair', 503);
