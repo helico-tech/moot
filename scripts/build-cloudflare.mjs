@@ -18,7 +18,7 @@ mkdirSync(out, { recursive: true });
 
 // Only the normal Wasm graph ships. Check the two path dependencies against the reviewed source.
 function dependencies() {
-  const tree = ['tree', '--locked', '-e', 'normal', '--prefix', 'none', '-p'];
+  const tree = ['tree', '--locked', '--color', 'never', '-e', 'normal', '--prefix', 'none', '-p'];
   const worker = read('cargo', [...tree, 'moot-cloudflare', '--target', target]);
   writeFileSync(`${out}/worker.txt`, worker);
   writeFileSync(`${out}/native.txt`, read('cargo', [...tree, 'moot']));
@@ -65,6 +65,9 @@ function inputs(crates, version) {
   const metadata = { name: 'moot-cloudflare', version, private: true, type: 'module',
     license: 'MIT OR Apache-2.0', devDependencies: { wrangler: '4.168.0' } };
   files.set('package.json', Buffer.from(JSON.stringify(metadata, null, 2) + '\n'));
+  // Keep the repository copy byte-for-byte, including upstream notices with mixed line endings.
+  files.set('.gitattributes', Buffer.from('* -text\n'));
+  files.set('.gitignore', Buffer.from('node_modules/\n.wrangler/\n.env*\n.dev.vars*\n!.dev.vars.example\n'));
   // Deployment prompts only. Wrangler secrets.required would also require the retired setup key on upgrade.
   files.set('.dev.vars.example', Buffer.from('MOOT_URL=\nMOOT_SETUP_KEY=\n'));
   addNotices(files, crates, ui);

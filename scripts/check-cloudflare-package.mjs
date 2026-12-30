@@ -91,8 +91,12 @@ export function negativeChecks(files) {
   broken.delete(wasm);
   assert.throws(() => verifyPackage(broken, files), /Missing Worker Wasm/);
   broken.set(wasm, files.get(wasm));
+  broken.delete('assets/sw.js.gz');
+  assert.throws(() => verifyPackage(broken, files), /asset encoding/);
+  broken.set('assets/sw.js.gz', files.get('assets/sw.js.gz'));
   broken.set('README.md', Buffer.from('MOOT_RESCUE_KEY=not-a-real-secret'));
   assert.throws(() => verifyPackage(broken, files), /Possible secret/);
+  broken.set('README.md', files.get('README.md'));
   broken.set('.dev.vars.example', Buffer.from('MOOT_URL=\nMOOT_SETUP_KEY=not-a-real-secret\n'));
   assert.throws(() => verifyPackage(broken, files), /empty deployment prompts/);
 }
