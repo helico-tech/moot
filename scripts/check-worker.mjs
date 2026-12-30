@@ -1,5 +1,6 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { webhookAlarms } from './check-webhook-alarms.mjs';
+import { pushQueue } from './check-push-queue.mjs';
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -30,6 +31,7 @@ const config = {
     mainModule: 'check.mjs',
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
+      'push.mjs': { type: 'esm', contents: readFileSync('push.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
@@ -67,9 +69,9 @@ async function bindings(mf) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check) {
+async function run(check, path = dir) {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: dir, workers: [{ config }] });
+    resourcePersistencePath: path, workers: [{ config }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -198,4 +200,5 @@ try {
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
   await webhookAlarms(run);
   await routing(run);
+  await pushQueue(check => run(check, join(dir, 'push-queue')));
 } finally { rmSync(dir, { recursive: true, force: true }); }

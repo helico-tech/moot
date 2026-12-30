@@ -10,7 +10,7 @@ const workspaceToken = { authorization: 'Bearer moot_not-a-real-token' };
 const general = { channel: 'general' };
 const link = { url: `${site}/harbour/invite#not-a-real-invite` };
 
-async function fixture(mf) {
+export async function fixture(mf) {
   const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
   const teams = await mf.getDurableObjectNamespace('WORKSPACES');
   const team = id => teams.getByName(String(id));

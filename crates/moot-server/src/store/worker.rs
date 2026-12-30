@@ -14,6 +14,7 @@ mod messages;
 mod migrations;
 mod people;
 mod push;
+pub mod push_queue;
 mod tokens;
 mod webhooks;
 mod worker_row;

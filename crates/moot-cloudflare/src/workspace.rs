@@ -43,6 +43,7 @@ impl From<Names> for Handles {
 
 #[derive(Serialize, Deserialize)]
 pub enum Command {
+    Push(crate::push::Push),
     Probe,
     Initialize { owner: Person, name: String },
     Advance { closed: bool },
@@ -94,6 +95,7 @@ impl Database {
                 .map_err(Into::into);
         }
         match command {
+            Command::Push(push) => crate::push::workspace(db, &key, push),
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
                 db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now), |_| {})?;

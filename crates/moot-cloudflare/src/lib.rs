@@ -1,6 +1,7 @@
 //! Private bindings called by the Worker, not HTTP routes. Native workspace builds need no JS tools.
 #![cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 
+mod push;
 mod server;
 mod webhooks;
 mod workspace;

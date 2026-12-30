@@ -1,4 +1,5 @@
 // Only this module receives public requests. The two object classes have no fetch method.
+import { Pushes } from './push.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { empty as isEmpty, open } from './storage.mjs';
 import { initSync } from './moot_cloudflare.js';
@@ -63,13 +64,20 @@ export class Server extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
+    this.pushes = new Pushes(this, turn);
   }
+
+  pushNow = () => Date.now();
+  trackPushes = attempts => {
+    for (const attempt of attempts) this.ctx.waitUntil(attempt);
+  };
 
   send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
 
   async arm() {
     const storage = this.ctx.storage;
-    const next = Date.now() + minute;
+    const next = this.pushNow() + minute;
+    if (this.pushes.enabled) storage.kv.put('repair-alarm', Math.min(next, storage.kv.get('repair-alarm') ?? Infinity));
     if ((await storage.getAlarm() ?? Infinity) > next) await storage.setAlarm(next);
   }
 
@@ -77,11 +85,16 @@ export class Server extends DurableObject {
     return turn(this.ctx, async () => {
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
-      return this.db.request(message, this.send);
+      try { return await this.db.request(message, this.send); }
+      finally { this.pushes.cancelStale(); }
     });
   }
 
-  alarm() {
+  async alarm() {
+    if (this.pushes.enabled) {
+      const batch = await turn(this.ctx, () => this.pushes.plan());
+      return this.trackPushes(batch.map(attempt => this.pushes.attempt(attempt)));
+    }
     return turn(this.ctx, async () => {
       const storage = this.ctx.storage;
       await storage.setAlarm(Date.now() + minute);

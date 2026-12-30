@@ -17,7 +17,7 @@ use crate::store::{self, Subscription, Transaction};
 use crate::text;
 
 /// Whom moot sends to: the makers of the browsers. A dot at the start stands for every name under it.
-const SERVICES: [&str; 4] =
+pub(crate) const SERVICES: [&str; 4] =
     ["fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
 /// The longest address of a browser there, in bytes. Those that they give have a few hundred.
 const LONGEST: usize = 2000;

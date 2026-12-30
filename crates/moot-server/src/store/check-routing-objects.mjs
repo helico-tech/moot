@@ -14,7 +14,9 @@ export class CheckServer extends Server {
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
+      if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
       const reply = await send(id, message);
+      if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
@@ -30,6 +32,55 @@ export class CheckServer extends Server {
     }
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
       await hash('moot_server_not-a-real-token'), now);
+  }
+  enablePush(now) {
+    this.now = now;
+    this.pushNow = () => this.now ?? Date.now();
+    this.words = new Map();
+    this.looking = (key, at) => [...this.words.values()].filter(word => word.id === key.id &&
+      word.generation === key.generation && word.stamp === key.stamp && at >= word.at && at - word.at < 120_000)
+      .map(word => word.user);
+    this.sent = [];
+    this.sendPush = async request => {
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      this.sent.push({ path: new URL(request.url).pathname, redirect: request.redirect,
+        ttl: request.headers.get('ttl'), encrypted: bytes.length > 100 && !new TextDecoder().decode(bytes).includes('synthetic') });
+      if (this.answer === 'hold') {
+        return new Promise(resolve => {
+          this.release.push(resolve);
+          request.signal.addEventListener('abort', () => { this.aborted = true; resolve(undefined); });
+        });
+      }
+      if (this.answer === 'throw') throw Error('private service error');
+      if (this.answer === 'timeout') return null;
+      return this.answer ?? 204;
+    };
+    this.release = [];
+    if (now != null) this.trackPushes = attempts => Promise.all(attempts);
+  }
+  sayPush(address, user, at) {
+    const { id, generation, incarnation: stamp } = this.info(address);
+    const name = `${id}:${user}`;
+    if (at == null) this.words.delete(name);
+    else this.words.set(name, { id, stamp, generation, user, at });
+  }
+  pushMessage(address, nonce) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        const { key, looking } = await this.pushes.before(address);
+        return await this.pushes.call(key, { Message: { nonce, looking } });
+      } catch { return false; }
+    });
+  }
+  async pushRun(now, answer) {
+    this.now = now;
+    this.answer = answer;
+    await this.alarm();
+  }
+  resumePush(answer) { for (const resolve of this.release.splice(0)) resolve(answer); }
+  async pushState() {
+    return JSON.stringify({ sent: this.sent, running: this.pushes.running.size, due: Number(this.db.push_wake() ?? 0n),
+      alarm: await this.ctx.storage.getAlarm(), aborted: !!this.aborted });
   }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
@@ -47,7 +98,9 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      return JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      const reply = await this.db.approved_delete(JSON.stringify(message), this.send);
+      this.pushes.cancelStale();
+      return JSON.parse(reply);
     });
   }
   age(address, days, jumped) {
@@ -91,6 +144,41 @@ export class CheckWorkspace extends Workspace {
     for (let n = 1; n < count; n++) {
       sql.exec(`INSERT INTO webhooks (kind, name, url, secret, cursor_seq, created_by, created_at)
                 SELECT kind, name, url, secret, cursor_seq, created_by, created_at FROM webhooks WHERE id = 2`);
+    }
+  }
+  browsers({ users, count, host, p256dh, auth }) {
+    const sql = this.ctx.storage.sql;
+    const workspace = sql.exec('SELECT server_id FROM workspace').one().server_id;
+    for (let user = 2; user <= users + 1; user++) {
+      sql.exec(`INSERT OR IGNORE INTO users (id, kind, account, handle, name, created_at)
+                VALUES (?, 'human', ?, ?, 'Reader', 1)`, user, new Uint8Array(16).fill(10 + user).buffer, `reader${user}`);
+      sql.exec('INSERT OR IGNORE INTO members (user_id, channel_id, joined_at) VALUES (?, 1, 1)', user);
+      for (let browser = 1; browser <= count; browser++) {
+        sql.exec(`INSERT INTO push_subscriptions(user_id, session_id, endpoint, p256dh, auth, created_at)
+                  VALUES (?, ?, ?, ?, ?, 1)`, user, user, `https://${host}/${workspace}/${user}/${browser}`, p256dh, auth);
+      }
+    }
+  }
+  pushRows() {
+    const sql = this.ctx.storage.sql;
+    const rows = sql.exec('SELECT * FROM push_queue ORDER BY id').toArray();
+    return JSON.stringify({ rows, messages: sql.exec('SELECT count(*) AS n FROM messages').one().n,
+      events: sql.exec("SELECT count(*) AS n FROM events WHERE type = 'message.created'").one().n,
+      browsers: sql.exec('SELECT count(*) AS n FROM push_subscriptions').one().n });
+  }
+  changePush(what) {
+    const sql = this.ctx.storage.sql;
+    switch (what) {
+      case 'rollback': return void sql.exec(`CREATE TRIGGER refuse BEFORE INSERT ON events
+        BEGIN SELECT RAISE(ABORT, 'after notification insert'); END`);
+      case 'allow': return void sql.exec('DROP TRIGGER refuse');
+      case 'mute': return void sql.exec("UPDATE members SET notify = 'none' WHERE user_id = 2");
+      case 'unmute': return void sql.exec('UPDATE members SET notify = NULL WHERE user_id = 2');
+      case 'replace': return void sql.exec("UPDATE push_subscriptions SET endpoint = endpoint || '/fresh'");
+      case 'renew': return void sql.exec('UPDATE push_subscriptions SET off = FALSE');
+      case 'other session': return void sql.exec('UPDATE push_subscriptions SET session_id = 1');
+      case 'delete': return void sql.exec("UPDATE messages SET deleted_at = 1, text = ''");
+      case 'broken': return void sql.exec("UPDATE push_subscriptions SET auth = 'broken'");
     }
   }
   async seedPushes() {

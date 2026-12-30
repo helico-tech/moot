@@ -29,6 +29,16 @@ Deletion and restoration advance the generation on both sides. Closing copies th
 
 Both hosts use [web-push-native](rust-stack.md#web-push) 0.6.0. Its P-256 `SigningKey::try_generate` uses `getrandom` and therefore Web Crypto in the Worker. Only the public half goes to the caller of `push.key`. Local workerd can also sign, encrypt and open a test notification. The test checks the VAPID expiry against the isolate clock. It does not send anything. `push.unsubscribe` works without a sender; `push.keep` and `push.subscribe` still need approval and delivery in the Worker.
 
+### Queue handoff for `message.send`
+
+Only the local checks supply a message writer, presence and a push receiver. The public Worker does not turn them on.
+
+1. In the authenticated Server turn, call `pushes.before(address)` just before the Workspace write. This arms the alarm and saves a due mark before the remote call. Pass the returned `key` and `looking` user ids over the private binding, never from a request. `Server.looking(key, now)` must read the live two-minute rule for this incarnation and generation, not the ten-minute presence dot. Losing a session or saying away removes its word. The fixture supplies this snapshot until the live presence reader is connected.
+2. In Workspace, call `store::push_queue::enqueue(tx, key, message_id, &looking)` after setting mentions in the **new** message branch, never on a nonce replay. It returns how many old pushes were dropped. The event, message and waiting browser revisions commit together. Do not call back to Server. A lost reply still leaves a wake. A rollback or replay leaves at most a check for an empty queue.
+3. Server visits one due Workspace at a time, reading up to 32 offers and reserving places across all running sends. A page contains no address, browser secret or message. Server rechecks the session owner, expiry and presence. Workspace checks the generation, exact subscription, destination and current news before returning a signed, encrypted post. It consumes the intent **before** transport: an interruption can lose that notification, but cannot repeat it. No post is saved. Closing or replacing a workspace cancels waiting work. A late 404 or 410 cannot remove a replacement subscription.
+
+The synthetic receiver runs outside both object gates. It gets a `Request` with manual redirects and an abort signal. It returns a status or `null` for a timeout. No network request is made. As on native, three consecutive timeouts rest the address for five minutes. Server remembers at most 1,000 address hashes in memory, forgetting the oldest first. Eviction loses this short history and live reservations, not the waiting queue or deadlines. A confirmed empty queue needs no further push alarm. Directory repair keeps its own deadline.
+
 ## Local check
 
 Install `wasm32-unknown-unknown` for the pinned Rust toolchain. Run `cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130`, then `just test-cloudflare`. The script checks the two dependency trees, runs Wasm Clippy, builds the workspace crate and checks its bindings against `docs/openapi.json` in [Miniflare](https://developers.cloudflare.com/workers/testing/miniflare/) 5.20261217.1 with workerd 1.20261217.1. No browser, account or Wrangler. With packages already cached, set `CARGO_NET_OFFLINE=true` and `npm_config_offline=true`.
