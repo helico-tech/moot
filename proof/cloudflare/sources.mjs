@@ -24,10 +24,11 @@ export function select(src, out) {
     ['const ATTEMPT:', '#[cfg(not(target_arch'],
     ['pub enum What {', '    /// For the yes to one question']), '}', from('passkeys')(
     ['pub struct Person {', 'impl Whose {']), 'impl Whose {', from('passkeys')(
-    ['    pub fn of(cx:', '/// For whatever needs a passkey'], 'too_late',
+    ['    pub fn of(cx:', '    connections: Mutex<']), '}\nimpl Attempts {', from('passkeys')(
+    ['    pub fn add(&self, whose:', '/// For whatever needs a passkey'], 'too_late',
     ['fn against(', '/// Our side is wrong'], ['fn options(', '/// For one that is not known'], 'unknown'));
   save('identity', 'pub use moot_server::identity::{Asks, Caller, SignedIn, With, OpenSession, Key, no_workspace};', from('session')(
-    ['pub struct Opening {', '    /// The same for who comes from the login provider']), '}',
+    ['pub struct Opening {', '    /// A sign-in never makes a new account.']), '}',
     from('auth')(['impl Opening {', '/// What somebody can show again']),
     from('session')(['pub enum Way {', '/// Makes an account with its way in'], 'add_person',
       ['pub struct Assertion {', 'pub fn list('], 'logout', 'end'));
