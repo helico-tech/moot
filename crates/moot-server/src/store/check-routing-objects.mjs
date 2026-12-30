@@ -238,7 +238,7 @@ export class CheckServer extends Server {
         if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
       }
       if (op === 'Probe' && this.fault === 'after Probe') {
-        this.probeWake = { cleanup: await storage.get('cleanupAt'), access: await storage.get('accessAt'), alarm: await storage.getAlarm() };
+        this.probeWake = { cleanup: await storage.get('cleanupAt'), other: await this.deliveryWake(), alarm: await storage.getAlarm() };
       }
       // Approval fixtures advance only the Server's application clock. A later receipt
       // or undo still runs under the original, real two-second handoff deadline.
@@ -302,7 +302,7 @@ export class CheckServer extends Server {
         if (this.clock) Date.now = () => this.clock[3] ?? this.clock[2];
         if (this.fault === 'stale timing') this.ctx.storage.sql.exec('UPDATE temporary_log SET generation = generation + 1');
       }
-      if (this.clock && (op === 'Directory' || op === 'Commit')) Date.now = () => this.clock[2];
+      if (this.clock && (op === 'Directory' || op === 'Commit' || op === 'Send')) Date.now = () => this.clock[2];
       if (op === 'Call' && this.hopClock != null) {
         this.completed = true;
         const finish = Date.now() + this.hopClock;
@@ -1588,7 +1588,7 @@ export class CheckServer extends Server {
   async corrections() {
     const future = this.ctx.storage.sql.exec(`SELECT count(*) AS n FROM rate_buckets
       WHERE kind = 'token_destroys' AND owner > 1000 AND charged_at > ?`, Date.now()).one().n;
-    return [future, this.probeWake, await this.ctx.storage.getAlarm()];
+    return [future, this.probeWake, await this.ctx.storage.getAlarm(), await this.deliveryWake()];
   }
   seedExpiredAddress() {
     this.ctx.storage.sql.exec(`INSERT INTO address_buckets VALUES ('site', zeroblob(32), 1, 0)`);
@@ -2643,7 +2643,7 @@ export class CheckWorkspace extends Workspace {
     const cmd = JSON.parse(message)[1];
     this.bootstrap = cmd.Push?.Expire?.Scan?.after === 0;
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
-    if ((cmd.Commit || cmd.Directory) && this.terminalWait != null) {
+    if ((cmd.Commit || cmd.Directory || cmd.Send) && this.terminalWait != null) {
       this.times = [2000, 2000 + this.terminalWait];
       this.terminalWait = null;
     }

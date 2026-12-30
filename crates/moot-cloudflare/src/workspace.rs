@@ -430,6 +430,11 @@ impl Database {
         let (key, command): (Key, Command) = serde_json::from_str(message)?;
         let now = Clock.now();
         let guard = match command {
+            // This ordered call must establish identity before prearming, and may not
+            // await between its handoff fence and the repeated synchronous lookup.
+            Command::Call { principal, op, .. } if op == "push.unsubscribe" => {
+                self.0.read(|tx| Ok(principal.identify(tx, &key, None, now)?.is_some()))
+            }
             Command::Join { hash, person, names } => self.0.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
                 Ok(membership::joining(tx, &hash, &person.uid, now)?.is_some()

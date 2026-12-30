@@ -5050,22 +5050,22 @@ export async function admission(run) {
     await server.faultAt('after Probe');
     const start = await server.seedCorrections();
     assert.deepEqual(await repairAlarm(server), failed);
-    const [remaining, beforeReply, saved] = await server.corrections();
-    const { cleanup: armed, access, alarm } = beforeReply;
+    const [remaining, beforeReply, saved, otherWake] = await server.corrections();
+    const { cleanup: armed, other: prearmed, alarm } = beforeReply;
     assert.equal(remaining, 1);
-    assert.equal(alarm, Math.min(armed, access ?? Infinity));
+    assert.equal(alarm, Math.min(armed, prearmed ?? Infinity));
     assert.ok(armed >= start + 1000 && armed <= Date.now() + 1000, `correction retry: ${armed - start} ms`);
-    assert.equal(saved, Math.min(armed, await server.accessWake() ?? Infinity));
+    assert.equal(saved, Math.min(armed, otherWake ?? Infinity));
     // Let the correction alarm run by itself. It must not repeat a failed directory
     // handoff early or delay the original minute retry.
     const until = Date.now() + 5000;
     while ((await server.corrections())[0] && Date.now() < until) await wait(25);
-    const [left, probe, wake] = await server.corrections();
+    const [left, probe, wake, afterWake] = await server.corrections();
     assert.equal(left, 0);
     assert.deepEqual(probe, beforeReply);
     const kept = await server.repairWake();
     assert.ok(kept >= start + 60_000 && kept <= armed + 60_000);
-    assert.equal(wake, Math.min(kept, await server.accessWake() ?? Infinity));
+    assert.equal(wake, Math.min(kept, afterWake ?? Infinity));
     await server.faultAt(null);
     const repaired = await repairAlarm(server);
     assert.deepEqual([repaired.id, repaired.ready, repaired.memberships, repaired.actions], [failed.id, 1, 1, 1]);
@@ -5179,7 +5179,8 @@ async function beforeAdmission(server, call, harbour, nowhere) {
   await harbour.watchAlarms(true);
   await nowhere.watchAlarms(true);
   const wrong = { authorization: 'Bearer moot_not-a-real-invalid' };
-  for (const [op, who, status] of [['channel.show', wrong, 401], ['message.send', member, 404], ['channel.show', member, 404]]) {
+  for (const [op, who, status] of [['channel.show', wrong, 401], ['message.send', member, 404], ['channel.show', member, 404],
+    ['push.unsubscribe', wrong, 401], ['push.unsubscribe', member, 404]]) {
     const errors = [];
     for (const address of ['missing', 'harbour']) {
       const { error: { code, message, open_url } } = await call(`${address}/${op}`, {}, who, status);
@@ -5195,7 +5196,8 @@ async function beforeAdmission(server, call, harbour, nowhere) {
   assert.deepEqual([await harbour.writes(), await nowhere.writes()], [0, 0]);
   await call('harbour/channel.show', general, workspaceToken, 503);
   await call('harbour/message.send', {}, admin, 503);
-  assert.equal(await harbour.writes(), 2);
+  await call('harbour/push.unsubscribe', {}, admin, 503);
+  assert.equal(await harbour.writes(), 3);
   assert.equal(await harbour.debt('token', 1), undefined);
   assert.equal(await harbour.debt('messages', 1), undefined);
 }

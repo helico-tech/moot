@@ -1230,12 +1230,14 @@ export class Workspace extends DurableObject {
       // prearm; check the deadline and repeat admission in the synchronous write.
       const profile = command.Directory?.pending.change.Profile;
       const directory = profile ? profile.changes_avatar || profile.changes_profile : command.Directory;
+      const unsubscribe = command.Call?.op === 'push.unsubscribe';
+      const verified = key.id !== 0 && (command.Call || command.Join) && this.db.event_guard(message);
       const changing = key.id !== 0 && (creating || command.Advance || command.Reconcile || command.Create || command.UndoToken || command.Commit ||
         directory || command.Stage || command.Discarded || command.Call?.staged || command.Send ||
-        command.Push?.Message || command.Post?.looking || ((command.Call || command.Join) && this.db.event_guard(message)));
+        command.Push?.Message || command.Post?.looking || (verified && !unsubscribe));
       // An ordered unsubscribe must not await after the fence. Other initial calls
       // prearm after identifying the caller in Rust, without a second charge.
-      const writing = changing || command.Directory || command.Call?.op === 'push.unsubscribe';
+      const writing = changing || command.Directory || (verified && unsubscribe);
       if (writing) {
         try { await wake(storage, this.now(), null, { deadline, admission: !changing }); }
         catch (error) {
