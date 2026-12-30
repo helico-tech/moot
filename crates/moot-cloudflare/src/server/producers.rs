@@ -53,10 +53,10 @@ impl Server {
 impl Database {
     /// A repair or a fixture approval has no HTTP request number. Use the same guarded store.
     pub fn check_actions(&self, env: &JsValue, sink: Function) -> Database {
-        let Ok(settings) = crate::config(env) else { return Database(self.0.clone()) };
+        let Ok(settings) = crate::config(env) else { return Database(self.0.clone(), self.1.clone()) };
         let now = Clock.now();
         let base = Policy { levels: settings.log, slow: settings.log_slow };
         let run = self.0.log_run(deployment(env), now).ok().flatten();
-        Database(actions(&self.0, sink, base, run.as_ref(), now, None))
+        Database(actions(&self.0, sink, base, run.as_ref(), now, None), self.1.clone())
     }
 }

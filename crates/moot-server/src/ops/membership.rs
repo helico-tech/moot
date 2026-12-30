@@ -1,9 +1,194 @@
 //! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
-use crate::store::{self, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+use crate::access::ADMINS;
+use crate::identity::Caller;
+use crate::input::Page;
+use crate::preview::Asked;
+use crate::store::{self, Actor, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+use crate::text;
 use moot_api::{
-    Account, ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, Invite, InviteShown, Level, Me,
-    MyWorkspace, Notify, Role, Standing, Time, UserRef,
+    Account, ApiError, Channel, ChannelKind, ChannelRef, CreateBot, DeactivateUser, ErrorCode, EventBody, Invite,
+    InviteShown, Level, List, ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, UpdateWorkspace, User,
+    UserKind, UserRef, Workspace,
 };
+
+/// One snapshot for the page. A later write has a later sequence and comes on the stream.
+pub fn boot(tx: &Transaction, me: i64, active_user_ids: Vec<i64>, max_upload: u64) -> Result<moot_api::Boot> {
+    Ok(moot_api::Boot {
+        me: store::me(tx, me)?,
+        workspace: store::workspace(tx)?,
+        users: store::users(tx, 0, u32::MAX)?,
+        channels: store::channels_of(tx, me)?,
+        active_user_ids,
+        seq: store::newest_seq(tx)?,
+        version: crate::VERSION.into(),
+        max_message: crate::text::MAX_MESSAGE as u32,
+        max_upload,
+    })
+}
+
+pub fn list_users(input: ListUsers) -> std::result::Result<impl FnOnce(&Transaction) -> Result<List<User>>, ApiError> {
+    let page = Page::of(input.limit, input.cursor.as_deref())?;
+    Ok(move |tx: &Transaction| {
+        let users = store::users(tx, page.after, page.most())?;
+        Ok(page.list(users, |user| user.id))
+    })
+}
+
+pub fn show_user(tx: &Transaction, input: OneUser) -> Result<User> {
+    store::user(tx, &input.user)
+}
+
+/// Who asks, and whom they want to do something to.
+pub fn beneath(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<(Caller, User)> {
+    let me = store::rights(tx, caller, now)?;
+    if me.role == Role::Member {
+        return Err(me.refusal(ADMINS).into());
+    }
+    let user = store::user(tx, who)?;
+    if user.role == Role::Owner && me.role != Role::Owner {
+        return Err(owners_only().into());
+    }
+    Ok((me, user))
+}
+
+pub(crate) fn owners_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only an owner can do this.")
+}
+
+pub(crate) fn conflict(text: impl Into<String>) -> store::Error {
+    ApiError::new(ErrorCode::Conflict, text).into()
+}
+
+/// Whom somebody can take out. Not themselves: so the last owner stays too, because only an owner gets here for an owner, and that is
+/// another one.
+fn removable(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<User> {
+    let (me, user) = beneath(tx, caller, who, now)?;
+    if user.id == me.id { Err(conflict("You can’t deactivate yourself.")) } else { Ok(user) }
+}
+
+/// What somebody made as an admin ends when they are none any more, and does not come back with them.
+pub(crate) const STOPS: &str =
+    "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
+
+pub fn ask_deactivate(
+    tx: &Transaction,
+    caller: &Caller,
+    input: DeactivateUser,
+    now: Time,
+) -> store::Result<(Asked, User)> {
+    let user = removable(tx, caller, &input.user, now)?;
+    let is_in = user.deactivated_at.is_none();
+    let line = format!("@{}, {}", user.handle, text::quoted(&user.name));
+    let lines = match user.kind {
+        UserKind::Bot => vec![line, "Its tokens stop working at once, and it can’t post any more.".into()],
+        UserKind::Human => vec![
+            line,
+            format!("Open invite links stop working, so make new ones. {STOPS}"),
+            // Who is one is not for an admin of a workspace to know.
+            "If they are a server admin, they can still get in with a sign-in link. A server admin can take that \
+                     away first, in Server settings, People."
+                .into(),
+        ],
+    };
+    let asked = Asked::new(DeactivateUser { user: UserRef::Id(user.id), ..input }, is_in.then_some(lines))?;
+    Ok((asked, user))
+}
+
+pub fn deactivate(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: DeactivateUser,
+    actor: Actor,
+    now: Time,
+) -> store::Result<User> {
+    let user = removable(tx, caller, &input.user, now)?;
+    if user.deactivated_at.is_some() {
+        return Ok(user);
+    }
+    store::deactivate(tx, user.id, now)?;
+    out.note(actor.on("user", user.id).of(user.id));
+    out.check.push(user.id);
+    out.check.extend(store::remove_tokens(tx, user.id)?);
+    if user.kind == UserKind::Human {
+        // They may still have one, and could come in with it as somebody new. A bot never sees one.
+        store::revoke_open_invites(tx, now)?;
+    }
+    let user = User { deactivated_at: Some(now), ..user };
+    out.events.push(Sent::to_everyone(EventBody::UserDeactivated { user: user.clone() }));
+    Ok(user)
+}
+
+pub fn reactivate(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: OneUser,
+    actor: Actor,
+    now: Time,
+) -> store::Result<User> {
+    let (_, user) = beneath(tx, caller, &input.user, now)?;
+    if user.deactivated_at.is_none() {
+        return Ok(user);
+    }
+    store::reactivate(tx, user.id)?;
+    out.note(actor.on("user", user.id).of(user.id).role("member"));
+    let user = User { deactivated_at: None, role: Role::Member, ..user };
+    out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
+    Ok(user)
+}
+
+pub fn workspace_name(input: UpdateWorkspace) -> std::result::Result<String, ApiError> {
+    text::name(&input.name).map_err(|e| e.at("name"))
+}
+
+pub fn rename(tx: &Transaction, out: &mut Out, name: String, actor: Actor) -> Result<Workspace> {
+    let before = store::workspace(tx)?;
+    if before.name == name {
+        return Ok(before);
+    }
+    store::rename_workspace(tx, &name)?;
+    out.note(actor.on("workspace", before.id));
+    let workspace = Workspace { name, ..before };
+    out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace: workspace.clone() }));
+    Ok(workspace)
+}
+
+/// The account check and the workspace write must use exactly the same handle.
+#[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
+pub struct Bot {
+    pub handle: String,
+    name: String,
+}
+
+impl Bot {
+    pub fn new(input: CreateBot) -> std::result::Result<Self, ApiError> {
+        let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+        let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+        Ok(Self { handle, name })
+    }
+
+    pub fn create(
+        self,
+        tx: &Transaction,
+        out: &mut Out,
+        of_an_account: bool,
+        actor: Actor,
+        now: Time,
+        make: impl FnOnce(&Transaction, &mut Out) -> Result<()>,
+    ) -> Result<User> {
+        if of_an_account || store::is_handle_taken(tx, &self.handle, None)? {
+            return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+        }
+        make(tx, out)?;
+        let user = NewUser { account: None, handle: &self.handle, name: &self.name, role: Role::Member };
+        let id = store::add_user(tx, &user, now)?;
+        let bot = store::user(tx, &UserRef::Id(id))?;
+        out.note(actor.on("user", id).of(id));
+        out.events.push(Sent::to_everyone(EventBody::UserCreated { user: bot.clone() }));
+        Ok(bot)
+    }
+}
 
 /// What the workspace needs from the account of the owner or a person joining.
 #[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]
@@ -59,6 +244,11 @@ pub fn enter(tx: &Transaction, out: &mut Out, channel_id: i64, user_id: i64, by_
 
 pub fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<Channel> {
     store::channel_for(tx, store::readable(tx, channel, me)?, me)
+}
+
+/// What a line calls it. A direct message has no name.
+pub fn called(tx: &Transaction, channel_id: i64) -> Result<String> {
+    Ok(store::channel(tx, channel_id)?.name.map_or("a direct message".into(), |name| format!("#{name}")))
 }
 
 pub fn show_channel(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<Channel> {

@@ -56,7 +56,7 @@ export async function checkTimings(run) {
     await measure(start, 21, 9, 2, 'channel.show', { channel: 'private-name' }, 404);
     assert.deepEqual(await sample(start), [high('channel.show', 21, 9), null]);
     await measure(start, 19, 5, 14, 'workspace.list_actions', {});
-    await measure(start, 21, 1, 1, 'client.boot', {}, 503);
+    await measure(start, 21, 1, 1, 'client.boot', {}, 200);
     await measure(start, 3, 1, 0);
     assert.deepEqual(await sample(start), [peak, null]);
     const { slots, calls, writes } = await state(server);

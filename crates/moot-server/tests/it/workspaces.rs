@@ -543,6 +543,19 @@ mod between_two_databases {
         assert_eq!(s.ask_server("SELECT json_array(name) FROM workspaces").await, json!(["Harbour"]));
     }
 
+    #[tokio::test]
+    async fn retry_a_bot_rename_after_a_lost_reply() {
+        let s = TestServer::start().await;
+        let bot = s.bot("cal").await;
+        let olga = s.owner();
+        let input = json!({"user":"@cal", "handle":"builds"});
+        let s = stopped(s, &olga, "user.update", &input, 1).await;
+        let after = olga.call("user.update", json!({"user":bot.id})).await;
+        assert_eq!(after["user"]["handle"], "builds");
+        assert_eq!(olga.call("user.update", input).await, after);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions WHERE op = 'user.update'").await, 1);
+    }
+
     /// Everybody here has it, and the account not yet: until she changes it again.
     #[tokio::test]
     async fn a_new_name() {

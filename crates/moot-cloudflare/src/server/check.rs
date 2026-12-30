@@ -69,13 +69,22 @@ impl Server {
     fn report(&self, server: u64, workspaces: Vec<WorkspaceCheck>) -> Result<Value> {
         let check = self.log.as_ref().ok_or_else(unavailable)?;
         let run = check.run.as_ref().ok_or_else(unavailable)?;
-        // This fixture has no stream, delivery or provider services. Never use these empty
-        // values for a deployment with those producers: public dispatch stays disabled.
+        let connected = check
+            .measure
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .call1(&JsValue::UNDEFINED, &"connected".into())
+            .map_err(|_| unavailable())?;
+        if !js_sys::Number::is_safe_integer(&connected) {
+            return Err(unavailable());
+        }
+        let connected = connected.as_f64().filter(|n| *n >= 0.0).ok_or_else(unavailable)? as u64;
+        // Delivery and provider services are still absent. Public dispatch stays disabled.
         let mut result = moot_api::ServerCheck {
             report: String::new(),
             version: moot_server::VERSION.into(),
             started_at: run.started_at,
-            connected: 0,
+            connected,
             disk: moot_api::DiskCheck { free: None, server, log: 0, copies: 0, before: 0, backups: 0 },
             workspaces,
             pushes: Vec::new(),

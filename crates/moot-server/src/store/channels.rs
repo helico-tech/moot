@@ -184,19 +184,22 @@ pub fn door(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Door> {
 }
 
 fn find(tx: &Transaction, id: Option<i64>, name: Option<&str>, user_id: i64) -> Result<Option<i64>> {
-    let sql = "SELECT c.id FROM channels c WHERE (c.id = ?1 OR c.name = ?2) AND (
+    let sql = "SELECT c.id FROM channels c WHERE (c.id = CAST(?1 AS BIGINT) OR c.name = ?2) AND (
                  c.kind = 'public' OR EXISTS (SELECT 1 FROM members m WHERE m.channel_id = c.id AND m.user_id = ?3))";
-    Ok(tx.prepare_cached(sql)?.query_row(params![id, name, user_id], |r| r.get(0)).optional()?)
+    Ok(tx
+        .prepare_cached(sql)?
+        .query_row(params![id.map(super::bind::comparison), name, user_id], |r| r.get(0))
+        .optional()?)
 }
 
 /// Who is in a channel and has an id above `after`, the first `most` of them. The deactivated are left out.
 pub fn members(tx: &Transaction, channel_id: i64, after: i64, most: u32) -> Result<Vec<Member>> {
     let sql = "SELECT m.user_id, m.joined_at FROM members m JOIN users u ON u.id = m.user_id
-               WHERE m.channel_id = ?1 AND m.user_id > ?2 AND u.deactivated_at IS NULL
+               WHERE m.channel_id = ?1 AND m.user_id > CAST(?2 AS BIGINT) AND u.deactivated_at IS NULL
                ORDER BY m.user_id LIMIT ?3";
     let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
     let mut all = tx.prepare_cached(sql)?;
-    Ok(all.query_map(params![channel_id, after, most], member)?.collect::<QueryResult<_>>()?)
+    Ok(all.query_map(params![channel_id, super::bind::comparison(after), most], member)?.collect::<QueryResult<_>>()?)
 }
 
 /// `None` when they are not in the channel.
@@ -204,6 +207,12 @@ pub fn member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Option<
     let sql = "SELECT user_id, joined_at FROM members WHERE channel_id = ?1 AND user_id = ?2";
     let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
     Ok(tx.prepare_cached(sql)?.query_row([channel_id, user_id], member).optional()?)
+}
+
+/// Taking this bot out would also stop an incoming webhook.
+pub fn posts_by_webhook(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<bool> {
+    let sql = "SELECT 1 FROM webhooks WHERE channel_id = ?1 AND user_id = ?2";
+    Ok(tx.prepare_cached(sql)?.exists([channel_id, user_id])?)
 }
 
 /// What a `Channel` is made from, in the order `channel_of` reads it.
@@ -286,12 +295,14 @@ pub fn channels(tx: &Transaction, user_id: i64, archived: bool, after: i64, most
     let sql = format!(
         "SELECT {CHANNEL}, {}
          FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?1
-         WHERE (c.kind = 'public' OR me.user_id IS NOT NULL) AND (?2 OR c.archived_at IS NULL) AND c.id > ?3
+         WHERE (c.kind = 'public' OR me.user_id IS NOT NULL) AND (?2 OR c.archived_at IS NULL) AND c.id > CAST(?3 AS BIGINT)
          ORDER BY c.id LIMIT ?4",
         place_columns(tx)
     );
     let mut all = tx.prepare_cached(&sql)?;
-    Ok(all.query_map(params![user_id, archived, after, most], channel_and_place)?.collect::<QueryResult<_>>()?)
+    Ok(all
+        .query_map(params![user_id, archived, super::bind::comparison(after), most], channel_and_place)?
+        .collect::<QueryResult<_>>()?)
 }
 
 /// A channel as one person sees it: with their own place, when they are in it.

@@ -491,11 +491,6 @@ fn address_of(server: &Shared, headers: &HeaderMap) -> Option<String> {
     server.url.clone().or(text(headers, "host").map(|host| format!("{scheme}://{host}")))
 }
 
-/// For a path that has nothing.
-pub fn nothing_here() -> ApiError {
-    ApiError::new(ErrorCode::NotFound, "There is nothing here.")
-}
-
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }

@@ -30,11 +30,14 @@ pub(crate) fn civil(days: i64) -> (i64, i64, i64) {
 fn parse(typed: &str, now: i64) -> Option<i64> {
     let ago = |end, unit: i64| typed.strip_suffix(end)?.parse::<u32>().ok().map(|n| now - i64::from(n) * unit);
     let date = || {
+        if typed.len() != 10 {
+            return None;
+        }
         let mut parts = typed.splitn(3, '-').map(|part| part.parse::<u32>().ok().map(i64::from));
         let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
         let day = days(y, m, d);
         // Back again, because there is no 30 February.
-        (typed.len() == 10 && civil(day) == (y, m, d)).then_some(day * DAY)
+        (civil(day) == (y, m, d)).then_some(day * DAY)
     };
     ago('d', DAY).or_else(|| ago('h', 3_600_000)).or_else(|| typed.parse().ok()).or_else(date)
 }
@@ -107,9 +110,19 @@ mod tests {
         ] {
             assert_eq!(parse(typed, now), Some(moment), "{typed}");
         }
-        for typed in
-            ["", "d", "yesterday", "2026-02-30", "2026-3-12", "2026-13-01", "12-03-2026", "3 d", "-3d", "99999999999d"]
-        {
+        for typed in [
+            "",
+            "d",
+            "yesterday",
+            "2026-02-30",
+            "2026-3-12",
+            "2026-13-01",
+            "12-03-2026",
+            "3 d",
+            "-3d",
+            "99999999999d",
+            "4294967295-01-01",
+        ] {
             assert!(parse(typed, now).is_none(), "{typed}");
         }
     }

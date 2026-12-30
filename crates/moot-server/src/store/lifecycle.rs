@@ -112,7 +112,7 @@ pub fn cleanup(tx: &Transaction, now: Time) -> Result<Option<Time>> {
     Ok(correction)
 }
 
-/// Start after the last attempted object and wrap around once.
+/// Start after the saved cursor and wrap around once.
 pub fn repair_batch(tx: &Transaction, now: Time, floor: Time) -> Result<Vec<Entry>> {
     let sql = format!(
         "{ENTRIES} WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2)
@@ -128,19 +128,21 @@ pub fn attempting(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// One alarm for all Server work. Check actions after repair, which can publish a creation.
-pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<Option<Time>> {
+pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<u32> {
     let sql = "SELECT 1 FROM workspaces WHERE NOT ready OR dirty OR purging OR (deleted_at <= ?1 AND ?2) LIMIT 1";
+    if tx.prepare_cached(sql)?.exists(params![now.0 - super::workspaces::KEPT, now.0 >= floor.0])? {
+        return Ok(60_000);
+    }
+    let retained = tx.prepare_cached("SELECT 1 FROM workspaces WHERE deleted_at IS NOT NULL LIMIT 1")?.exists([])?;
+    Ok(if retained { 3_600_000 } else { 0 })
+}
+
+/// Each local contributor keeps its own deadline even when a remote repair is pending.
+pub fn next_cleanup(tx: &Transaction, now: Time) -> Result<Option<Time>> {
     let soon = Time(now.0 + 60_000);
-    let directory = if tx.prepare_cached(sql)?.exists(params![now.0 - super::workspaces::KEPT, now.0 >= floor.0])? {
-        Some(soon)
-    } else {
-        let retained = tx.prepare_cached("SELECT 1 FROM workspaces WHERE deleted_at IS NOT NULL LIMIT 1")?.exists([])?;
-        retained.then_some(Time(now.0 + identity::HOUR))
-    };
     // Don't spin on an overdue batch or push a nearer deadline out to the next retry.
     let limits = store::worker_limits::next_expiries(tx)?;
-    let next = limits.into_iter().chain([directory, store::actions::next_expiry(tx)?]);
+    let next = limits.into_iter().chain([store::actions::next_expiry(tx)?]);
     Ok(next.flatten().map(|at| if at <= now { soon } else { at }).min())
 }
 
@@ -292,6 +294,28 @@ pub fn finish_purge(tx: &Transaction, key: &Key) -> Result<()> {
 }
 
 // Workspace database only below this line.
+
+/// A user may return with the same id and server session, but not the same membership.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Membership {
+    pub user: i64,
+    epoch: i64,
+}
+
+pub fn active_membership(tx: &Transaction, user: i64) -> Result<Membership> {
+    let sql = "SELECT membership_epoch FROM users WHERE id = ?1 AND deactivated_at IS NULL";
+    let epoch = tx.query_row(sql, [user], |r| r.get(0)).optional()?.ok_or_else(identity::no_workspace)?;
+    Ok(Membership { user, epoch })
+}
+
+/// Alarms have no request carrying a key. Never open a closed or uninitialized workspace for one.
+pub fn active_key(tx: &Transaction) -> Result<Option<Key>> {
+    let sql = "SELECT server_id, address, incarnation, generation FROM workspace
+               WHERE server_id > 0 AND incarnation IS NOT NULL AND general_id IS NOT NULL AND NOT closed AND NOT purging";
+    Ok(tx
+        .query_row(sql, [], |r| Ok(Key { id: r.get(0)?, address: r.get(1)?, stamp: r.get(2)?, generation: r.get(3)? }))
+        .optional()?)
+}
 
 /// An empty schema is not proof of successful creation. A partially matching stamp is never empty.
 pub fn probe(tx: &Transaction, key: &Key) -> Result<bool> {

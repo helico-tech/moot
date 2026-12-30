@@ -1,27 +1,12 @@
 use moot_api::{ApiError, Boot, Done, Nothing, ReportFailure};
 
 use super::Cx;
-use crate::report;
-use crate::{App, Server, VERSION, store, text};
+use crate::{App, Server, membership, report};
 
 pub async fn boot(app: &App, cx: &Cx, _: Nothing) -> Result<Boot, ApiError> {
-    let (me, max_upload) = (cx.caller()?.id, app.max_upload);
+    let (me, max_upload) = (cx.caller()?.id, app.upload_limit());
     let active_user_ids = app.active();
-    // In one transaction: whatever is not in here has a later `seq`, and comes on the stream.
-    let boot = app.store.read(move |tx| {
-        Ok(Boot {
-            me: store::me(tx, me)?,
-            workspace: store::workspace(tx)?,
-            users: store::users(tx, 0, u32::MAX)?,
-            channels: store::channels_of(tx, me)?,
-            active_user_ids,
-            seq: store::newest_seq(tx)?,
-            version: VERSION.into(),
-            max_message: text::MAX_MESSAGE as u32,
-            max_upload,
-        })
-    });
-    Ok(boot.await?)
+    Ok(app.store.read(move |tx| membership::boot(tx, me, active_user_ids, max_upload)).await?)
 }
 
 pub async fn report(server: &Server, cx: &Cx, input: ReportFailure) -> Result<Done, ApiError> {

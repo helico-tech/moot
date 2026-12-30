@@ -37,7 +37,7 @@ async function installation(mf, seed = false) {
     }
     return result;
   }
-  const unavailable = (headers = {}) => call('harbour/client.boot', 503, {}, headers);
+  const unavailable = (headers = {}) => call('harbour/webhook.list', 503, {}, headers);
   const lookup = async number => (await list({ request: number })).items;
   if (seed) await call('workspace.create', 200, { name: 'Team', address: 'harbour' });
   return { server, team, list, send, call, unavailable, lookup };
@@ -136,8 +136,8 @@ export async function httpProblems(run) {
     const [same] = await lookup(repeated.number);
     assert.deepEqual(same.requests, [quiet.number, one.number, repeated.number]);
     assert.equal(same.count, 3);
-    assert.match(same.line, /^Could not be done now\. ms=\d+\.0 cause=unavailable op=client\.boot workspace=1$/);
-    const other = await call('bikes/client.boot', 503);
+    assert.match(same.line, /^Could not be done now\. ms=\d+\.0 cause=unavailable op=webhook\.list workspace=1$/);
+    const other = await call('bikes/webhook.list', 503);
     assert.equal(other.lines[0].workspace, 2);
     const who = await call('account.show', 200, {}, slow);
     assert.deepEqual([who.lines[0].event, who.lines[0].account], ['http.slow', 11]);
@@ -177,7 +177,7 @@ export async function httpProblems(run) {
     assert.equal(lines.length, 3);
     const held = lines.find(line => line.event === 'http.unavailable');
     assert.deepEqual([held.count, held.op, held.workspace, held.cause, held.ms],
-      [2, 'client.boot', 1, 'unavailable', again.observations[0].http.ms]);
+      [2, 'webhook.list', 1, 'unavailable', again.observations[0].http.ms]);
     assert.equal(lines.filter(line => line.event === 'http.slow').length, 2);
     assert.doesNotMatch(JSON.stringify(lines), /"(?:request|account|user|via)":/);
     await alarm(server, 600_000);

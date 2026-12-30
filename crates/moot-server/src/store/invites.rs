@@ -1,6 +1,9 @@
 use moot_api::{ApiError, ErrorCode, Invite, Time};
 
-use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
+use super::{
+    OptionalExtension, QueryResult, Result, Row, Transaction,
+    bind::{comparison, params},
+};
 
 /// What an `Invite` is made from, in the order `invite_of` reads it.
 const INVITE: &str = "id, created_by, created_at, expires_at, max_uses, uses";
@@ -45,9 +48,10 @@ pub fn open_invites(tx: &Transaction, of: Option<i64>, now: Time) -> Result<Vec<
 /// One invite. `None`: it lets nobody in any more. With `of`, only one that this person made: any other does not exist for them.
 pub fn invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<Option<Invite>> {
     let sql = format!(
-        "SELECT {INVITE}, {OPEN} FROM invites WHERE id = ?2 AND (CAST(?3 AS BIGINT) IS NULL OR created_by = ?3)"
+        "SELECT {INVITE}, {OPEN} FROM invites WHERE id = CAST(?2 AS BIGINT) AND (CAST(?3 AS BIGINT) IS NULL OR created_by = ?3)"
     );
-    let found = tx.prepare_cached(&sql)?.query_row(params![now.0, id, of], |r| Ok((invite_of(r)?, r.get(6)?)));
+    let found =
+        tx.prepare_cached(&sql)?.query_row(params![now.0, comparison(id), of], |r| Ok((invite_of(r)?, r.get(6)?)));
     let found: Option<(Invite, bool)> = found.optional()?;
     let (invite, open) = found.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That invite doesn’t exist."))?;
     Ok(open.then_some(invite))
@@ -56,7 +60,10 @@ pub fn invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<O
 /// From here on nobody can join with it. One that has ended already stays as it is. `of` as in [`invite`].
 pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<bool> {
     invite(tx, id, of, now)?;
-    Ok(tx.execute(&format!("UPDATE invites SET revoked_at = ?1 WHERE id = ?2 AND {OPEN}"), params![now.0, id])? != 0)
+    Ok(tx.execute(
+        &format!("UPDATE invites SET revoked_at = ?1 WHERE id = CAST(?2 AS BIGINT) AND {OPEN}"),
+        params![now.0, comparison(id)],
+    )? != 0)
 }
 
 /// The same for every invite that still works.
@@ -100,8 +107,7 @@ pub fn count_use(tx: &Transaction, id: i64) -> Result<()> {
 }
 
 /// How long an invite is still there after its end, to say what became of it: 30 days.
-#[cfg(not(target_arch = "wasm32"))]
-const ENDED: i64 = 30 * 86_400_000;
+pub(super) const ENDED: i64 = 30 * 86_400_000;
 
 /// One that was used up counts from the day on which it would have expired: when the last one joined is not written down.
 #[cfg(not(target_arch = "wasm32"))]

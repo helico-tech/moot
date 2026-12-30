@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use moot_api::{ApiError, DemoPerson, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
 
 use super::{Handles, OptionalExtension, QueryResult, Result, Row, Transaction, Uid, bind::params, files::file_url};
-use crate::text;
+use crate::{secrets, text};
 
 /// The id in a typed reference. No handle and no name of a channel is digits alone.
 pub(super) fn id_in(text: &str) -> Option<i64> {
@@ -21,12 +21,21 @@ pub struct NewUser<'a> {
 
 pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
     let kind = if user.account.is_some() { "human" } else { "bot" };
-    Ok(tx.query_row(
+    let id = tx.query_row(
         "INSERT INTO users (account, kind, handle, name, role, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
         params![user.account, kind, user.handle, user.name, role_text(user.role), now.0],
         |r| r.get(0),
-    )?)
+    )?;
+    forget_rename(tx, id, user.handle)?;
+    Ok(id)
+}
+
+/// Reusing a handle must not let an earlier receipt work again when that handle is released.
+pub fn forget_rename(tx: &Transaction, id: i64, handle: &str) -> Result<()> {
+    let sql = "DELETE FROM bot_renames WHERE bot_id = ?1 OR selector = ?2";
+    tx.execute(sql, params![id, secrets::hash(handle)])?;
+    Ok(())
 }
 
 /// What a `User` is made from, in the order `user_of` reads it.
@@ -53,20 +62,38 @@ fn user_of(r: &Row) -> QueryResult<User> {
 
 /// Everyone who has or had an account and whose id is above `after`, the first `most` of them.
 pub fn users(tx: &Transaction, after: i64, most: u32) -> Result<Vec<User>> {
-    let sql = format!("SELECT {USER} FROM users WHERE id > ?1 ORDER BY id LIMIT ?2");
+    let sql = format!("SELECT {USER} FROM users WHERE id > CAST(?1 AS BIGINT) ORDER BY id LIMIT ?2");
     let mut all = tx.prepare_cached(&sql)?;
-    Ok(all.query_map(params![after, most], user_of)?.collect::<QueryResult<_>>()?)
+    Ok(all.query_map(params![super::bind::comparison(after), most], user_of)?.collect::<QueryResult<_>>()?)
 }
 
 /// Whom somebody means. Everyone may see everyone, the deactivated too.
 pub fn user(tx: &Transaction, who: &UserRef) -> Result<User> {
+    find_user(tx, who)?.ok_or_else(|| no_user().into())
+}
+
+pub fn no_user() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.")
+}
+
+pub fn find_user(tx: &Transaction, who: &UserRef) -> Result<Option<User>> {
     let (id, handle) = match who {
         UserRef::Id(id) => (Some(*id), None),
         UserRef::Handle(text) => (id_in(text), text::handle(text).ok()),
     };
-    let sql = format!("SELECT {USER} FROM users WHERE id = ?1 OR handle = ?2");
-    let user = tx.prepare_cached(&sql)?.query_row(params![id, handle], user_of).optional()?;
-    user.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").into())
+    let sql = format!("SELECT {USER} FROM users WHERE id = CAST(?1 AS BIGINT) OR handle = ?2");
+    Ok(tx.prepare_cached(&sql)?.query_row(params![id.map(super::bind::comparison), handle], user_of).optional()?)
+}
+
+pub fn remember_rename(tx: &Transaction, bot: i64, by: i64, old: &str, proof: [u8; 32]) -> Result<()> {
+    let sql = "INSERT INTO bot_renames (bot_id, by_id, selector, proof) VALUES (?1, ?2, ?3, ?4)";
+    tx.execute(sql, params![bot, by, secrets::hash(old), proof])?;
+    Ok(())
+}
+
+pub fn bot_rename(tx: &Transaction, by: i64, old: &str) -> Result<Option<(i64, [u8; 32])>> {
+    let sql = "SELECT bot_id, proof FROM bot_renames WHERE by_id = ?1 AND selector = ?2";
+    Ok(tx.query_row(sql, params![by, secrets::hash(old)], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }
 
 /// A user, as they see themselves.
@@ -142,6 +169,7 @@ pub fn set_handles(tx: &Transaction, changes: &[(i64, String)]) -> Result<()> {
     let mut set = tx.prepare_cached("UPDATE users SET handle = ?2 WHERE id = ?1")?;
     for (id, handle) in changes {
         set.execute(params![id, handle])?;
+        forget_rename(tx, *id, handle)?;
     }
     Ok(())
 }
@@ -168,6 +196,7 @@ pub fn uid_of(tx: &Transaction, user_id: i64) -> Result<Option<Uid>> {
 /// From here on this workspace does not exist for them, and nothing of it reaches their devices.
 pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
     super::push::remove_subscriptions_of(tx, user_id)?;
+    tx.execute("DELETE FROM bot_renames WHERE bot_id = ?1 OR by_id = ?1", [user_id])?;
     tx.execute("UPDATE users SET deactivated_at = ?2 WHERE id = ?1", params![user_id, now.0])?;
     Ok(())
 }
@@ -179,6 +208,9 @@ pub fn reactivate(tx: &Transaction, user_id: i64) -> Result<()> {
 }
 
 pub fn set_role(tx: &Transaction, user_id: i64, role: Role) -> Result<()> {
+    if role == Role::Member {
+        tx.execute("DELETE FROM bot_renames WHERE by_id = ?1", [user_id])?;
+    }
     tx.execute("UPDATE users SET role = ?2 WHERE id = ?1", params![user_id, role_text(role)])?;
     Ok(())
 }

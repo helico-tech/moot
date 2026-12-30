@@ -41,8 +41,9 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 
 The picture above is the binary. In the Worker, `Server` and each `Workspace` are separate SQLite Durable Objects.
 The Worker resolves identity and workspace through `Server`; the workspace checks membership and access itself.
-It owns the message, its event and the live sockets. R2 holds only private bytes. Object calls and bucket writes happen
-outside the local transaction. After a lost reply, check what committed before retrying or repairing it.
+`Workspace` owns the message, its event and who can see it. [Server holds the sockets](adr/0019-worker-streams.md)
+so it can order delivery with sign-out. R2 holds only private bytes. Object calls and bucket writes happen outside
+the local transaction. After a lost reply, check what committed before retrying or repairing it.
 
 `crates/moot-cloudflare` builds the [Worker bindings](adr/0017-worker-bindings.md), not a copy of the binary in a container.
 `moot-server` builds operation lookup, input checks, token rights, identities and membership rules on both targets.
@@ -375,8 +376,9 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 - Upload first (`POST /api/v1/files`, 50 MB by default), then name the file ids in `message.send`. A program without a key at hand, such
   as `curl` in the shell of an agent, sends the bytes to an address that `file.upload` gives, and gets them from one of `file.download`. The
   addresses live in memory, for 10 minutes, and end with the session or the token that asked.
-  A file nobody attached within a day is removed; an avatar stays, and every member may read it. The
-  browser sends the size of a picture; the server never decodes one.
+  Each user, including a bot, may have up to [1 GB of unsent files](design/contract.md#7-files) per workspace.
+  Each copy counts. An unsent file expires after a day. Avatars do not count or expire, and every member may read them.
+  The browser sends the size of a picture; the server never decodes one.
 - Downloads are checked against the reader's channels. Only images, audio, video and PDF are
   shown in place; everything else, and every SVG, downloads. Every file has `nosniff` and a
   sandboxing CSP, and the pages of the web app have a CSP that allows only moot's own scripts.

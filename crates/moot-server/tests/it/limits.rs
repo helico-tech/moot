@@ -347,11 +347,21 @@ async fn what_makes_something_has_a_bucket_for_each_person() {
         assert_eq!(one.fails("channel.create", json!({"name": "plans-1"})).await.status, 409);
     }
     bea.call("user.create_bot", json!({"handle": "robot", "name": "Robot"})).await;
-    one.call("message.send", json!({"channel": "@robot", "text": "hi"})).await;
+    // A refused first message rolls back its DM. The last place is still there for the retry.
+    let bad = json!({"channel": "@robot", "text": "hi", "file_ids": [123456]});
+    assert_eq!(one.fails("message.send", bad).await.status, 404);
+    one.call("message.send", json!({"channel": "@robot", "text": "hi", "nonce": "last"})).await;
     waits(&one, "channel.create", json!({"name": "one-more"}), 60).await;
     waits(&two, "channel.create", json!({"name": "one-more"}), 60).await;
     waits(&bea, "user.create_bot", json!({"handle": "robot-2", "name": "Robot"}), 60).await;
     waits(&bea, "dm.open", json!({"users": ["olga"]}), 60).await;
+    // A bad first message still gets its own error even when making a DM would be refused.
+    for (field, value, status) in
+        [("nonce", json!("last"), 409), ("thread_id", json!(999), 404), ("file_ids", json!([999]), 404)]
+    {
+        let input = json!({"channel": "@olga", "text": "hi", (field): value});
+        assert_eq!(bea.fails("message.send", input).await.status, status);
+    }
     waits(&bea, "message.send", json!({"channel": "@olga", "text": "hi"}), 60).await;
     // One that is there costs nothing, and somebody else has their own.
     for _ in 0..3 {

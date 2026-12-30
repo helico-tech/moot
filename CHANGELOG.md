@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- `Commands: moot file upload`, `Settings: max_upload`: each user, including a bot, can have up to 1 GB of unsent files per workspace. Migration: split files larger than 1 GB even if you set a higher limit. Send or delete unsent files to make room. Sent files and avatars stay.
+
 ## 0.10.1 (2026-12-29)
 
 - Azure Blob uploads can use a container SAS token instead of an account key or workload identity. Set `azure_sas_token_file` or supply the token through `MOOT_AZURE_SAS_TOKEN`. Replace it and restart moot before it expires.

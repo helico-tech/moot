@@ -13,7 +13,7 @@ use store::{Out, Transaction};
 use wasm_bindgen::prelude::*;
 
 mod store;
-use moot_server::{Clock, input, mentions, text};
+use moot_server::{Clock, attachments, input, mentions, text};
 
 #[wasm_bindgen(start)]
 pub fn diagnostics() {
@@ -86,13 +86,15 @@ mod message {
 mod replay {
     include!("event.rs");
 }
-mod file {
+mod chat {
     use super::*;
-    include!("file.rs");
-}
-mod dm {
-    use super::*;
-    pub fn with(_: &App, _: &Transaction, _: &mut Out, _: &[moot_api::UserRef], _: i64) -> store::Result<i64> {
+    pub fn direct(
+        _: &Transaction,
+        _: &mut Out,
+        _: &[moot_api::UserRef],
+        _: i64,
+        _: Time,
+    ) -> store::Result<(i64, bool)> {
         Err(ops::invalid("Only existing channels in this proof").into())
     }
 }
@@ -128,6 +130,9 @@ struct App {
     clock: Clock,
 }
 impl App {
+    fn maker(&self, _: i64) -> impl FnOnce(&Transaction, &mut Out) -> store::Result<()> + use<> {
+        |_, _| Err(ops::invalid("Only existing channels in this proof").into())
+    }
     fn wrote(&self, _: &Caller) {}
 }
 struct Server {

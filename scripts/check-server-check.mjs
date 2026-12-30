@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fixture } from './check-routing.mjs';
+import { openSocket } from './check-hibernation.mjs';
 
 const session = name => ({ cookie: `__Host-moot_session=not-a-real-session-${name}`, origin: 'https://moot.example' });
 const manager = { authorization: 'Bearer moot_server_not-a-real-manager' };
@@ -265,7 +266,11 @@ async function fileSizes(run) {
     await check(400, admin, { prefix: other });
     assert.equal((await state(server)).pages, 0);
     await server.bucket('session', 1, 0);
-    const result = await check(200, { ...admin, 'x-files': '42', 'x-prefix': other });
+    const reader = await openSocket(mf, 'https://moot.example/harbour/api/v1/events', admin);
+    assert.ok((await reader.next()).data);
+    const result = await check(200, { ...admin, 'x-files': '42', 'x-prefix': other, 'x-connected': '42' });
+    assert.equal(result.connected, 1);
+    reader.socket.close();
     assert.equal(await server.debt('session', 1), 50, 'one admission, not one per phase');
     assert.deepEqual(result.workspaces.map(w => w.files), [511, 13]);
     assert.equal((await state(server)).pages, 3);

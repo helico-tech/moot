@@ -12,7 +12,7 @@ pub const URL: &str = "MOOT_URL";
 pub const SETUP: &str = "MOOT_SETUP_KEY";
 pub const RESCUE: &str = "MOOT_RESCUE_KEY";
 
-const MAX_LOOSE_BYTES: u64 = 1_000_000_000;
+use crate::store::MAX_LOOSE_BYTES;
 
 #[derive(PartialEq)]
 pub(super) struct Origin(String);

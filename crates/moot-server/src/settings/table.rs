@@ -156,7 +156,8 @@ settings! {
     /// The most that one file can have
     max_upload: Size => Size, Server, "size", "50MB", "100MB",
         "Whole bytes from 1 to 18446744073709551615, or a whole number with decimal KB, MB or GB within that range.",
-        "Units ignore case and may follow a space. Allow enough local space for uploads in progress, even with remote storage.";
+        "Units ignore case and may follow a space. Values above 1 GB still allow at most 1 GB per file. \
+         Each user can have up to 1 GB of unsent files per workspace. Allow enough local space for uploads in progress, even with remote storage.";
     /// The login provider, to the letter as it writes its own address
     oidc_issuer: Option<Issuer>, Login, "url", "", "https://id.example.com",
         "HTTPS issuer URL. HTTP is allowed only on localhost.",

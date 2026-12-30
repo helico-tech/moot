@@ -1,9 +1,7 @@
 //! The long-lived server started by `moot serve`.
 
-pub(crate) mod addresses;
 pub mod auth;
 pub(crate) mod clock;
-pub(crate) mod counts;
 pub(crate) mod deliveries;
 pub mod demo;
 pub mod events;
@@ -41,10 +39,10 @@ use moot_api::{ApiError, Time};
 use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep};
 
+use crate::counts::Counts;
 use auth::Caller;
 pub use clock::Clock;
 use clock::Running;
-use counts::Counts;
 use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;
@@ -101,7 +99,7 @@ impl Default for Settings {
             any_push_service: false,
             names: None,
             from: None,
-            max_upload: 50_000_000,
+            max_upload: crate::upload::DEFAULT_LIMIT,
             provider: None,
             config_file: None,
             sources: Vec::new(),
@@ -412,9 +410,15 @@ impl App {
         self.still_open().map(|()| turn)
     }
 
-    /// Before a channel, a bot or a direct message is made: fails when this person made too many. In the transaction, once all else is
-    /// right, so that nothing counts that was not made.
-    fn may_make(&self, user: i64) -> Result<(), ApiError> {
-        if self.limits { self.buckets.check_makes(self.id, user) } else { Ok(()) }
+    /// Charge for a new channel, bot or direct message after the other checks, inside its write.
+    fn maker(&self, user: i64) -> impl FnOnce(&store::Transaction, &mut store::Out) -> store::Result<()> + use<> {
+        let workspace = self.id;
+        let buckets = self.limits.then(|| self.buckets.clone());
+        move |_, out| {
+            if let Some(buckets) = buckets {
+                out.maker = Some(buckets.check_makes(workspace, user)?);
+            }
+            Ok(())
+        }
     }
 }

@@ -586,6 +586,23 @@ async fn a_file_that_is_not_there_is_a_page_for_a_person() {
             assert_eq!((answer.0, answer.1.as_str()), (status, json), "{headers:?}");
         }
     }
+    // The literal server routes win before the workspace route and any check of a key.
+    for first in ["api", "files"] {
+        for suffix in ["1/a", "%31/a%2Fb?key=not-a-real-key"] {
+            let answer = ask(&format!("/{first}/files/{suffix}"), &nobody, opened[0]).await;
+            assert_eq!((answer.0, answer.1.as_str()), (404, json));
+            assert_eq!(serde_json::from_str::<Value>(&answer.3).unwrap()["error"]["message"], "There is nothing here.");
+        }
+    }
+    // Under /assets/ only the page is replaced by an empty missing-asset response.
+    let path = "/assets/files/1/a";
+    assert_eq!(ask(path, &nobody, opened[0]).await, (404, String::new(), String::new(), String::new()));
+    assert_eq!(ask(path, &nobody, &[]).await.0, 401);
+    assert_eq!(ask(&format!("{path}?key=not-a-real-key"), &nobody, opened[0]).await.0, 410);
+    let missing = ask("/nowhere/files/1/a", &nobody, opened[0]).await;
+    for first in ["%61pi", "%66iles", "%61ssets", "API", "settings"] {
+        assert_eq!(ask(&format!("/{first}/files/%31/a%2Fb"), &nobody, opened[0]).await, missing);
+    }
     // An address of the API is never a page.
     for path in ["/test/api/v1/nothing", "/api/v1/nothing"] {
         assert_eq!(ask(path, &nobody, opened[0]).await.1, json, "{path}");

@@ -15,15 +15,19 @@ mod messages;
 mod migrations;
 mod people;
 mod push;
+mod reactions;
 mod temporary_log;
 #[cfg(feature = "worker-checks")]
 mod timings;
 mod tokens;
+pub mod upload_cleanup;
+pub mod uploads;
+mod worker_expiry;
 mod worker_limits;
 mod worker_row;
 mod workspaces;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::Clock;
@@ -33,14 +37,15 @@ pub use actions::{Actor, actions, links_made};
 use bind::{Bind, params};
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
-    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
-    rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, posts_by_webhook, readable,
+    remove_member, rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
 pub use diagnostics::problems;
-pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
+pub use events::{Frame, Live, Out, Page, Sent, events_after, list_events, newest_seq};
+pub(crate) use files::MAX_LOOSE_BYTES;
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
-    remove_file, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, check_upload_size, file_for, is_avatar, is_named, is_upload_of,
+    loose_file, remove_file, remove_loose_files, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
@@ -59,11 +64,14 @@ pub use people::{
     is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
     user_of_account, users,
 };
+pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
+pub use reactions::{add_reaction, remove_reaction};
 pub use temporary_log::LogRun;
 #[cfg(feature = "worker-checks")]
 pub use timings::Timing;
 pub use tokens::*;
+pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_limits::AddressLimit;
 pub use worker_row::Row;
 pub use workspaces::{
@@ -150,6 +158,7 @@ struct Owner {
     kind: Kind,
     // Reject nested transactions, including a write between two frames of the same commit.
     turn: RefCell<()>,
+    changes: Cell<(u32, bool)>,
     run: Function,
     exec: Function,
 }
@@ -158,7 +167,7 @@ impl Store {
     /// Both functions are bound to the same object's storage, never supplied by a request.
     pub fn open(kind: Kind, run: Function, exec: Function) -> Result<Self> {
         let store = Self {
-            owner: Rc::new(Owner { kind, turn: RefCell::new(()), run, exec }),
+            owner: Rc::new(Owner { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec }),
             #[cfg(feature = "worker-checks")]
             action: None,
         };
@@ -176,6 +185,11 @@ impl Store {
     ) -> Self {
         let repair = repair.map(|run| (run.version, run.generation));
         Self { owner: self.owner.clone(), action: Some(ActionSink { repair, publish: Box::new(publish) }) }
+    }
+
+    /// Count live publications, not transactions. Credential changes also require an immediate check.
+    pub fn take_changes(&self) -> (u32, bool) {
+        self.owner.changes.take()
     }
 
     pub fn kind(&self) -> Kind {
@@ -220,6 +234,8 @@ impl Store {
             Some((sink.repair?, seen))
         });
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
+            let (count, check) = self.owner.changes.get();
+            self.owner.changes.set((count.saturating_add(1), check || matches!(item, Live::Check(_))));
             publish(item);
         }
         #[cfg(feature = "worker-checks")]

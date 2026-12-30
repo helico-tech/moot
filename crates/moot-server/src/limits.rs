@@ -5,10 +5,11 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use moot_api::{ApiError, ErrorCode, Limit};
+use moot_api::{ApiError, Limit};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
+pub use crate::attachments::{DOWNLOADS, UPLOADS};
 use crate::auth::Address;
 use crate::bucket::{self, too_many};
 use crate::log::{Who, event};
@@ -27,6 +28,21 @@ enum Key {
 
 #[derive(Debug, Default)]
 pub struct Limits(Mutex<Buckets>, Mutex<Guessed>, Mutex<Reports>);
+
+/// A creation takes a place in its write. Keep it only if the write can commit.
+#[derive(Debug)]
+pub(crate) struct Maker(Arc<Limits>, Key);
+
+impl Maker {
+    /// The workspace writer still holds its turn, so nobody else can have taken from this bucket.
+    pub(crate) fn refund(self) {
+        let Self(limits, key) = self;
+        let mut buckets = limits.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(full) = buckets.full_at.get_mut(&key) {
+            *full -= Limit::Makes.every();
+        }
+    }
+}
 
 /// How many wrong keys from one address in ten minutes are a line in the log.
 const GUESSED: u32 = 20;
@@ -106,10 +122,10 @@ impl Limits {
     }
 
     /// Takes one for a channel, a bot or a direct message that is about to be made.
-    pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
-        // It knows of no address, and does not have to: it is not counted by that.
-        let key = bucket::Key::Maker(workspace, user);
-        self.take(Key::Request(key), key.limit(), Who::User(user), Address::here())
+    pub(crate) fn check_makes(self: &Arc<Self>, workspace: i64, user: i64) -> Result<Maker, ApiError> {
+        let key = Key::Request(bucket::Key::Maker(workspace, user));
+        self.take(key.clone(), Limit::Makes, Who::User(user), Address::here())?;
+        Ok(Maker(self.clone(), key))
     }
 
     /// `who`: whom the log names. Where the address counts, it is that and nobody.
@@ -132,13 +148,6 @@ pub fn who(cx: &Cx) -> Who {
         (None, None) => Who::Ip(cx.address.ip),
     }
 }
-
-/// How many files one person uploads at once. An upload takes as long as its sender likes, and holds two of the files that the
-/// server may have open: a service of macOS has 256 of them.
-pub const UPLOADS: usize = 10;
-/// How many one person downloads at once. More than a browser asks for by itself: that is 6, or as many as there are pictures on
-/// the screen when a proxy speaks HTTP/2 with it.
-pub const DOWNLOADS: usize = 20;
 
 /// Who has how many files on their way right now, by their id in the workspace.
 #[derive(Debug, Default)]
@@ -165,8 +174,7 @@ impl AtOnce {
 fn too_many_at_once(user: i64, most: usize) -> ApiError {
     let limit = if most == UPLOADS { "uploads_at_once" } else { "downloads_at_once" };
     event::http::limited { limit, who: Who::User(user), behind_proxy: None }.log();
-    let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
-    ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }
+    crate::attachments::too_many_at_once(most)
 }
 
 /// At most 1,000 accounts, each with at most 20 reports from the last hour.
@@ -226,6 +234,7 @@ impl Buckets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moot_api::ErrorCode;
 
     const SECOND: Duration = Duration::from_secs(1);
 

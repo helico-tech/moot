@@ -12,12 +12,22 @@ pub mod access;
 #[path = "ops/actions.rs"]
 mod actions;
 pub use actions::ActionPage;
+pub mod addresses;
+#[path = "ops/attachments.rs"]
+pub mod attachments;
 mod bucket;
+#[path = "ops/chat.rs"]
+pub mod chat;
+pub mod counts;
 #[path = "ops/directory.rs"]
 pub mod directory;
+#[path = "ops/download.rs"]
+pub mod download;
 #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 #[path = "health/report.rs"]
 mod health_report;
+#[path = "ops/history.rs"]
+pub mod history;
 #[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
 pub use health_report::text as check_text;
 pub mod identity;
@@ -33,9 +43,17 @@ pub mod membership;
 pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
+#[path = "ops/invitations.rs"]
+pub mod invitations;
 pub mod mentions;
+#[path = "ops/preview.rs"]
+pub mod preview;
 #[path = "ops/problems.rs"]
 mod problems;
+#[path = "ops/profile.rs"]
+pub mod profile;
+#[path = "ops/removal.rs"]
+pub mod removal;
 pub use problems::ProblemPage;
 #[path = "ops/report.rs"]
 pub mod report;
@@ -44,6 +62,12 @@ pub mod row;
 pub mod secrets;
 pub mod text;
 pub mod time;
+#[path = "ops/tokens.rs"]
+pub mod tokens;
+#[path = "ops/upload.rs"]
+pub mod upload;
+#[path = "ops/workspace_tokens.rs"]
+pub mod workspace_tokens;
 pub use text::{OURS, unseen};
 
 #[cfg(target_arch = "wasm32")]

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use axum::http::Method;
+use axum::http::{HeaderValue, Method};
 use moot_server::events::Times;
 use moot_server::uploads::Uploads;
 use reqwest::Response;
@@ -157,6 +157,12 @@ async fn bytes_go_in_and_come_out() {
     assert_eq!(refused(res).await, (416, "This file has no such part.".into()));
     let res = get(&ben, url, &[("range", "bytes=2-"), ("if-range", "\"x\"")]).await;
     assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG), "of another file");
+
+    // A non-ASCII opaque tag is present but cannot match the ASCII digest.
+    let opaque = HeaderValue::from_bytes(b"\"\x80\"").unwrap();
+    let request = ben.request(Method::GET, url).header("range", "bytes=2-").header("if-range", opaque);
+    let res = ben.raw(request).await;
+    assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG));
 
     let head = ben.raw(ben.request(Method::HEAD, url)).await;
     assert_eq!((head.status().as_u16(), header(&head, "content-length")), (200, "17"));
@@ -444,6 +450,17 @@ async fn answer(tcp: &mut TcpStream) -> String {
 }
 
 #[tokio::test]
+async fn a_file_must_fit_the_unsent_allowance_even_with_a_higher_setting() {
+    let s = TestServer::with(Options { max_upload: 2_000_000_000, ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    assert_eq!(ada.call("client.boot", nothing()).await["max_upload"], 1_000_000_000);
+    // The length alone is enough. Never stage a body that could not fit even with no other uploads.
+    let mut tcp = start(&s, &ada, "content-length: 1000000001").await;
+    assert!(answer(&mut tcp).await.starts_with("HTTP/1.1 413 "));
+    assert_eq!((on_disk(&s), rows(&s).await), (vec![], json!(0)));
+}
+
+#[tokio::test]
 async fn what_is_too_big_stops_at_the_limit() {
     let times = Times { body: Duration::from_millis(500), ..Default::default() };
     let s = TestServer::with(Options { max_upload: 1_000_000, times, ..Default::default() }).await;
@@ -649,6 +666,76 @@ async fn only_our_own_pages_upload() {
     let other = (401, "Sign in to go on.".to_string());
     assert_eq!(refused(post(&s.nobody(), "?name=a", None, "hi").await).await, other);
     assert_eq!(rows(&s).await, before);
+}
+
+/// Leave two bytes of room without transferring a gigabyte. Only the recorded size counts towards the limit.
+async fn nearly_full(s: &TestServer, client: &Client) {
+    let id = client.upload("large", "text/plain", b"large").await;
+    s.app
+        .store
+        .write(move |tx, _| Ok(tx.execute("UPDATE files SET size = ?1 WHERE id = ?2", [999_999_998, id])?))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn unsent_uploads_share_one_limit_on_disk() {
+    unsent_uploads(Uploads::default(), false).await;
+}
+
+#[tokio::test]
+async fn unsent_uploads_share_one_limit_in_an_object_store() {
+    unsent_uploads(Uploads::in_memory(), true).await;
+}
+
+async fn unsent_uploads(uploads: Uploads, remote: bool) {
+    let s = TestServer::with(Options { uploads, ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    let avatar = ada.upload("me.png", "image/png", PNG).await;
+    ada.call("user.update", json!({"avatar_id": avatar})).await;
+    nearly_full(&s, &ada).await;
+    assert_eq!(post(&ada, "?name=three", None, "abc").await.status(), 413);
+    let first = ada.upload("one", "text/plain", b"x").await;
+
+    // Both requests share the existing bytes, but only one more file fits, even with another token.
+    let token = ada.with_token().await;
+    let (a, b) = tokio::join!(post(&ada, "?name=a", None, "x"), post(&token, "?name=b", None, "x"));
+    let mut statuses = [a.status().as_u16(), b.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 413]);
+    let error = ada.fails("file.upload", json!({"name": "copy", "content": "eA=="})).await;
+    assert_eq!((error.status, error.code.as_str()), (413, "too_large"));
+    assert!(error.message.contains("1 GB") && error.message.contains("Send or delete"));
+    let path = takes(&ada, json!({"name": "new"})).await;
+    assert_eq!(refused(send(&s, &path, "y").await).await, (413, error.message));
+    assert_eq!(rows(&s).await, 4);
+    assert_eq!(on_disk(&s).len(), if remote { 0 } else { 3 });
+    assert_eq!(s.ask("SELECT json(count(*)) FROM upload_objects").await, if remote { 3 } else { 0 });
+    // Even a sweep that considers every object must find no rejected bytes.
+    assert_eq!(s.app.files.clean_up(&s.app.store, moot_api::Time(i64::MAX), vec![]).await.unwrap(), (0, 0));
+
+    // A refusal did not spend the address. Sending and deleting each make room for another byte.
+    ada.call("message.send", json!({"channel": "general", "file_ids": [first]})).await;
+    let accepted = send(&s, &path, "y").await;
+    assert_eq!(accepted.status(), 200);
+    let new: Value = accepted.json().await.unwrap();
+    assert_eq!(post(&ada, "?name=z", None, "z").await.status(), 413);
+    ada.call("file.delete", json!({"file_id": new["id"]})).await;
+    ada.upload("again", "text/plain", b"z").await;
+
+    // The same person elsewhere and a bot here each have their own allowance.
+    s.workspace("other").await.member("ada").await.upload("another", "text/plain", b"x").await;
+    let bot = s.bot("bot").await;
+    nearly_full(&s, &bot).await;
+    bot.upload("two", "text/plain", b"xx").await;
+    assert_eq!(post(&bot.with_token().await, "?name=copy", None, "x").await.status(), 413);
+
+    s.clock().advance(24 * HOUR);
+    let s = s.restart().await;
+    ada.upload("after", "text/plain", b"abc").await;
+    assert_eq!(rows(&s).await, 3); // the sent file, the avatar and the new upload
+    assert_eq!(get(&ada, &format!("/test/files/{first}/one"), &[]).await.bytes().await.unwrap(), "x");
+    assert_eq!(get(&ada, &format!("/test/files/{avatar}/me.png"), &[]).await.bytes().await.unwrap(), PNG);
 }
 
 /// The same bytes are there once, for as long as one of them needs them.

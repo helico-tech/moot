@@ -126,7 +126,7 @@ Cloudflare Tunnel to a machine running `moot serve`.
 | `server.db` | one Durable Object, `Server` |
 | `workspaces/<id>/moot.db` | one Durable Object, `Workspace`, for each |
 | `files/` | a private R2 bucket, with scoped keys and the [remote upload rules](../adr/0012-remote-uploads.md) |
-| the broadcast | the object's own WebSockets, which may sleep |
+| the broadcast | [WebSockets on `Server`](../adr/0019-worker-streams.md), which may sleep; `Workspace` checks each reader |
 | the hourly clean-up, timers | alarms |
 | reqwest | Cloudflare's `fetch` |
 | `PRAGMA user_version` | a table with one number |
