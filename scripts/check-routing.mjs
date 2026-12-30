@@ -507,7 +507,7 @@ async function inlineFiles(mf, server, call, team) {
   }
   await show(id, {}, 401);
   await call('bikes/file.show', { file_id: id }, admin, 404);
-  await call('harbour/file.delete', { file_id: id, sure: true }, admin, 503);
+  assert.equal((await call('harbour/file.delete', { file_id: id }, admin, 400)).error.field, 'sure');
 
   const copies = await Promise.all([upload(input), upload(input)]);
   assert.notEqual(copies[0].file.id, copies[1].file.id);
@@ -1386,5 +1386,274 @@ export async function workspacePurge(run) {
     await server.faultAt(null);
     assert.equal(await server.runRepair(), true);
     console.log('PASS: restart resumes a lost Forget without re-listing and an unrelated repair failure cannot strand a sealed prefix');
+  });
+}
+
+export async function fileDelete(run) {
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  // Keep the real automatic sweep later than manual failure/restart assertions.
+  const now = Date.now() + 3_600_000;
+  const open = async mf => {
+    const { call, create, team, server } = await fixture(mf);
+    const ws = team(1);
+    const freeze = async at => { await server.at(at); await ws.freezeAdmission(at); };
+    await freeze(now);
+    const upload = async (text, who = admin, name = 'note.txt') => (await call('harbour/file.upload', {
+      name, content: Buffer.from(text).toString('base64'),
+    }, who)).file;
+    const remove = (file_id, who = admin, status = 200, flags = {}) =>
+      call('harbour/file.delete', { file_id, sure: true, ...flags }, who, status);
+    const history = async () => JSON.parse(await ws.fileHistory());
+    const state = async () => JSON.parse(await ws.cleanup());
+    return { call, create, team, ws, server, freeze, upload, remove, history, state };
+  };
+  let oldName, guard, last, cold;
+  await run(async (_, mf) => {
+    const { call, create, team, ws, server, upload, remove, history, state } = await open(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    cold = (await call('bikes/file.upload', { name: 'cold', content: 'eA==' })).file;
+    const bikes = team(2);
+    await bikes.seedWriter();
+    await bikes.forgetWake(); // like an upgrade with an unsent file but no alarm
+    await ws.seed();
+    await ws.seedWriter();
+    await call('invite.join', link, member);
+    const bucket = await mf.getR2Bucket('FILES');
+    const loose = await upload('hi', member, 'a”\n\u202e".txt');
+    const gone = await remove(999, admin, 404);
+    assert.equal(gone.error.message, 'That file is gone.');
+    assert.equal(gone.error.about, null);
+    assert.deepEqual(await remove(loose.id, admin, 404), gone); // even an owner cannot see a loose upload
+    for (const [who, status] of [[{}, 401], [serverToken, 401], [workspaceToken, 403], [session('cal'), 404],
+      [{ cookie: member.cookie }, 403]]) assert.equal((await remove(loose.id, who, status)).error.about, null);
+    for (const id of [-1, 0, Number.MAX_SAFE_INTEGER, 2 ** 53, -(2 ** 53)]) {
+      assert.deepEqual(await remove(id, member, 404), gone);
+    }
+    for (const id of ['9007199254740993', '9223372036854775807', '-9223372036854775808']) {
+      assert.deepEqual(await post(mf, site + '/harbour/api/v1/file.delete', `{"file_id":${id},"sure":true}`,
+        { ...member, 'content-type': 'application/json' }, 404), gone);
+    }
+    for (const [input, field] of [[{}, 'file_id'], [{ file_id: '1' }, 'file_id'], [{ file_id: 1, sure: 1 }, 'sure'],
+      [{ file_id: 1, checked: {} }, 'checked'], [{ file_id: 1, only_unsent: 1 }, 'only_unsent']]) {
+      const { error } = await call('harbour/file.delete', input, member, 400);
+      assert.deepEqual([error.field, error.about], [field, null]);
+    }
+    const overflow = { file_id: loose.id, extra: 'x'.repeat(256 * 1024) };
+    await call('harbour/file.delete', overflow, workspaceToken, 403);
+    await call('harbour/file.delete', overflow, member, 413);
+    const { error } = await call('harbour/file.delete', { file_id: loose.id }, member, 400);
+    assert.equal(error.field, 'sure');
+    assert.equal(error.message, 'Delete a file for everyone? Nothing happened yet. Send sure when you mean it.');
+    assert.deepEqual(error.about, { action: 'Delete a file for everyone', workspace: 'Team harbour',
+      input: { file_id: loose.id, only_unsent: false }, lines: ["“a' '.txt”, 2 bytes, from @ben, not sent yet"] });
+    const original = await history();
+    const copy = await upload('hi');
+    assert.deepEqual(await remove(loose.id, member, 200, { only_unsent: true }), {});
+    assert.deepEqual(await history(), original);
+    assert.deepEqual(await remove(loose.id, member, 404), gone);
+    assert.equal((await state()).pending, 0);
+    [oldName] = (await bucket.list({ prefix: 'workspaces/1/' })).objects.map(o => o.key);
+    const first = await upload('alone', member);
+    const other = await upload('hi', member);
+    last = await upload('hi', member);
+    const root = await ws.attachFiles(2, [first.id, other.id], 'Keep the words');
+    const reply = await ws.attachFiles(2, [last.id], '', root);
+    const own = await ws.attachFiles(1, [copy.id]);
+    await ws.archiveGeneral(true);
+    await ws.sweep(now);
+    assert.equal(await ws.wake(), null);
+    assert.equal((await remove(copy.id, member, 403)).error.about, null);
+    const restricted = await remove(first.id, writer, 403); // owner token without manage
+    assert.equal(restricted.error.open_url, site + '/harbour/settings/tokens');
+    assert.equal(restricted.error.about, null);
+    for (const sure of [false, true]) {
+      const conflict = await remove(first.id, member, 409, { only_unsent: true, sure });
+      assert.equal(conflict.error.about, null);
+    }
+    const preview = await remove(first.id, admin, 400, { sure: false });
+    assert.deepEqual(preview.error.about.lines, ['“note.txt”, 5 bytes, from @ben in #general']);
+    console.log('PASS: shared file.delete preview, exact ids, invisible loose uploads, rights, only_unsent and safe quoted lines');
+
+    const before = await history(), beforeState = await state();
+    await ws.faultAt('rollback action');
+    await remove(first.id, admin, 500);
+    await ws.faultAt(null);
+    assert.deepEqual(await history(), before);
+    assert.deepEqual(await state(), beforeState);
+    assert.equal(await ws.wake(), null);
+    await server.faultAt('after Commit');
+    await remove(first.id, admin, 503);
+    await server.faultAt(null);
+    assert.deepEqual(await remove(first.id, admin, 404), gone);
+    assert.equal((await state()).pending, 1);
+    await ws.sweep(now + 1000);
+    assert.deepEqual((await bucket.list({ prefix: 'workspaces/1/' })).objects.map(o => o.key), [oldName]);
+    const updated = await history();
+    assert.deepEqual(updated.actions, [{ by_id: 1, key: 'session', token_id: null, target_id: first.id, owner_id: 2, channel_id: 1 }]);
+    const roots = updated.frames.filter(e => e.data.message.id === root);
+    assert.deepEqual(roots.map(e => e.type), ['message.created', 'message.updated']);
+    assert.deepEqual(roots[0].data.message, roots[1].data.message);
+    assert.deepEqual(roots[1].data.message.files.map(f => f.id), [other.id]);
+    assert.equal(roots[1].data.message.edited_at, null);
+    await remove(other.id, member);
+    await remove(copy.id, writer);
+    assert.equal((await state()).pending, 0);
+    assert.equal((await history()).actions.length, 1); // only other people's files are noted
+    const address = (await call('harbour/file.download', { file_id: last.id })).download_url;
+    assert.equal(await (await mf.dispatchFetch(address)).text(), 'hi');
+    const token = await ws.manageWriter();
+    await ws.interruptPlan('Commit'); // lose the token deletion reply before replanning the alarm
+    await remove(last.id, writer, 503);
+    guard = await ws.wake();
+    assert.equal(guard, now + 60_000);
+    assert.equal((await mf.dispatchFetch(address)).status, 404);
+    assert.deepEqual(await state(), { files: 0, loose: 0, live: 0, staged: 0, pending: 1 });
+    assert.ok(await bucket.head(oldName));
+    const { frames, actions } = await history();
+    assert.equal(actions.length, 2);
+    assert.deepEqual(actions[1], { by_id: 1, key: 'token', token_id: token, target_id: last.id, owner_id: 2, channel_id: 1 });
+    assert.ok(frames.every(e => !e.data.message.files.length));
+    for (const e of frames) {
+      const m = e.data.message;
+      if (m.id === root) assert.deepEqual([m.text, m.deleted_at], ['Keep the words', null]);
+      if ([own, reply].includes(m.id)) assert.equal(m.deleted_at, now);
+    }
+    const deleted = frames.at(-1);
+    assert.deepEqual([deleted.type, deleted.data.message.id, deleted.data.thread.id, deleted.data.thread.reply_count],
+      ['message.deleted', reply, root, 0]);
+    await ws.archiveGeneral(false);
+    console.log('PASS: archived attachment deletion, rollback after action insert, lost reply, replay rewrites and last-file thread tombstone');
+  });
+  await run(async (_, mf) => {
+    const { call, team, server } = await fixture(mf);
+    const bikes = team(2);
+    await server.at(now);
+    await bikes.freezeAdmission(now);
+    await bikes.faultAt('alarm');
+    const input = { file_id: cold.id, sure: true };
+    for (const address of ['bikes', 'missing']) {
+      await call(`${address}/file.delete`, input, workspaceToken, 401); // not issued here
+      await call(`${address}/file.delete`, input, member, 404);
+    }
+    assert.equal(await bikes.alarmAttempts(), 0);
+    await call('bikes/file.show', { file_id: cold.id });
+    assert.ok(await bikes.alarmAttempts() > 0);
+    assert.equal(await bikes.wake(), null);
+    await bikes.faultAt(null);
+    await call('bikes/file.show', { file_id: cold.id });
+    assert.equal(await bikes.wake(), cold.created_at + 86_400_000);
+    await bikes.faultAt('alarm');
+    await call('bikes/file.delete', input, workspaceToken, 401);
+    await call('bikes/file.delete', input, member, 404);
+    await call('bikes/file.delete', { file_id: cold.id }, writer, 400);
+    assert.equal(await bikes.alarmAttempts(), 0);
+    await call('bikes/file.delete', input, writer, 503); // prearm failed: no commit
+    await call('bikes/file.show', { file_id: cold.id });
+    await bikes.faultAt('replan');
+    await call('bikes/file.delete', input, writer);
+    assert.equal(await bikes.alarmAttempts(), 2);
+    assert.equal(await bikes.wake(), now + 60_000);
+    await bikes.faultAt(null);
+    await bikes.sweep(now + 60_000);
+    await call('bikes/file.delete', input, writer, 404);
+    assert.equal(await bikes.wake(), null);
+    console.log('PASS: rejected identities never arm file cleanup, cold scheduling retries, a failed prearm stops deletion and a failed replan preserves the reply');
+  });
+  await run(async (_, mf) => {
+    const { call, ws, server, upload, remove, state } = await open(mf);
+    const bucket = await mf.getR2Bucket('FILES');
+    assert.equal(await ws.wake(), guard);
+    assert.equal((await state()).pending, 1);
+    await ws.faultAt('lost delete');
+    await ws.sweep(guard);
+    assert.equal((await state()).pending, 1);
+    assert.equal(await ws.wake(), guard + 60_000);
+    await held(ws, 'hold delete', () => ws.sweep(guard + 60_000), async () => {
+      const replacement = await upload('hi'); // same digest, new object while deletion is held
+      assert.equal(await (await mf.dispatchFetch(site + replacement.url, { headers: admin })).text(), 'hi');
+      await call('bikes/channel.show', general);
+    });
+    assert.equal(await bucket.head(oldName), null);
+    assert.equal((await state()).pending, 0);
+    assert.equal((await bucket.list({ prefix: 'workspaces/1/' })).objects.length, 1);
+    await remove(last.id, writer, 404);
+    console.log('PASS: interrupted token cleanup prearm survives restart; lost R2 reply retries outside both turns without removing the new name');
+
+    const secret = await upload('private');
+    await ws.attachFiles(1, [secret.id], '', null, 2);
+    assert.equal((await remove(secret.id, admin, 400, { sure: false })).error.about.lines[0],
+      '“note.txt”, 7 bytes, from @ana in #plans');
+    await ws.faultAt('downgrade'); // restrict the token between the destructive charge and the write
+    assert.equal((await remove(secret.id, writer, 403)).error.open_url, site + '/harbour/settings/tokens');
+    await ws.manageWriter();
+    await ws.faultAt('lose access');
+    await remove(secret.id, admin, 404);
+    await ws.faultAt(null);
+    assert.deepEqual(await remove(secret.id, admin, 404), await remove(9999, admin, 404));
+    await ws.privateMember(true);
+    const picture = await upload('avatar');
+    await ws.faultAt('avatar');
+    await remove(picture.id, admin, 400);
+    await ws.faultAt(null);
+    const invalid = await remove(picture.id, admin, 400, { sure: false });
+    assert.deepEqual([invalid.error.message, invalid.error.about], ['This is somebody’s picture. Change it in their profile.', null]);
+    for (const only_unsent of [true, false]) {
+      const sent = await upload('sent');
+      await ws.faultAt('attach');
+      const conflict = await remove(sent.id, admin, 409, { only_unsent });
+      await ws.faultAt(null);
+      assert.equal(conflict.error.message, only_unsent ? 'This file is on a message now, so it stays.' : 'This changed since you looked. Look again.');
+      assert.ok((await call('harbour/file.show', { file_id: sent.id })).message_id);
+    }
+    const returned = await upload('back', member);
+    await ws.faultAt('return');
+    await remove(returned.id, member, 409);
+    await ws.faultAt(null);
+    await server.temporarySession();
+    await server.faultAt('renew session');
+    await remove(secret.id, session('temporary'), 401);
+    await server.faultAt('change route');
+    await remove(secret.id, admin, 404);
+    await server.changeGeneration('harbour', -1);
+    await server.faultAt(null);
+    await call('harbour/file.show', { file_id: secret.id });
+    await ws.interruptPlan('Commit');
+    await remove(secret.id, admin, 503);
+    assert.equal(await ws.wake(), now + 60_000);
+    assert.equal((await state()).pending, 1);
+    await ws.sweep(now + 60_000);
+    assert.equal((await state()).pending, 0);
+    console.log('PASS: file.delete commit rechecks original session, generation, membership epoch, channel, avatar and newly attached files; session cleanup is prearmed');
+  });
+  await run(async (_, mf) => {
+    const { call, freeze, upload, remove } = await open(mf);
+    const other = (await call('bikes/file.upload', { name: 'other', content: 'eA==' })).file;
+    const ready = [];
+    for (const who of [admin, writer]) {
+      await freeze(now + (ready.length + 1) * 600_000);
+      const ids = [];
+      for (let i = 0; i < 31; i++) ids.push((await upload('copy', who)).id);
+      ready.push([who, ids]);
+    }
+    const start = now + 1_800_000;
+    await freeze(start);
+    for (const [who, ids] of ready) {
+      await remove(ids[0], who, 400, { sure: false });
+      await remove(9999, who, 404);
+      for (const id of ids.slice(0, 30)) await remove(id, who);
+      const limited = await remove(ids[30], who, 429);
+      assert.equal(limited.error.retry_after, 10);
+      assert.equal((await remove(ids[30], who, 400, { sure: false })).error.field, 'sure');
+      // 34 ordinary attempts above. Commit never spends a second one.
+      for (let i = 34; i < 300; i++) await remove(9999, who, 404);
+      assert.equal((await remove(ids[30], who, 429)).error.retry_after, 1);
+    }
+    await freeze(start + 9999);
+    assert.equal((await call('bikes/file.delete', { file_id: other.id, sure: true }, admin, 429)).error.retry_after, 1);
+    await freeze(start + 10_000);
+    for (const [who, ids] of ready) await remove(ids[30], who);
+    console.log('PASS: 300 ordinary file.delete calls, 30 confirmed changes per credential, session shared across workspaces, exact refill and no double charge');
   });
 }

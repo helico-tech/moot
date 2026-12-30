@@ -1,4 +1,6 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+mod confirm;
+pub use confirm::Checked;
 use js_sys::Uint8Array;
 use moot_api::{ApiError, DownloadFile, File, May, OneChat, OneFile, Scope, Time, UploadFile};
 use moot_server::identity::{self, Asks, Caller};
@@ -16,10 +18,28 @@ use wasm_bindgen::prelude::*;
 use crate::Database;
 use crate::server::{json, unavailable};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Principal {
     Session { uid: Uid, id: i64, used_at: Option<Time> },
     Bearer([u8; 32]),
+}
+
+impl Principal {
+    fn identify(
+        &self,
+        tx: &store::Transaction,
+        key: &Key,
+        page: Option<&str>,
+        now: Time,
+    ) -> store::Result<Option<Caller>> {
+        lifecycle::gate(tx, key, false)?;
+        match self {
+            Self::Session { uid, id, used_at } => Ok(store::user_of_account(tx, uid)?.map(|(user, role)| {
+                Caller::new(user, key.id, role, identity::Key::Session(*id), May::Manage, *used_at)
+            })),
+            Self::Bearer(hash) => store::token_caller(tx, key.id, page, hash, now),
+        }
+    }
 }
 
 /// The same account handles used by native repair. JSON object keys cannot be byte arrays.
@@ -128,6 +148,11 @@ pub enum Command {
         stream: Option<Box<Stream>>,
         staged: Option<Box<Staged>>,
     },
+    Commit {
+        principal: Principal,
+        op: String,
+        checked: Checked,
+    },
     Stage {
         name: String,
         digest: String,
@@ -144,6 +169,7 @@ pub enum Command {
 #[derive(Serialize, Deserialize)]
 pub enum CallResult {
     Answer(Value),
+    Commit(Checked),
     NoMembership,
 }
 
@@ -262,21 +288,9 @@ impl Database {
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let Some(caller) = db.read(|tx| {
-                    lifecycle::gate(tx, &key, false)?;
-                    match principal {
-                        Principal::Session { uid, id, used_at } => {
-                            Ok(store::user_of_account(tx, &uid)?.map(|(user, role)| {
-                                Caller::new(user, key.id, role, identity::Key::Session(id), May::Manage, used_at)
-                            }))
-                        }
-                        Principal::Bearer(hash) => {
-                            let page = format!("{site}/{}/settings/tokens", key.address);
-                            store::token_caller(tx, key.id, Some(&page), &hash, now)
-                        }
-                    }
-                })?
-                else {
+                let page = matches!(principal, Principal::Bearer(_))
+                    .then(|| format!("{site}/{}/settings/tokens", key.address));
+                let Some(caller) = db.read(|tx| principal.identify(tx, &key, page.as_deref(), now))? else {
                     if granted.is_some() {
                         return Err(addresses::ended());
                     }
@@ -287,7 +301,7 @@ impl Database {
                 };
                 let asks = Asks { account: None, caller: Some(caller) };
                 // Server counted ordinary sessions. Only Workspace knows the token owner.
-                if initial && row.id == "file.upload" && stream.is_none() {
+                if initial && matches!(row.id, "file.upload" | "file.delete") && stream.is_none() {
                     db.charge(&asks, row.limit, now)?;
                 }
                 access::admit(&asks, row.who)?;
@@ -303,7 +317,7 @@ impl Database {
                         db.charge_upload(caller, now)?;
                     }
                     access::key_opens(&asks, &row, None)?;
-                    streamed_upload(db, key, caller.id, *step, staged.map(|s| *s))
+                    streamed_upload(db, key, caller.id, *step, staged.map(|s| *s)).map(CallResult::Answer)
                 } else {
                     let input = match bytes {
                         Some(route) => Ok(serde_json::json!({"file_id": route.id.ok_or_else(attachments::gone)?})),
@@ -314,21 +328,26 @@ impl Database {
                     };
                     access::key_opens(&asks, &row, input.as_ref().ok())?;
                     let fields = Value::Object(input::fields(&row, input?)?);
-                    // The inner result distinguishes a handler failure from refusal before admission.
-                    (|| match row.id {
-                        "channel.show" => {
-                            let chat: OneChat = input::read(fields)?;
-                            json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
-                        }
-                        "file.show" => {
-                            let file: OneFile = input::read(fields)?;
-                            let id = file_id(file.file_id)?;
-                            json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
-                        }
-                        "file.download" => source(db, key, caller.id, input::read(fields)?),
-                        "file.upload" => inline_upload(db, key, caller, input::read(fields)?, staged.map(|s| *s)),
-                        _ => Err(unavailable()),
-                    })()
+                    if row.id == "file.delete" {
+                        Checked::prepare(self, &asks, &row, fields, now)
+                    } else {
+                        // The inner result distinguishes a handler failure from refusal before admission.
+                        (|| match row.id {
+                            "channel.show" => {
+                                let chat: OneChat = input::read(fields)?;
+                                json(db.read(|tx| membership::show_channel(tx, &chat.channel, caller.id))?)
+                            }
+                            "file.show" => {
+                                let file: OneFile = input::read(fields)?;
+                                let id = file_id(file.file_id)?;
+                                json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
+                            }
+                            "file.download" => source(db, key, caller.id, input::read(fields)?),
+                            "file.upload" => inline_upload(db, key, caller, input::read(fields)?, staged.map(|s| *s)),
+                            _ => Err(unavailable()),
+                        })()
+                        .map(CallResult::Answer)
+                    }
                 };
                 if initial
                     && granted.is_none()
@@ -339,7 +358,11 @@ impl Database {
                         let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
                     }
                 }
-                json(answer.map(CallResult::Answer))
+                json(answer)
+            }
+            Command::Commit { principal, op, checked } => {
+                let row = row::find(&op).ok_or_else(unavailable)?;
+                json(checked.commit(self, &key, &principal, &row, now))
             }
             Command::Stage { name, digest } => {
                 json(db.write(|tx, _| upload_cleanup::stage(tx, &key, &name, &digest, now), |_| {})?)

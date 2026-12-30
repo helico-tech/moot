@@ -2,7 +2,8 @@
 use crate::identity::Caller;
 use crate::input::invalid;
 use crate::store::{self, Actor, Out, Sent, Transaction};
-use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Role, Time};
+use crate::{membership, preview::Asked, text, upload};
+use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Role, Time, UserRef};
 
 /// How many files one person uploads at once. An upload takes as long as its sender likes, and holds two of the files that the
 /// server may have open: a service of macOS has 256 of them.
@@ -39,6 +40,17 @@ pub(crate) fn deletable(tx: &Transaction, input: &DeleteFile, caller: &Caller) -
         return Err(ApiError::new(ErrorCode::Conflict, "This file is on a message now, so it stays.").into());
     }
     Ok((file, sha256))
+}
+
+pub fn ask_delete(tx: &Transaction, caller: &Caller, input: DeleteFile) -> store::Result<Asked> {
+    let (file, _) = deletable(tx, &input, caller)?;
+    let by = store::user(tx, &UserRef::Id(file.user_id))?.handle;
+    let place = match file.message_id {
+        Some(id) => format!("from @{by} in {}", membership::called(tx, store::message(tx, id)?.channel_id)?),
+        None => format!("from @{by}, not sent yet"),
+    };
+    let line = format!("{}, {}, {place}", text::quoted(&file.name), upload::size(file.size));
+    Asked::new(input, Some(vec![line]))
 }
 
 pub fn delete(

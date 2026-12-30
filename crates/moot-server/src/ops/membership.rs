@@ -61,6 +61,11 @@ pub fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<Channel> 
     store::channel_for(tx, store::readable(tx, channel, me)?, me)
 }
 
+/// What a line calls it. A direct message has no name.
+pub fn called(tx: &Transaction, channel_id: i64) -> Result<String> {
+    Ok(store::channel(tx, channel_id)?.name.map_or("a direct message".into(), |name| format!("#{name}")))
+}
+
 pub fn show_channel(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<Channel> {
     let channel = seen(tx, channel, me)?;
     Ok(Channel { message_count: Some(store::message_count(tx, channel.id)?), ..channel })

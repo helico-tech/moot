@@ -86,6 +86,39 @@ impl Database {
         result.is_ok()
     }
 
+    /// Seed a real replayable message without adding a public send handler to this fixture.
+    pub fn attach_files(
+        &self,
+        channel: u32,
+        author: u32,
+        text: &str,
+        thread: Option<u32>,
+        files: Vec<u32>,
+    ) -> Result<u32, JsError> {
+        use moot_server::store::{self, Sent};
+        let (channel, author, thread) = (i64::from(channel), i64::from(author), thread.map(i64::from));
+        let files = files.into_iter().map(i64::from).collect::<Vec<_>>();
+        self.0
+            .write(
+                |tx, out| {
+                    let id = store::add_message(tx, channel, author, text, thread, None, moot_server::Clock.now())?;
+                    if !store::attach(tx, id, author, &files)? {
+                        return Err(Error::Value);
+                    }
+                    let message = store::message(tx, id)?;
+                    let thread = store::thread_of(tx, &message)?;
+                    out.events.push(Sent {
+                        channel_id: Some(channel),
+                        user_id: None,
+                        body: moot_api::EventBody::MessageCreated { message, thread },
+                    });
+                    u32::try_from(id).map_err(|_| Error::Value)
+                },
+                |_| {},
+            )
+            .map_err(|_| JsError::new("Could not attach the test files."))
+    }
+
     pub fn replay(&self, since: u32) -> Result<js_sys::Array, JsError> {
         let page = self
             .0

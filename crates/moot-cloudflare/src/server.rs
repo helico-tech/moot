@@ -6,7 +6,7 @@ use js_sys::{
     futures::{JsFuture, future_to_promise},
 };
 use moot_api::{
-    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
+    AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, Limit, MyWorkspace,
     RestoreWorkspace, Scope, Time,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
@@ -22,7 +22,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{CallResult, Command, Names, Principal, Staged, Stream},
+    workspace::{CallResult, Checked, Command, Names, Principal, Staged, Stream},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -349,6 +349,39 @@ impl Server {
         json(one)
     }
 
+    /// Workspace has checked the target and confirmation. Re-resolve the exact session
+    /// and workspace before spending its shared allowance. Workspace already charged a bearer.
+    async fn commit(
+        &self,
+        key: &Key,
+        asks: &Asks,
+        principal: Principal,
+        op: row::Row,
+        checked: Checked,
+    ) -> Result<Value> {
+        if op.id != "file.delete" || op.on_top != Some(Limit::Destroys) || op.needs_a_person() {
+            return Err(unavailable());
+        }
+        let now = Clock.now();
+        self.db.read(|tx| {
+            if let Principal::Session { uid, id, .. } = principal {
+                let me = asks.account()?;
+                let current = store::session(tx, &me.hash, now)?.ok_or_else(identity::sign_in_first)?;
+                if current.id != me.id || current.uid != uid || current.session_id() != Some(id) {
+                    return Err(identity::sign_in_first().into());
+                }
+            }
+            if lifecycle::route(tx, &key.address)?.as_ref() != Some(key) {
+                return Err(Self::changed_workspace(asks, false).into());
+            }
+            Ok(())
+        })?;
+        if matches!(principal, Principal::Session { .. }) {
+            self.db.charge_destroys(asks, now)?;
+        }
+        self.call::<Result<Value>>(key, Command::Commit { principal, op: op.id.into(), checked }).await?
+    }
+
     async fn request(
         &self,
         request: Request,
@@ -386,7 +419,7 @@ impl Server {
         if let Some(address) = &request.workspace {
             let initial = request.checked_workspace.is_none() && publication.is_none();
             // A JSON call counts against the session even for a missing workspace.
-            if initial && op.id == "file.upload" && request.stream.is_none() {
+            if initial && matches!(op.id, "file.upload" | "file.delete") && request.stream.is_none() {
                 self.db.charge(&asks, op.limit, now)?;
             }
             let principal = if let Some(me) = &asks.account {
@@ -422,6 +455,7 @@ impl Server {
             };
             let answer = match self.send::<Result<CallResult>>(&key, command, dispatched).await? {
                 Ok(CallResult::Answer(value)) => Ok(value),
+                Ok(CallResult::Commit(checked)) => self.commit(&key, &asks, principal, op, checked).await,
                 Ok(CallResult::NoMembership) => {
                     // A direct upload has no uploader bucket without a workspace user. Never
                     // fall back on a gate refusal, a handler's own 404 or a transfer recheck.

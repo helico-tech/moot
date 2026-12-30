@@ -92,6 +92,10 @@ export class CheckServer extends Server {
       if (this.fault === 'before inspection' && command.Call?.stream?.Inspect) throw new Error('Interrupted');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      if (command.Call?.op === 'file.delete') {
+        if (this.fault === 'renew session') await this.renewTemporary();
+        if (this.fault === 'change route') this.changeGeneration('harbour', 1);
+      }
       // The next Server read after inspection belongs to final admission, before publication RPC.
       if (this.fault === 'final admission' && command.Call?.stream?.Inspect) this.failRead = true;
       if (this.fault === `after ${op}` || (this.fault === 'after publication' && command.Call?.staged)) {
@@ -204,6 +208,7 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  alarmWrites = 0;
   constructor(ctx, env) {
     const bucket = env.FILES;
     super(ctx, { ...env, FILES: {
@@ -220,8 +225,28 @@ export class CheckWorkspace extends Workspace {
       },
     } });
     this.uploadNow = () => this.now ?? Date.now();
+    const storage = ctx.storage;
+    const transaction = storage.transactionSync.bind(storage);
+    const setAlarm = storage.setAlarm.bind(storage);
+    storage.setAlarm = async at => {
+      this.alarmWrites++;
+      if (this.fault === 'alarm' || (this.fault === 'replan' && this.alarmWrites > 1)) throw new Error('Alarm unavailable');
+      await setAlarm(at);
+    };
+    storage.transactionSync = work => transaction(() => {
+      const result = work();
+      if (this.fault === 'rollback action' && storage.sql.exec("SELECT 1 FROM actions WHERE op = 'file.delete'").toArray().length) {
+        throw new Error('Interrupted after action insert');
+      }
+      return result;
+    });
   }
-  faultAt(fault) { this.fault = fault; }
+  faultAt(fault) { this.fault = fault; this.alarmWrites = 0; }
+  alarmAttempts() { return this.alarmWrites; }
+  async forgetWake() {
+    await this.ctx.storage.deleteAlarm();
+    this.ctx.storage.kv.delete('deadlines');
+  }
   isHeld() { return !!this.waiting; }
   release() { this.waiting.resolve(); this.waiting = null; }
   at(now) { this.now = now; }
@@ -229,12 +254,12 @@ export class CheckWorkspace extends Workspace {
     this.now = now;
     try { await this.alarm(); } finally { this.now = null; }
   }
-  interruptPlan() {
+  interruptPlan(command = 'Stage') {
     // Lose the turn after the SQL commit, before the normal replan can set a wake.
     const receive = this.db.receive.bind(this.db);
     this.db.receive = (...args) => {
       const result = receive(...args);
-      if (JSON.parse(args[0])[1].Stage) {
+      if (JSON.parse(args[0])[1][command]) {
         this.db.receive = receive;
         throw new Error('Interrupted after commit');
       }
@@ -266,11 +291,43 @@ export class CheckWorkspace extends Workspace {
     await this.ctx.storage.setAlarm(now);
   }
 
+  attachFiles(author, files, text = '', thread = null, channel = 1) {
+    return this.db.attach_files(channel, author, text, thread, Uint32Array.from(files));
+  }
+  fileHistory() {
+    const frames = [];
+    let since = 0;
+    for (;;) {
+      const [seq, more, page] = this.db.replay(since);
+      frames.push(...page.map(text => JSON.parse(text)).filter(event => event.type.startsWith('message.')));
+      if (!more) break;
+      since = seq;
+    }
+    const actions = this.ctx.storage.sql.exec(`SELECT by_id, key, token_id, target_id, owner_id, channel_id
+      FROM actions WHERE op = 'file.delete' AND "on" = 'file' ORDER BY seq`).toArray();
+    return JSON.stringify({ frames, actions });
+  }
+  avatar(id) { this.ctx.storage.sql.exec('UPDATE users SET avatar_file_id = ? WHERE id = 1', id); }
+  archiveGeneral(archived) { this.ctx.storage.sql.exec('UPDATE channels SET archived_at = ? WHERE id = 1', archived ? Date.now() : null); }
+  manageWriter() {
+    return this.ctx.storage.sql.exec("UPDATE tokens SET may = 'manage' WHERE name = 'writer' RETURNING id").one().id;
+  }
   expireUploads() { this.ctx.storage.sql.exec("DELETE FROM rate_buckets WHERE kind = 'uploads'"); }
   freezeAdmission(at) { this.admission = at; }
 
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message) {
+    if (this.fault) {
+      const commit = JSON.parse(message)[1].Commit;
+      if (commit?.op === 'file.delete') {
+        const id = commit.checked.input.file_id;
+        if (this.fault === 'downgrade') this.restrictWriter();
+        if (this.fault === 'attach') this.attachFiles(1, [id]);
+        if (this.fault === 'avatar') this.avatar(id);
+        if (this.fault === 'lose access') this.privateMember(false);
+        if (this.fault === 'return') { this.deactivate(); this.reactivate(); }
+      }
+    }
     if (this.admission) {
       const original = Date.now;
       Date.now = () => this.admission;

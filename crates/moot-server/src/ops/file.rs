@@ -1,13 +1,12 @@
 use moot_api::{
     ApiError, DeleteFile, Done, DownloadFile, ErrorCode, File, FileDownload, FileUpload, Limit, OneFile, UploadFile,
-    UserRef,
 };
 
 use super::Cx;
 pub use crate::attachments::gone;
 pub use crate::download::PICTURES;
 use crate::store::{self, Out, Transaction};
-use crate::{App, attachments, auth, download, files, text, upload};
+use crate::{App, attachments, auth, download, files, upload};
 
 pub async fn show(app: &App, cx: &Cx, input: OneFile) -> Result<File, ApiError> {
     Ok(find(app, cx.caller()?.id, input.file_id).await?.0)
@@ -52,20 +51,10 @@ pub async fn download(app: &App, cx: &Cx, input: DownloadFile) -> Result<FileDow
 
 pub mod asks {
     use super::*;
-    use crate::ops::channel::called;
     use crate::ops::question::Asked;
     pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Asked, ApiError> {
         let caller = cx.caller()?.clone();
-        let asked = app.store.read(move |tx| {
-            let (file, _) = attachments::deletable(tx, &input, &caller)?;
-            let by = store::user(tx, &UserRef::Id(file.user_id))?.handle;
-            let place = match file.message_id {
-                Some(id) => format!("from @{by} in {}", called(tx, store::message(tx, id)?.channel_id)?),
-                None => format!("from @{by}, not sent yet"),
-            };
-            let line = format!("{}, {}, {place}", text::quoted(&file.name), files::size(file.size));
-            Asked::new(input, Some(vec![line]))
-        });
+        let asked = app.store.read(move |tx| attachments::ask_delete(tx, &caller, input));
         Ok(asked.await?)
     }
 }

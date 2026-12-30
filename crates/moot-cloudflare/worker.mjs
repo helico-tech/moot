@@ -107,10 +107,11 @@ export default {
         const send = () => env.SERVER.getByName('server').request(message, request.body);
         return answer(...JSON.parse(await finish(ctx, withUploadBuffers(2 * message.length, send))));
       }
-      const fileCall = match[2] === 'file.upload' || match[2] === 'file.download';
+      const fileWrite = match[2] === 'file.upload' || match[2] === 'file.delete';
+      const fileCall = fileWrite || match[2] === 'file.download';
       const body = fileCall ? await finish(ctx, withUploadBuffers(limit, () => timedText(request))) : await text(request);
-      // Defer upload input errors until admission. Send only the overflow flag, never a partial body.
-      if (body === null && match[2] !== 'file.upload') return failure(413, 'too_large', 'The request is too large.');
+      // Defer file write input errors until admission. Send only the overflow flag, never a partial body.
+      if (body === null && !fileWrite) return failure(413, 'too_large', 'The request is too large.');
       const message = JSON.stringify({ site: env.MOOT_URL, workspace: match[1], op: match[2],
         ...(body === null ? { oversized: true } : { body }),
         authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
@@ -462,6 +463,7 @@ async function scheduleUploads(workspace, claim) {
 }
 
 export class Workspace extends DurableObject {
+  #uploadsPlanned = false;
   uploadNow = () => Date.now();
 
   async alarm() {
@@ -498,18 +500,37 @@ export class Workspace extends DurableObject {
         if (command === 'Probe') return JSON.stringify({ Ok: false });
         throw new Error('Missing workspace');
       }
-      // First open may backfill loose uploads from an earlier schema.
-      const changing = !this.db || command.Stage || command.Discarded || command.Advance || command.Call?.staged;
+      // Only a private Commit can delete a file. An unauthenticated Call must never
+      // write an alarm or learn whether another workspace could arm one.
+      const changing = command.Stage || command.Discarded || command.Advance || command.Call?.staged ||
+        command.Commit?.op === 'file.delete';
       if (changing) await guardUploads(this, false);
       this.db ??= open(storage, 'workspace');
       const reply = this.db.receive(message, creating ? await pushKey() : undefined);
-      if (changing) await scheduleUploads(this, false);
-      if (!Object.hasOwn(JSON.parse(reply), 'Ok')) return reply;
+      const result = JSON.parse(reply);
+      // A cold open may backfill old uploads. Wait for an admitted lookup, and keep
+      // retrying on later turns if both the plan and the fallback wake fail.
+      const cold = !this.#uploadsPlanned && key.id !== 0 && !forgetting &&
+        Object.hasOwn(result, 'Ok') && result.Ok?.Ok !== 'NoMembership';
+      if (changing || cold) {
+        try {
+          await scheduleUploads(this, false);
+          this.#uploadsPlanned = true;
+        } catch {
+          this.#uploadsPlanned = false;
+          // Never turn a committed result into a retry. Writes already armed recovery.
+          if (!changing) {
+            try { await guardUploads(this, false); } catch { /* Retry after the next admission. */ }
+          }
+        }
+      }
+      if (!Object.hasOwn(result, 'Ok')) return reply;
       if (forgetting) {
         await storage.deleteAlarm();
         await storage.deleteAll();
         this.db?.free();
         this.db = undefined;
+        this.#uploadsPlanned = false;
       }
       return reply;
     });
