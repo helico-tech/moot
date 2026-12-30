@@ -983,8 +983,8 @@ archive, access token, incoming webhook, outgoing webhook.
 |---|---|
 | **Buttons** | Sign in with a passkey · Make a passkey · Sign in with {Harbour ID} · Connect · Disconnect · Go to {Harbour ID} · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
 | Setup title, line | Set up moot · Name your first workspace and make your account. The address can’t be changed later. |
-| Setup, no token | Open the setup link · Run `moot setup-link` on the server. It prints the link. |
-| Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
+| Setup, no token | Native: Open the setup link · Run `moot setup-link` on the server. It prints the link. Cloudflare: Set up moot · Add `MOOT_SETUP_KEY` as a secret in your Worker’s Cloudflare settings. Both: Use a setup key. |
+| Setup, bad token | This setup link doesn’t work · Native: Run `moot setup-link` on the server for a new one. Cloudflare: Reload this page and use your Cloudflare setup key. |
 | Setup, already done | moot is already set up · Sign in |
 | Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. · With a login provider: With a passkey you sign in with your finger, your face or a PIN. There is no password. |
 | Sign in | Sign in to moot |
@@ -1032,7 +1032,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Signed out | You were signed out. Sign in to go on. |
 | Server health | How it is · All is well. · Copy for a bug report · Last problems · Warnings and errors since moot started. Look up the number shown under an error. · Request number · Filter · No problems yet. · No problem with this number. · Show older problems |
 | Log more for a while | With http=debug the log says what is asked and when, and not by whom. No level shows what people write. · You can only add to what the settings log. A restart ends the change. · Log level · Count a request as slow after · How long · Log more · Changed by account {1} until {2 March, 09:20}. · End now |
-| Not set up | This server isn’t set up yet · Run `moot setup-link` on the server, and open the link it prints. |
+| Not set up | This server isn’t set up yet · Native: Run `moot setup-link` on the server, and open the link it prints. Cloudflare: Use your Cloudflare setup key to create the first account. Both: Set up moot. |
 | Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
@@ -1223,14 +1223,16 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 |---|---|---|
 | `setup/empty` | an empty server, its setup link | M1 |
 | `setup/errors` | press "Make a passkey" with nothing filled in | M1 |
-| `setup/no-token` | `/setup` | M1 |
+| `setup/no-token` | `/setup` on an empty native server | M1 |
+| `setup/cloudflare` | `/setup` on an empty Cloudflare deployment | M5.9 |
 | `setup/key` | then “Use a setup key”, before pasting anything | M5.9 |
 | `setup/key-error` | then “Continue” without a key | M5.9 |
 | `setup/key-retry` | the server refused the key; its field is empty and the account fields are still filled in | M5.9 |
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
 | `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
 | `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
-| `signin/not-set-up` | `/login` on a server that nobody has set up | M5.3 |
+| `signin/not-set-up` | `/login` on a native server that nobody has set up | M5.3 |
+| `signin/cloudflare` | `/login` on an empty Cloudflare deployment | M5.9 |
 | `signin/named` | the same as `signin/empty` at `https://chat.example.com`, where the command has the address in it | M2.5 |
 | `signin/limited` | press Sign in, `auth.start` answers 429 | M1 |
 | `signin/failed` | press Sign in, the authenticator refuses | M2.5 |

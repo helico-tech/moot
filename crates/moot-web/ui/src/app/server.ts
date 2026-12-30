@@ -15,5 +15,6 @@ export function useServer(enabled = true) {
   });
   // A previous reply is not a receipt for the deployment someone just made.
   const deployment = !isFetching && !isError ? data?.deployment : undefined;
-  return { needsSetup: data?.needs_setup, openAt: data?.open_url, provider: data?.provider ?? undefined, demo: data?.demo, deployment, isPending };
+  const cloudflare = data && Boolean(data.deployment); // the host stays the same while the receipt refreshes
+  return { needsSetup: data?.needs_setup, openAt: data?.open_url, provider: data?.provider ?? undefined, demo: data?.demo, cloudflare, deployment, isPending };
 }

@@ -350,10 +350,16 @@ const scrolledUp = async (page: Page, server: TestServer) => {
   await page.getByRole("button", { name: "3 new messages" }).waitFor();
 };
 
+const cloudflare = (page: Page) => page.route("**/api/v1/server.info", async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, headers: { ...response.headers(), "Moot-Deployment": "00000000-0000-0000-0000-000000000001" } });
+});
+
 export const screens: Screen[] = [
   { id: "setup/empty", path: (server) => server.setupLink, server: "empty", reach: samePort },
   { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: async (page) => { await make(page); await samePort(page); } },
   { id: "setup/no-token", path: "/setup", server: "empty" },
+  { id: "setup/cloudflare", path: "/setup", server: "empty", before: cloudflare, reach: (page) => page.getByText("MOOT_SETUP_KEY").waitFor() },
   { id: "setup/key", path: "/setup", server: "empty", reach: (page) => press(page, "Use a setup key") },
   { id: "setup/key-error", path: "/setup", server: "empty", reach: async (page) => { await press(page, "Use a setup key"); await press(page, "Continue"); } },
   {
@@ -397,6 +403,7 @@ export const screens: Screen[] = [
   },
   { id: "signin/empty", path: "/login", server: "empty", before: setUp },
   { id: "signin/not-set-up", path: "/login", server: "empty" },
+  { id: "signin/cloudflare", path: "/login", server: "empty", before: cloudflare, reach: (page) => page.getByText("Use your Cloudflare setup key to create the first account.").waitFor() },
   { id: "signin/failed", path: "/login", server: "empty", before: setUp, reach: signInWith() },
   { id: "signin/unknown", path: "/login", server: "empty", before: setUp, reach: signInWith(stranger()), allow: [/401/] },
   { id: "signin/named", path: "https://chat.example.com/login", server: "empty", before: async (page, server) => { await server.setup(); await under(page, server, "https://chat.example.com"); } },
@@ -430,10 +437,7 @@ export const screens: Screen[] = [
     id: "link/rescue",
     path: "/link",
     as: "nobody",
-    before: (page) => page.route("**/api/v1/server.info", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, headers: { ...response.headers(), "Moot-Deployment": "00000000-0000-0000-0000-000000000001" } });
-    }),
+    before: cloudflare,
     reach: (page) => page.getByText(/^Deployment:/).waitFor(),
   },
   { id: "link/rescue-error", path: "/link", as: "nobody", reach: (page) => press(page, "Sign in on this device") },

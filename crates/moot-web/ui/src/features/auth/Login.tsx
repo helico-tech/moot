@@ -21,9 +21,14 @@ import { leaveFor, useCameBack, WithProvider } from "./provider";
 
 /** Where everybody goes who is not signed in. */
 export function Login() {
-  const { needsSetup, demo } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
+  const { needsSetup, demo, cloudflare } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
   const [saves, setSaves] = useState(false);
   useLayoutEffect(() => { hidePushes().catch(() => {}); }, []); // a browser that keeps nothing: then there are none
+  if (needsSetup && cloudflare) return (
+    <Card title="This server isn’t set up yet" text="Use your Cloudflare setup key to create the first account.">
+      <TextLink href="/setup">Set up moot</TextLink>
+    </Card>
+  );
   if (needsSetup) return (
     <Card title="This server isn’t set up yet" text={<>Run{"\u00a0"}<Command>setup-link</Command> on the server, and open the link it prints.</>}>
       <p className="text-sm text-muted-foreground">Have a setup key? <TextLink href="/setup">Set up moot</TextLink></p>

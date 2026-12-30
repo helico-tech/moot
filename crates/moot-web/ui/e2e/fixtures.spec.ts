@@ -58,13 +58,13 @@ const WITHOUT: Record<string, () => unknown> = {
   "is empty and cannot be written": () => Object.defineProperty(window, "PublicKeyCredential", { get: () => undefined, configurable: true }),
   "can do nothing and cannot be changed": () => Object.defineProperty(window, "PublicKeyCredential", { value: Object.freeze(() => {}), configurable: true }),
 };
-for (const [how, takeAway] of Object.entries(WITHOUT)) test(`a browser whose PublicKeyCredential ${how} is made like Safari`, async ({ page }) => {
+for (const [how, takeAway] of Object.entries(WITHOUT)) test(`a browser whose PublicKeyCredential ${how} is made like Safari`, async ({ page, server }) => {
   await page.addInitScript(takeAway);
   await page.goto("/setup");
   await expect(page.getByRole("heading", { name: "This browser can’t use passkeys" })).toBeVisible();
   await page.addInitScript(passkeysAsInSafari);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Open the setup link" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: server.worker ? "Set up moot" : "Open the setup link" })).toBeVisible();
 });
 
 const FAULTS: Record<string, { does: () => unknown; heard: RegExp }> = {
@@ -84,11 +84,11 @@ const FAULTS: Record<string, { does: () => unknown; heard: RegExp }> = {
 };
 
 for (const [name, { does, heard }] of Object.entries(FAULTS)) {
-  test(`a page cannot hide ${name} @webkit`, async ({ page, watch }) => {
+  test(`a page cannot hide ${name} @webkit`, async ({ page, server, watch }) => {
     await page.route("/broken", (route) => route.fulfill({ status: 503 }));
     await page.route("/gone", (route) => route.abort("connectionreset"));
     await page.goto("/setup");
-    await expect(page.getByRole("heading", { name: "Open the setup link" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: server.worker ? "Set up moot" : "Open the setup link" })).toBeVisible();
     expect(watch.take()).toEqual([]);
     await page.evaluate(does);
     const all: string[] = [];

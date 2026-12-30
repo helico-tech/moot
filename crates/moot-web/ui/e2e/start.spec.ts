@@ -70,10 +70,16 @@ test("E0-01 first start", async ({ page, server, expectErrors }) => {
   await expect(page).toHaveURL("/login");
 });
 
-test("E0-02 setup needs the link", async ({ page, server, expectErrors }) => {
+test("E0-02 setup needs the host’s key or link", async ({ page, server, expectErrors }) => {
   await page.goto("/setup");
-  await expect(heading(page, "Open the setup link")).toBeVisible();
-  await expect(page.getByRole("main")).toContainText("Run moot setup-link on the server. It prints the link.");
+  await expect(heading(page, server.worker ? "Set up moot" : "Open the setup link")).toBeVisible();
+  const main = page.getByRole("main");
+  if (server.worker) {
+    await expect(main).toContainText("Add MOOT_SETUP_KEY as a secret in your Worker’s Cloudflare settings.");
+    await expect(main).not.toContainText("setup-link");
+  } else {
+    await expect(main).toContainText("Run moot setup-link on the server. It prints the link.");
+  }
   await expect(page.getByRole("textbox")).toHaveCount(0);
 
   expectErrors(/404/);
@@ -82,7 +88,7 @@ test("E0-02 setup needs the link", async ({ page, server, expectErrors }) => {
   await field(page, "Your name").fill("Mia");
   await start(page).click();
   await expect(heading(page, "This setup link doesn’t work")).toBeVisible();
-  await expect(page.getByRole("main")).toContainText("Run moot setup-link on the server for a new one.");
+  await expect(main).toContainText(server.worker ? "Reload this page and use your Cloudflare setup key." : "Run moot setup-link on the server for a new one.");
   await expect(page.getByRole("textbox")).toHaveCount(0);
 
   if (server.worker) {
