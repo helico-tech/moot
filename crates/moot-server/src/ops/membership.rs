@@ -79,30 +79,35 @@ pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Optio
 }
 
 /// Somebody who already joined may use the same link again, even if the invite has ended.
-fn invite_for(
-    tx: &Transaction,
-    token: &[u8; 32],
-    now: Time,
-    uid: Option<&Uid>,
-) -> Result<(Invite, Standing, Option<i64>)> {
+fn invite_for(tx: &Transaction, token: &[u8; 32], now: Time, uid: Option<&Uid>) -> Result<(Invite, Standing)> {
     let (invite, ended) = store::find_invite(tx, token, now)?;
     let known = uid.map(|uid| store::known_here(tx, uid)).transpose()?.flatten();
     match (known, ended) {
-        (Some((id, true)), _) => Ok((invite, Standing::In, Some(id))),
+        (Some((_, true)), _) => Ok((invite, Standing::In)),
         (_, Some(why)) => Err(ApiError::new(ErrorCode::Gone, why).into()),
-        (Some((id, false)), None) => Ok((invite, Standing::Out, Some(id))),
-        (None, None) => Ok((invite, Standing::None, None)),
+        (Some((_, false)), None) => Ok((invite, Standing::Out)),
+        (None, None) => Ok((invite, Standing::None)),
     }
 }
 
 pub fn show_invite(tx: &Transaction, token: &[u8; 32], now: Time, uid: Option<&Uid>) -> Result<InviteShown> {
-    let (invite, me, _) = invite_for(tx, token, now, uid)?;
+    let (invite, me) = invite_for(tx, token, now, uid)?;
     Ok(InviteShown {
         workspace_name: store::workspace(tx)?.name,
         invited_by_name: store::user(tx, &UserRef::Id(invite.created_by))?.name,
         expires_at: invite.expires_at,
         me,
     })
+}
+
+/// An existing member needs neither a use of the invite nor a write.
+pub fn joining(tx: &Transaction, token: &[u8; 32], uid: &Uid, now: Time) -> Result<Option<Invite>> {
+    let (invite, standing) = invite_for(tx, token, now, Some(uid))?;
+    if standing == Standing::Out {
+        let text = "You were taken out of this workspace. Ask an admin to let you back in.";
+        return Err(ApiError::new(ErrorCode::Forbidden, text).into());
+    }
+    Ok((standing == Standing::None).then_some(invite))
 }
 
 pub fn bring_in(
@@ -113,14 +118,7 @@ pub fn bring_in(
     handles: &Handles,
     now: Time,
 ) -> Result<()> {
-    let (invite, standing, known) = invite_for(tx, token, now, Some(&who.uid))?;
-    if standing == Standing::Out {
-        let text = "You were taken out of this workspace. Ask an admin to let you back in.";
-        return Err(ApiError::new(ErrorCode::Forbidden, text).into());
-    }
-    if known.is_some() {
-        return Ok(());
-    }
+    let Some(invite) = joining(tx, token, &who.uid, now)? else { return Ok(()) };
     settle(tx, out, handles, Some(&who.handle))?;
     let user = NewUser { account: Some(who.uid), handle: &who.handle, name: &who.name, role: Role::Member };
     let id = store::add_user(tx, &user, now)?;

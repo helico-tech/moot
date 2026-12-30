@@ -270,6 +270,75 @@ async function eventExpiry(run) {
   ]));
   await run(async (_, mf) => {
     const team = await teamOf(mf);
+    for (const [id, length, readers] of [[94, 512, 4], [95, 8192, 4], [96, 8192, 50]]) {
+      const tail = team(id);
+      await tail.seedHooks(id, old, readers);
+      await tail.expiryCase('private tail', now, length);
+      await tail.expiryCase('measure');
+      assert.deepEqual(await tail.runHooks(now), []);
+      const state = await tail.eventState();
+      console.log(`Expiry with ${length - 128} retained private events and ${readers} hooks: ${state.read} rows`);
+      assert.ok(state.read > 0 && state.read < 700 * readers + 500, 'bounded reads even on the last expiry batch');
+      assert.deepEqual([state.first, state.alarm, state.lost], [129, now + 100, []]);
+      const { hooks } = await tail.hookState();
+      assert.equal(hooks.length, readers);
+      assert.ok(hooks.every(h => h.cursor_seq === 256 && !h.missed && !h.tries && h.arrived_at === null));
+      assert.equal(await tail.savedCounts(), undefined);
+      assert.equal(await tail.expiryCase('reset', 127), true);
+      assert.equal(await tail.expiryCase('reset', 128), false);
+    }
+    const quiet = team(94);
+    assert.deepEqual(await quiet.runHooks(now + 100), []);
+    assert.deepEqual(await quiet.runHooks(now + 200), []);
+    assert.ok((await quiet.hookState()).hooks.every(h => h.cursor_seq === 512 && !h.missed));
+    await quiet.expiryCase('measure');
+    assert.deepEqual(await quiet.runHooks(now + 300), []);
+    const idle = await quiet.eventState();
+    assert.equal(idle.alarm, now + retention);
+    assert.ok(idle.read < 100, `no repeat of private scan: ${idle.read} rows`);
+
+    const retry = team(97);
+    await retry.seedHooks(97, old);
+    await retry.expiryCase('private tail', now, 8192, 513);
+    await retry.expiryCase('later retry', now);
+    assert.deepEqual(await retry.runHooks(now), []);
+    await retry.changeHook('refuse pass-over');
+    assert.equal(await retry.runHooks(now + 100), false);
+    assert.equal((await retry.hookState()).hooks[0].cursor_seq, 256);
+    await retry.changeHook('allow write');
+    await retry.expiryCase('interrupt scan');
+    assert.equal(await retry.runHooks(now + 200), false);
+    const interrupted = await retry.hookState();
+    assert.equal(interrupted.hooks[0].cursor_seq, 384);
+    assert.equal(interrupted.alarm, now + 60_100);
+
+    const earlier = team(98);
+    await earlier.seedHooks(98, old, 2);
+    await earlier.expiryCase('private tail', now, 700, 513);
+    await earlier.expiryCase('earlier retry', now - 4950);
+    assert.deepEqual(await earlier.runHooks(now), []);
+    assert.equal((await earlier.hookState()).alarm, now + 50);
+    assert.deepEqual(ids(await earlier.runHooks(now + 50)), ['3-513']);
+    const hole = team(99);
+    await hole.seedHooks(99, now);
+    await hole.expiryCase('private tail', now, 300);
+    await hole.expiryCase('hole', 52);
+    assert.equal(await hole.runHooks(now), false);
+    assert.equal((await hole.hookState()).hooks[0].cursor_seq, 0);
+    const wrongObject = team(100);
+    await wrongObject.seedHooks(101, now);
+    await wrongObject.expiryCase('private tail', now, 512);
+    assert.deepEqual(await wrongObject.runHooks(now), []);
+    assert.equal((await wrongObject.hookState()).hooks[0].cursor_seq, 0);
+    const demoted = team(102);
+    await demoted.seedHooks(102, old);
+    await demoted.expiryCase('private tail', now, 400, 257);
+    assert.deepEqual(await demoted.runHooks(now), []);
+    await demoted.changeHook('demote');
+    assert.deepEqual(await demoted.runHooks(now + 100), []);
+    const [skipped] = (await demoted.hookState()).hooks;
+    assert.deepEqual([skipped.cursor_seq, skipped.missed, skipped.arrived_at], [400, 1, null]);
+    console.log('PASS: bounded private-only head pages across 50 hooks, earlier retry, stream reset, gaps and idle');
     const backlog = team(81);
     await backlog.seedHooks(81, old, 4);
     await backlog.changeHook('disable');
@@ -315,6 +384,25 @@ async function eventExpiry(run) {
   });
   await run(async (_, mf) => {
     const team = await teamOf(mf);
+    const resumed = team(97);
+    assert.equal((await resumed.hookState()).alarm, now + 60_100);
+    await resumed.changeHook('forget hints');
+    for (const elapsed of [300, 400, 4999]) assert.deepEqual(await resumed.runHooks(now + elapsed), []);
+    const { hooks: [waiting], alarm } = await resumed.hookState();
+    assert.deepEqual([waiting.cursor_seq, waiting.missed, waiting.tries, waiting.retry_seq, waiting.retry_stage, alarm],
+      [512, 1, 1, 513, 1, now + 5000]);
+    assert.equal(await resumed.savedCounts(), undefined);
+    await resumed.expiryCase('measure');
+    const posts = await resumed.runHooks(now + 5000);
+    assert.deepEqual(ids(posts), ['2-513']);
+    assert.equal(JSON.parse(posts[0].body).missed, true);
+    const delivered = await resumed.hookState();
+    assert.deepEqual([delivered.hooks[0].cursor_seq, delivered.hooks[0].missed, delivered.hooks[0].retry_seq,
+      delivered.alarm], [513, 0, null, now + 5100]);
+    const reads = (await resumed.eventState()).read;
+    assert.ok(reads > 0 && reads < 1000, `recovery did not count the remaining private history: ${reads} rows`);
+    assert.deepEqual(await resumed.runHooks(now + 5100), []);
+    console.log(`PASS: interrupted scan resumes after restart, retained retry delivered once, ${reads} recovery rows`);
     const backlog = team(81);
     await backlog.changeHook('disable');
     assert.equal((await backlog.eventState()).alarm, now + 100);

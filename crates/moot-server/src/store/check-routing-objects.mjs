@@ -199,9 +199,34 @@ export class CheckWorkspace extends Workspace {
     const { first, last, count } = storage.sql.exec('SELECT min(seq) AS first, max(seq) AS last, count(*) AS count FROM events').one();
     return { first, last, count, lost: this.lost, alarm: await storage.getAlarm(), read: this.read };
   }
-  expiryCase(change, at, size = 300) {
+  expiryCase(change, at, size = 300, publicAt = null) {
     const storage = this.ctx.storage, sql = storage.sql;
     switch (change) {
+      case 'private tail':
+        // 128 expired private events followed by a retained stream in the same private channel.
+        sql.exec(`WITH RECURSIVE n(i) AS (VALUES(8) UNION ALL SELECT i+1 FROM n WHERE i < ?)
+          INSERT INTO events (seq, at, type, channel_id, payload)
+          SELECT i, CASE WHEN i <= 128 THEN e.at ELSE ? END, e.type, e.channel_id, e.payload
+          FROM n JOIN events e ON e.seq = CASE WHEN i = ? THEN 6 ELSE 3 END`, size, at, publicAt);
+        sql.exec(`UPDATE events SET (type, channel_id, user_id, payload) =
+          (SELECT type, channel_id, user_id, payload FROM events WHERE seq = 3) WHERE seq <= 7`);
+        sql.exec("DELETE FROM webhooks WHERE kind = 'incoming'");
+        sql.exec('UPDATE webhooks SET cursor_seq = 0');
+        break;
+      case 'later retry': return void sql.exec(`UPDATE webhooks SET missed = 1, tries = 1, retry_stage = 1,
+        retry_seq = 513, failed_at = ? WHERE id = 2`, at);
+      case 'earlier retry': return void sql.exec(`UPDATE webhooks SET cursor_seq = 512, tries = 1, retry_stage = 1,
+        retry_seq = 513, failed_at = ? WHERE id = 3`, at);
+      case 'hole': return void sql.exec('DELETE FROM events WHERE seq = ?', at);
+      case 'interrupt scan': {
+        const plan = this.db.webhook_plan.bind(this.db);
+        this.db.webhook_plan = (...args) => {
+          this.db.webhook_plan = plan;
+          plan(...args);
+          throw Error('interrupted after scanning');
+        };
+        break;
+      }
       case 'backlog':
         // Every fourth event is public. The others are private, direct or for one user.
         sql.exec(`WITH RECURSIVE n(i) AS (VALUES(8) UNION ALL SELECT i+1 FROM n WHERE i < ?)
@@ -424,11 +449,14 @@ export class CheckWorkspace extends Workspace {
       this.alarmWrites++;
       if (change === 'fail') throw Error('private alarm failure');
       await this.setAlarm(at);
+      if (change === 'end invite') storage.sql.exec('UPDATE invites SET expires_at = 1');
       if (change === 'expire') this.changeHook('expire token');
       if (change === 'unused') storage.sql.exec("UPDATE tokens SET created_at = 1 WHERE name = 'unused'");
     };
   }
+  renewInvite() { this.ctx.storage.sql.exec('UPDATE invites SET expires_at = ?', Date.now() + day); }
   alarmWriteCount() { return this.alarmWrites; }
+  heldHooks() { return Array.from(this.sending, ([id, controller]) => [id, controller.signal.aborted]); }
   holdFirst() { this.answer = 'hold'; }
   setNow(now) { this.now = now; }
   repeatAlarm() { return this.alarm(); }

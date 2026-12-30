@@ -178,10 +178,12 @@ async function webhookOperations(call, team) {
   assert.equal((await call(list, {})).items[0].waiting, 2);
   assert.ok(!(await team.hookState()).aborted);
   await call(remove, yes, manage, 404);
+  await team.expiryCase('interrupt', 0); // deletion must stop the receiver before the first replan read
   assert.deepEqual(await call(remove, { ...outgoing, sure: true }), {});
-  assert.equal((await team.hookState()).aborted, true);
+  const stopped = (await team.hookState()).aborted;
   await team.resumeHook(now + 1, 204);
   await held;
+  assert.equal(stopped, true, 'committed deletion aborts the held receiver even if planning fails');
   assert.deepEqual(await call(list, {}), empty);
   const { expiry, alarm } = await team.hookState();
   assert.equal(alarm, expiry);
@@ -196,6 +198,21 @@ async function webhookOperations(call, team) {
   assert.equal(events.length, 1);
   const user = JSON.parse(events[0].payload).user;
   assert.deepEqual([events[0].channel_id, events[0].user_id, user.id, user.deactivated_at], [null, null, 3, bot.deactivated_at]);
+  // Two receivers at the same destination. Delete only the second with the replan interrupted.
+  await team.seedReader(1);
+  await team.seedReader(1);
+  const [first, second] = (await team.hookState()).hooks.map(h => h.id);
+  const both = team.runHooks(now + 2, 'hold all');
+  const until = Date.now() + 5000;
+  while ((await team.hookState()).posted < 2 && Date.now() < until) await wait(20);
+  await team.expiryCase('interrupt', 0);
+  await call(remove, { webhook_id: second, sure: true });
+  const heldHooks = await team.heldHooks();
+  await team.resumeHook(now + 3, 204);
+  await both;
+  assert.deepEqual(heldHooks, [[first, false], [second, true]]);
+  assert.equal((await team.hookState()).hooks[0].arrived_at, now + 3);
+  await call(remove, { webhook_id: first, sure: true });
   console.log('PASS: public webhook list and delete, private previews, revocation, rollback, bot event, audit and cancellation');
 }
 
@@ -339,6 +356,25 @@ export async function routing(run) {
     assert.equal((await mf.dispatchFetch('https://elsewhere.example/api/v1/account.show', { method: 'POST', headers: admin })).status, 404);
     assert.equal((await call('invite.show', link, {})).me, 'none');
     await call('invite.join', { url: link.url.replace('moot.', 'another.') }, member, 400);
+    const harbour = team(1);
+    const before = await harbour.state();
+    await harbour.alarmFault('fail');
+    const invalidInvite = address => call('invite.join', { url: `${site}/${address}/invite#not-a-real-other` }, member, 404);
+    assert.deepEqual(await invalidInvite('harbour'), await invalidInvite('missing'));
+    assert.equal((await call('invite.join', link, admin)).address, 'harbour'); // already in
+    assert.equal(await harbour.alarmWriteCount(), 0);
+    await call('invite.join', link, member, 503);
+    assert.equal(await harbour.alarmWriteCount(), 1);
+    assert.equal(await harbour.state(), before);
+    await harbour.alarmFault('end invite');
+    await call('invite.join', link, member, 410);
+    assert.equal(await harbour.state(), before);
+    await harbour.alarmFault('fail');
+    await call('invite.join', link, member, 410);
+    assert.equal(await harbour.alarmWriteCount(), 0);
+    await harbour.alarmFault(null);
+    await harbour.renewInvite();
+    console.log('PASS: invite eligibility before prearm, no write on failure, and revalidation after the alarm wait');
     await server.faultAt('after Join');
     await call('invite.join', link, member, 503);
     await server.faultAt(null);

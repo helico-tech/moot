@@ -178,10 +178,21 @@ impl PendingHook {
 }
 
 #[cfg(target_arch = "wasm32")]
+const HEAD_PAGE: i64 = 128;
+
+#[cfg(target_arch = "wasm32")]
+fn check_hook_limit(tx: &Transaction) -> Result<()> {
+    if tx.prepare_cached("SELECT 1 FROM webhooks LIMIT 1 OFFSET ?1")?.exists([i64::from(crate::webhooks::MOST)])? {
+        return Err(Error::Value);
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
 pub fn pending_hooks(tx: &Transaction, id: Option<i64>) -> Result<Vec<PendingHook>> {
     let sql = format!(
         "SELECT w.id, w.cursor_seq, w.retry_seq, w.retry_stage, w.failed_at, w.created_by,
-          (SELECT min(e.seq) FROM events e WHERE e.seq > w.cursor_seq AND {FOR_WEBHOOKS}),
+          (SELECT min(e.seq) FROM events e WHERE e.seq > w.cursor_seq AND e.seq <= w.cursor_seq + ?2 AND {FOR_WEBHOOKS}),
           w.cursor_seq < (SELECT coalesce(min(seq), 1) - 1 FROM events)
             OR w.cursor_seq > (SELECT coalesce(max(seq), 0) FROM events)
          FROM webhooks w WHERE kind = 'outgoing' AND (?1 IS NULL OR w.id = ?1) ORDER BY w.id"
@@ -198,7 +209,35 @@ pub fn pending_hooks(tx: &Transaction, id: Option<i64>) -> Result<Vec<PendingHoo
             reset: r.get(7)?,
         })
     };
-    Ok(tx.prepare_cached(&sql)?.query_map([id], pending)?.collect::<QueryResult<_>>()?)
+    Ok(tx.prepare_cached(&sql)?.query_map(params![id, HEAD_PAGE], pending)?.collect::<QueryResult<_>>()?)
+}
+
+/// One page per hook. Only an alarm can advance through a verified private page.
+/// The SQL cursor survives eviction; no scheduling hint can skip a public event.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_heads(tx: &Transaction, advance: bool) -> Result<(Vec<PendingHook>, bool)> {
+    check_hook_limit(tx)?;
+    let hooks = pending_hooks(tx, None)?;
+    let newest = newest_seq(tx)?;
+    let mut more = false;
+    for hook in &hooks {
+        if hook.reset || hook.seq.is_some() || hook.cursor >= newest {
+            continue;
+        }
+        let through = newest.min(hook.cursor.saturating_add(HEAD_PAGE));
+        if advance {
+            // pending_hooks found no eligible event in this range in this same transaction.
+            // Verify contiguity too, and never retire a retry as a side effect of scanning.
+            let sql = "UPDATE webhooks SET cursor_seq = ?3 WHERE id = ?1 AND cursor_seq = ?2
+                AND (retry_seq IS NULL OR retry_seq > ?3)
+                AND (SELECT count(*) FROM events WHERE seq > ?2 AND seq <= ?3) = ?3 - ?2";
+            if tx.execute(sql, params![hook.id, hook.cursor, through])? != 1 {
+                return Err(Error::Value);
+            }
+        }
+        more |= through < newest;
+    }
+    Ok((hooks, more))
 }
 
 /// Record the delay stage with the failure, never in the disposable alarm hints.
@@ -315,13 +354,19 @@ pub fn webhook_failed(tx: &Transaction, id: i64, at: Time, reason: &'static str)
 pub fn delivered(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Result<Option<(i64, i64)>> {
     let mut before = tx.prepare_cached("SELECT tries FROM webhooks WHERE id = ?1 AND tries > 0")?;
     let tries = before.query_row([id], |r| r.get(0)).optional()?;
+    record_delivery(tx, id, at, seq)?;
+    tries.map(|tries| Ok((tries, if seq.is_some() { waiting_for(tx, id)? } else { 0 }))).transpose()
+}
+
+/// Record the answer without counting the entire remaining queue on a Worker alarm.
+pub fn record_delivery(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Result<()> {
     // The clean-up can have moved past this event while it was on its way. Never take that back.
     let sql = "UPDATE webhooks SET arrived_at = ?2, tries = 0,
                  missed = CASE WHEN cursor_seq < ?3 THEN FALSE ELSE missed END,
                  cursor_seq = CASE WHEN cursor_seq < ?3 THEN ?3 ELSE cursor_seq END
                WHERE id = ?1";
     tx.prepare_cached(sql)?.execute(params![id, at.0, seq])?;
-    tries.map(|tries| Ok((tries, if seq.is_some() { waiting_for(tx, id)? } else { 0 }))).transpose()
+    Ok(())
 }
 
 /// The webhook goes on behind this event, and something up to it did not arrive.
@@ -335,9 +380,7 @@ pub(super) fn leave_behind(tx: &Transaction, out: &mut super::Out, first: i64) -
     // Never truncate the set of affected hooks. The Worker can bound each count by the
     // removal prefix and all counts together by the workspace's webhook limit.
     #[cfg(target_arch = "wasm32")]
-    if tx.prepare_cached("SELECT 1 FROM webhooks LIMIT 1 OFFSET ?1")?.exists([i64::from(crate::webhooks::MOST)])? {
-        return Err(Error::Value);
-    }
+    check_hook_limit(tx)?;
     let sql = format!(
         "SELECT id, cursor_seq < (SELECT min(seq) - 1 FROM events),
            (SELECT count(*) FROM events e WHERE e.seq > w.cursor_seq AND e.seq < ?1 AND {FOR_WEBHOOKS})

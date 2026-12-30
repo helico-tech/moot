@@ -85,15 +85,28 @@ pub enum Command {
     Forget,
 }
 
+async fn prearm(arm: &Function) -> Result<(), ApiError> {
+    let pending = arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
+    JsFuture::from(pending).await.map_err(|_| unavailable())?;
+    Ok(())
+}
+
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, counts: Function, webhook_now: i64, arm: Function) -> Promise {
+    pub fn receive(
+        &self,
+        message: &str,
+        counts: Function,
+        webhook_now: i64,
+        arm: Function,
+        deleted: Function,
+    ) -> Promise {
         let db = Self(self.0.clone());
         let request = serde_json::from_str(message);
         future_to_promise(async move {
             let result = match request {
-                Ok((key, command)) => db.apply(key, command, &counts, Time(webhook_now), &arm).await,
+                Ok((key, command)) => db.apply(key, command, &counts, Time(webhook_now), &arm, &deleted).await,
                 Err(_) => Err(unavailable()),
             };
             serde_json::to_string(&result).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
@@ -109,6 +122,7 @@ impl Database {
         counts: &Function,
         webhook_now: Time,
         arm: &Function,
+        deleted: &Function,
     ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
@@ -181,16 +195,25 @@ impl Database {
                 lifecycle::gate(tx, &key, false)?;
                 membership::show_invite(tx, &hash, now, uid.as_ref())
             })?),
-            Command::Join { hash, person, names } => json(db.write(
-                |tx, out| {
+            Command::Join { hash, person, names } => {
+                let joining = db.read(|tx| {
                     lifecycle::gate(tx, &key, false)?;
-                    membership::bring_in(tx, out, &hash, &person, &names.into(), now)?;
-                    let joined =
-                        membership::mine(tx, &person.uid, key.id, key.address)?.ok_or_else(identity::no_workspace)?;
-                    Ok((joined, lifecycle::projection(tx)?))
-                },
-                |_| {},
-            )?),
+                    Ok(membership::joining(tx, &hash, &person.uid, now)?.is_some())
+                })?;
+                if joining {
+                    prearm(arm).await?;
+                }
+                json(db.write(
+                    |tx, out| {
+                        lifecycle::gate(tx, &key, false)?;
+                        membership::bring_in(tx, out, &hash, &person, &names.into(), Clock.now())?;
+                        let joined = membership::mine(tx, &person.uid, key.id, key.address)?
+                            .ok_or_else(identity::no_workspace)?;
+                        Ok((joined, lifecycle::projection(tx)?))
+                    },
+                    |_| {},
+                )?)
+            }
             Command::Call { principal, site, op, content_type, body } => {
                 let row = row::find(&op).ok_or_else(|| row::no_operation(&op))?;
                 if row.scope != Scope::Workspace {
@@ -220,11 +243,7 @@ impl Database {
                 // The object turn spans the await, but the token and its manage grant can expire.
                 let mut now = now;
                 if row.id == "webhook.delete" && fields["sure"] == true {
-                    let pending = arm
-                        .call0(&JsValue::UNDEFINED)
-                        .and_then(JsCast::dyn_into::<Promise>)
-                        .map_err(|_| unavailable())?;
-                    JsFuture::from(pending).await.map_err(|_| unavailable())?;
+                    prearm(arm).await?;
                     now = Clock.now();
                     if let Some(id) = caller.token()
                         && !db.read(|tx| store::still_has_token(tx, id, now))?
@@ -272,6 +291,8 @@ impl Database {
                         }
                         let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
                         db.write(|tx, out| webhooks::delete(tx, out, caller, input.webhook_id, actor, now), |_| {})?;
+                        // Only the committed deletion can stop an in-flight post, before any replanning.
+                        let _ = deleted.call1(&JsValue::UNDEFINED, &input.webhook_id.into());
                         arrivals(counts, incarnation(&key), |hooks| {
                             hooks.remove(&input.webhook_id);
                         });

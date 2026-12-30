@@ -140,8 +140,8 @@ function owns(workspace, id) {
 function eventWake(workspace, consuming, now) {
   const db = workspace.db;
   const [key, at] = JSON.parse(db.event_expiry() ?? '[]');
-  if (!key || !owns(workspace, key.id)) return null;
-  if (!consuming || at > now) return at;
+  if (!key || !owns(workspace, key.id)) return undefined;
+  if (!consuming || at === null || at > now) return at;
   const lost = JSON.parse(db.expire_events(JSON.stringify(key), BigInt(now)));
   if (lost.length) workspace.eventsLost?.(lost);
   return JSON.parse(db.event_expiry() ?? '[]')[1] ?? null;
@@ -152,6 +152,12 @@ async function schedule(workspace, claim) {
   const state = storage.kv.get(hooks) ?? {};
   const now = workspace.webhookNow();
   let next = eventWake(workspace, claim, now);
+  // Both expiry and the delivery scan can move cursors. Check ownership before either write.
+  if (next === undefined) {
+    delete state.schedule;
+    await wake(storage, state, null, now);
+    return [];
+  }
   let claims = [];
   // While another prefix is due, do not claim a delivery from it or search through
   // the rest of the expired backlog for a public event.
@@ -159,13 +165,10 @@ async function schedule(workspace, claim) {
   if (workspace.sendWebhook && !catchingUp) {
     const active = JSON.stringify([...workspace.sending.keys()]);
     const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active));
-    if (plan.workspace !== null && !owns(workspace, plan.workspace)) {
-      await wake(storage, state, null, now);
-      return [];
-    }
     for (const id of plan.cancel) workspace.sending.get(id)?.abort();
     state.schedule = JSON.stringify(plan.schedule);
     if (plan.wake !== null) next = Math.min(next ?? Infinity, plan.wake);
+    if (plan.more) next = Math.min(next ?? Infinity, state.at ?? Infinity, now + 100);
     claims = plan.claims;
   }
   // Pace a backlog, but never postpone an earlier wake with each new commit.
@@ -270,10 +273,11 @@ export class Workspace extends DurableObject {
         await guard(this, false);
         armed = true;
       };
-      // For a Call only Rust knows when the identity and operation have passed admission.
+      // For a Call or Join only Rust knows when admission succeeded.
       if (key.id > 0 && (creating || command.Push?.Message ||
-          ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)))) await arm();
-      const reply = await this.db.receive(message, this.webhookCounts, BigInt(this.webhookNow()), arm);
+          ['Advance', 'Reconcile'].some(op => Object.hasOwn(command, op)))) await arm();
+      const deleted = id => this.sending.get(Number(id))?.abort();
+      const reply = await this.db.receive(message, this.webhookCounts, BigInt(this.webhookNow()), arm, deleted);
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
       if (ok && command.Advance?.closed) {
         for (const controller of this.sending.values()) controller.abort();
