@@ -959,7 +959,7 @@ function eventWake(workspace, consuming, now) {
   if (!key || !owns(workspace, key.id)) return undefined;
   if (!consuming || at === null || at > now) return at;
   const lost = JSON.parse(db.expire_events(JSON.stringify(key), BigInt(now)));
-  if (lost.length) workspace.eventsLost?.(lost);
+  if (lost.length) workspace.eventsLost?.(key, lost);
   return JSON.parse(db.event_expiry() ?? '[]')[1] ?? null;
 }
 

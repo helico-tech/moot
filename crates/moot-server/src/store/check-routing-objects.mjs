@@ -482,6 +482,12 @@ export class CheckServer extends Server {
     this.reports.push(line);
   };
   reentryRejected() { return this.rejected; }
+  recordLost(key, rows) {
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      this.db.check_lost(key, rows, this.logEnv(), this.inspect);
+    });
+  }
   async withActions(work) {
     if (!this.producers) return work(this.db);
     const view = this.db.check_actions(this.logEnv(), this.inspect);
@@ -1811,7 +1817,12 @@ export class CheckWorkspace extends Workspace {
     await this.env.SERVER.getByName('server').hookDirectory(id);
   }
   lost = [];
-  eventsLost = rows => this.lost.push(...rows);
+  eventsLost = (key, rows) => {
+    this.lost.push(...rows);
+    // Never await Server under the Workspace gate. Failed diagnostics cannot replay expiry.
+    const record = async () => this.env.SERVER.getByName('server').recordLost(JSON.stringify(key), JSON.stringify(rows));
+    this.ctx.waitUntil(record().catch(() => {}));
+  };
   async eventState() {
     const storage = this.ctx.storage;
     const { first, last, count } = storage.sql.exec('SELECT min(seq) AS first, max(seq) AS last, count(*) AS count FROM events').one();
@@ -2103,7 +2114,7 @@ export class CheckWorkspace extends Workspace {
       FROM webhooks WHERE kind = 'outgoing' ORDER BY id`).toArray();
     const { expiry } = storage.sql.exec(`SELECT (SELECT at FROM events WHERE seq < (SELECT max(seq) FROM events)
       ORDER BY seq LIMIT 1) + ? AS expiry`, 30 * day).one();
-    return { hooks, expiry, alarm: await this.transferWake(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
+    return { hooks, expiry, alarm: await this.wake(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
       posted: this.posts.length, aborted: this.aborted };
   }
   changeHook(change) {

@@ -630,6 +630,8 @@ async function eventExpiry(run) {
     assert.equal(await backlog.expiryCase('reset', 127), true);
     assert.equal(await backlog.expiryCase('reset', 128), false);
     // Fail an actual delete after the cursor and retry changes. No loss is published on rollback.
+    const { server } = await fixture(mf);
+    await server.serverVersion('00000000-0000-4000-8000-000000000082'); // Fresh repeat budget.
     const rollback = team(82);
     await rollback.seedHooks(82, old, 1, now);
     await rollback.changeHook('disable');
@@ -646,6 +648,10 @@ async function eventExpiry(run) {
     assert.deepEqual([committed.first, committed.lost, committed.alarm], [6, [[82, 2, 1]], now + 120_000]);
     await rollback.runHooks(now + 120_000);
     assert.deepEqual((await rollback.eventState()).lost, [[82, 2, 1]]);
+    const reports = JSON.parse(await server.takeReports()).filter(line => line.event === 'hook.lost' && line.workspace === 82);
+    assert.deepEqual(reports.map(({ level, webhook, events }) => [level, webhook, events]), [['error', 2, 1]]);
+    assert.equal(JSON.parse(await server.reportState()).repeats, 0);
+    console.log('PASS: hook.lost after commit only, once across interrupted scheduling and retry');
   });
   await run(async (_, mf) => {
     const team = await teamOf(mf);
@@ -683,6 +689,8 @@ async function eventExpiry(run) {
     assert.deepEqual([done.first, done.last, done.count, done.alarm], [300, 300, 1, null]);
     assert.deepEqual(done.lost, [...second.lost, [81, 2, 10], [81, 3, 10], [81, 4, 10]]);
     assert.equal((await backlog.hookState()).hooks[3].missed, 0);
+    const { server } = await fixture(mf);
+    await server.serverVersion('00000000-0000-4000-8000-000000000082'); // Fresh repeat budget.
     const rollback = team(82);
     await rollback.changeHook('disable');
     await rollback.runHooks(now + 180_000);
