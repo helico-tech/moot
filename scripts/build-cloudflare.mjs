@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { metadata, modules } from '../deploy/cloudflare/package.mjs';
+import { checkPin } from './check-cloudflare-pin.mjs';
 import { addNotices } from './cloudflare-notices.mjs';
 import { negativeChecks, verifyPackage } from './check-cloudflare-package.mjs';
 import { smokePackage } from './smoke-cloudflare-package.mjs';
@@ -57,14 +59,14 @@ function tree(directory, prefix = '') {
 
 function inputs(crates, version) {
   const files = tree(`${ui}/dist`, 'assets/');
-  for (const name of ['worker', 'push', 'memory', 'storage', 'r2', 'streams', 'presence']) {
-    files.set(`${name}.mjs`, readFileSync(`crates/moot-cloudflare/${name}.mjs`));
+  for (const name of modules) {
+    const source = name.endsWith('.mjs') ? 'crates/moot-cloudflare' : `${out}/bindings`;
+    files.set(name, readFileSync(`${source}/${name}`));
   }
-  for (const name of ['moot_cloudflare.js', 'moot_cloudflare_bg.wasm']) files.set(name, readFileSync(`${out}/bindings/${name}`));
   for (const name of ['README.md', 'wrangler.json']) files.set(name, readFileSync(`deploy/cloudflare/${name}`));
-  const metadata = { name: 'moot-cloudflare', version, private: true, type: 'module',
-    license: 'MIT OR Apache-2.0', devDependencies: { wrangler: '4.168.0' } };
-  files.set('package.json', Buffer.from(JSON.stringify(metadata, null, 2) + '\n'));
+  for (const name of ['deploy.mjs', 'package.mjs', 'release.mjs']) files.set(`tools/${name}`, readFileSync(`deploy/cloudflare/${name}`));
+  files.set('package.json', Buffer.from(JSON.stringify(metadata(version), null, 2) + '\n'));
+  files.set('release.txt', Buffer.from(`bundled ${version}\n`));
   // Keep the repository copy byte-for-byte, including upstream notices with mixed line endings.
   files.set('.gitattributes', Buffer.from('* -text\n'));
   files.set('.gitignore', Buffer.from('node_modules/\n.wrangler/\n.env*\n.dev.vars*\n!.dev.vars.example\n'));
@@ -92,7 +94,8 @@ async function packageWorker(files, name) {
     await verifyCopy(root, files);
     const owner = process.platform === 'darwin' ? ['--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root'] :
       ['--owner=root:0', '--group=root:0'];
-    execFileSync('tar', [...owner, '-czf', archive, name], { cwd: temp, env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    execFileSync('tar', [...owner, '--format=ustar', '-czf', archive, name], { cwd: temp, env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    checkPin(temp, files, archive);
     mkdirSync(`${temp}/extract`);
     execFileSync('tar', ['-xzf', archive, '-C', 'extract'], { cwd: temp });
     await verifyCopy(`${temp}/extract/${name}`, files);
