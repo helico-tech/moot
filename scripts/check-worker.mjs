@@ -16,13 +16,33 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { mcp_tools, openapi, scope } from './moot_cloudflare.js';
+  import { mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
-      if (new URL(request.url).pathname !== '/') return worker.fetch(request, env);
+      const path = new URL(request.url).pathname;
+      if (path === '/_wire/server' || path === '/_wire/workspace') {
+        // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
+        const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
+        const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
+        const chunks = [];
+        let left = 256 * 1024 + 1;
+        if (request.body) for await (const chunk of request.body) {
+          chunks.push(chunk.subarray(0, left));
+          left -= chunk.length;
+          if (left <= 0) break;
+        }
+        const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+        const response = mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes);
+        const { status, kind, body } = JSON.parse(response);
+        const out = new Headers();
+        if (kind) out.set('content-type', kind);
+        if (status === 405) out.set('allow', 'POST');
+        return new Response(new TextEncoder().encode(body), { status, headers: out });
+      }
+      if (path !== '/') return worker.fetch(request, env);
       const { ids, workspace, calls } = await request.json();
       if (calls) return new Response(mcp_tools(workspace, JSON.stringify(calls)));
-      return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)) });
+      return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)) });
     }
   };
 `;
@@ -63,7 +83,12 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
-  const { document, scopes } = await response.json();
+  const { document, scopes, file } = await response.json();
+  const { id, result } = exact(file);
+  assert.equal(id, -9223372036854775808n);
+  assert.equal(exact(result.content[0].text).file.id, 9223372036854775807n);
+  assert.deepEqual(result.content[1], { type: 'image', data: 'AAECAw==', mimeType: 'image/png' });
+  assert.equal(result.structuredContent, undefined);
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
@@ -77,6 +102,32 @@ async function bindings(mf) {
     assert.deepEqual(await result.json(), expected);
   }
   console.log('PASS: workerd matches native rmcp instructions, catalogues, scope, tool results, errors and inline files');
+}
+
+// Only the test assertion parses an RPC body. Use the original number token, not a rounded double.
+const exact = body => JSON.parse(body, (_, value, context) =>
+  typeof value === 'number' && Number.isInteger(value) ? BigInt(context.source) : value);
+async function wire(mf) {
+  const probes = JSON.parse(readFileSync('mcp-wire.json', 'utf8'));
+  for (const path of ['/mcp', '/test/mcp']) {
+    const response = await mf.dispatchFetch('https://moot.example' + path, { method: 'POST', body: '{}' });
+    assert.equal(response.status, 404, 'MCP is not public on the Worker');
+  }
+  for (const { label, request: { workspace, method, headers, body }, expected } of probes) {
+    const path = workspace ? 'workspace' : 'server';
+    const response = await mf.dispatchFetch('http://127.0.0.1/_wire/' + path, {
+      method, headers, body: body ? new TextEncoder().encode(body) : undefined,
+    });
+    const get = name => response.headers.get(name);
+    const actual = { status: response.status, kind: get('content-type'), allow: get('allow'), body: await response.text() };
+    assert.equal(get('mcp-session-id'), null);
+    if (expected.kind === 'application/json' && actual.kind === expected.kind) {
+      expected.body = exact(expected.body);
+      actual.body = exact(actual.body);
+    }
+    assert.deepEqual(actual, expected, path + ': ' + label);
+  }
+  console.log(`PASS: ${probes.length} native MCP HTTP probes matched in workerd`);
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
@@ -140,6 +191,7 @@ try {
   let published;
   await run(async (object, mf) => {
     await bindings(mf);
+    await wire(mf);
     for (const kind of ['server', 'workspace']) {
       const db = object(kind);
       assert.equal(await db.migrate(kind), version(kind));

@@ -1,5 +1,6 @@
 //! `/<workspace>/mcp` and `/mcp`, as rmcp's own client sees them.
 
+mod wire;
 mod worker;
 
 use axum::http::Method;

@@ -20,8 +20,8 @@ if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wa
   echo "Run: cargo install --locked --root target/tools wasm-bindgen-cli --version $version" >&2
   exit 1
 fi
-rm -f "$out/mcp.json"
-cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools
+rm -f "$out/mcp.json" "$out/mcp-wire.json"
+cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools mcp::wire::responses
 cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
 cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
 # Keep test-only exports away from distribution builds, and target_features for wasm-bindgen.

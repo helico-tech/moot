@@ -507,7 +507,13 @@ and runs `ops::call`, as HTTP does.
 
 rmcp 3.17 needs Tokio even with default features off. Keep it native. `just test-cloudflare` compares the shared
 Rust in local workerd with the native client's two lists, instructions and unknown-tool errors, and with rmcp's
-result models for synthetic operation answers. This checks tools, not a Worker HTTP endpoint.
+result models for synthetic operation answers. It also sends HTTP probes to native rmcp over loopback, then checks
+both scopes in workerd. Only `worker-checks` builds the stateless adapter in `moot-cloudflare/src/mcp.rs`.
+It uses synthetic answers, not identities or object bindings. Neither MCP address is public on the Worker.
+
+Keep the JSON-RPC request as bytes and the reply as a string through JavaScript. An id or operation argument
+can be a 64-bit integer. Fetch joins repeated header fields with commas. Reject a joined singleton as a duplicate;
+for one malformed field containing a comma, the error wording can differ from native.
 
 The revision of 2026-07-28 drops the `initialize` handshake and sessions. For this code:
 
@@ -515,11 +521,14 @@ The revision of 2026-07-28 drops the `initialize` handshake and sessions. For th
 |---|---|---|
 | Start | `server/discover`, or straight to a call | `initialize`, then calls |
 | Session | none | none either: `NeverSessionManager` and `with_legacy_session_mode(false)` |
-| Each POST | headers `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for a call; `_meta` with the version, client and capabilities. rmcp checks them: without `Mcp-Name` it answers error -32020 | nothing extra |
+| Each POST | headers `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for a call; `params._meta` with the version and client capabilities. Client information is optional. A missing `Mcp-Name` on a named call gives -32020 | nothing extra |
 | `GET /mcp` | 405 | 405: the server never speaks first |
 | Handler | the same | the same |
 
-So a restart breaks no client, and nothing is kept between two calls.
+`initialize` offers at most 2025-11-25. For the newer protocol `server/discover` lists all supported versions.
+A modern version header makes rmcp check the method and name before dispatch. Legacy calls ignore those two
+headers; a version in request metadata still needs a matching header. Legacy tool results omit `resultType` and
+list cache hints. No client needs a session to survive a restart.
 
 | Client | Result |
 |---|---|
