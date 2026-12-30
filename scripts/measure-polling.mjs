@@ -1,4 +1,5 @@
 // Run separately from target/check-worker. E7-02 with two real tabs and a wall-clock minute.
+import { isolated } from './check-outbound.mjs';
 import assert from 'node:assert/strict';
 import { on } from 'node:events';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -65,9 +66,9 @@ const bind = exportName => ({ type: 'durable-object', worker: 'polling', exportN
 const storage = { type: 'durable-object', storage: 'sqlite' };
 const options = port => ({ host: '127.0.0.1', https: true, port, cf: false, enableDevRegistry: false,
   handleStructuredLogs: ({ message }) => { if (message.startsWith('probe ')) trace.push(message.slice(6)); },
-  workers: [{ config: { name: 'polling', compatibilityDate: '2026-12-17', manifest: { mainModule: 'probe.mjs', modules },
+  workers: [isolated({ config: { name: 'polling', compatibilityDate: '2026-12-17', manifest: { mainModule: 'probe.mjs', modules },
     exports: { Server: storage, Workspace: storage }, env: { MOOT_URL: { type: 'text', value: `https://localhost:${port}` },
-      SERVER: bind('Server'), WORKSPACES: bind('Workspace'), FILES: { type: 'r2' } } } }] });
+      SERVER: bind('Server'), WORKSPACES: bind('Workspace'), FILES: { type: 'r2' } } } })] });
 
 // Playwright normally gives every page focus. Use Chromium's own tab selection, not
 // an override of document.hidden or a frozen page that cannot run the interval.

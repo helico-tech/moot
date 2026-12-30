@@ -1,4 +1,5 @@
 // Public upgrades and operations on fresh, local objects. Fixture commands never ship with the application.
+import { isolated } from './check-outbound.mjs';
 import assert from 'node:assert/strict';
 import { Miniflare } from 'miniflare';
 import { hibernateServer, openSocket } from './check-hibernation.mjs';
@@ -658,7 +659,7 @@ export async function streams(config, resourcePersistencePath) {
 
 async function checkStreams(config, resourcePersistencePath, check) {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath, workers: [{ config }] });
+    resourcePersistencePath, workers: [isolated({ config })] });
   const fixture = async step => {
     const response = await mf.dispatchFetch(site + '/socket-fixture', { method: 'POST', body: step });
     assert.equal(response.status, 200, response.ok ? step : await response.text());
