@@ -15,6 +15,12 @@ Checked with local workerd 1.20261217.1. The [synchronous storage API](https://d
 
 workerd denies both forms of `PRAGMA user_version` with `SQLITE_AUTH`. Open each object with the numbered files from `store/migrations.rs` and a single `moot_schema` row for kind and version. Apply all pending files and the stamp together. Run each file whole so triggers keep their semicolons. Do not initialise over unknown tables or use a newer schema. Native SQLite keeps its own version and backup procedure.
 
+## Browser credentials
+
+Only the Server object holds WebAuthn attempts. Eviction interrupts an attempt, not the underlying one-use key. Check origin before taking any attempt or link. Rotate a session in the same transaction as the verified credential. Only the HTTP response writes the secure host-only cookie. Never include a cookie, a key or a credential in an error or in Workspace calls.
+
+The [version metadata binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/) supplies the Worker version ID, not an activation event. A `server.info` response carries `Moot-Deployment` from the Server object that observed its own settings. The [operator procedure](../design/hosting.md#5-cloudflare) requires this receipt for retirement. An upload timestamp alone would extend access if a later deployment copied an unused secret. Missing version metadata disables rescue. The local test supplies synthetic version IDs.
+
 ## Directory and workspaces
 
 `worker.mjs` accepts only the configured HTTPS origin. It constructs a fresh message with the operation, workspace address, body and authentication inputs. It does not forward identity headers. Only `Server` resolves accounts. A session supplies a 16-byte account uid. A workspace bearer supplies only its hash, never a fallback cookie. `Workspace` checks its own active membership or token and the operation’s rights before reporting input errors. Neither object exposes a public URL. For unknown or closed addresses, use one empty lookup object (id zero). It does the same indexed lookup but cannot grant access. Never allocate one object per guessed name.
@@ -66,7 +72,7 @@ Bind each file address and staging plan to the [active membership](../../crates/
 
 `file.download` returns a ten-minute address even with `inline`. `Server` keeps only hashes of keys and credentials, in memory. Eviction or restart ends outstanding addresses. A key replaces all other credentials. Each use checks the original login, workspace incarnation and generation, active membership and permission to read or upload the file. It does not update the login’s last use. Never put the key or the request URL in a log.
 
-An idle Durable Object can sleep and lose its address book well before ten minutes. `Server` shares one [memory lease](../../crates/moot-cloudflare/memory.mjs) across its in-memory deadlines. The file contribution to `db.memory_until()` is the last address expiry, including claims that may still retry. Issuing a later address moves the timer. Consuming the last one shortens or clears it. Other requests read a cached deadline without scanning addresses, polling or extending a grant. No key is saved to storage.
+An idle Durable Object can sleep and lose its address book well before ten minutes. `Server` shares one [memory lease](../../crates/moot-cloudflare/memory.mjs) across its in-memory deadlines. It takes the latest expiry across attempts, questions, answers and file addresses. The file contribution to `db.memory_until()` is the last address expiry, including claims that may still retry. Issuing a later address moves the timer. Consuming the last one shortens or clears it. Other requests read a cached deadline without scanning addresses, polling or extending a grant. No key is saved to storage.
 
 Keeping `Server` awake can incur duration charges for up to ten minutes after issuance, continuously if new grants overlap. It cannot prevent forced eviction or a restart: ask for a new address after a 410. The local workerd check uses HTTP only, with no test stub holding `Server` open. It waits 16 seconds between requests, checks both kinds of address and observes normal sleep again after consuming the last upload. This does not measure hosted costs or guarantee availability.
 
@@ -142,7 +148,7 @@ The Worker migration records whether each token belongs to a person so idle bots
 
 Discover existing work on first admission. If scheduling fails, keep the original answer and retry discovery on the next admitted turn. Before a confirmed revocation, a deactivation or a change of generation, arm a retry. Recompute the deadline afterwards. A token touch can only postpone expiry, so the existing alarm can check again when it wakes. Pace a membership backlog at one second, even when uploads wake the same object every 100 ms. Keep the recovery alarm separate from these deadlines so a failed batch can retry. Preserve earlier wakes and stop when no work remains. Change the alarm and save any displaced deadline in one storage transaction.
 
-When integrating approved `invite.create` and `token.create`, include their private creation commits in the same guard and recheck. Never arm on the public request or preview. Keep these deadlines together under the one Workspace alarm.
+Approved `invite.create` and `token.create` use the same guard and recheck on their private creation commits. Never arm on the public request or preview. Keep these deadlines together under the one Workspace alarm.
 
 ## Token calls
 
@@ -166,7 +172,7 @@ Keep the Server turn across both Workspace calls. The first call checks the hash
 
 Incoming webhooks use the same `history::send`, live event publisher and presence snapshot as `message.send`. The hook supplies a channel id, no files and no thread. Its `make` callback refuses unexpected DM creation. A local check compares live delivery with replay after a lost reply. All receivers are synthetic.
 
-Migration order is the list in `store/migrations.rs`, not filename order. Preserve the first nine Server and 23 Workspace entries, including Workspace `0010` before `0009`. Server appends push, public limits, address clock, webhook limits and push expiry. Workspace appends webhook retry then push. `0011_webhook_limits.sql` widens the allowed address kinds and restores both expiry and clock indexes.
+Migration order is the list in `store/migrations.rs`, not filename order. Preserve the first eleven Server and 23 Workspace entries, including Server `0002` and `0013` after `0005`, and Workspace `0010` before `0009`. Server appends push, public limits, address clock, webhook limits and push expiry. Workspace appends webhook retry then push. `0011_webhook_limits.sql` widens the allowed address kinds and restores both expiry and clock indexes.
 
 ## Event expiry
 
@@ -258,7 +264,7 @@ The [stream](../design/contract.md#the-stream) needs a fresh cursor and access c
 
 `just test-cloudflare` also runs the [application fixture](../../scripts/check-streams.mjs) through the public upgrade and the real Rust checks. [Server](../adr/0019-worker-streams.md) saves a version, workspace identity and generation, user and credential ids, the membership number, a cookie rotation marker for sessions, cursor and wake times in each attachment. No credential or reusable lookup hash. After commit, read the log again, never trust an old audience. Local tests force eviction, lose the reply to a join, interrupt replay after 500 events and remove a reader from a private channel before the next page. They check a real alarm, the open-stream limit and credential changes without waiting for another heartbeat.
 
-One delivery turn asks one workspace about at most 64 readers in a single call. Stop at 500 frames or after the event that reaches 1 MiB across that call. Read at most 16 plus one lookahead from SQLite at a time. Give the next turn to the oldest pending reader. Keep a five-second fallback alarm or an earlier scheduled wake until delivery and repair have both chosen their next deadline. On upgrade, keep the old alarm as the repair deadline before scheduling any heartbeat. With no existing alarm, record that no repair is pending. A local test checks that 66 readers in two workspaces progress during a long replay, with eviction between turns.
+One delivery turn asks one workspace about at most 64 readers in a single call. Stop at 500 frames or after the event that reaches 1 MiB across that call. Read at most 16 plus one lookahead from SQLite at a time. Give the next turn to the oldest pending reader. Keep a five-second fallback alarm or an earlier scheduled wake until delivery, access expiry and repair have each chosen their next deadline. On upgrade, keep the old alarm as the repair deadline before scheduling any heartbeat. With no existing alarm, record that no repair is pending. A local test checks that 66 readers in two workspaces progress during a long replay, with eviction between turns.
 
 The fixture opens 50 sockets across three accounts (20, 20 and 10), then hibernates Server. Two public messages with a private one between them take one batched Workspace read per commit. Each socket must receive exactly its account’s `event.list` in order, followed by a presence update. This checks delivery, not cost or speed.
 

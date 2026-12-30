@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ApiError, type Output, type Schema } from "@/api/client";
 import { makePasskey } from "@/api/passkey";
 import { Field, Form } from "@/components/ui/field";
@@ -19,8 +19,10 @@ type Props = {
   page: string;
   /** Also names the workspace. */
   workspace?: boolean;
+  /** A pasted setup key is used for one attempt, even if a field needs correcting. */
+  setupKey?: { field: ReactNode; take: () => string | undefined };
   /** Checks what was typed. Nothing is made yet. */
-  start: (account: Account) => Promise<Output<"passkey.start">>;
+  start: (account: Account, key?: string) => Promise<Output<"passkey.start">>;
   /** Makes the account with its passkey, and signs this browser in to it. Gives where its workspace is: `/harbour-bikes`. */
   finish: (passkey: Awaited<ReturnType<typeof makePasskey>>) => Promise<string>;
   /** The login provider in the place of the passkey. `start` checks what was typed there too. */
@@ -36,7 +38,7 @@ function useKept(key: string) {
 }
 
 /** A new account: on Setup and on Invite. It leads to `#general`. */
-export function AccountForm({ page, workspace: first = false, start, finish, provider, stopped }: Props) {
+export function AccountForm({ page, workspace: first = false, setupKey, start, finish, provider, stopped }: Props) {
   const [workspace, setWorkspace] = useKept(nameIn(page, "workspace")), [name, setName] = useKept(nameIn(page, "name")), [typed, type] = useKept(nameIn(page, "handle"));
   const [place, setPlace] = useKept(nameIn(page, "address")), [ownPlace, setOwnPlace] = useState(place !== ""), address = ownPlace ? place : addressFrom(workspace);
   const [own, setOwn] = useState(typed !== ""), [wrong, setWrong] = useState<Wrong>({}), { press, busy, waits, notice, say, forget } = usePress();
@@ -49,19 +51,19 @@ export function AccountForm({ page, workspace: first = false, start, finish, pro
 
   const send = async (by?: HTMLElement | null) => {
     // All that is missing at once. The server says one thing at a time, and it knows the rest of the rules.
-    const missing: Wrong = {};
+    const key = setupKey?.take(), missing: Wrong = {};
     if (first && !workspace.trim()) missing.workspace_name = "Enter a name for the workspace.";
     if (first && !address.trim()) missing.workspace_address = "Enter an address.";
     if (!name.trim()) missing.name = "Enter a name.";
     if (!handle.trim()) missing.handle = "Enter a handle.";
     setWrong(missing);
     setJudged({ handle, address });
-    if (Object.keys(missing).length > 0) { forget(); return false; }
+    if ((setupKey && !key) || Object.keys(missing).length > 0) { forget(); return false; }
 
     const account = { workspace, address, name, handle }, other = byProvider(by) ? provider : undefined;
     return press(async (asking) => {
       if (other) return leaveFor(await other.start(account));
-      const at = await finish(await asking(makePasskey(await start(account))));
+      const at = await finish(await asking(makePasskey(await start(account, key))));
       forgetLink(page);
       goTo(`${at}/c/general`);
     }, (error) => {
@@ -74,6 +76,7 @@ export function AccountForm({ page, workspace: first = false, start, finish, pro
   return (
     <Form onSubmit={send} className="flex flex-col gap-4">
       {notice}
+      {!busy && setupKey?.field}
       {first && (
         <>
           <Field label="Workspace name" error={wrong.workspace_name}>

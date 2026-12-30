@@ -78,9 +78,10 @@ impl Server {
 #[wasm_bindgen]
 impl Database {
     pub fn incoming(&self, head: &str, bytes: Option<Vec<u8>>, binding: Function, before: Function) -> Promise {
-        let server = Server::new(self.0.clone(), binding);
+        let server = Server::new(self, binding);
         let head = serde_json::from_str(head);
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             response(match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => server.incoming(head, bytes, before).await,
                 _ => Err(unavailable()),

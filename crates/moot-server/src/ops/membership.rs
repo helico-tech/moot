@@ -1,14 +1,14 @@
-//! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
+//! The workspace side of membership and roles. No call to the server while a transaction is open.
 use crate::access::ADMINS;
 use crate::identity::Caller;
-use crate::input::Page;
+use crate::input::{Page, invalid};
 use crate::preview::Asked;
 use crate::store::{self, Actor, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
 use crate::text;
 use moot_api::{
     Account, ApiError, Channel, ChannelKind, ChannelRef, CreateBot, DeactivateUser, ErrorCode, EventBody, Invite,
-    InviteShown, Level, List, ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, UpdateWorkspace, User,
-    UserKind, UserRef, Workspace,
+    InviteShown, Level, List, ListUsers, Me, MyWorkspace, Notify, OneUser, Role, SetRole, Standing, Time,
+    UpdateWorkspace, User, UserKind, UserRef, Workspace,
 };
 
 /// One snapshot for the page. A later write has a later sequence and comes on the stream.
@@ -69,6 +69,75 @@ fn removable(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> sto
 /// What somebody made as an admin ends when they are none any more, and does not come back with them.
 pub(crate) const STOPS: &str =
     "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
+
+/// Whose role somebody can change to this one, as they are now.
+fn who_changes(tx: &Transaction, caller: &Caller, input: &SetRole, now: Time) -> store::Result<User> {
+    let (me, user) = beneath(tx, caller, &input.user, now)?;
+    if input.role == Role::Owner && me.role != Role::Owner {
+        return Err(owners_only().into());
+    }
+    if user.kind == UserKind::Bot {
+        return Err(invalid("A bot can’t be an admin or an owner.").into());
+    }
+    if user.deactivated_at.is_some() {
+        return Err(conflict(format!("{} is deactivated.", user.name)));
+    }
+    if user.role == Role::Owner && input.role != Role::Owner && store::is_last_owner(tx, user.id)? {
+        return Err(conflict("Make someone else an owner first."));
+    }
+    Ok(user)
+}
+
+fn word(role: Role) -> &'static str {
+    match role {
+        Role::Owner => "owner",
+        Role::Admin => "admin",
+        Role::Member => "member",
+    }
+}
+
+pub fn ask_set_role(tx: &Transaction, caller: &Caller, input: SetRole, now: Time) -> Result<(Asked, i64)> {
+    let user = who_changes(tx, caller, &input, now)?;
+    let (was, next) = (word(user.role), word(input.role));
+    let line = format!("@{}, {}: from {was} to {next}", user.handle, text::quoted(&user.name));
+    // The web app says the same in its dialogs: `the_web_app_says_the_same`.
+    let means = match input.role {
+        Role::Owner => Some("An owner can do everything you can, also change your role or deactivate you."),
+        Role::Admin => None,
+        Role::Member => Some(STOPS),
+    };
+    let lines = std::iter::once(line).chain(means.map(Into::into)).collect();
+    let input = SetRole { user: UserRef::Id(user.id), ..input };
+    let id = user.id;
+    let asked = if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(lines)) };
+    Ok((asked?, id))
+}
+
+/// Every real role change downgrades management grants. A no-op leaves them alone.
+pub fn set_role(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: SetRole,
+    actor: Actor,
+    now: Time,
+) -> Result<(User, bool)> {
+    let role = input.role;
+    let user = who_changes(tx, caller, &input, now)?;
+    if user.role == role {
+        return Ok((user, false));
+    }
+    store::set_role(tx, user.id, role)?;
+    out.note(actor.on("user", user.id).of(user.id).role(word(role)));
+    store::forget_manage(tx, user.id)?;
+    if role == Role::Member {
+        // They know the secrets of those, and a member has no bots.
+        out.check.extend(store::remove_tokens_for_bots(tx, user.id)?);
+    }
+    let user = User { role, ..user };
+    out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
+    Ok((user, true))
+}
 
 pub fn ask_deactivate(
     tx: &Transaction,
@@ -249,6 +318,11 @@ pub fn show_channel(tx: &Transaction, channel: &ChannelRef, me: i64) -> Result<C
     Ok(Channel { message_count: Some(store::message_count(tx, channel.id)?), ..channel })
 }
 
+/// Whether a bot has this handle. `None` if the account has never been here. Deactivated users still count.
+pub fn handle_of_bot(tx: &Transaction, uid: &Uid, handle: &str) -> Result<Option<bool>> {
+    store::known_here(tx, uid)?.map(|_| store::is_handle_of_bot(tx, handle)).transpose()
+}
+
 /// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
 /// Gives the account of each user that changed, or `None` for a bot or a person the server does not know.
 pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<Vec<Option<i64>>> {
@@ -261,6 +335,15 @@ pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Optio
         out.events.push(Sent::to_everyone(EventBody::UserUpdated { user }));
     }
     Ok(changed)
+}
+
+/// Check the invite before the handle: somebody without a working link learns nothing about bots.
+pub fn may_join(tx: &Transaction, token: &[u8; 32], handle: &str, now: Time) -> Result<()> {
+    store::invite_behind(tx, token, now)?;
+    if store::is_handle_of_bot(tx, handle)? {
+        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+    }
+    Ok(())
 }
 
 /// Somebody who already joined may use the same link again, even if the invite has ended.
@@ -303,7 +386,11 @@ pub fn bring_in(
     handles: &Handles,
     now: Time,
 ) -> Result<()> {
-    let Some(invite) = joining(tx, token, &who.uid, now)? else { return Ok(()) };
+    let Some(invite) = joining(tx, token, &who.uid, now)? else {
+        // A successful retry also confirms the workspace copy after an interrupted handle change.
+        settle(tx, out, handles, None)?;
+        return Ok(());
+    };
     settle(tx, out, handles, Some(&who.handle))?;
     let user = NewUser { account: Some(who.uid), handle: &who.handle, name: &who.name, role: Role::Member };
     let id = store::add_user(tx, &user, now)?;

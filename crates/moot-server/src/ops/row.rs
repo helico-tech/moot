@@ -2,6 +2,7 @@
 use moot_api::{ApiError, ErrorCode, Limit, OPS, Right, STEPS, Scope, Who};
 
 use crate::VERSION;
+use serde_json::Value;
 
 /// The tables of handlers are generated in exactly the same order as OPS and STEPS.
 #[derive(Clone, Copy)]
@@ -83,4 +84,37 @@ pub fn elsewhere(op: &Row) -> ApiError {
         }
     };
     ApiError::new(ErrorCode::NoOperation, text)
+}
+
+/// Compare retries with defaults filled in, using the very input type named in the table.
+type InFull = fn(Value) -> Result<Value, ApiError>;
+
+macro_rules! approval_input {
+    (passkey, $ty:ident) => { approval_input!(@ $ty) };
+    (browser, $ty:ident) => { approval_input!(@ $ty) };
+    ($right:ident, $ty:ident) => { None };
+    (@ $ty:ident) => {
+        Some(|input| Ok(serde_json::to_value(crate::input::read::<moot_api::$ty>(input)?).map_err(crate::store::Error::from)?))
+    };
+}
+
+macro_rules! approval_inputs {
+    ($($scope:ident {$(
+        $(#[doc = $text:literal])+
+        $noun:ident . $verb:ident ($($positional:ident),*):
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ident => $out:ty $(, $note:ident)?;
+    )*})*) => {
+        static INPUTS: &[Option<InFull>] = &[$($(approval_input!($right, $in),)*)*];
+    };
+}
+moot_api::operations!(approval_inputs);
+
+impl Row {
+    pub fn in_full(&self, input: Value) -> Result<Value, ApiError> {
+        let fill = match self.slot {
+            Slot::Operation(i) => INPUTS.get(i).copied().flatten(),
+            Slot::Step(_) => None,
+        };
+        fill.ok_or_else(|| no_operation(self.id))?(input)
+    }
 }

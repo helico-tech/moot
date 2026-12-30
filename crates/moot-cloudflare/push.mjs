@@ -35,7 +35,8 @@ export class Pushes {
   // Share one physical alarm without polling the directory for every page of pushes.
   async arm(at) {
     const storage = this.server.ctx.storage;
-    const pending = await storage.getAlarm() ?? Infinity;
+    // A temporary access or repair guard may be released in this same turn.
+    const pending = await storage.get('pushAt') ?? Infinity;
     if (at < pending) await this.server.streams.wakeAt(Infinity, { push: at });
     return pending;
   }

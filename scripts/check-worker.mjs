@@ -1,4 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { accessExpiry } from './check-access-expiry.mjs';
+import { login } from './check-login.mjs';
+import { providerBrowser } from './check-provider-browser.mjs';
 import { cliLogin } from './check-cli-login.mjs';
 import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushRefresh } from './check-push-refresh.mjs';
@@ -30,18 +33,20 @@ const serverLimits = limits('server', server);
 const workspaceLimits = limits('workspace', [...workspace, 'workspace/0013_upload_quota.sql',
   'worker/workspace/0007_membership_epoch.sql', 'worker/workspace/0008_upload_cleanup.sql']);
 const server09 = [...serverLimits, 'worker/server/0005_special_limits.sql'];
+const server11 = [...server09, 'worker/server/0002_access.sql', 'worker/server/0013_access_expiry.sql'];
 const workspace21 = [...workspaceLimits, 'worker/workspace/0005_special_limits.sql', 'workspace/0014_invite_ids.sql',
   'workspace/0015_bot_renames.sql'];
 const workspace23 = [...workspace21, 'worker/workspace/0010_invite_index.sql', 'worker/workspace/0009_membership_expiry.sql'];
 function beforeLimits(kind, addresses) {
   if (kind === 'workspace') return workspaceLimits.map(sql);
-  return (addresses ? [...server09, 'worker/server/0008_push.sql', 'worker/server/0006_public_limits.sql',
+  return (addresses ? [...server11, 'worker/server/0008_push.sql', 'worker/server/0006_public_limits.sql',
     'worker/server/0007_address_clock.sql'] : serverLimits).map(sql);
 }
 const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
+  import { provider } from './check-provider.mjs';
   import { withUploadBuffers } from './r2.mjs';
   import { incoming_begin, incoming_unavailable, mcp_begin, mcp_broken_body, mcp_file_case, mcp_tools, mcp_unavailable, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   // One deadline for the entire body. Retain the extra byte for deferred oversize
@@ -263,7 +268,7 @@ const worker = `
       const origins = ['', 'null, https://moot.example', 'null,https://MOOT.EXAMPLE', 'https://moot.example, null',
         'https://moot.example:8443', 'http://MOOT.EXAMPLE', 'https://moot.example', null];
       const refused = origins.map(origin => JSON.parse(mcp_begin(env.MOOT_URL, origin))[1]?.status ?? null);
-      return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
+      return Response.json({ provider: await provider(), file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), refused });
     }
   };
   // Drive the real entry with a stream that never finishes, even when cancelled. Only
@@ -328,13 +333,14 @@ const config = {
     modules: {
       'check.mjs': { type: 'esm', contents: worker },
       'push.mjs': { type: 'esm', contents: readFileSync('push.mjs', 'utf8') },
-      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'r2.mjs': { type: 'esm', contents: readFileSync('r2.mjs', 'utf8') },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'streams.mjs': { type: 'esm', contents: readFileSync('streams.mjs', 'utf8') },
       'presence.mjs': { type: 'esm', contents: readFileSync('presence.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
+      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
+      'check-provider.mjs': { type: 'esm', contents: readFileSync('check-provider.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },
       'moot_cloudflare.js': { type: 'esm', contents: readFileSync('moot_cloudflare.js', 'utf8') },
       'moot_cloudflare_bg.wasm': { type: 'wasm', contents: readFileSync('moot_cloudflare_bg.wasm') },
@@ -360,7 +366,8 @@ assert.ok(ids.includes('auth.start') && ids.includes('message.send'));
 // Build each prior prefix independently of the current Rust list. The stamp
 // counts positions on each host, not the numbers on the files.
 async function upgrades(object) {
-  for (const [kind, prefix] of [['server', server], ['server', server09], ['workspace', workspace],
+  assert.deepEqual([server11.length, workspace23.length], [11, 23]);
+  for (const [kind, prefix] of [['server', server], ['server', server09], ['server', server11], ['workspace', workspace],
     ['workspace', workspace21], ['workspace', workspace23]]) {
     const db = object(`upgrade-${kind}-${prefix.length}`);
     await db.prefix(kind, prefix.map(sql));
@@ -376,7 +383,7 @@ async function upgrades(object) {
       assert.deepEqual(JSON.parse(await db.index()), [1, 0, 0, 1, 0, 1]);
     }
   }
-  console.log('PASS: M5.9-04, uploads and integrated live event prefixes, transactional rollback, retained invites, token kinds and FTS');
+  console.log('PASS: M5.9-04, uploads, live event and access prefixes, transactional rollback, retained invites, token kinds and FTS');
 }
 
 async function bindings(mf) {
@@ -384,13 +391,15 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
-  const { document, scopes, file, refused } = await response.json();
+  const { document, scopes, file, refused, provider } = await response.json();
   assert.deepEqual(refused, [403, 403, 403, 403, 403, null, null, null]);
   const { id, result } = exact(file);
   assert.equal(id, -9223372036854775808n);
   assert.equal(exact(result.content[0].text).file.id, 9223372036854775807n);
   assert.deepEqual(result.content[1], { type: 'image', data: 'AAECAw==', mimeType: 'image/png' });
   assert.equal(result.structuredContent, undefined);
+  assert.equal(provider, true);
+  console.log('PASS: local OIDC discovery, one-use state, PKCE, token exchange and signed ID token checks');
   assert.equal(document, expected, 'Worker and native OpenAPI documents differ');
   assert.deepEqual(scopes, [...rows.map(([path]) => path.startsWith('/{workspace}/') ? 'workspace' : 'server'), null]);
   console.log(`PASS: workerd generated the native OpenAPI document and resolved ${rows.length} operations and steps`);
@@ -631,6 +640,9 @@ try {
   await cliLogin(run, config, dir);
   await pushRefresh((check, name = 'default') => run(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } : undefined));
   await pushQueue(check => run(check, join(dir, 'push-queue'), { config }));
+  await accessExpiry(config, join(dir, 'expiry'), migrations);
+  await providerBrowser(config, join(dir, 'provider'));
+  await login(config, join(dir, 'login'));
   await workspacePurge(check => run(check, join(dir, 'purge')));
   await uploadCleanup(check => run(check, join(dir, 'cleanup')));
   await uploadLimits(check => run(check, join(dir, 'upload-limits')));

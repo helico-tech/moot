@@ -77,6 +77,10 @@ impl Server {
                 return Ok(access);
             }
         }
+        // An ended bearer may collect an answer. It is not a principal for any other call.
+        if self.access.questions.waits_for(&hash, Clock.now()) {
+            return Ok(access);
+        }
         Err(identity::sign_in_first())
     }
 
@@ -103,7 +107,7 @@ impl Server {
         let row = call.row;
         let arguments = call.arguments.take();
         let result = if row.scope == Scope::Workspace {
-            if access.workspace.is_none() {
+            if head.authorization.as_deref().and_then(bearer).is_none() {
                 Err(identity::sign_in_first())
             } else {
                 // The enclosing Server turn passes this directly to the ordinary dispatcher.
@@ -114,21 +118,26 @@ impl Server {
                 return Ok(js_sys::Array::of2(&request.to_string().into(), &pending.into()).into());
             }
         } else {
-            let result = match self
-                .db
-                .charge(&access.asks, row.limit, Clock.now())
-                .map_err(ApiError::from)
-                .and_then(|_| Self::server_input(&access.asks, row, Ok(arguments), site))
-            {
-                Ok(fields) => self.handle(&access.asks, row, fields, site, false).await,
-                Err(error) => Err(error),
+            let request = serde_json::from_value(serde_json::json!({"site": site, "op": row.id,
+                "authorization": head.authorization, "content_type": "application/json"}))
+            .map_err(|_| JsValue::UNDEFINED)?;
+            let now = Clock.now();
+            let result = if let Err(error) = self.db.charge(&access.asks, row.limit, now) {
+                Err(error.into())
+            } else if let Some(answer) = self.requester(&access.asks, &request).answered(&row, Some(&arguments)) {
+                answer
+            } else {
+                match self.server_input(&access.asks, row, Ok(arguments), &request, now) {
+                    Ok(fields) => self.handle(&access.asks, row, fields, &request).await,
+                    Err(error) => Err(error),
+                }
             };
             // Native MCP notes a resolved server tool even on input or permission refusal. On a
             // workspace URL only server.info is in this scope and the token belongs to Workspace.
             if let Some((key, hash)) = access.workspace {
                 let _ = self.call::<bool>(&key, Command::McpBearer { hash, touch: true }).await;
             } else {
-                self.touch(&access.asks);
+                self.touch_server(&access.asks, &request).await;
             }
             result
         };
@@ -150,7 +159,8 @@ pub struct PendingTool {
 #[wasm_bindgen]
 impl PendingTool {
     pub fn finish(self, response: &str) -> std::result::Result<JsValue, JsValue> {
-        let (status, body): (u16, String) = serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
+        let (status, body, _, _, _): (u16, String, (), (), ()) =
+            serde_json::from_str(response).map_err(|_| JsValue::UNDEFINED)?;
         let result = if status == 200 {
             serde_json::from_str(&body).map_err(|_| unavailable())
         } else {
@@ -171,11 +181,12 @@ impl Database {
         binding: Function,
         arm: Function,
     ) -> Promise {
-        let mut server = Server::new(self.0.clone(), binding);
-        server.arm = Some(arm);
+        let server = Server::new(self, binding);
         let number = Number::read(number);
         let head = serde_json::from_str::<Head>(head);
         future_to_promise(async move {
+            let mut server = server.ok_or(JsValue::UNDEFINED)?;
+            server.arm = Some(arm);
             let number = number.ok_or(JsValue::UNDEFINED)?;
             match head {
                 Ok(head) if server.db.kind() == store::Kind::Server => {

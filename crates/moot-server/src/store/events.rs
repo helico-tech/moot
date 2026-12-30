@@ -26,6 +26,9 @@ pub struct Out {
     /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
     /// a workspace.
     pub check: Vec<i64>,
+    /// Sessions removed at the per-account limit, not sessions that merely rotated cookies.
+    #[cfg(target_arch = "wasm32")]
+    pub trimmed: Vec<i64>,
     /// Events lost in the clean-up, to report after commit: workspace, webhook, count.
     pub(super) lost: Vec<(i64, i64, Option<i64>)>,
 }

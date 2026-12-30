@@ -354,6 +354,24 @@ export const screens: Screen[] = [
   { id: "setup/empty", path: (server) => server.setupLink, server: "empty", reach: samePort },
   { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: async (page) => { await make(page); await samePort(page); } },
   { id: "setup/no-token", path: "/setup", server: "empty" },
+  { id: "setup/key", path: "/setup", server: "empty", reach: (page) => press(page, "Use a setup key") },
+  { id: "setup/key-error", path: "/setup", server: "empty", reach: async (page) => { await press(page, "Use a setup key"); await press(page, "Continue"); } },
+  {
+    id: "setup/key-retry",
+    path: "/setup",
+    server: "empty",
+    reach: async (page) => {
+      await press(page, "Use a setup key");
+      await page.getByLabel("Setup key").fill("not-a-real-operator-key".padEnd(43, "_"));
+      await press(page, "Continue");
+      await fill(page, { "Workspace name": "Harbour Bikes", "Your name": "Mia Larsen" });
+      await make(page);
+      await page.getByText(/That setup key didn’t work/).waitFor();
+      await expect(page.getByLabel("Setup key")).toHaveValue("");
+      await samePort(page);
+    },
+    allow: [/404/],
+  },
   {
     id: "setup/bad-token",
     path: "/setup#wrong",
@@ -408,6 +426,17 @@ export const screens: Screen[] = [
   { id: "signin/old-browser", path: "/login", server: "empty", before: async (page, server) => { await server.setup(); await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); }); } },
   { id: "signin/provider", path: "/login", server: "empty", env: HARBOUR_ID, before: setUp },
   { id: "signin/provider-unknown", path: "/login?provider=unknown", server: "empty", env: HARBOUR_ID, before: setUp, reach: (page) => page.getByRole("alert").waitFor() },
+  {
+    id: "link/rescue",
+    path: "/link",
+    as: "nobody",
+    before: (page) => page.route("**/api/v1/server.info", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), "Moot-Deployment": "00000000-0000-0000-0000-000000000001" } });
+    }),
+    reach: (page) => page.getByText(/^Deployment:/).waitFor(),
+  },
+  { id: "link/rescue-error", path: "/link", as: "nobody", reach: (page) => press(page, "Sign in on this device") },
   { id: "link/ready", path: signInLink, as: "nobody" },
   { id: "link/passkey", path: signInLink, as: "nobody", reach: async (page) => { await press(page, "Sign in on this device"); await page.getByRole("button", { name: "Make a passkey" }).waitFor(); } },
   {

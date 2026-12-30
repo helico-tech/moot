@@ -2,9 +2,12 @@
 //! the library is in docs/references/passkeys.md.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::{IpAddr, SocketAddr};
-use std::sync::{Mutex, PoisonError};
+use std::net::IpAddr;
+#[cfg(not(target_arch = "wasm32"))]
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+#[cfg(not(target_arch = "wasm32"))]
 use axum::http::HeaderMap;
 use moot_api::{ApiError, ErrorCode, Time};
 use openidconnect::{Nonce, PkceCodeVerifier};
@@ -16,12 +19,19 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs_proto::ResidentKeyRequirement;
 
-use crate::log::{Own, event};
-use crate::ops::{Cx, invalid};
-use crate::provider::Aim;
-use crate::questions::Seen;
-use crate::store::{self, Uid};
-use crate::{Server, auth};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{
+    Server,
+    log::{Own, event},
+    ops::Cx,
+};
+use crate::{
+    input::invalid,
+    oidc::{Aim, Browser},
+    questions::Seen,
+    secrets as auth,
+    store::{self, Uid},
+};
 
 /// How long the browser has between the start and the finish.
 const ATTEMPT: i64 = 5 * 60_000;
@@ -67,6 +77,7 @@ fn named(url: Option<&str>) -> Option<Site> {
     url.map(Site)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn needs_https(url: Option<&str>, external: bool) -> bool {
     match named(url) {
         Some(site) => external && site.0.scheme() != "https",
@@ -75,8 +86,10 @@ pub(crate) fn needs_https(url: Option<&str>, external: bool) -> bool {
 }
 
 /// Where the ways to put HTTPS in front of moot are.
+#[cfg(not(target_arch = "wasm32"))]
 const HTTPS: &str = "https://github.com/helico-tech/moot/blob/main/docs/design/release.md#https-in-front";
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Server {
     /// What whoever starts moot has to know before others come, a line each: nobody can sign in where they will open it, or
     /// not with the passkey they have. `at`: where it listens.
@@ -105,6 +118,7 @@ impl Server {
 }
 
 /// Which of them a request was sent to.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn site_of<'a>(sites: &'a [Site], headers: &HeaderMap) -> Option<&'a Site> {
     let host = headers.get("host")?.to_str().ok()?;
     let is_it = |site: &&Site| site.0.authority().eq_ignore_ascii_case(host);
@@ -135,12 +149,12 @@ pub enum What {
     /// The way to the login provider can begin.
     ToProvider {
         aim: Aim,
-        browser: [u8; 32],
+        browser: Browser,
     },
     /// The browser is there.
     AtProvider {
         aim: Aim,
-        browser: [u8; 32],
+        browser: Browser,
         nonce: Nonce,
         verifier: PkceCodeVerifier,
     },
@@ -163,11 +177,12 @@ pub struct Person {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Whose {
     Account(i64),
-    /// See [`crate::auth::address`].
+    /// The client address determined by the trusted host.
     Address(IpAddr),
 }
 
 impl Whose {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn of(cx: &Cx) -> Self {
         cx.asks.account.as_ref().map_or(Self::Address(cx.address.ip), |account| Self::Account(account.id))
     }
@@ -191,12 +206,79 @@ struct Attempt {
 
 /// What `start` keeps for `finish`. After a restart all are gone.
 #[derive(Default)]
-pub struct Attempts(Mutex<VecDeque<Attempt>>);
+pub struct Attempts {
+    pending: Mutex<VecDeque<Attempt>>,
+    connections: Mutex<HashMap<i64, Arc<()>>>,
+}
+
+/// Only the account's entry owns this generation. A callback can outlive its one-use attempt,
+/// but holding the callback cannot keep a generation alive across disconnect.
+#[derive(Clone)]
+pub struct ConnectionGeneration(Weak<()>);
+
+impl ConnectionGeneration {
+    pub(crate) fn current(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+}
 
 impl Attempts {
+    /// The newest attempt ends last. Discard invalidated connections as they reach the back.
+    #[cfg(target_arch = "wasm32")]
+    pub fn memory_until(&self) -> i64 {
+        let mut all = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Some(last) = all.back() {
+            match &last.what {
+                What::ToProvider { aim, .. } | What::AtProvider { aim, .. } if !aim.current() => {
+                    all.pop_back();
+                }
+                _ => return last.since.0 + ATTEMPT,
+            }
+        }
+        0
+    }
+
+    /// A passkey registration belongs to a session, not to a question until finish.
+    #[cfg(target_arch = "wasm32")]
+    pub fn retire(&self, links: &std::collections::HashSet<[u8; 32]>, ended: impl Fn(Whose, i64) -> bool) {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner).retain(|one| {
+            let (session, link) = match &one.what {
+                What::Allow { question, session, .. } => (Some(*session), Some(question)),
+                What::Another { session, .. } => (Some(*session), None),
+                What::ToProvider { aim, browser } | What::AtProvider { aim, browser, .. } => {
+                    let link = match aim {
+                        Aim::Connect { question, .. } => question.as_ref().map(|one| &one.link),
+                        Aim::Again { question, .. } => question.as_ref(),
+                        _ => None,
+                    };
+                    (browser.session_id, link)
+                }
+                _ => return true,
+            };
+            !session.is_some_and(|id| ended(one.whose, id)) && !link.is_some_and(|link| links.contains(link))
+        });
+    }
+
+    pub fn connecting(&self, account: i64, now: Time) -> Result<ConnectionGeneration, ApiError> {
+        let mut active = self.connections.lock().unwrap_or_else(PoisonError::into_inner);
+        if active.len() >= ATTEMPTS && !active.contains_key(&account) {
+            // Bound even exchanges that have already left the queue. Never evict another live account.
+            self.pending.lock().unwrap_or_else(PoisonError::into_inner).retain(|one| !is_over(one, now));
+            active.retain(|_, generation| Arc::weak_count(generation) != 0);
+            if active.len() >= ATTEMPTS {
+                return Err(too_late());
+            }
+        }
+        Ok(ConnectionGeneration(Arc::downgrade(active.entry(account).or_default())))
+    }
+
+    pub fn disconnected(&self, account: i64) {
+        self.connections.lock().unwrap_or_else(PoisonError::into_inner).remove(&account);
+    }
+
     pub fn add(&self, whose: Whose, site: &Site, what: What, now: Time) -> Result<String, ApiError> {
         let key = auth::secret()?;
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         // The oldest is in front.
         while all.front().is_some_and(|old| is_over(old, now)) {
             all.pop_front();
@@ -215,7 +297,7 @@ impl Attempts {
 
     /// Whatever comes of it, nobody gets it a second time.
     pub fn take(&self, key: &str, site: &Site, now: Time) -> Result<What, ApiError> {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let place = all.iter().position(|one| one.key == key).ok_or_else(too_late)?;
         let one = all.remove(place).filter(|one| !is_over(one, now)).ok_or_else(too_late)?;
         if one.site == *site {
@@ -257,14 +339,21 @@ pub fn elsewhere(sites: &[Site]) -> ApiError {
 
 /// For an attempt that is not there, and for one of another operation.
 pub fn too_late() -> ApiError {
-    event::auth::not_signed_in { with: "passkey", reason: "late" }.log();
+    failed("late");
     invalid("That took too long. Try again.")
 }
 
 /// `reason`: a word for the log.
 fn refused(reason: &'static str) -> ApiError {
-    event::auth::not_signed_in { with: "passkey", reason }.log();
+    failed(reason);
     did_not_work()
+}
+
+fn failed(reason: &'static str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    event::auth::not_signed_in { with: "passkey", reason }.log();
+    #[cfg(target_arch = "wasm32")]
+    let _ = reason; // shortcut: Worker log rows arrive with M5.9-09.
 }
 
 /// What the library has against an answer.
@@ -288,7 +377,14 @@ fn library(site: &Site) -> Result<Webauthn, ApiError> {
 
 /// Our side is wrong, and not what a browser sent.
 fn broken(_: WebauthnError) -> store::Error {
-    store::Error::Other("webauthn-rs cannot start".into())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        store::Error::Other("webauthn-rs cannot start".into())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        store::Error::Value
+    }
 }
 
 /// What the browser is to be asked, in the JSON form of the standard.
@@ -392,7 +488,7 @@ pub fn check_size(credential: &Map<String, Value>) -> Result<(), ApiError> {
 
 /// For one that is not known, or not that of the account that it names.
 pub fn unknown() -> ApiError {
-    event::auth::not_signed_in { with: "passkey", reason: "unknown" }.log();
+    failed("unknown");
     let text = "moot does not know this passkey. It may have been removed, or made at another address.";
     ApiError::new(ErrorCode::Unauthorized, text)
 }
@@ -430,12 +526,28 @@ mod tests {
     }
 
     #[test]
+    fn connection_generations_are_bounded_and_only_disconnect_their_own_account() {
+        let attempts = Attempts::default();
+        let start = |id| attempts.connecting(id, Time(0));
+        let mut active: Vec<_> = (1..=ATTEMPTS as i64).map(|id| start(id).unwrap()).collect();
+        let same = start(1).unwrap();
+        assert!(start(0).is_err());
+        active.pop();
+        let other = start(0).unwrap();
+        attempts.disconnected(1);
+        let new = start(1).unwrap();
+        assert!(!active[0].current() && !same.current());
+        assert!(other.current() && new.current() && active[1..].iter().all(ConnectionGeneration::current));
+        assert_eq!(attempts.connections.lock().unwrap().len(), ATTEMPTS);
+    }
+
+    #[test]
     fn whoever_makes_too_many_attempts_loses_their_own() {
         let site = &sites(None, Some(8484))[0];
         let all = Attempts::default();
         let (_, state) = ask_for_one(site).unwrap();
         let add = |whose, now| all.add(whose, site, What::SignIn(state.clone()), Time(now)).unwrap();
-        let count = || all.0.lock().unwrap().len();
+        let count = || all.pending.lock().unwrap().len();
         let at = |ip: &str| Whose::Address(ip.parse().unwrap());
         let others = [add(at("203.0.113.9"), 0), add(at("2001:db8:1:7::"), 0), add(Whose::Account(1), 0)];
 
@@ -465,7 +577,7 @@ mod tests {
             IpAddr::V6(((0x2001_0db8_0100_0000 | (u128::from(i % 50) << 16) | u128::from(i / 50)) << 64).into())
         };
         for flood in [&v4 as &dyn Fn(u32) -> IpAddr, &v6] {
-            all.0.lock().unwrap().clear();
+            all.pending.lock().unwrap().clear();
             let others = [add(at("203.0.113.9"), 1), add(at("2001:db8:1:7::"), 1), add(Whose::Account(1), 1)];
             for i in 0..ATTEMPTS as u32 + 100 {
                 add(Whose::Address(flood(i)), 1);
@@ -477,7 +589,7 @@ mod tests {
         }
 
         // Of ever more people with one each the oldest goes.
-        all.0.lock().unwrap().clear();
+        all.pending.lock().unwrap().clear();
         let first = add(Whose::Account(3), 1);
         for i in 0..ATTEMPTS as i64 {
             add(Whose::Account(10 + i), 1);

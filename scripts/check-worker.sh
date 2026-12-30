@@ -15,6 +15,7 @@ if grep -E '^(moot-cloudflare|worker|worker-sys|wasm-bindgen|js-sys|web-sys) ' "
   echo 'A host dependency crossed the runtime boundary.' >&2
   exit 1
 fi
+node scripts/check-worker-source.mjs
 version=$(awk '$1 == "wasm-bindgen" {print substr($2, 2); exit}' "$out/worker.txt")
 if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $version" ]; then
   echo "Run: cargo install --locked --root target/tools wasm-bindgen-cli --version $version" >&2
@@ -29,7 +30,8 @@ cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
-cp scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
+cp scripts/check-access-expiry.mjs scripts/check-login.mjs scripts/check-provider.mjs scripts/check-provider-browser.mjs \
+  scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
   scripts/check-push-queue.mjs scripts/check-push-refresh.mjs \
   crates/moot-cloudflare/push.mjs \
   scripts/check-hibernation.mjs scripts/check-streams.mjs scripts/check-reconnect.mjs \
@@ -39,5 +41,5 @@ cp scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.m
 cd "$out"
 unset MINIFLARE_WORKERD_PATH
 npm install --prefix . --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
-  miniflare@5.20261217.1 workerd@1.20261217.1
+  miniflare@5.20261217.1 workerd@1.20261217.1 playwright@1.66.1
 node check-worker.mjs

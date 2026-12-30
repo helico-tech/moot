@@ -82,14 +82,14 @@ export async function admission(mf, exact, wire) {
   await server.seed();
   await server.seedMcp();
   await wire(mf, true);
-  assert.equal(await server.armed(), false, 'discovery and reads do not need directory repair');
+  assert.equal(await server.repairWake() !== null, false, 'discovery and reads do not need directory repair');
   const create = { name: 'Team harbour', address: 'harbour' };
   const mutation = invoke('workspace_create', create);
   await server.faultAt('repair alarm');
   await send('', serverRead, list);
   await send('', read, mutation, 401);
   await tool('', serverManage, 'account_show');
-  await tool('', serverManage, 'workspace_delete', { address: 'harbour' }, 'needs_person');
+  await tool('', serverManage, 'workspace_delete', { address: 'harbour' }, 'not_found');
   await tool('', serverManage, 'workspace_create', { ...create, approved: true }, 'invalid');
   await tool('', cookie, 'workspace_create', create, 'unauthorized');
   assert.equal(await server.usedToken('check'), null);
@@ -101,7 +101,7 @@ export async function admission(mf, exact, wire) {
     assert.equal(error.code, 'unavailable');
     assert.equal(error.message, 'That didn’t work. Try again.');
     assert.equal(await server.info('harbour'), undefined, 'no reservation before the repair alarm');
-    assert.equal(await server.armed(), false);
+    assert.equal(await server.repairWake() !== null, false);
   }
   await unavailable();
   // The same fault must still be in memory. An uncaught rejection inside the gate would reset the object.
@@ -110,7 +110,7 @@ export async function admission(mf, exact, wire) {
   await unavailable();
   await server.faultAt(null);
   assert.equal((await tool('', serverManage, 'workspace_create', create)).id, 1n);
-  assert.equal(await server.armed(), true, 'admitted workspace creation needs directory repair');
+  assert.equal(await server.repairWake() !== null, true, 'admitted workspace creation needs directory repair');
   console.log('PASS: MCP skips needless alarms, contains a rejected alarm and redacts an outer Server RPC failure');
   assert.equal((await server.info('harbour')).actions, 1);
   assert.equal((await tool('', serverRead, 'account_show')).workspaces[0].address, 'harbour');

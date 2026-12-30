@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { againIn, ApiError, call, numberOf, onSignedOut, words } from "./client";
+import { againIn, ApiError, call, callWithHeaders, numberOf, onSignedOut, words } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 const answer = (status: number, code: string) =>
@@ -70,4 +70,15 @@ test("a failure has a number to show, but a refusal, a full disk and no answer h
   expect(numberOf(await call("channel.list", {}).catch((error: unknown) => error))).toBeUndefined();
   vi.stubGlobal("fetch", () => Promise.resolve(new Response("<h1>Bad gateway</h1>", { status: 502 }))); // a proxy, and not moot
   expect(numberOf(await call("channel.list", {}).catch((error: unknown) => error))).toBeUndefined();
+});
+
+test("response headers belong to that reply, not to the operation’s output or the next reply", async () => {
+  const data = { version: "1", needs_setup: true }, headers = { "Moot-Deployment": "version-one" };
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json(data, { headers })));
+  const reply = await callWithHeaders("server.info", {});
+  expect(reply.headers.get("moot-deployment")).toBe("version-one");
+  expect(reply.data).toEqual(data);
+  await expect(call("server.info", {})).resolves.toEqual(data);
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json(data)));
+  expect((await callWithHeaders("server.info", {})).headers.has("Moot-Deployment")).toBe(false);
 });

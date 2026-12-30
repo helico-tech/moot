@@ -1,4 +1,6 @@
 //! A single Durable Object, with its own local SQL and synchronous transaction runner.
+pub mod access_expiry;
+pub mod access_keys;
 mod account_tokens;
 mod accounts;
 mod actions;
@@ -12,6 +14,7 @@ mod invites;
 pub mod lifecycle;
 mod messages;
 mod migrations;
+mod passkeys;
 mod people;
 mod push;
 pub mod push_expiry;
@@ -54,20 +57,24 @@ pub use messages::{
 };
 pub use migrations::Kind;
 use moot_api::{ApiError, DID_NOT_WORK, ErrorCode};
+pub use passkeys::{
+    Known, add_passkey, credential_ids, known_passkey, passkey_hosts, passkeys, remove_passkey, rename_passkey,
+    use_passkey,
+};
 use people::id_in;
 pub use people::{
-    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_of_bot, is_handle_taken,
-    is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
-    user_of_account, users,
+    NewUser, add_user, deactivate, demo_people, handle_changes, is_bot_of_webhook, is_deactivated, is_handle_of_bot,
+    is_handle_taken, is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of,
+    user, user_of_account, users,
 };
 pub(crate) use people::{bot_rename, find_user, forget_rename, no_user, remember_rename};
 pub use push::*;
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::*;
 pub use webhooks::{
-    Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for,
-    outgoing, passed_over, pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind,
-    webhook_failed, webhook_heads, webhook_retry, webhooks,
+    Delivery, Due, Hook, PendingHook, Way, add_webhook, delivered, leave_channels, next_for, outgoing, passed_over,
+    pending_hooks, record_delivery, remove_webhook, waiting_for, webhook, webhook_behind, webhook_failed,
+    webhook_heads, webhook_retry, webhooks,
 };
 pub use worker_expiry::{expire_membership, membership_expiry};
 pub use worker_limits::AddressLimit;
@@ -195,6 +202,12 @@ impl Store {
         let (value, frames) = match written {
             // The creation rolled back. Only the refused bucket's clock correction may survive.
             Err(Error::RebaseMaker(clock)) => return Err(self.transaction(false, |tx| clock.correct(tx))?.into()),
+            // The runner may have lost a commit receipt. Revalidate readers against storage;
+            // never publish speculative events or treat uncertainty as a revocation.
+            Err(Error::Storage) if !out.check.is_empty() => {
+                self.changes.set((self.changes.get().0, true));
+                return Err(Error::Storage);
+            }
             other => other?,
         };
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
@@ -326,6 +339,15 @@ impl Statement<'_> {
         let rows = self.rows(values)?;
         Ok((0..rows.length()).map(move |i| map(&Row::of(rows.get(i))?)))
     }
+}
+
+/// Read back deletions after a lost commit receipt. Check the row, not its expiry.
+pub fn session_exists(tx: &Transaction, id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM sessions WHERE id = ?1")?.exists([id])?)
+}
+
+pub fn account_token_exists(tx: &Transaction, account: i64, id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE account_id = ?1 AND id = ?2")?.exists([account, id])?)
 }
 
 /// workerd refuses PRAGMA user_version. The stamp and every pending file commit together.

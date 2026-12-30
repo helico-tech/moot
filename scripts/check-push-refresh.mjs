@@ -51,7 +51,7 @@ async function bootstrapEvents(run) {
     await team(3).alarmFault(null);
     await server.pushRun(now + 60_200);
     assert.equal((await team(3).eventState()).alarm, due);
-    assert.equal((await state()).alarm, null);
+    assert.equal((await state()).alarm, await server.accessWake());
     assert.equal((await ws.eventState()).count, 5);
     await ws.runHooks(due);
     const done = await ws.eventState();
@@ -95,7 +95,7 @@ async function purgeWatches(run) {
       assert.equal((await state()).checked, undefined);
     }
     assert.equal(await ws.state(), null);
-    assert.deepEqual([(await state()).work, (await state()).alarm], [[], null]);
+    assert.deepEqual([(await state()).work, (await state()).alarm], [[], await server.accessWake()]);
     console.log('PASS: final purge drains 65 watches in bounded Server-only pages across restart then stops');
   }, 'purge');
 }
@@ -113,7 +113,7 @@ export async function pushRefresh(run) {
     await call('invite.join', { url: `${origin}/harbour/invite#not-a-real-invite` }, ben);
     await ws.seedMcpMember();
     await server.pushRun(now += 60_000);
-    assert.equal((await state()).alarm, null);
+    assert.equal((await state()).alarm, await server.accessWake());
     const original = await ws.state();
     await call('harbour/push.keep', phone, ben, 503);
     await call('harbour/push.subscribe', {}, ben, 503);
@@ -140,7 +140,7 @@ export async function pushRefresh(run) {
     await server.faultAt(null);
     await server.pushRun(now += 60_000);
     assert.equal((await state()).watches, 1);
-    assert.equal((await state()).alarm, (await state()).next);
+    assert.equal((await state()).alarm, Math.min((await state()).next, await server.accessWake()));
     assert.deepEqual(await ws.subscriptions(), [[2, 2, 0, phone.endpoint]]);
     await ws.changePush('rollback refresh');
     await refresh(phone, ana, 500);
@@ -294,7 +294,7 @@ export async function pushRefresh(run) {
     assert.equal((await ws.subscriptions()).length, 20);
     await server.pushRun(now = off);
     assert.deepEqual(await ws.subscriptions(), []);
-    assert.deepEqual([(await state()).watches, (await state()).alarm], [0, null]);
+    assert.deepEqual([(await state()).watches, (await state()).alarm], [0, await server.accessWake()]);
     await server.signIn(12, 'return', now);
     await refresh(browser(0), session('return'));
     console.log('PASS: restart preserves retry, keeps a replacement and honors exact 90-day extension and active/off expiry without sends');
@@ -330,7 +330,7 @@ export async function pushRefresh(run) {
     assert.equal(watches, 1);
     assert.equal(alarm, now + 100);
     assert.ok((await ws.eventState()).read < 60);
-    assert.ok(await server.expiryReads() < 300);
+    assert.ok(await server.pushExpiryReads() < 300);
   }, 'upgrade');
   await run(async (_, mf) => {
     const { server, ws, state, refresh } = await open(mf, now);
@@ -352,7 +352,7 @@ export async function pushRefresh(run) {
       await ws.expiryCase('measure');
       await server.measureExpiry();
       await server.pushRun(now += 100);
-      const reads = await server.expiryReads();
+      const reads = await server.pushExpiryReads();
       const remote = (await ws.eventState()).read;
       peak = Math.max(peak, reads, remote);
       assert.ok(reads < 500 && remote < 500, `${reads} Server, ${remote} Workspace rows read`);
@@ -363,11 +363,11 @@ export async function pushRefresh(run) {
     const reads = await server.retire(1);
     assert.ok(reads < 50, `DELETE trigger read ${reads} rows`);
     await server.pushRun(now += 100);
-    assert.equal((await state()).alarm, null);
+    assert.equal((await state()).alarm, await server.accessWake());
     console.log(`PASS: bounded 32-row bootstrap and active/off deletion across restart, ${size} subscriptions, 2000 closed workspaces (peak ${peak} rows read)`);
   }, 'upgrade');
 
-  now = Date.now() + day;
+  now = Date.now() + 60_000;
   await run(async (_, mf) => {
     const { call, create, server, ws, state, refresh } = await open(mf, now);
     await server.seed();
@@ -382,7 +382,8 @@ export async function pushRefresh(run) {
     await refresh(phone, reader);
     await call('harbour/push.unsubscribe', {}, reader);
     await refresh(desk, reader);
-    assert.equal((await state()).alarm, now + 60_000, 'preserved directory wake');
+    assert.equal(await server.repairWake(), now + 60_000, 'preserved directory wake');
+    assert.equal((await state()).alarm, Math.min(now + 60_000, await server.accessWake()));
     await server.pushRun(now += 60_000);
     await server.enablePush(now);
     await server.pushMessage('harbour', 'before');
@@ -396,7 +397,7 @@ export async function pushRefresh(run) {
     assert.equal(JSON.parse(await ws.pushRows()).rows.length, 0);
     assert.deepEqual(await ws.subscriptions(), []);
     const delivery = JSON.parse(await server.pushState());
-    assert.deepEqual([delivery.sent, delivery.takes, delivery.alarm], [[], 0, null]);
+    assert.deepEqual([delivery.sent, delivery.takes, delivery.alarm], [[], 0, await server.accessWake()]);
     const returning = await server.signIn(12, 'ben', now);
     await refresh(phone);
     await call('harbour/push.unsubscribe', {}, ben);
@@ -416,7 +417,7 @@ export async function pushRefresh(run) {
     await ws.generation(2);
     await server.pushRun(now += 60_000);
     assert.deepEqual(await ws.subscriptions(), []);
-    assert.equal((await state()).alarm, null);
+    assert.equal((await state()).alarm, await server.accessWake());
     assert.ok(await server.signIn(12, 'ben', now) > returning, 'even the highest retired id is not reused');
     await server.faultAt('deactivate');
     await refresh(phone, ben, 404);
@@ -482,7 +483,7 @@ export async function pushRefresh(run) {
           await server.pushRun(now = retry);
           assert.deepEqual(await ws.subscriptions(), []);
         }
-        assert.equal((await state()).alarm, null);
+        assert.equal((await state()).alarm, await server.accessWake());
       }
     }, job);
   }
@@ -498,7 +499,7 @@ export async function pushRefresh(run) {
     const stop = Date.now() + 5000;
     while ((await state()).watches && Date.now() < stop) await wait(25);
     assert.deepEqual(await ws.subscriptions(), []);
-    assert.equal((await state()).alarm, null);
+    assert.equal((await state()).alarm, await server.accessWake());
     console.log('PASS: automatic Server alarm cleans a signed-out browser with no sender, then stops');
   }, 'automatic');
 }

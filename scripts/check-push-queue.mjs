@@ -99,7 +99,7 @@ export async function pushQueue(run) {
     console.log('PASS: repeated Take failures retain minute-long recovery through releases and new marks');
     assert.deepEqual((await state(server)).sent, [{ path: '/1/2/1', redirect: 'manual', ttl: '43200', encrypted: true }]);
     await step(204);
-    assert.equal((await state(server)).alarm, null);
+    assert.equal((await state(server)).alarm, await server.accessWake());
     assert.equal((await queue(boats)).rows.length, 0);
     await server.pushMessage('boats', 'lost');
     await server.faultAt('after take');

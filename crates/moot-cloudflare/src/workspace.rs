@@ -1,4 +1,9 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
+mod allow;
+pub use allow::{
+    Authority, Grant, Mutation, MutationOutcome, PreparedApproval, Preview, Reviewed, RoleReceipt, RoleTarget,
+    target_changed,
+};
 mod calls;
 mod confirm;
 mod directory;
@@ -172,6 +177,49 @@ pub enum Command {
         names: Names,
     },
     Mine(Uid),
+    HandleOfBot {
+        uid: Uid,
+        handle: String,
+    },
+    Registration {
+        hash: [u8; 32],
+        site: String,
+        op: String,
+        valid: bool,
+    },
+    MayJoin {
+        hash: [u8; 32],
+        handle: String,
+    },
+    CheckScope {
+        hash: [u8; 32],
+    },
+    PrepareApproval {
+        principal: Principal,
+        op: String,
+        site: String,
+        valid: bool,
+    },
+    CheckApproval {
+        authority: Authority,
+        input: Option<Preview>,
+    },
+    // Keep the existing private wire names during a rolling update.
+    Create {
+        authority: Authority,
+        session: i64,
+        creation: Mutation,
+    },
+    CheckRoleLoss(RoleTarget),
+    ConfirmToken {
+        authority: Authority,
+        id: i64,
+        hash: [u8; 32],
+    },
+    UndoToken {
+        id: i64,
+        hash: [u8; 32],
+    },
     Listen(Vec<(stream::Reader, Option<i64>)>),
     Invite {
         hash: [u8; 32],
@@ -301,9 +349,10 @@ impl Database {
         let (key, command): (Key, Command) = serde_json::from_str(message)?;
         let now = Clock.now();
         let guard = match command {
-            Command::Join { hash, person, .. } => self.0.read(|tx| {
+            Command::Join { hash, person, names } => self.0.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                Ok(membership::joining(tx, &hash, &person.uid, now)?.is_some())
+                Ok(membership::joining(tx, &hash, &person.uid, now)?.is_some()
+                    || !store::handle_changes(tx, &names.into(), None)?.is_empty())
             }),
             Command::Call { principal, op, notify, content_type, body, .. }
                 if matches!(
@@ -404,10 +453,6 @@ impl Database {
                         store::user_of_account(tx, &uid)?;
                         Ok(json(Ok::<_, ApiError>(CallResult::NoMembership))?)
                     }
-                    Command::Call { principal: Principal::Bearer(hash), .. } => {
-                        store::token_caller(tx, 0, None, &hash, now)?;
-                        Err(identity::sign_in_first().into())
-                    }
                     #[cfg(feature = "worker-checks")]
                     Command::Incoming { hash, .. } => {
                         store::webhook_behind(tx, &hash)?;
@@ -418,7 +463,20 @@ impl Database {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Ok(Value::Bool(false))
                     }
-                    Command::Invite { hash, .. } => {
+                    Command::PrepareApproval { principal: Principal::Session { uid, .. }, .. } => {
+                        store::user_of_account(tx, &uid)?;
+                        Err(identity::no_workspace().into())
+                    }
+                    Command::Call { principal: Principal::Bearer(hash), .. }
+                    | Command::PrepareApproval { principal: Principal::Bearer(hash), .. } => {
+                        store::token_caller(tx, 0, None, &hash, now)?;
+                        Err(identity::sign_in_first().into())
+                    }
+                    Command::Registration { hash, .. } => {
+                        store::token_caller(tx, 0, None, &hash, now)?;
+                        Ok(Value::Null) // not a local token; the invite check still cannot succeed
+                    }
+                    Command::Invite { hash, .. } | Command::MayJoin { hash, .. } => {
                         store::find_invite(tx, &hash, now)?;
                         Err(store::Error::WrongSchema)
                     }
@@ -498,9 +556,38 @@ impl Database {
                 lifecycle::gate(tx, &key, false)?;
                 membership::mine(tx, &uid, key.id, key.address)
             })?),
+            Command::HandleOfBot { uid, handle } => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                membership::handle_of_bot(tx, &uid, &handle)
+            })?),
             Command::Invite { hash, uid } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
                 membership::show_invite(tx, &hash, now, uid.as_ref())
+            })?),
+            Command::Registration { hash, site, op, valid } => {
+                let row = row::find(&op).ok_or_else(unavailable)?;
+                let page = format!("{site}/{}/settings/tokens", key.address);
+                let caller = db.read(|tx| {
+                    lifecycle::gate(tx, &key, false)?;
+                    store::token_caller(tx, key.id, Some(&page), &hash, now)
+                })?;
+                // A foreign token is anonymous here. A local token must have the right to write.
+                let asks = Asks { account: None, caller };
+                db.charge(&asks, row.limit, now)?;
+                if let Some(caller) = &asks.caller
+                    && let Some(token) = caller.token()
+                {
+                    calls.record(db, caller.id, token, now);
+                }
+                access::key_opens(&asks, &row, None)?;
+                if valid && let Some(caller) = &asks.caller {
+                    self.touch_token(caller, now);
+                }
+                Ok(Value::Null)
+            }
+            Command::MayJoin { hash, handle } => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                membership::may_join(tx, &hash, &handle, now)
             })?),
             Command::Join { hash, person, names } => json(db.write(
                 |tx, out| {
@@ -522,6 +609,49 @@ impl Database {
                 self.touch_token(caller, now);
                 json(result)
             }
+            Command::CheckScope { hash } => {
+                // A finished answer survives grant loss. Only a current token has a bucket and call history.
+                let caller = db.read(|tx| Principal::Bearer(hash).identify(tx, &key, None, now))?;
+                let asks = Asks { account: None, caller };
+                if let Some(caller) = &asks.caller {
+                    db.charge(&asks, Limit::Others, now)?;
+                    calls.record(db, caller.id, caller.token().ok_or_else(unavailable)?, now);
+                }
+                Ok(Value::Null)
+            }
+            Command::PrepareApproval { principal, op, site, valid } => {
+                json(self.prepare_approval(&calls, principal, &op, &site, valid, now)?)
+            }
+            Command::CheckApproval { authority, input } => json(db.read(|tx| {
+                let caller = authority.check(tx, &key, now)?;
+                // An unavailable requester ends the question. A refusal of the target is its answer.
+                Ok(input.map(|input| input.look(tx, &caller, now).map_err(ApiError::from)))
+            })?),
+            Command::Create { authority, session, creation: mutation } => {
+                json(authority.apply(self, &key, session, mutation, now)?)
+            }
+            Command::CheckRoleLoss(target) => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(store::user_of_account(tx, &target.uid)? == Some((target.user, target.role))
+                    && !store::has_manage_token(tx, target.user)?)
+            })?),
+            Command::ConfirmToken { authority, id, hash } => json(db.read(|tx| {
+                let requester = authority.check(tx, &key, now)?;
+                store::check_new_token(tx, id, &hash)?;
+                match requester.token() {
+                    None => Ok(None),
+                    Some(id) => store::management_deadline(tx, id, now)?
+                        .map(Some)
+                        .ok_or_else(|| moot_server::questions::page_over().into()),
+                }
+            })?),
+            Command::UndoToken { id, hash } => json(db.write(
+                |tx, _| {
+                    lifecycle::gate(tx, &key, false)?;
+                    store::undo_unissued_token(tx, id, &hash)
+                },
+                |_| {},
+            )?),
             Command::Call {
                 principal,
                 site,

@@ -1,7 +1,8 @@
 # A login provider
 
-How moot uses `openidconnect`, and what providers do. The Rust below is cut from `crates/moot-server/src/provider.rs`, which was
-compiled and run on 27 December 2026 against the small provider of `tests/it/provider.rs`. What did not run is under
+How moot uses `openidconnect`, and what providers do. In `crates/moot-server/src/`, `oidc.rs` holds the shared protocol and
+`provider.rs` the native HTTP client and sign-in flow. The measurements below are from 27 December 2026, with the small
+provider of `tests/it/provider.rs`. What did not run is under
 [not checked](#not-checked). The rules are in the [contract](../design/contract.md#a-login-provider); why it is so, in
 [ADR 0006](../adr/0006-login-provider.md).
 
@@ -106,10 +107,28 @@ The provider of the Rust tests signs ES256 with `p256`, which `web-push-native` 
 (`kty`, `crv`, `x`, `y`, `kid`, `alg`). The one of the browser's tests, `e2e/provider.ts`, signs RS256 with Node's own `crypto`, and
 its page is at `moot.test`, so that coming back is from another site and only `SameSite=Lax` cookies come along.
 
+`just test-cloudflare` runs the same Rust verifier in local workerd. `scripts/check-provider.mjs` answers discovery, key and token
+requests in memory and signs with a fresh ES256 key. The expiry check advances only the time passed to `set_time_fn`.
+
+`scripts/check-provider-browser.mjs` also sends the sign-in step and both GETs to the local Worker. Only its test Server supplies
+settings and an in-memory replacement for Fetch. The Worker sends fresh HTTPS requests, refuses redirects and limits each answer
+to 1 MiB and 10 seconds, including the body. The browser's two attempts are bound to the site, tie cookie and any current session.
+While the provider answers, the Server can handle other calls. Before opening a session it checks the original session secret again
+and looks up the issuer and subject in the same transaction. The test signs out during an exchange to check that sign-out wins.
+
+With an invite, a connected person signs in and chooses whether to join. A new person registers through the same checks as with a
+passkey. The test interrupts the handoff on either side of the workspace write, restarts the Server and signs in again. It checks
+that a retry uses the invitation only once.
+
+The local Worker also checks connecting, disconnecting and signing in again. It checks the session and any pending approval
+again after the provider answers. A new proof belongs to just one question in one session. `scripts/check-login.mjs` uses
+Chromium and a virtual passkey for a program's requests to connect and disconnect. There is no deployment setting or live
+provider in these checks.
+
 ## Not checked
 
 - No provider of the world outside: nobody has signed in with Google, Microsoft, Keycloak or Authentik yet. For Google its
   document and its first page were looked at, without an account.
 - Whether Google sends `auth_time` with the setting on.
 - WebKit. The tests of this run in Chromium.
-- The setting `https_only` of the client that asks the provider: that a provider at `https://` which sends moot on to `http://` is refused.
+- The setting `https_only` of the native client that asks the provider: that a provider at `https://` which sends moot on to `http://` is refused.

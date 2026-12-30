@@ -96,6 +96,11 @@ pub fn bot_rename(tx: &Transaction, by: i64, old: &str) -> Result<Option<(i64, [
     Ok(tx.query_row(sql, params![by, secrets::hash(old)], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }
 
+/// Whether this is the bot that the messages of an incoming webhook are from.
+pub fn is_bot_of_webhook(tx: &Transaction, user_id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM webhooks WHERE user_id = ?1")?.exists([user_id])?)
+}
+
 /// A user, as they see themselves.
 pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
     let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");

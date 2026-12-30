@@ -1,13 +1,80 @@
-//! The tokens a workspace member can see and take away.
+//! The tokens a workspace member can make, see and take away.
 use crate::access::ADMINS;
 use crate::identity::Caller;
+use crate::input::invalid;
 use crate::preview::Asked;
+use crate::secrets;
 use crate::store::{self, Actor, Out, Transaction, View};
-use crate::tokens::{lines, which_one};
-use moot_api::{ApiError, Done, ErrorCode, List, ListTokens, RevokeToken, Role, Time, Token, UserKind, UserRef};
+use crate::tokens::{creation_line, details, lines, until, which_one};
+use moot_api::{
+    ApiError, CreateToken, Done, ErrorCode, List, ListTokens, May, RevokeToken, Role, Time, Token, User, UserKind,
+    UserRef,
+};
 
 /// How many one person or bot can have. The list always fits on one page.
 pub const MOST: u32 = 50;
+
+fn cleaned(input: CreateToken) -> Result<CreateToken, ApiError> {
+    let (name, manage_days) = details(&input.name, input.may, input.manage_days)?;
+    Ok(CreateToken { name, manage_days, ..input })
+}
+
+/// Whom a new token would act as, when it can be made.
+fn who_gets_one(tx: &Transaction, caller: &Caller, input: &CreateToken, now: Time) -> store::Result<User> {
+    let of = store::user(tx, &UserRef::Id(whose(tx, caller, input.user.as_ref(), now)?))?;
+    if input.may == May::Manage && of.kind == UserKind::Bot {
+        return Err(invalid("A bot’s token can read or write.").at("may").into());
+    }
+    let conflict = |text: String| Err(ApiError::new(ErrorCode::Conflict, text).into());
+    if of.deactivated_at.is_some() {
+        return conflict(format!("{} is deactivated.", of.name));
+    }
+    if store::is_bot_of_webhook(tx, of.id)? {
+        return Err(invalid("A webhook’s bot has no tokens.").at("user").into());
+    }
+    if store::tokens_of(tx, of.id, View { now, mine: None })?.len() >= MOST as usize {
+        return conflict(format!("There are already {MOST} tokens. Revoke one first."));
+    }
+    Ok(of)
+}
+
+pub fn ask_create(tx: &Transaction, caller: &Caller, input: CreateToken, now: Time) -> store::Result<Asked> {
+    let input = cleaned(input)?;
+    let of = who_gets_one(tx, caller, &input, now)?;
+    let line = creation_line(&input.name, &of.handle, input.may, input.manage_days, now);
+    Asked::new(CreateToken { user: Some(UserRef::Id(of.id)), ..input }, Some(vec![line]))
+}
+
+/// The host keeps the new credential. Only the digest enters the workspace transaction.
+pub fn secret() -> Result<(String, [u8; 32]), ApiError> {
+    let secret = format!("moot_{}", secrets::secret()?);
+    let hash = secrets::hash(&secret);
+    Ok((secret, hash))
+}
+
+pub fn create(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: CreateToken,
+    actor: Actor,
+    now: Time,
+    hash: &[u8; 32],
+) -> store::Result<Token> {
+    let input = cleaned(input)?;
+    let of = who_gets_one(tx, caller, &input, now)?.id;
+    let new = store::NewToken {
+        user_id: of,
+        name: &input.name,
+        hash,
+        may: input.may,
+        manage_until: until(input.manage_days, now),
+        created_by: caller.id,
+    };
+    let id = store::add_token(tx, &new, now)?;
+    out.note(actor.on("token", id).of(of));
+    store::token(tx, id, View { now, mine: None })
+}
 
 pub fn list(tx: &Transaction, caller: &Caller, input: ListTokens, now: Time) -> store::Result<(i64, List<Token>)> {
     let of = whose(tx, caller, input.user.as_ref(), now)?;

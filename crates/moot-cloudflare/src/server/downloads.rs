@@ -43,7 +43,7 @@ impl Server {
         let site = request.site.clone();
         let bytes = request.bytes.clone();
         let source: Source =
-            serde_json::from_value(self.request(request, false, None, grant).await?).map_err(|_| unavailable())?;
+            serde_json::from_value(self.request(request, None, grant).await?).map_err(|_| unavailable())?;
         let Some(checked) = checked else {
             let delivery = bytes.map(|b| {
                 download::delivery(

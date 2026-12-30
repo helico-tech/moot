@@ -62,7 +62,7 @@ impl Server {
             self.call::<Result<Value>>(&key, command(Some(Refresh { user, expires, ended: off }))?).await?
         }
         .await;
-        self.touch(&asks);
+        self.touch(&asks, request);
         result
     }
 }
@@ -70,9 +70,10 @@ impl Server {
 #[wasm_bindgen]
 impl Database {
     pub fn refresh(&self, message: &str, binding: Function, arm: Function) -> Promise {
-        let server = Server::new(self.0.clone(), binding);
+        let server = Server::new(self, binding);
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
+            let server = server.ok_or(JsValue::UNDEFINED)?;
             response(match request {
                 Ok(request) if server.db.kind() == Kind::Server => server
                     .refresh(&request, arm)

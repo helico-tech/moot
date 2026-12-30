@@ -7,13 +7,14 @@ pub use crate::identity::*;
 pub use crate::secrets::{SIGNING_KEY, hash, is_secret, secret, signing_key, uid};
 pub use crate::to_the_end;
 use http::{HeaderMap, HeaderName, HeaderValue, header};
-use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Time};
+use moot_api::{ApiError, AskedHow, ErrorCode, May, Time};
 
+pub use crate::credentials::{Shows, passkey_first, provider_first};
 use crate::log::{Host, event};
 use crate::ops::Cx;
-use crate::passkeys::{self, New, Site};
-use crate::provider::Identity;
-use crate::store::{NewAccount, Out, Transaction, Uid};
+use crate::passkeys::{self, Site};
+pub use crate::session::{Opening, Way, add_person};
+use crate::store::Transaction;
 use crate::{App, Shared, store};
 
 /// What signing in and links need to know of the browser that asks, and what it gets with the answer.
@@ -40,6 +41,8 @@ pub struct Browser {
     pub how: AskedHow,
     /// A person says yes here to what a program asked for, with this token: then the answer goes to that.
     pub for_token: Option<i64>,
+    /// The account or workspace at the name when the program asked, for the write under the lock.
+    pub target_id: Option<i64>,
     /// With the session cookie.
     sent: OnceLock<HeaderMap>,
     tie: OnceLock<HeaderValue>,
@@ -47,8 +50,8 @@ pub struct Browser {
 
 impl Browser {
     /// The same one, while its person says yes to what somebody else asked for.
-    pub fn saying_yes_for(&self, for_token: Option<i64>) -> Self {
-        Self { for_token, ..self.clone() }
+    pub fn saying_yes_for(&self, question: &crate::questions::Question) -> Self {
+        Self { for_token: question.asked_by(), target_id: question.target_id, ..self.clone() }
     }
 
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
@@ -69,6 +72,7 @@ impl Browser {
             bearer,
             how,
             for_token: None,
+            target_id: None,
             sent: OnceLock::new(),
             tie: OnceLock::new(),
         }
@@ -269,118 +273,16 @@ pub async fn use_token(app: &App, caller: &Caller, used_at: Option<Time>) -> boo
     true
 }
 
-/// A session that is about to be opened. Its secret is for the browser, once this is written.
-pub struct Opening {
-    hash: [u8; 32],
-    user_agent: String,
-    now: Time,
-    /// The session that the browser has already, and whose it is.
-    was: Option<(i64, i64)>,
-}
-
 impl Opening {
     pub fn of(server: &Shared, cx: &Cx) -> Result<(String, Self), ApiError> {
-        let (secret, now) = (secret()?, server.clock.now());
-        let was = cx.asks.account.as_ref().and_then(|me| Some((me.session_id()?, me.id)));
-        let user_agent = cx.browser.user_agent.clone();
-        Ok((secret.clone(), Self { hash: hash(&secret), user_agent, now, was }))
+        Self::prepare(&cx.asks, cx.browser.user_agent.clone(), server.clock.now())
     }
-
-    /// The session that the browser has stays when it is of the same account: with another secret, so that a copy of the old
-    /// cookie is worth nothing. One of somebody else stays as it is.
-    pub fn open(&self, tx: &Transaction, out: &mut Out, account_id: i64, passkey: Option<i64>) -> store::Result<()> {
-        let Self { hash, user_agent, now, was } = self;
-        if let Some((session, _)) = was.filter(|(_, of)| *of == account_id)
-            && store::renew_session(tx, session, hash, passkey, *now)?
-        {
-            // A stream that was opened with a copy of the old cookie goes too.
-            out.check.push(account_id);
-            return Ok(());
-        }
-        store::add_session(tx, account_id, hash, passkey, user_agent, *now)?;
-        if store::end_old_sessions(tx, account_id)? {
-            out.check.push(account_id);
-        }
-        Ok(())
-    }
-
-    /// The same for who comes from the login provider, which says when it last asked who they are. For somebody who has a
-    /// passkey that counts it does not matter when: that is what they have to show.
-    pub fn open_from_provider(
-        &self,
-        tx: &Transaction,
-        out: &mut Out,
-        account_id: i64,
-        sites: &[Site],
-        asked_at: Option<Time>,
-    ) -> store::Result<()> {
-        self.open(tx, out, account_id, None)?;
-        let at = if has_passkey(tx, account_id, sites)? { None } else { asked_at };
-        store::set_verified_at(tx, &self.hash, Time(at.map_or(0, |at| at.0.min(self.now.0))))
-    }
-}
-
-/// Whether they have a passkey for an address that counts.
-fn has_passkey(tx: &Transaction, account_id: i64, sites: &[Site]) -> store::Result<bool> {
-    for site in sites {
-        if !store::credential_ids(tx, account_id, site.host())?.is_empty() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// What somebody can show again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shows {
-    Passkey,
-    /// They have no passkey for an address that counts. Which address was asked plays no part: anybody can write that.
-    Provider,
-    /// The same, and they are connected with a provider that this server has no more. So the session can be one that came from there.
-    OldProvider,
-    Nothing,
-}
-
 pub async fn shows(server: &Shared, me: &SignedIn) -> Result<Shows, ApiError> {
     let (id, sites, issuer) = (me.id, server.sites().to_vec(), server.provider.as_ref().map(|one| one.issuer()));
-    let shows = server.accounts.read(move |tx| {
-        if has_passkey(tx, id, &sites)? {
-            return Ok(Shows::Passkey);
-        }
-        Ok(match store::connected_to(tx, id)? {
-            None => Shows::Nothing,
-            connected if connected == issuer => Shows::Provider,
-            Some(_) => Shows::OldProvider,
-        })
-    });
-    Ok(shows.await?)
-}
-
-/// How somebody new signs in from now on.
-pub enum Way {
-    Passkey(Box<New>),
-    Provider(Identity),
-}
-
-/// Makes an account with its way in, and opens its first session.
-pub fn add_person(
-    tx: &Transaction,
-    out: &mut Out,
-    (uid, handle, name): (Uid, &str, &str),
-    server_admin: bool,
-    way: &Way,
-    session: &Opening,
-) -> store::Result<Account> {
-    let id = store::add_account(tx, &NewAccount { uid, handle, name, server_admin }, session.now)?;
-    let passkey = match way {
-        Way::Passkey(new) => Some(store::add_passkey(tx, id, new, session.now)?),
-        Way::Provider(who) => {
-            store::connect_to_provider(tx, id, who)?;
-            None
-        }
-    };
-    session.open(tx, out, id, passkey)?;
-    store::account(tx, id)
+    Ok(server.accounts.read(move |tx| crate::credentials::shows(tx, id, &sites, issuer.as_deref())).await?)
 }
 
 /// Whether whoever asks for something that gives power or takes away everything showed a passkey or a link just now. Only `ops::call`
@@ -396,27 +298,7 @@ pub async fn fresh(server: &Shared, cx: &Cx) -> Result<(), ApiError> {
     if session.verified_at.0 >= server.clock.now().0 - FRESH {
         return Ok(());
     }
-    match (shows(server, me).await?, &server.provider) {
-        (Shows::Provider, Some(provider)) => Err(provider_first(provider.name())),
-        (Shows::OldProvider, _) if session.passkey.is_none() => {
-            let text = "Ask a server admin for a sign-in link to do this.";
-            Err(ApiError::new(ErrorCode::Forbidden, text))
-        }
-        // They came in with a link.
-        (Shows::Nothing, _) if session.passkey.is_none() => Ok(()),
-        _ => Err(passkey_first()),
-    }
-}
-
-pub fn passkey_first() -> ApiError {
-    let e = ApiError::new(ErrorCode::NeedsPerson, "Use your passkey again to do this.");
-    ApiError { prove: Some(Prove::Passkey), ..e }
-}
-
-/// The same for who has only the login provider with this name.
-pub fn provider_first(name: &str) -> ApiError {
-    let e = ApiError::new(ErrorCode::NeedsPerson, format!("Sign in with {name} again to do this."));
-    ApiError { prove: Some(Prove::Provider), ..e }
+    crate::credentials::prove(session, shows(server, me).await?, server.provider.as_ref().map(|one| one.name()))
 }
 
 /// Where a request comes from.
@@ -500,12 +382,7 @@ fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 /// Over what a request came, but for MCP and webhooks: their address says it.
 pub fn how(headers: &HeaderMap) -> AskedHow {
-    match bearer(headers) {
-        None => AskedHow::Web,
-        // So our own command line begins.
-        Some(_) if text(headers, "user-agent").is_some_and(|agent| agent.starts_with("moot/")) => AskedHow::Cli,
-        Some(_) => AskedHow::Http,
-    }
+    crate::approval::how(has_token(headers), text(headers, "user-agent"))
 }
 
 /// Whether it came with a bearer token, one that works or not.
