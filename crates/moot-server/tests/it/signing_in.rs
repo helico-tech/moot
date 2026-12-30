@@ -898,6 +898,25 @@ mod questions {
     }
 
     #[tokio::test]
+    async fn losing_management_after_an_already_granted_role_keeps_both_answers() {
+        let s = TestServer::start().await;
+        let (key, mia, program) = mia(&s).await;
+        let input = json!({"user": s.member("ben").await.id, "role": "admin"});
+        let review = program.needs_a_yes("user.set_role", input.clone()).await;
+        let decision = program.needs_a_yes("user.set_role", input.clone()).await;
+        let pressed = yes(&mia, &key, &decision).await;
+        let made = s.owner().call("user.set_role", input.clone()).await;
+        let shown = mia.call("allow.show", json!({"secret": secret_of(&review)})).await;
+        assert_eq!(shown["outcome"], "done");
+        assert_eq!(mia.sign_in("allow.answer", pressed).await.0["outcome"], "done");
+        assert_eq!(s.ask("SELECT json(count(*)) FROM actions WHERE op = 'user.set_role'").await, 1);
+        s.owner().call("user.set_role", json!({"user": mia.id, "role": "member"})).await;
+        for asked in [review, decision] {
+            assert_eq!(program.call("user.set_role", again(&input, &asked)).await, made);
+        }
+    }
+
+    #[tokio::test]
     async fn a_reused_handle_is_never_the_account_that_was_asked_about() {
         for already in [false, true] {
             let s = TestServer::start().await;

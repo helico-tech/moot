@@ -182,6 +182,28 @@ async fn proof(server: &Server, me: &SignedIn, question: &Question) -> Result<Pr
     Ok(approval::proof(auth::shows(server, me).await?, me, question))
 }
 
+/// An already satisfied request can complete without a write. The browser's preview alone
+/// cannot say whether the change that satisfied it also ended the requesting grant.
+async fn check_no_op(server: &Server, question: &Question, found: &Result<Asked, ApiError>) -> Result<(), ApiError> {
+    if found.as_ref().is_ok_and(|asked| asked.already.is_some()) {
+        may_still_ask(server, question).await?;
+    }
+    Ok(())
+}
+
+async fn review(
+    server: &Server,
+    cx: &Cx,
+    me: &SignedIn,
+    question: &Question,
+    shown: &mut AllowShown,
+) -> Result<Option<Seen>, ApiError> {
+    let (place, inner) = at_the_page(server, cx, me, question).await?;
+    let found = look(&place, &inner, question).await;
+    check_no_op(server, question, &found).await?;
+    server.questions.review(question, shown, found, server.clock.now())
+}
+
 pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowShown, ApiError> {
     let (me, now) = (cx.account()?, server.clock.now());
     let question = server.questions.behind(&input.secret, &me.uid, now).ok_or_else(questions::page_over)?;
@@ -190,9 +212,7 @@ pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowSho
         return Ok(shown);
     }
     may_still_ask(server, &question).await?;
-    let (place, inner) = at_the_page(server, cx, me, &question).await?;
-    let found = look(&place, &inner, &question).await;
-    let Some(seen) = server.questions.review(&question, &mut shown, found, server.clock.now())? else {
+    let Some(seen) = review(server, cx, me, &question, &mut shown).await? else {
         return Ok(shown);
     };
     match proof(server, me, &question).await? {
@@ -248,6 +268,11 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
         let is_handle = question.op.id.starts_with("account.");
         let _turn = if is_handle { Some(server.turn.clone().lock_owned().await) } else { None };
         let found = look(&place, &inner, &question).await;
+        if let Err(error) = check_no_op(&server, &question, &found).await {
+            // No dispatch and no answer. Release only this claim, under its original deadline.
+            server.questions.resume(&question.link, questions::State::Open, server.clock.now())?;
+            return Err(error);
+        }
         let told = match server.questions.decide(&question, &me, seen, found, server.clock.now())? {
             Decision::Return(told) => told,
             Decision::Run(input) => {
@@ -273,4 +298,59 @@ pub fn going(server: &Shared, app: Option<&App>, cx: &Cx, secret: &str, op: &str
 pub fn did(server: &Shared, question: &Question, answer: impl serde::Serialize) {
     let answer = serde_json::to_value(answer).map_err(|e| store::Error::from(e).into());
     server.questions.finish(question, answer, server.clock.now());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::{Address, Browser};
+    use crate::{Clock, Settings, ops};
+    use serde_json::json;
+
+    /// Mia steps down between the first requester check and the browser's preview.
+    #[tokio::test]
+    async fn a_role_change_that_ends_management_cannot_answer_the_tokens_question() {
+        let clock = Clock::stopped_at(Clock::default().now());
+        let server = crate::demo::server(Settings { clock, ..Default::default() }).await.unwrap();
+        let app = server.at("harbour-bikes");
+        let (now, workspace) = (server.clock.now(), app.id);
+        let mia = server.accounts.read(move |tx| store::session(tx, &[1; 32], now)).await.unwrap().unwrap();
+        let cx = |account, caller| Cx {
+            asks: Asks { account, caller },
+            address: Address::here(),
+            browser: Browser::default(),
+        };
+        let page = cx(Some(mia.clone()), None);
+        let as_mia = cx(Some(mia.clone()), auth::caller(&app, &mia).await.unwrap());
+        let hash = [3; 32]; // Mia’s management token in the demo.
+        let caller = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, now)).await.unwrap();
+        let mut program = cx(None, caller);
+        program.browser.bearer = Some(hash);
+
+        let op = ops::find("user.set_role").unwrap();
+        let place = Place::Workspace(app.clone());
+        ops::call(&place, &as_mia, op, Ok(json!({"user": "tom", "role": "owner"}))).await.unwrap();
+        let input = json!({"user": "mia", "role": "admin"});
+        let ask = async || {
+            let asked = ops::call(&place, &program, op, Ok(input.clone())).await.unwrap_err();
+            requester(&server, Some(&app), &program).asked(&op, &asked.question.unwrap()).unwrap()
+        };
+        let (showing, deciding) = (ask().await, ask().await);
+        let mut shown = approval::shown(&showing, &mia).unwrap();
+        let mut earlier = approval::shown(&deciding, &mia).unwrap();
+        let seen = review(&server, &page, &mia, &deciding, &mut earlier).await.unwrap().unwrap();
+        may_still_ask(&server, &showing).await.unwrap();
+        may_still_ask(&server, &deciding).await.unwrap();
+
+        server.clock.advance(std::time::Duration::from_secs(60));
+        ops::call(&place, &as_mia, op, Ok(input)).await.unwrap();
+        let reviewed = review(&server, &page, &mia, &showing, &mut shown).await;
+        let decided = settle(&server, &page, mia, deciding.clone(), seen).await;
+        assert_eq!((reviewed.err(), decided.err()), (Some(questions::page_over()), Some(questions::page_over())));
+        for question in [&showing, &deciding] {
+            let current = server.questions.by_link(&question.link, &question.uid, server.clock.now()).unwrap();
+            assert!(matches!(current.state, questions::State::Open));
+        }
+        assert!(server.questions.by_link(&deciding.link, &deciding.uid, deciding.expires_at).is_none());
+    }
 }
