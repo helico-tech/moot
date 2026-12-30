@@ -27,6 +27,23 @@ export class CheckServer extends Server {
       return reply;
     };
   }
+  // Only a private check can enable the report sink. A normal call uses the unmodified Server.
+  reports = [];
+  reportMode(level) { this.reportLevel = level; }
+  takeReports() { return JSON.stringify(this.reports.splice(0)); }
+  async anotherBrowser() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (12, ?, ?, ?, ?)',
+      await hash('not-a-real-session-second'), now, now, now);
+  }
+  request(message, number) {
+    if (!this.reportLevel || JSON.parse(message).op !== 'client.report') return super.request(message);
+    return this.ctx.blockConcurrencyWhile(async () => {
+      await this.arm();
+      const env = { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel };
+      return this.db.check_report(message, this.send, number, env, record => this.reports.push(JSON.parse(record)));
+    });
+  }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

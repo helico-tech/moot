@@ -122,7 +122,6 @@ pub struct Row {
     pub says: &'static str,
     pub level: Level,
     /// The fields that make it the same again. `None`: nothing holds it back but the 60 lines a minute.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) per: Option<&'static [&'static str]>,
     /// Whether each has its line, though it has a key. Somebody may quote the number of one.
     #[cfg(not(target_arch = "wasm32"))]
@@ -133,6 +132,47 @@ pub struct Row {
 }
 
 pub(super) type Field = (&'static str, Value);
+
+/// These say where something happened. A line that counts has one only when all that it counts happened there.
+const WHERE: [&str; 11] =
+    ["op", "workspace", "webhook", "user", "account", "token", "file", "seq", "ip", "page", "answer_request"];
+
+impl Row {
+    pub(super) fn key(&self, fields: &[Field]) -> String {
+        let mut key = self.event.to_string();
+        for by in self.per.unwrap_or_default() {
+            // Between two of them something that no value has.
+            key.push('\n');
+            if let Some((_, value)) = fields.iter().find(|(name, _)| name == by) {
+                put(&mut key, false, "", value);
+            }
+        }
+        key
+    }
+
+    /// The fields that are true of all that a line counts.
+    pub(super) fn shared(&self, fields: &[Field], json: bool) -> String {
+        let per = self.per.unwrap_or_default();
+        let mut line = String::with_capacity(120);
+        for (name, value) in fields {
+            if *name != "user" && (per.contains(name) || !WHERE.contains(name)) {
+                put(&mut line, json, name, value);
+            }
+        }
+        line
+    }
+}
+
+/// Unlike the host's log, these fields go over the web and into bug reports.
+pub(super) fn problem(fields: &[Field]) -> String {
+    let mut line = String::new();
+    for (name, value) in fields {
+        if !matches!(value, Value::Local(_) | Value::Ip(_) | Value::Who(Who::Ip(_))) && *name != "said" {
+            put(&mut line, false, name, value);
+        }
+    }
+    line
+}
 
 /// The word for how somebody asked.
 pub fn via(how: AskedHow) -> &'static str {

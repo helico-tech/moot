@@ -78,9 +78,18 @@ impl Request {
     }
 }
 
+#[cfg(feature = "worker-checks")]
+struct CheckReport {
+    number: moot_api::Number,
+    levels: moot_server::log::Levels,
+    inspect: Function,
+}
+
 struct Server {
     db: Rc<Store>,
     binding: Function,
+    #[cfg(feature = "worker-checks")]
+    report: Option<CheckReport>,
 }
 
 impl Server {
@@ -380,6 +389,19 @@ impl Server {
         }
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
+            // No public activation until the Server can durably hold repeats and recent problems.
+            #[cfg(feature = "worker-checks")]
+            "client.report" => {
+                let check = self.report.as_ref().ok_or_else(unavailable)?;
+                let me = asks.account()?;
+                let failure = moot_server::report::checked(me, input::read(input)?, asset)?;
+                self.db.charge_report(me, now)?;
+                let record = failure.report(now, check.levels, me.id, check.number);
+                if let Ok(line) = serde_json::to_string(&record) {
+                    let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                }
+                json(moot_api::Done {})
+            }
             "server.list_actions" => {
                 let page = ActionPage::of(input::read(input)?)?;
                 let me = asks.account()?;
@@ -450,21 +472,29 @@ impl Server {
             _ => Err(unavailable()),
         }
     }
-}
 
-impl Database {
-    fn dispatch(&self, message: &str, binding: Function, approved_delete: bool) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+    fn dispatch(self, message: &str, approved_delete: bool) -> Promise {
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
-                Ok(request) if server.db.kind() == Kind::Server => {
+                Ok(request) if self.db.kind() == Kind::Server => {
                     let approved = approved_delete && request.op == "workspace.delete";
-                    response(server.request(request, approved).await)
+                    response(self.request(request, approved).await)
                 }
                 _ => response(Err(unavailable())),
             }
         })
+    }
+}
+
+impl Database {
+    fn server(&self, binding: Function) -> Server {
+        Server {
+            db: self.0.clone(),
+            binding,
+            #[cfg(feature = "worker-checks")]
+            report: None,
+        }
     }
 }
 
@@ -487,17 +517,38 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
 #[wasm_bindgen]
 impl Database {
     pub fn request(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, false)
+        self.server(binding).dispatch(message, false)
+    }
+
+    /// Private workerd sink. Neither the record nor its grouping key goes in the response.
+    #[cfg(feature = "worker-checks")]
+    pub fn check_report(
+        &self,
+        message: &str,
+        binding: Function,
+        number: &str,
+        env: &JsValue,
+        inspect: Function,
+    ) -> Promise {
+        let mut server = self.server(binding);
+        // An ordinary Cargo check need not have a UI. Never treat its absence as an old tab.
+        if ASSETS.contains(&"/index.html")
+            && ASSETS.iter().any(|name| moot_server::report::entry(name))
+            && let (Some(number), Ok(settings)) = (moot_api::Number::read(number), crate::config(env))
+        {
+            server.report = Some(CheckReport { number, levels: settings.log, inspect });
+        }
+        server.dispatch(message, false)
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
     #[cfg(feature = "worker-checks")]
     pub fn approved_delete(&self, message: &str, binding: Function) -> Promise {
-        self.dispatch(message, binding, true)
+        self.server(binding).dispatch(message, true)
     }
 
     pub fn repair(&self, binding: Function) -> Promise {
-        let server = Server { db: self.0.clone(), binding };
+        let server = self.server(binding);
         future_to_promise(async move {
             if server.db.kind() != Kind::Server {
                 return Err(JsValue::UNDEFINED);
@@ -506,4 +557,18 @@ impl Database {
             Ok(next.map_or(JsValue::NULL, |at| JsValue::from_f64(at.0 as f64)))
         })
     }
+}
+
+#[cfg(feature = "worker-checks")]
+static ASSETS: &[&str] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+
+#[cfg(feature = "worker-checks")]
+fn asset(path: &str) -> Option<&'static str> {
+    ASSETS.iter().copied().find(|&file| file == path)
+}
+
+#[cfg(feature = "worker-checks")]
+#[wasm_bindgen]
+pub fn check_assets() -> js_sys::Array {
+    ASSETS.iter().map(|&name| JsValue::from(name)).collect()
 }

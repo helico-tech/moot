@@ -377,7 +377,7 @@ pub fn special_limits(store: &super::Store, resumed: bool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[tokio::test]
 async fn sqlite_writers_and_replay_agree_after_rollback() {
     use super::{Clock, Kind, Live, Store, events_after};

@@ -22,11 +22,14 @@ if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wa
 fi
 cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
 cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
+# Compile the shared store fixtures and portable unit tests. Workerd below runs the host checks.
+cargo test --locked -p moot-server --features worker-checks --target "$target" --lib --no-run
 # Keep test-only exports away from distribution builds, and target_features for wasm-bindgen.
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
-cp scripts/check-worker.mjs scripts/check-routing.mjs scripts/check-log.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
+cp scripts/check-worker.mjs scripts/check-routing.mjs scripts/check-log.mjs scripts/check-report.mjs \
+  crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
   crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
 cd "$out"
 unset MINIFLARE_WORKERD_PATH

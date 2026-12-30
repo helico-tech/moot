@@ -52,6 +52,13 @@ pub enum Who {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Own(String);
 
+impl Own {
+    /// A file built into the web app, never a path from the request.
+    pub fn asset(file: &'static str, line: u32, column: u32) -> Self {
+        Self(format!("{file}:{line}:{column}"))
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl Own {
     /// Where moot listens.
@@ -114,11 +121,6 @@ impl Own {
             None => file.find("/library/").or_else(|| file.rfind("/src/")).map_or("elsewhere", |at| &file[at + 1..]),
         };
         Self(format!("{short}:{line}"))
-    }
-
-    /// A file built into the web app, never a path from the request.
-    pub fn asset(file: &'static str, line: u32, column: u32) -> Self {
-        Self(format!("{file}:{line}:{column}"))
     }
 
     /// The name of a setting, in one of its three forms, or nearly one.

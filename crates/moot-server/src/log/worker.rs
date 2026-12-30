@@ -11,7 +11,8 @@ use crate::{Clock, input, row, settings::Config};
 use line::{Field, Row, via};
 pub use line::{Level, Levels};
 pub use table::{PARTS, event};
-use values::{Cause, Host, Own, Value, Who};
+pub(crate) use values::Own;
+use values::{Cause, Host, Value, Who};
 
 /// Only the event table constructs a record. The host never supplies a message or a field map.
 struct Record {
@@ -87,19 +88,53 @@ impl Request {
             }
             _ => http::request { code: "ok", ms, db_ms: None, waited_ms: None, seq: None }.into(),
         };
-        if !self.levels.allows(record.row) {
+        record.json(now, self.levels, |fields| {
+            line::put(fields, true, "op", &self.op.into());
+            line::put(fields, true, "via", &self.via.into());
+            line::put(fields, true, "request", &self.number.into());
+        })
+    }
+}
+
+impl Record {
+    fn json(self, now: Time, levels: Levels, context: impl FnOnce(&mut String)) -> Option<String> {
+        if !levels.allows(self.row) {
             return None;
         }
         let mut fields = String::new();
-        for (name, value) in record.fields {
+        for (name, value) in self.fields {
             line::put(&mut fields, true, name, &value);
         }
-        line::put(&mut fields, true, "op", &self.op.into());
-        line::put(&mut fields, true, "via", &self.via.into());
-        line::put(&mut fields, true, "request", &self.number.into());
+        context(&mut fields);
         let mut json = String::new();
         let at = UNIX_EPOCH + Duration::from_millis(now.0.max(0) as u64);
-        line::json(&mut json, at, record.row, &fields).ok()?;
+        line::json(&mut json, at, self.row, &fields).ok()?;
         Some(json)
+    }
+}
+
+/// The fields for grouping repeats, the redacted problem, and the filtered individual line.
+/// Only an individual log line may include the browser's account and request.
+#[derive(serde::Serialize)]
+pub struct Report {
+    key: String,
+    shared: String,
+    problem: String,
+    line: Option<String>,
+}
+
+impl event::app::failed {
+    pub fn report(self, now: Time, levels: Levels, account: i64, number: Number) -> Report {
+        let mut record = Record::from(self);
+        record.fields.push(("op", "client.report".into()));
+        let key = record.row.key(&record.fields);
+        let shared = record.row.shared(&record.fields, true);
+        let problem = line::problem(&record.fields);
+        let line = record.json(now, levels, |fields| {
+            line::put(fields, true, "via", &via(AskedHow::Web).into());
+            line::put(fields, true, "account", &account.into());
+            line::put(fields, true, "request", &number.into());
+        });
+        Report { key, shared, problem, line }
     }
 }

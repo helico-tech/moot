@@ -42,7 +42,7 @@ export function settings(env) {
   return { site, max_upload };
 }
 
-async function route(request, env, site, url, match) {
+async function route(request, env, site, url, match, number) {
   if (!site) throw Error('Invalid Worker settings');
   if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
   if (request.method !== 'POST') {
@@ -55,7 +55,8 @@ async function route(request, env, site, url, match) {
   const message = JSON.stringify({ site, workspace: match[1], op: match[2], body,
     address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
     fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
-  const result = await env.SERVER.getByName('server').request(message);
+  // The trusted request number travels separately from anything supplied by the browser.
+  const result = await env.SERVER.getByName('server').request(message, number);
   return JSON.parse(result);
 }
 
@@ -69,7 +70,7 @@ export default {
       const cli = request.headers.get('user-agent')?.startsWith('moot/');
       log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
       number = log.number;
-      const [status, body] = number ? await route(request, env, log.site, url, match)
+      const [status, body] = number ? await route(request, env, log.site, url, match, number)
         : [500, { error: { code: 'internal', message: didNotWork } }];
       response = answer(number, status, body);
       if (status >= 400) error = body?.error;

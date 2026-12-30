@@ -59,7 +59,6 @@ macro_rules! events {
                             event: concat!(stringify!($part), ".", stringify!($name)),
                             says: $says.trim_ascii(),
                             level: Level::$level,
-                            #[cfg(not(target_arch = "wasm32"))]
                             per: {
                                 #[allow(unused_mut, unused_assignments)]
                                 let mut per: Option<&[&str]> = None;

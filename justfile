@@ -20,7 +20,8 @@ rust:
     cargo test --workspace --locked
 
 # Build the Worker bindings and check them in local workerd. No Cloudflare account.
-test-cloudflare:
+test-cloudflare: _npm
+    cd {{ui}} && npm run build
     sh scripts/check-worker.sh
 
 # Disposable Postgres 17 clusters. Put its bin directory on PATH first. No network listener.

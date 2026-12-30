@@ -74,9 +74,6 @@ const LINES_A_MINUTE: u32 = 60;
 const PROBLEMS: usize = 50;
 /// The numbers of how many requests each of them has.
 const NUMBERS: usize = 20;
-/// These say where something happened. A line that counts has one only when all that it counts happened there.
-const WHERE: [&str; 11] =
-    ["op", "workspace", "webhook", "user", "account", "token", "file", "seq", "ip", "page", "answer_request"];
 
 /// The one that writes. Every program has one, and each test its own.
 pub struct Log {
@@ -400,28 +397,9 @@ impl Log {
         line
     }
 
-    /// The fields that are true of all that a line counts.
-    fn shared(&self, row: &Row, fields: &[Field]) -> String {
-        let per = row.per.unwrap_or_default();
-        let mut line = String::with_capacity(120);
-        for (name, value) in fields {
-            if *name != "user" && (per.contains(name) || !WHERE.contains(name)) {
-                put(&mut line, self.json, name, value);
-            }
-        }
-        line
-    }
-
     /// Whether it has a line of its own now. It also notes a problem, whatever the levels are.
     fn goes_out(&self, row: &'static Row, fields: &[Field], number: Option<Number>) -> bool {
-        let mut key = row.event.to_string();
-        for by in row.per.unwrap_or_default() {
-            // Between two of them something that no value has.
-            key.push('\n');
-            if let Some((_, value)) = fields.iter().find(|(name, _)| name == by) {
-                put(&mut key, false, "", value);
-            }
-        }
+        let key = row.key(fields);
         let now = (Instant::now(), SystemTime::now());
         let mut held = self.held();
         if row.level <= Level::Warn {
@@ -438,7 +416,7 @@ impl Log {
         let holds = row.per.is_some() && !row.each;
         if holds && let Some(one) = same.get_mut(&key) {
             one.count += 1;
-            one.last = self.shared(row, fields);
+            one.last = row.shared(fields, self.json);
             return false;
         }
         let new = |name| Same { row, name, since: now, wait: self.minute, count: 0, last: String::new() };
@@ -581,13 +559,7 @@ impl Event {
 
 impl Held {
     fn note(&mut self, row: &Row, key: &str, now: SystemTime, fields: &[Field], number: Option<Number>) {
-        // Unlike the host's log, these fields go over the web and into bug reports.
-        let mut line = String::new();
-        for (name, value) in fields {
-            if !matches!(value, Value::Local(_) | Value::Ip(_) | Value::Who(Who::Ip(_))) && *name != "said" {
-                put(&mut line, false, name, value);
-            }
-        }
+        let line = line::problem(fields);
         self.newest += 1;
         let problems = &mut self.events.entry(row.event).or_default().problems;
         if let Some(i) = problems.iter().position(|one| one.key == key)

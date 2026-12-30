@@ -1,4 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { reports } from './check-report.mjs';
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -21,7 +22,7 @@ const worker = `
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker, { settings } from './worker.mjs';
   import { checkLog } from './check-log.mjs';
-  import { openapi, scope } from './moot_cloudflare.js';
+  import { check_assets, openapi, scope } from './moot_cloudflare.js';
   async function deployment() {
     const site = 'https://moot.example:8443';
     const other = 'https://other.example';
@@ -63,6 +64,7 @@ const worker = `
   export default {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
+      if (path === '/check-assets') return Response.json(check_assets());
       if (path === '/check-log') return checkLog(env);
       if (path !== '/') return worker.fetch(request, env);
       const ids = await request.json();
@@ -121,9 +123,9 @@ async function bindings(mf) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check) {
+async function run(check, storage = dir) {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: dir, workers: [{ config }] });
+    resourcePersistencePath: storage, workers: [{ config }] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -217,4 +219,5 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
+  await reports(check => run((_, mf) => check(mf), join(dir, 'reports')));
 } finally { rmSync(dir, { recursive: true, force: true }); }
