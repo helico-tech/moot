@@ -1,11 +1,12 @@
-//! Local stateless MCP transport. No credentials, storage or public entry point.
+//! Stateless MCP transport. Only the Server binding admits credentials.
+#[cfg(feature = "worker-checks")]
+mod check;
 mod negotiate;
 
-use moot_api::{ApiError, ErrorBody, ErrorCode, Number, Scope, ServerInfo};
-use moot_server::{VERSION, identity, input, mcp_tools, row::Row};
+use moot_api::{ApiError, ErrorBody, ErrorCode, Number, Scope};
+use moot_server::{mcp_tools, row::Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use wasm_bindgen::prelude::*;
 
 const JSON: &str = "application/json";
 const LIMIT: usize = 256 * 1024;
@@ -15,6 +16,9 @@ pub(crate) struct Reply {
     status: u16,
     kind: Option<&'static str>,
     body: String,
+    op: Option<&'static str>,
+    // Tool refusals travel over HTTP 200. Only the outer request log needs this distinction.
+    refusal: Option<(u16, &'static str, Option<&'static str>)>,
 }
 
 impl Reply {
@@ -33,11 +37,11 @@ impl Reply {
     }
 
     fn plain(status: u16, text: impl Into<String>) -> Self {
-        Self { status, kind: None, body: text.into() }
+        Self { status, op: None, refusal: None, kind: None, body: text.into() }
     }
 
     fn json(status: u16, body: Value) -> Self {
-        Self { status, kind: Some(JSON), body: body.to_string() }
+        Self { status, op: None, refusal: None, kind: Some(JSON), body: body.to_string() }
     }
 
     fn rpc(status: u16, id: Option<&Value>, key: &str, value: Value) -> Self {
@@ -238,8 +242,14 @@ pub(crate) struct Invocation {
 
 impl Invocation {
     pub(crate) fn finish(self, result: Result<Value, ApiError>, number: Number) -> Reply {
+        let refusal = result.as_ref().err().map(|error| {
+            (error.code.status(), error.code.word(), error.field.as_deref().and_then(moot_server::input::known))
+        });
         let result = result.map_err(|error| ApiError { request: Some(number), ..error });
-        Reply::result(&self.id, self.modern, json!(mcp_tools::answer(self.row, result)))
+        let mut reply = Reply::result(&self.id, self.modern, json!(mcp_tools::answer(self.row, result)));
+        reply.op = Some(self.row.id);
+        reply.refusal = refusal;
+        reply
     }
 }
 
@@ -288,64 +298,4 @@ pub(crate) fn prepare(scope: Scope, method: &str, headers: &Value, bytes: &[u8])
         }
     };
     Err(Reply::result(&id, mode.modern, result))
-}
-
-fn fixture(
-    scope: Scope,
-    method: &str,
-    headers: &Value,
-    bytes: &[u8],
-    run: impl FnOnce(Row, Value) -> Result<Value, ApiError>,
-) -> Reply {
-    // The native probes replace their varying log numbers with this fixed fixture number.
-    let number = Number::of(0);
-    if let Err(error) = size(bytes) {
-        return Reply::refused(error, number);
-    }
-    let mut call = match prepare(scope, method, headers, bytes) {
-        Ok(call) => call,
-        Err(reply) => return reply,
-    };
-    let result = run(call.row, call.arguments.take());
-    call.finish(result, number)
-}
-
-/// Local fixture: a synthetic public version answer and anonymous refusals. No object binding.
-#[wasm_bindgen]
-pub fn mcp_wire(workspace: bool, method: &str, headers: &str, body: &[u8]) -> Result<String, JsError> {
-    let scope = if workspace { Scope::Workspace } else { Scope::Server };
-    let response = fixture(scope, method, &serde_json::from_str(headers)?, body, |row, input| {
-        if row.id != "server.info" {
-            return Err(identity::way_in(
-                identity::sign_in_first(),
-                Some("https://moot.example".into()),
-                workspace.then_some("test"),
-            ));
-        }
-        input::fields(&row, input)?;
-        Ok(json!(ServerInfo {
-            version: VERSION.into(),
-            needs_setup: false,
-            open_url: None,
-            provider: None,
-            demo: None
-        }))
-    });
-    Ok(serde_json::to_string(&response)?)
-}
-
-/// A fixed synthetic operation: the file id must survive both arguments and the response, independently of the RPC id.
-#[wasm_bindgen]
-pub fn mcp_file_case() -> String {
-    let headers = json!({"content-type": JSON, "accept": "application/json, text/event-stream"});
-    let body = br#"{"jsonrpc":"2.0","id":-9223372036854775808,"method":"tools/call",
-        "params":{"name":"file_download","arguments":{"file_id":9223372036854775807,"inline":true}}}"#;
-    fixture(Scope::Workspace, "POST", &headers, body, |row, args| {
-        let file: moot_api::DownloadFile = input::read(Value::Object(input::fields(&row, args)?))?;
-        Ok(json!({
-            "file": {"id":file.file_id, "type":"image/png"},
-            "content": file.inline.then_some("AAECAw=="), "content_is_base64": true
-        }))
-    })
-    .body
 }

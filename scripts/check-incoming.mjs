@@ -8,7 +8,7 @@ import { seed } from './check-push-queue.mjs';
 const site = 'https://moot.example';
 const key = 'not-a-real-incoming-secret', second = 'not-a-real-second-secret';
 const wrong = 'not-a-real-wrong-secret';
-const path = (workspace, token) => `${site}/_incoming/${workspace}/hooks/${token}`;
+const path = (workspace, token) => `${site}/${workspace}/hooks/${token}`;
 const limit = 256 * 1024;
 const large = 'x'.repeat(limit + 1);
 const spoof = { authorization: 'Bearer moot_not-a-real-token', cookie: '__Host-moot_session=not-a-real-session-ana',
@@ -217,7 +217,33 @@ async function deliveryHealth(run) {
   }, 'delivery-health');
 }
 
+// Even an existing subscription must not leave work or a delivery alarm without a sender.
+async function withoutSender(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  await server.seed();
+  const { id } = await create('boats');
+  const boats = team(id);
+  await seed(boats);
+  await boats.seedIncoming(Date.now());
+  await boats.changeHook('disable');
+  await boats.forgetWake();
+  await boats.alarmFault('fail');
+  const post = sender(mf);
+  await post(key, built, 503);
+  assert.equal(await boats.alarmWriteCount(), 1);
+  assert.equal((await inspect(boats)).messages.length, 0);
+  await boats.alarmFault(null);
+  await post(key, built);
+  await post(key, built);
+  await call('boats/message.send', { channel: 'general', text: '@reader2 from a member' });
+  const { events, queued, messages } = await inspect(boats);
+  assert.deepEqual([events.length, messages.length, queued], [2, 2, []]);
+  assert.equal((await push(server)).due, 0);
+  console.log('PASS: incoming and ordinary messages without a push sender still require event recovery, never queue delivery');
+}
+
 export async function incoming(run) {
+  await run(withoutSender, 'no-sender');
   await deliveryHealth(run);
   const now = Date.now() + 86_400_000;
   await run(async (_, mf) => {
@@ -230,7 +256,7 @@ export async function incoming(run) {
     await seed(boats);
     await boats.seedIncoming(now);
     assert.deepEqual(await boats.runHooks(now, 204), []);
-    for (const [url, method] of [[`${site}/boats/hooks/${key}`, 'POST'], [path('boats', key), 'GET'],
+    for (const [url, method] of [[`${site}/_incoming/boats/hooks/${key}`, 'POST'], [path('boats', key), 'GET'],
       [path('boats', key).replace('moot.example', 'other.example'), 'POST']]) {
       assert.equal((await mf.dispatchFetch(url, { method })).status, 404);
     }

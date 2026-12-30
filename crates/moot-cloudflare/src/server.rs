@@ -1,7 +1,5 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
-#[cfg(feature = "worker-checks")]
 pub(crate) mod incoming;
-#[cfg(feature = "worker-checks")]
 mod mcp;
 #[cfg(feature = "worker-checks")]
 mod refresh;
@@ -87,7 +85,6 @@ struct Request {
     origin: Option<String>,
     fetch_site: Option<String>,
     content_type: Option<String>,
-    #[cfg(feature = "worker-checks")]
     mcp_number: Option<moot_api::Number>,
     address: Option<String>,
     max_upload: Option<u64>,
@@ -101,6 +98,11 @@ struct Request {
     stream: Option<Box<Stream>>,
     #[serde(skip)]
     checked_workspace: Option<Key>,
+}
+
+// Only the edge supplies this field. Absent or malformed peers share one bucket, as on HTTP.
+fn peer(value: Option<&str>) -> IpAddr {
+    identity::address_group(value.and_then(|s| s.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into()))
 }
 
 fn bearer(value: &str) -> Option<&str> {
@@ -122,8 +124,7 @@ impl Request {
     }
 
     fn address(&self) -> IpAddr {
-        let address = self.address.as_deref().and_then(|s| s.parse().ok()).unwrap_or(Ipv4Addr::UNSPECIFIED.into());
-        identity::address_group(address)
+        peer(self.address.as_deref())
     }
 
     fn login(&self) -> Result<Option<Login>> {
@@ -138,7 +139,6 @@ impl Request {
     }
 
     fn how(&self) -> moot_api::AskedHow {
-        #[cfg(feature = "worker-checks")]
         if self.mcp_number.is_some() {
             return moot_api::AskedHow::Mcp;
         }
@@ -976,7 +976,7 @@ impl Server {
         if direct {
             #[cfg(feature = "worker-checks")]
             if let Some(number) = request.mcp_number {
-                // A resolved Workspace tool re-enters dispatch with a fresh Server.
+                // A resolved MCP tool re-enters dispatch with a fresh Server.
                 self.transport_keys(op.id, moot_api::AskedHow::Mcp, Some(number));
             } else {
                 self.begin_producers(op.id, bearer, now);
@@ -999,7 +999,12 @@ impl Server {
                 self.charge_address(AddressLimit::Anonymous, from, now)?;
             } else if request.stream.is_none() && request.bytes.is_none() {
                 // One ordinary session across workspaces. Raw uploads charge the uploader instead.
-                self.db.charge(&asks, op.limit, now)?;
+                if let Err(error) = self.db.charge(&asks, op.limit, now) {
+                    if request.mcp_number.is_some() && op.scope == Scope::Server {
+                        self.touch_server(&asks, request).await;
+                    }
+                    return Err(error.into());
+                }
             }
         }
         if let Some(address) = &request.workspace
@@ -1147,6 +1152,10 @@ impl Server {
             return answer;
         }
 
+        // Native MCP notes every resolved server tool, even an input or permission refusal.
+        if request.mcp_number.is_some() && fields.is_err() {
+            self.touch_server(&asks, request).await;
+        }
         let answer = if registration {
             let address = request.workspace.as_deref().ok_or_else(unavailable)?.to_lowercase();
             let key = self.db.read(|tx| lifecycle::route(tx, &address))?.unwrap_or_else(Key::nowhere);

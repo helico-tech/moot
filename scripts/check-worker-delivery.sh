@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run the default entry in workerd, without worker-checks, test subclasses or a fixture router.
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$PWD/target/tools/bin:$PATH" CARGO_TARGET_DIR="$PWD/target"
+out=target/check-worker
+target=wasm32-unknown-unknown
+mkdir -p "$out/default"
+cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools mcp::wire::responses
+CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
+  --target "$target" -p moot-cloudflare
+wasm-bindgen --target web --no-typescript --out-dir "$out/default" "$out/build/$target/release/moot_cloudflare.wasm"
+cp scripts/check-worker-delivery.mjs scripts/check-mcp-wire.mjs "$out/"
+cd "$out"
+unset MINIFLARE_WORKERD_PATH
+node check-worker-delivery.mjs

@@ -22,7 +22,7 @@ const WITH_A_FILE: &str = "file.download";
 const MOST_CHARACTERS: u32 = 50_000;
 
 /// A standard MCP header can carry a UTF-8 name that cannot appear literally in HTTP.
-#[cfg(feature = "worker-checks")]
+#[cfg(target_arch = "wasm32")]
 pub fn header_name(value: &str) -> Option<std::borrow::Cow<'_, str>> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     match value.strip_prefix("=?base64?").and_then(|s| s.strip_suffix("?=")) {

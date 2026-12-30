@@ -470,10 +470,10 @@ async function transportKeys(run) {
     };
     const invoke = (name, args = {}) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
     const mcp = (status, who, path = '', message = { jsonrpc: '2.0', id: 1, method: 'tools/list' }) =>
-      http(`/_admit/${path}mcp`, status, { ...who, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+      http(`/${path}mcp`, status, { ...who, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
         'cf-connecting-ip': '192.0.2.42' }, 'POST', JSON.stringify(message));
     const hook = (status, key = 'not-a-real-wrong-secret') =>
-      http('/_incoming/harbour/hooks/' + key, status, { ...wrong, 'cf-connecting-ip': '192.0.2.42' });
+      http('/harbour/hooks/' + key, status, { ...wrong, 'cf-connecting-ip': '192.0.2.42' });
     const upload = (status, who) => http('/harbour/api/v1/files?name=private-name', status, who);
     const download = (status, who, query = '') => http('/harbour/files/1/private-name' + query, status, who, 'GET');
     const socket = who => http('/harbour/api/v1/events', 429, { ...who, upgrade: 'websocket' }, 'GET');

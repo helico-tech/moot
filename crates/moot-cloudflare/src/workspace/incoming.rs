@@ -10,7 +10,7 @@ use moot_server::{Clock, chat, history, input, webhook_protocol};
 use serde_json::Value;
 
 use super::{Database, incarnation, json, unavailable};
-use crate::server::incoming::{Admission, missing};
+use crate::server::incoming::{Admission, Notification, missing};
 
 // A stale directory entry is indistinguishable from an absent hook. A failed
 // database read is not a negative lookup and must never spend address debt.
@@ -50,6 +50,7 @@ pub(super) struct Incoming<'a> {
     pub key: &'a Key,
     pub counts: &'a Function,
     pub now: Time,
+    #[cfg(feature = "worker-checks")]
     pub run: Option<i64>,
 }
 
@@ -75,19 +76,21 @@ impl Incoming<'_> {
         json(result?)
     }
 
-    pub fn post(&self, hash: [u8; 32], id: i64, body: String, looking: Option<Vec<i64>>) -> Result<Value, ApiError> {
+    pub fn post(&self, hash: [u8; 32], id: i64, body: String, notification: Notification) -> Result<Value, ApiError> {
         let db = &self.db.0;
         let result = (|| {
             db.read(|tx| current(tx, self.key, &hash, id))?;
-            let looking = looking.ok_or_else(unavailable)?;
+            if matches!(notification, Notification::Failed) {
+                return Err(unavailable());
+            }
             db.write(
                 |tx, out| {
                     let hook = current(tx, self.key, &hash, id)?;
                     let (caller, input) = webhook_protocol::incoming(self.key.id, hook, body.as_bytes())?;
                     let send = history::send(caller.id, input, Clock.now(), |_, _| Err(store::Error::Value))?;
                     let (message, created) = send(tx, out)?;
-                    if created {
-                        push_queue::enqueue(tx, self.key, message.id, &looking)?;
+                    if created && let Notification::Armed(looking) = &notification {
+                        push_queue::enqueue(tx, self.key, message.id, looking)?;
                     }
                     Ok(())
                 },
@@ -112,6 +115,7 @@ impl Incoming<'_> {
             },
             |_| {},
         );
+        #[cfg(feature = "worker-checks")]
         if let Some(run) = self.run {
             self.db.note_hook(self.counts, incarnation(self.key), run, id, failure.is_none());
         }
