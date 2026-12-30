@@ -1,6 +1,7 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushQueue } from './check-push-queue.mjs';
+import { admission } from './check-mcp.mjs';
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -16,11 +17,24 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker from './worker.mjs';
-  import { mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
+  import { mcp_begin, mcp_file_case, mcp_tools, mcp_wire, openapi, scope } from './moot_cloudflare.js';
   export default {
     async fetch(request, env) {
       const path = new URL(request.url).pathname;
-      if (path === '/_wire/server' || path === '/_wire/workspace') {
+      const match = /^[/]_admit[/](?:([^/]+)[/])?mcp$/.exec(path);
+      if (match || path === '/_wire/server' || path === '/_wire/workspace') {
+        const site = env.MOOT_URL;
+        if (match && new URL(request.url).origin !== site) return new Response(null, { status: 404 });
+        const [number, refusal] = match ? JSON.parse(mcp_begin(site, request.headers.get('origin'))) : [];
+        const send = ({ status, kind, body }) => {
+          const out = new Headers({ 'cache-control': 'no-store' });
+          if (number) out.set('x-request-id', number);
+          if (kind) out.set('content-type', kind);
+          if (status === 405) out.set('allow', 'POST');
+          if (status === 401) out.set('www-authenticate', 'Bearer');
+          return new Response(new TextEncoder().encode(body), { status, headers: out });
+        };
+        if (refusal) return send(refusal);
         // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
@@ -32,17 +46,18 @@ const worker = `
           if (left <= 0) break;
         }
         const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
-        const response = mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes);
-        const { status, kind, body } = JSON.parse(response);
-        const out = new Headers();
-        if (kind) out.set('content-type', kind);
-        if (status === 405) out.set('allow', 'POST');
-        return new Response(new TextEncoder().encode(body), { status, headers: out });
+        if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
+        const authorization = request.headers.get('authorization');
+        const head = JSON.stringify({ workspace: match[1], method: request.method, authorization, headers });
+        const response = await env.SERVER.getByName('server').mcp(head, bytes, number);
+        return send(JSON.parse(response));
       }
       if (path !== '/') return worker.fetch(request, env);
       const { ids, workspace, calls } = await request.json();
       if (calls) return new Response(mcp_tools(workspace, JSON.stringify(calls)));
-      return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)) });
+      // Miniflare drops an empty header on its HTTP hop. Check a present, empty Origin directly.
+      const [, emptyOrigin] = JSON.parse(mcp_begin(env.MOOT_URL, ''));
+      return Response.json({ file: mcp_file_case(), document: openapi(), scopes: ids.map(id => scope(id)), emptyOrigin });
     }
   };
 `;
@@ -83,7 +98,8 @@ async function bindings(mf) {
     method: 'POST', body: JSON.stringify({ ids: [...ids, 'unknown.operation'] }),
   });
   assert.equal(response.status, 200);
-  const { document, scopes, file } = await response.json();
+  const { document, scopes, file, emptyOrigin } = await response.json();
+  assert.equal(emptyOrigin.status, 403);
   const { id, result } = exact(file);
   assert.equal(id, -9223372036854775808n);
   assert.equal(exact(result.content[0].text).file.id, 9223372036854775807n);
@@ -107,7 +123,7 @@ async function bindings(mf) {
 // Only the test assertion parses an RPC body. Use the original number token, not a rounded double.
 const exact = body => JSON.parse(body, (_, value, context) =>
   typeof value === 'number' && Number.isInteger(value) ? BigInt(context.source) : value);
-async function wire(mf) {
+async function wire(mf, real = false) {
   const probes = JSON.parse(readFileSync('mcp-wire.json', 'utf8'));
   for (const path of ['/mcp', '/test/mcp']) {
     const response = await mf.dispatchFetch('https://moot.example' + path, { method: 'POST', body: '{}' });
@@ -115,19 +131,25 @@ async function wire(mf) {
   }
   for (const { label, request: { workspace, method, headers, body }, expected } of probes) {
     const path = workspace ? 'workspace' : 'server';
-    const response = await mf.dispatchFetch('http://127.0.0.1/_wire/' + path, {
+    const url = real ? 'https://moot.example/_admit/' + (workspace ? 'test/' : '') + 'mcp' : 'http://127.0.0.1/_wire/' + path;
+    const response = await mf.dispatchFetch(url, {
       method, headers, body: body ? new TextEncoder().encode(body) : undefined,
     });
     const get = name => response.headers.get(name);
     const actual = { status: response.status, kind: get('content-type'), allow: get('allow'), body: await response.text() };
     assert.equal(get('mcp-session-id'), null);
     if (expected.kind === 'application/json' && actual.kind === expected.kind) {
+      if (real) {
+        const number = get('x-request-id');
+        assert.match(number, /^[0-9a-hjkmnp-tv-z]{8}$/);
+        actual.body = actual.body.replaceAll(number, '00000000');
+      }
       expected.body = exact(expected.body);
       actual.body = exact(actual.body);
     }
     assert.deepEqual(actual, expected, path + ': ' + label);
   }
-  console.log(`PASS: ${probes.length} native MCP HTTP probes matched in workerd`);
+  console.log(`PASS: ${probes.length} native MCP HTTP probes matched in workerd (${real ? 'real dispatch' : 'wire fixture'})`);
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
@@ -261,6 +283,7 @@ try {
     });
   }
   console.log('PASS: shared webhook queries, incoming bot, signed bytes, private audiences, ordered retries, cleanup gaps and deletion across restarts');
+  await run((_, mf) => admission(mf, exact, wire), join(dir, 'mcp'));
   await webhookAlarms(run);
   await routing(run);
   await pushQueue(check => run(check, join(dir, 'push-queue')));

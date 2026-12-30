@@ -11,13 +11,27 @@ const JSON: &str = "application/json";
 const LIMIT: usize = 256 * 1024;
 
 #[derive(Serialize)]
-struct Reply {
+pub(crate) struct Reply {
     status: u16,
     kind: Option<&'static str>,
     body: String,
 }
 
 impl Reply {
+    pub(crate) fn refused(error: ApiError, number: Number) -> Self {
+        let error = ApiError { request: Some(number), ..error };
+        Self::json(error.code.status(), json!(ErrorBody { error }))
+    }
+
+    fn result(id: &Value, modern: bool, mut result: Value) -> Self {
+        if !modern && let Some(map) = result.as_object_mut() {
+            for key in ["resultType", "ttlMs", "cacheScope"] {
+                map.remove(key);
+            }
+        }
+        Self::rpc(200, Some(id), "result", result)
+    }
+
     fn plain(status: u16, text: impl Into<String>) -> Self {
         Self { status, kind: None, body: text.into() }
     }
@@ -207,89 +221,100 @@ fn call(bytes: &[u8], params: Value) -> Result<Call, Value> {
     Err(error)
 }
 
-// The native probes replace their varying log numbers with this fixed fixture number.
-fn numbered(error: ApiError) -> ApiError {
-    ApiError { request: Some(Number::of(0)), ..error }
+pub(crate) fn size(bytes: &[u8]) -> Result<(), ApiError> {
+    if bytes.len() > LIMIT {
+        return Err(ApiError::new(ErrorCode::TooLarge, "That is too much for one request."));
+    }
+    Ok(())
 }
 
-/// The only hook for an operation takes a resolved row and its arguments, never a command or identity from the wire.
-fn respond(
+/// The host gets only a resolved operation and its arguments, never a command or identity from the wire.
+pub(crate) struct Invocation {
+    pub row: Row,
+    pub arguments: Value,
+    id: Value,
+    modern: bool,
+}
+
+impl Invocation {
+    pub(crate) fn finish(self, result: Result<Value, ApiError>, number: Number) -> Reply {
+        let result = result.map_err(|error| ApiError { request: Some(number), ..error });
+        Reply::result(&self.id, self.modern, json!(mcp_tools::answer(self.row, result)))
+    }
+}
+
+/// Every request except a valid tool call has a complete reply before dispatch.
+pub(crate) fn prepare(scope: Scope, method: &str, headers: &Value, bytes: &[u8]) -> Result<Invocation, Reply> {
+    if method != "POST" {
+        return Err(Reply::plain(405, "Method Not Allowed"));
+    }
+    let accept = headers["accept"].as_str().unwrap_or_default();
+    if !accepts(accept, JSON) || !accepts(accept, "text/event-stream") {
+        return Err(Reply::plain(
+            406,
+            "Not Acceptable: Client must accept both application/json and text/event-stream",
+        ));
+    }
+    let content = headers["content-type"].as_str().unwrap_or_default();
+    if !content.split(';').next().is_some_and(|v| v.trim().eq_ignore_ascii_case(JSON)) {
+        return Err(Reply::plain(415, "Unsupported Media Type: Content-Type must be application/json"));
+    }
+    let Message { id, method, params, .. } = parse(bytes)?;
+    let method = method.as_str();
+    let mode = negotiate::check(headers, id.as_ref(), method, &params)?;
+    // Notifications never execute tools, even if they name one.
+    let Some(id) = id else { return Err(Reply::plain(202, "")) };
+    let result = match method {
+        "initialize" if negotiate::initial(&params) => negotiate::initialize(&params),
+        "server/discover" if params.is_object() => {
+            return Err(Reply::rpc(200, Some(&id), "result", negotiate::discover()));
+        }
+        "ping" if !mode.modern => json!({}),
+        "tools/list" => json!(mcp_tools::catalogue(scope)),
+        "tools/call" => {
+            let status = if mode.missing_caps { 400 } else { 200 };
+            let invalid = |error| Reply::rpc(status, Some(&id), "error", error);
+            let call = call(bytes, params).map_err(invalid)?;
+            let row = mcp_tools::resolve(scope, &call.name).map_err(|error| invalid(json!(error)))?;
+            return Ok(Invocation { row, arguments: Value::Object(call.arguments), id, modern: mode.modern });
+        }
+        _ => {
+            return Err(Reply::rpc(
+                if mode.negotiated { 404 } else { 200 },
+                Some(&id),
+                "error",
+                json!({"code":-32601,"message":method}),
+            ));
+        }
+    };
+    Err(Reply::result(&id, mode.modern, result))
+}
+
+fn fixture(
     scope: Scope,
     method: &str,
     headers: &Value,
     bytes: &[u8],
     run: impl FnOnce(Row, Value) -> Result<Value, ApiError>,
 ) -> Reply {
-    if bytes.len() > LIMIT {
-        let error = ApiError::new(ErrorCode::TooLarge, "That is too much for one request.");
-        return Reply::json(413, json!(ErrorBody { error: numbered(error) }));
+    // The native probes replace their varying log numbers with this fixed fixture number.
+    let number = Number::of(0);
+    if let Err(error) = size(bytes) {
+        return Reply::refused(error, number);
     }
-    if method != "POST" {
-        return Reply::plain(405, "Method Not Allowed");
-    }
-    let accept = headers["accept"].as_str().unwrap_or_default();
-    if !accepts(accept, JSON) || !accepts(accept, "text/event-stream") {
-        return Reply::plain(406, "Not Acceptable: Client must accept both application/json and text/event-stream");
-    }
-    let content = headers["content-type"].as_str().unwrap_or_default();
-    if !content.split(';').next().is_some_and(|v| v.trim().eq_ignore_ascii_case(JSON)) {
-        return Reply::plain(415, "Unsupported Media Type: Content-Type must be application/json");
-    }
-    let Message { id, method, params, .. } = match parse(bytes) {
-        Ok(m) => m,
+    let mut call = match prepare(scope, method, headers, bytes) {
+        Ok(call) => call,
         Err(reply) => return reply,
     };
-    let id = id.as_ref();
-    let method = method.as_str();
-    let mode = match negotiate::check(headers, id, method, &params) {
-        Ok(mode) => mode,
-        Err(reply) => return reply,
-    };
-    // Notifications never execute tools, even if they name one.
-    if id.is_none() {
-        return Reply::plain(202, "");
-    }
-    let mut result = match method {
-        "initialize" if negotiate::initial(&params) => negotiate::initialize(&params),
-        "server/discover" if params.is_object() => return Reply::rpc(200, id, "result", negotiate::discover()),
-        "ping" if !mode.modern => json!({}),
-        "tools/list" => json!(mcp_tools::catalogue(scope)),
-        "tools/call" => {
-            let status = if mode.missing_caps { 400 } else { 200 };
-            let call = match call(bytes, params) {
-                Ok(call) => call,
-                Err(error) => return Reply::rpc(status, id, "error", error),
-            };
-            let row = match mcp_tools::resolve(scope, &call.name) {
-                Ok(row) => row,
-                Err(error) => return Reply::rpc(status, id, "error", json!(error)),
-            };
-            json!(mcp_tools::answer(row, run(row, Value::Object(call.arguments)).map_err(numbered)))
-        }
-        _ => {
-            return Reply::rpc(
-                if mode.negotiated { 404 } else { 200 },
-                id,
-                "error",
-                json!({"code":-32601,"message":method}),
-            );
-        }
-    };
-    if !mode.modern
-        && let Some(map) = result.as_object_mut()
-    {
-        for key in ["resultType", "ttlMs", "cacheScope"] {
-            map.remove(key);
-        }
-    }
-    Reply::rpc(200, id, "result", result)
+    let result = run(call.row, call.arguments.take());
+    call.finish(result, number)
 }
 
 /// Local fixture: a synthetic public version answer and anonymous refusals. No object binding.
 #[wasm_bindgen]
 pub fn mcp_wire(workspace: bool, method: &str, headers: &str, body: &[u8]) -> Result<String, JsError> {
     let scope = if workspace { Scope::Workspace } else { Scope::Server };
-    let response = respond(scope, method, &serde_json::from_str(headers)?, body, |row, input| {
+    let response = fixture(scope, method, &serde_json::from_str(headers)?, body, |row, input| {
         if row.id != "server.info" {
             return Err(identity::way_in(
                 identity::sign_in_first(),
@@ -315,7 +340,7 @@ pub fn mcp_file_case() -> String {
     let headers = json!({"content-type": JSON, "accept": "application/json, text/event-stream"});
     let body = br#"{"jsonrpc":"2.0","id":-9223372036854775808,"method":"tools/call",
         "params":{"name":"file_download","arguments":{"file_id":9223372036854775807,"inline":true}}}"#;
-    respond(Scope::Workspace, "POST", &headers, body, |row, args| {
+    fixture(Scope::Workspace, "POST", &headers, body, |row, args| {
         let file: moot_api::DownloadFile = input::read(Value::Object(input::fields(&row, args)?))?;
         Ok(json!({
             "file": {"id":file.file_id, "type":"image/png"},

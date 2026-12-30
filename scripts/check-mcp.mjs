@@ -1,0 +1,153 @@
+// Local entry only. These calls use the directory and Workspace databases, never the wire fixture's answers.
+import assert from 'node:assert/strict';
+import { fixture } from './check-routing.mjs';
+
+const site = 'https://moot.example';
+const serverRead = { authorization: 'Bearer moot_server_not-a-real-token' };
+const serverManage = { authorization: 'Bearer moot_server_not-a-real-manage' };
+const read = { authorization: 'bEaReR  moot_not-a-real-token' };
+const manage = { authorization: 'Bearer moot_not-a-real-manage' };
+const cookie = { origin: site, cookie: '__Host-moot_session=not-a-real-session-ana' };
+const forged = { principal: { Session: { id: 1 } }, command: 'Forget', approved: true, request: '00000000',
+  op: 'workspace.delete', workspace: 'harbour', number: '00000000', key: { id: 1 } };
+const list = { jsonrpc: '2.0', method: 'tools/list', id: 1 };
+const invoke = (name, args = {}) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+
+export async function admission(mf, exact, wire) {
+  const { server, call, team } = await fixture(mf);
+  const numbers = new Set();
+  async function send(address, who, message, status = 200, method = 'POST') {
+    const path = address ? `${address}/mcp` : 'mcp';
+    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+      'x-request-id': '00000000', 'x-moot-user': '1', 'x-moot-account': '11', ...who };
+    const body = typeof message === 'string' ? message : JSON.stringify(message);
+    const reply = await mf.dispatchFetch(`${site}/_admit/${path}`, { method, headers, body: method === 'GET' ? undefined : body });
+    const text = await reply.text();
+    assert.equal(reply.status, status, `${path}: ${text.slice(0, 512)}`);
+    assert.equal(reply.headers.get('www-authenticate'), status === 401 ? 'Bearer' : null);
+    assert.equal(reply.headers.get('set-cookie'), null);
+    const number = reply.headers.get('x-request-id');
+    assert.match(number, /^[0-9a-hjkmnp-tv-z]{8}$/);
+    assert.ok(!numbers.has(number) && number !== '00000000');
+    numbers.add(number);
+    assert.doesNotMatch(text, /not-a-real-(token|session|manage)|private action failure/);
+    if (!text || status === 405) return;
+    const value = exact(text);
+    if (value.error?.request) assert.equal(value.error.request, number);
+    if ([401, 403, 413, 503].includes(status)) assert.equal(value.error.request, number);
+    if (value.result?.isError) {
+      assert.equal(value.result.structuredContent.error.request, number);
+      assert.deepEqual(exact(value.result.content[0].text), value.result.structuredContent);
+    }
+    return value;
+  }
+  async function tool(address, who, name, args = {}, code) {
+    const { result } = await send(address, who, invoke(name, args));
+    assert.equal(result.isError, !!code, name + ': ' + result.content[0].text);
+    const answer = result.structuredContent;
+    if (code) assert.equal(answer.error.code, code, name);
+    return code ? answer.error : answer;
+  }
+  assert.equal((await tool('', {}, 'server_info')).needs_setup, true);
+  await server.seed();
+  await server.seedMcp();
+  await wire(mf, true);
+  const create = { name: 'Team harbour', address: 'harbour' };
+  await tool('', cookie, 'workspace_create', create, 'unauthorized');
+  await tool('', { ...cookie, ...serverRead }, 'workspace_create', create, 'forbidden');
+  assert.equal(await server.info('harbour'), undefined);
+  assert.ok(await server.usedToken('check')); // a resolved server tool, even on refusal
+  assert.equal((await tool('', serverManage, 'workspace_create', create)).id, 1n);
+  assert.equal((await server.info('harbour')).actions, 1);
+  assert.equal((await tool('', serverRead, 'account_show')).workspaces[0].address, 'harbour');
+  const workspace = team(1);
+  await workspace.seed();
+  const url = `${site}/harbour/invite#not-a-real-invite`;
+  assert.equal((await tool('', {}, 'invite_show', { url })).me, 'none');
+  await call('invite.join', { url }, { ...cookie, cookie: '__Host-moot_session=not-a-real-session-ben' });
+  await workspace.seedWebhookOperations(Date.now() + 86_400_000);
+  await workspace.seedMcpMember();
+  const tooMuch = ' '.repeat(256 * 1024 + 1);
+  for (const [address, good, wrong, name] of [['', serverRead, read, 'account_show'], ['harbour', read, serverRead, 'channel_show']]) {
+    const page = site + (address ? '/harbour/settings/tokens' : '/account/tokens');
+    for (const origin of ['null', site + '.evil.example', 'https://other.example']) {
+      await send(address, { ...good, origin }, list, 403);
+      await send(address, { ...wrong, origin }, tooMuch, 403);
+    }
+    await send(address, wrong, tooMuch, 413);
+    for (const bad of [wrong, { authorization: 'Bearer' }, { authorization: 'Bearer not-a-real-session-ana' }]) {
+      for (const verb of ['POST', 'GET']) {
+        const refusal = await send(address, { ...cookie, ...bad, accept: '*/*' }, '{', 401, verb);
+        assert.equal(refusal.error.open_url, page);
+      }
+    }
+    for (const who of [cookie, {}, { ...cookie, authorization: 'Basic ignored' }]) {
+      assert.equal((await tool(address, who, name, forged, 'unauthorized')).open_url, page);
+    }
+    assert.ok((await send(address, { ...good, origin: 'https://MOOT.EXAMPLE' }, list)).result.tools.length > 10);
+    await send(address, good, '', 405, 'GET');
+    const unknown = await send(address, good, invoke(address ? 'account_show' : 'channel_show'));
+    assert.equal(unknown.error.code, -32602n);
+  }
+  assert.equal(await workspace.usedToken('check'), null);
+  assert.equal((await tool('missing', {}, 'server_info')).needs_setup, false);
+  const absent = await tool('missing', cookie, 'channel_show', {}, 'unauthorized');
+  assert.equal(absent.open_url, `${site}/missing/settings/tokens`);
+  assert.equal((await send('missing', read, list, 401)).error.open_url, absent.open_url);
+  assert.equal(await server.lastLookup(), '0:McpBearer');
+  await server.faultAt('before McpBearer');
+  assert.equal((await send('harbour', read, list, 503)).error.code, 'unavailable');
+  await server.faultAt(null);
+  console.log('PASS: MCP origin, size, bearer-only identity, anonymous tools, wrong scope, missing workspace and numbered refusals');
+
+  const before = await workspace.webhookEffects();
+  const remove = { webhook_id: 1, sure: true };
+  const deletion = invoke('webhook_delete', remove);
+  Object.assign(deletion, forged);
+  Object.assign(deletion.params, forged);
+  const denied = await send('harbour', { ...cookie, ...read }, deletion);
+  assert.equal(denied.result.structuredContent.error.code, 'forbidden');
+  const member = { authorization: 'Bearer moot_not-a-real-member' };
+  await tool('harbour', member, 'webhook_delete', remove, 'forbidden');
+  await tool('harbour', member, 'channel_show', { channel: 'plans' }, 'not_found');
+  assert.equal(await workspace.usedToken('check'), null); // Workspace refused before the handler
+  assert.equal((await tool('harbour', read, 'server_info')).needs_setup, false);
+  const used = await workspace.usedToken('check');
+  assert.ok(used);
+  assert.equal((await tool('harbour', read, 'channel_show', { channel: 'plans' })).name, 'plans');
+  assert.equal(await workspace.usedToken('check'), used);
+  await send('harbour', manage, { ...deletion, id: undefined }, 202);
+  assert.equal((await send('harbour', manage, { ...deletion, params: { ...deletion.params, requestState: null } })).error.code, -32602n);
+  assert.equal(await workspace.usedToken('manage'), null);
+  await tool('harbour', manage, 'webhook_delete', { ...remove, ...forged }, 'invalid');
+  await tool('', serverManage, 'workspace_delete', { address: 'harbour', approved: true }, 'invalid');
+  const noApproval = await send('', serverManage, { ...invoke('workspace_delete', { address: 'harbour' }), ...forged });
+  assert.equal(noApproval.result.structuredContent.error.code, 'needs_person');
+  assert.equal((await server.info('harbour')).actions, 1);
+  const large = JSON.stringify(invoke('webhook_delete', remove)).replace('"id":1', '"id":-9223372036854775808')
+    .replace('"webhook_id":1', '"webhook_id":9223372036854775807');
+  const missing = await send('harbour', manage, large);
+  assert.equal(missing.id, -9223372036854775808n);
+  assert.equal(missing.result.structuredContent.error.code, 'not_found');
+  assert.equal(exact(await workspace.lastWebhookInput()).webhook_id, 9223372036854775807n);
+  await server.faultAt('revoke after lookup');
+  const temporary = { authorization: 'Bearer moot_not-a-real-temporary' };
+  await tool('harbour', temporary, 'webhook_delete', remove, 'unauthorized');
+  await server.faultAt(null);
+  await send('harbour', temporary, list, 401);
+  await workspace.changeHook('refuse action');
+  await tool('harbour', manage, 'webhook_delete', remove, 'internal');
+  await workspace.changeHook('allow write');
+  assert.equal(await workspace.webhookEffects(), before);
+  assert.equal((await tool('harbour', manage, 'webhook_list')).count, 2n);
+  assert.deepEqual(await tool('harbour', manage, 'webhook_delete', remove), {});
+  const { actions, events } = JSON.parse(await workspace.webhookEffects());
+  assert.deepEqual(actions, [{ by_id: 1, key: 'token', token_id: 3, asked_by: null, on: 'webhook', target_id: 1, channel_id: 2 }]);
+  assert.equal(events.length, 1);
+  assert.equal((await tool('harbour', manage, 'webhook_list')).count, 1n);
+  assert.ok(await workspace.usedToken('manage'));
+  await server.remove('harbour');
+  await send('harbour', manage, list, 401);
+  assert.equal(await server.lastLookup(), '0:McpBearer');
+  console.log('PASS: real MCP server and workspace reads and writes, role and grant checks, opaque ids, approval fence, rollback, event and token use');
+}

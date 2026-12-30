@@ -509,7 +509,9 @@ rmcp 3.17 needs Tokio even with default features off. Keep it native. `just test
 Rust in local workerd with the native client's two lists, instructions and unknown-tool errors, and with rmcp's
 result models for synthetic operation answers. It also sends HTTP probes to native rmcp over loopback, then checks
 both scopes in workerd. Only `worker-checks` builds the stateless adapter in `moot-cloudflare/src/mcp.rs`.
-It uses synthetic answers, not identities or object bindings. Neither MCP address is public on the Worker.
+One isolated wire fixture uses synthetic answers. A second check sends the same probes through the
+[Server and Workspace objects](worker.md#local-mcp). Neither MCP address is public on the Worker.
+A version in request `_meta` selects negotiated HTTP errors even when the version still uses the older result format.
 
 Keep the JSON-RPC request as bytes and the reply as a string through JavaScript. An id or operation argument
 can be a 64-bit integer. Fetch joins repeated header fields with commas. Reject a joined singleton as a duplicate;

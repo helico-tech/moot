@@ -17,6 +17,9 @@ export class CheckServer extends Server {
       if (command.Push?.Take) this.takes++;
       if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
       const reply = await send(id, message);
+      if (command.McpBearer && this.fault === 'revoke after lookup') {
+        await this.env.WORKSPACES.getByName(id).changeHook('revoke token');
+      }
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
@@ -34,6 +37,19 @@ export class CheckServer extends Server {
     sql.exec(`INSERT INTO tokens (account_id, hash, name, may, created_at) VALUES (11, ?, 'check', 'read', ?)`,
       await hash('moot_server_not-a-real-token'), now);
   }
+  async seedMcp() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec(`INSERT INTO tokens (account_id, hash, name, may, manage_until, created_at)
+      VALUES (11, ?, 'manage', 'manage', ?, ?)`, await hash('moot_server_not-a-real-manage'), now + day, now);
+  }
+  mcp(head, bytes, number) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      await this.arm();
+      try { return await this.db.mcp(this.env.MOOT_URL, head, bytes, number, this.send); }
+      finally { this.pushes.cancelStale(); }
+    });
+  }
+  usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ?', name).one().last_used_at; }
   enablePush(now) {
     this.now = now;
     this.pushNow = () => this.now ?? Date.now();
@@ -133,6 +149,18 @@ export class CheckServer extends Server {
 }
 
 export class CheckWorkspace extends Workspace {
+  receive(message) {
+    const [, command] = JSON.parse(message);
+    if (command.Call?.op === 'webhook.delete') this.webhookInput = command.Call.body;
+    return super.receive(message);
+  }
+  lastWebhookInput() { return this.webhookInput; }
+  usedToken(name) { return this.ctx.storage.sql.exec('SELECT last_used_at FROM tokens WHERE name = ?', name).one().last_used_at; }
+  async seedMcpMember() {
+    const now = Date.now();
+    this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (2, ?, 'member', 'manage', ?, 2, ?)`, await hash('moot_not-a-real-member'), now + day, now);
+  }
   // Only this local subclass can post. The receiver never opens a connection.
   posts = [];
   webhookNow = () => this.now ?? Date.now();

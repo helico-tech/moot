@@ -44,14 +44,40 @@ impl From<Names> for Handles {
 #[derive(Serialize, Deserialize)]
 pub enum Command {
     Push(crate::push::Push),
+    #[cfg(feature = "worker-checks")]
+    McpBearer {
+        hash: [u8; 32],
+        touch: bool,
+    },
     Probe,
-    Initialize { owner: Person, name: String },
-    Advance { closed: bool },
-    Reconcile { closed: bool, names: Names },
+    Initialize {
+        owner: Person,
+        name: String,
+    },
+    Advance {
+        closed: bool,
+    },
+    Reconcile {
+        closed: bool,
+        names: Names,
+    },
     Mine(Uid),
-    Invite { hash: [u8; 32], uid: Option<Uid> },
-    Join { hash: [u8; 32], person: Person, names: Names },
-    Call { principal: Principal, site: String, op: String, content_type: Option<String>, body: String },
+    Invite {
+        hash: [u8; 32],
+        uid: Option<Uid>,
+    },
+    Join {
+        hash: [u8; 32],
+        person: Person,
+        names: Names,
+    },
+    Call {
+        principal: Principal,
+        site: String,
+        op: String,
+        content_type: Option<String>,
+        body: String,
+    },
     VerifyPurge,
     Forget,
 }
@@ -82,6 +108,11 @@ impl Database {
                         store::user_of_account(tx, &uid)?;
                         Err(identity::no_workspace().into())
                     }
+                    #[cfg(feature = "worker-checks")]
+                    Command::McpBearer { hash, .. } => {
+                        store::token_caller(tx, 0, None, &hash, now)?;
+                        Ok(Value::Bool(false))
+                    }
                     Command::Call { principal: Principal::Bearer(hash), .. } => {
                         store::token_caller(tx, 0, None, &hash, now)?;
                         Err(identity::sign_in_first().into())
@@ -96,6 +127,17 @@ impl Database {
         }
         match command {
             Command::Push(push) => crate::push::workspace(db, &key, push),
+            #[cfg(feature = "worker-checks")]
+            Command::McpBearer { hash, touch } => {
+                let caller = db.read(|tx| {
+                    lifecycle::gate(tx, &key, false)?;
+                    store::token_caller(tx, key.id, None, &hash, now)
+                })?;
+                if touch && let Some(caller) = &caller {
+                    self.touch_token(caller, now);
+                }
+                Ok(Value::Bool(caller.is_some()))
+            }
             Command::Probe => json(db.read(|tx| lifecycle::probe(tx, &key))?),
             Command::Initialize { owner, name } => {
                 db.write(|tx, out| lifecycle::initialize(tx, out, &key, &owner, &name, now), |_| {})?;
@@ -205,17 +247,21 @@ impl Database {
                     }
                     _ => Err(unavailable()),
                 })();
-                if let Some(id) = caller.token() {
-                    let before = Time(now.0 - identity::HOUR);
-                    if caller.used_at.is_none_or(|at| at.0 <= before.0) {
-                        let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
-                    }
-                }
+                self.touch_token(caller, now);
                 json(answer)
             }
             Command::VerifyPurge | Command::Forget => {
                 db.write(|tx, _| lifecycle::seal(tx, &key), |_| {})?;
                 Ok(Value::Null)
+            }
+        }
+    }
+
+    fn touch_token(&self, caller: &Caller, now: Time) {
+        if let Some(id) = caller.token() {
+            let before = Time(now.0 - identity::HOUR);
+            if caller.used_at.is_none_or(|at| at.0 <= before.0) {
+                let _ = self.0.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
             }
         }
     }

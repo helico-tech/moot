@@ -1,4 +1,7 @@
 //! The directory owns admission and the cross-object turn. Each await is outside a transaction.
+#[cfg(feature = "worker-checks")]
+mod mcp;
+
 use js_sys::{
     Function, Promise,
     futures::{JsFuture, future_to_promise},
@@ -46,11 +49,14 @@ struct Request {
     body: String,
 }
 
+fn bearer(value: &str) -> Option<&str> {
+    let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+}
+
 impl Request {
     fn bearer(&self) -> Option<&str> {
-        let value = self.authorization.as_deref()?;
-        let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
-        scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
+        self.authorization.as_deref().and_then(bearer)
     }
 
     fn session(&self) -> Result<Option<&str>> {
@@ -89,13 +95,17 @@ impl Server {
         serde_json::from_str::<Result<T>>(&reply).map_err(|_| unavailable())?
     }
 
+    fn account_of_token(&self, site: &str, hash: &[u8; 32], now: Time) -> Result<Option<SignedIn>> {
+        let page = format!("{site}{}", identity::ACCOUNT_TOKENS);
+        Ok(self.db.read(|tx| store::account_of_token(tx, Some(page.into()), hash, now))?)
+    }
+
     fn identify(&self, request: &Request, now: Time) -> Result<Asks> {
         let account = if let Some(token) = request.bearer() {
             if request.workspace.is_some() {
                 return Ok(Asks::default());
             }
-            let page = format!("{}{}", request.site, identity::ACCOUNT_TOKENS);
-            self.db.read(|tx| store::account_of_token(tx, Some(page.into()), &secrets::hash(token), now))?
+            self.account_of_token(&request.site, &secrets::hash(token), now)?
         } else if let Some(value) = request.session()? {
             self.db.read(|tx| store::session(tx, &secrets::hash(value), now))?
         } else {
@@ -310,22 +320,26 @@ impl Server {
             return answer;
         }
         let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
-        access::admit(&asks, op.who).map_err(|mut e| {
+        let fields = Self::server_input(&asks, op, body, &request.site)?;
+        let answer = self.handle(&asks, op, fields, &request.site, approved).await;
+        self.touch(&asks);
+        answer
+    }
+
+    fn server_input(asks: &Asks, op: row::Row, body: Result<Value>, site: &str) -> Result<Value> {
+        access::admit(asks, op.who).map_err(|mut e| {
             if op.id == "invite.join" {
                 e.open_url = body
                     .as_ref()
                     .ok()
                     .and_then(|v| v["url"].as_str())
-                    .and_then(|url| directory::invite_link(Some(&request.site), None, url).ok())
+                    .and_then(|url| directory::invite_link(Some(site), None, url).ok())
                     .map(|(url, ..)| String::from(url).into());
             }
             e
         })?;
-        access::key_opens(&asks, &op, body.as_ref().ok())?;
-        let input = Value::Object(input::fields(&op, body?)?);
-        let answer = self.handle(&asks, op, input, &request.site, approved).await;
-        self.touch(&asks);
-        answer
+        access::key_opens(asks, &op, body.as_ref().ok())?;
+        Ok(Value::Object(input::fields(&op, body?)?))
     }
 
     async fn handle(&self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
@@ -336,6 +350,17 @@ impl Server {
         }
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
+            #[cfg(feature = "worker-checks")]
+            "server.info" => {
+                input::read::<moot_api::Nothing>(input)?;
+                json(moot_api::ServerInfo {
+                    version: moot_server::VERSION.into(),
+                    needs_setup: !self.db.read(store::has_accounts)?,
+                    open_url: None,
+                    provider: None,
+                    demo: None,
+                })
+            }
             "workspace.create" => {
                 let (name, address) = directory::details(&input::read::<CreateWorkspace>(input)?)?;
                 let (me, actor) = (asks.account()?, actor()?);
