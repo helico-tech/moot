@@ -389,7 +389,7 @@ impl Server {
         }
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
-            // No public activation until the Server can durably hold repeats and recent problems.
+            // These are private until all problem producers feed the same history.
             #[cfg(feature = "worker-checks")]
             "client.report" => {
                 let check = self.report.as_ref().ok_or_else(unavailable)?;
@@ -397,10 +397,18 @@ impl Server {
                 let failure = moot_server::report::checked(me, input::read(input)?, asset)?;
                 self.db.charge_report(me, now)?;
                 let record = failure.report(now, check.levels, me.id, check.number);
-                if let Ok(line) = serde_json::to_string(&record) {
+                if let Ok(retained) = self.db.record_report(record, check.number, now)
+                    && let Ok(line) = serde_json::to_string(&retained)
+                {
                     let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
                 }
                 json(moot_api::Done {})
+            }
+            #[cfg(feature = "worker-checks")]
+            "server.list_problems" if self.report.is_some() => {
+                let page = moot_server::ProblemPage::of(input::read(input)?)?;
+                let me = asks.account()?;
+                json(self.db.read(|tx| page.server(tx, me, now, || store::problems(tx)))?)
             }
             "server.list_actions" => {
                 let page = ActionPage::of(input::read(input)?)?;
@@ -539,6 +547,16 @@ impl Database {
             server.report = Some(CheckReport { number, levels: settings.log, inspect });
         }
         server.dispatch(message, false)
+    }
+
+    /// Publish only once the entire batch has committed. A failed sink never replays a batch.
+    #[cfg(feature = "worker-checks")]
+    pub fn check_due(&self, inspect: Function) -> std::result::Result<Option<f64>, JsValue> {
+        let (lines, next) = self.0.due_reports(Clock.now(), ASSETS).map_err(|_| JsValue::UNDEFINED)?;
+        for line in lines {
+            let _ = inspect.call1(&JsValue::UNDEFINED, &line.into());
+        }
+        Ok(next.map(|time| time.0 as f64))
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.

@@ -13,10 +13,15 @@ fn known(list: &'static [&str], word: &str) -> Option<&'static str> {
     list.iter().copied().find(|&one| one == word)
 }
 
-fn location(asset: Asset, at: &str) -> Option<Own> {
+pub(crate) fn position(at: &str) -> Option<(&str, u32, u32)> {
     let (path, column) = at.rsplit_once(':')?;
     let (file, line) = path.rsplit_once(':')?;
-    Some(Own::asset(asset(file)?, line.parse().ok()?, column.parse().ok()?))
+    Some((file, line.parse().ok()?, column.parse().ok()?))
+}
+
+fn location(asset: Asset, at: &str) -> Option<Own> {
+    let (file, line, column) = position(at)?;
+    Some(Own::asset(asset(file)?, line, column))
 }
 
 /// The entry script name produced by the UI build. Its shape alone never proves it is one of ours.
@@ -37,6 +42,11 @@ fn older_build(asset: Asset, build: &str) -> Result<bool, ApiError> {
 
 /// Only a browser may report. Charge its account only after every field has been checked.
 pub fn checked(me: &SignedIn, input: ReportFailure, asset: Asset) -> Result<event::app::failed, ApiError> {
+    me.session()?;
+    fields(input, asset)
+}
+
+pub(crate) fn fields(input: ReportFailure, asset: Asset) -> Result<event::app::failed, ApiError> {
     const ERRORS: &[&str] = &[
         "Error",
         "AggregateError",
@@ -47,7 +57,6 @@ pub fn checked(me: &SignedIn, input: ReportFailure, asset: Asset) -> Result<even
         "TypeError",
         "URIError",
     ];
-    me.session()?;
     let kind = known(ReportFailure::KINDS, &input.kind).ok_or_else(|| invalid("Unknown kind.").at("kind"))?;
     let page = known(ReportFailure::PAGES, &input.page).ok_or_else(|| invalid("Unknown page.").at("page"))?;
     let version =

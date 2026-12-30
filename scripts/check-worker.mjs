@@ -219,5 +219,5 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
-  await reports(check => run((_, mf) => check(mf), join(dir, 'reports')));
+  await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
 } finally { rmSync(dir, { recursive: true, force: true }); }

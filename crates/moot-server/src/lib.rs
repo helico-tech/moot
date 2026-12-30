@@ -23,6 +23,9 @@ pub use identity as auth;
 #[path = "ops/input.rs"]
 pub mod input;
 pub mod mentions;
+#[path = "ops/problems.rs"]
+mod problems;
+pub use problems::ProblemPage;
 #[path = "ops/report.rs"]
 pub mod report;
 #[path = "ops/row.rs"]

@@ -8,6 +8,15 @@ use moot_api::AskedHow;
 use super::{PARTS, Value, Who};
 use crate::time::{DAY, civil};
 
+/// How many keys moot holds. What does not fit counts as `others`.
+pub(crate) const KEYS: usize = 1000;
+/// How many lines one event may write in a minute, whatever its keys are.
+pub(crate) const LINES_A_MINUTE: u32 = 60;
+/// How many different problems of one event are kept.
+pub(crate) const PROBLEMS: usize = 50;
+/// The numbers of how many requests each of them has.
+pub(crate) const NUMBERS: usize = 20;
+
 /// How much it matters: docs/design/log.md, section 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -190,6 +199,12 @@ pub(super) const LONGEST: usize = 2000;
 pub(super) fn json(line: &mut String, now: SystemTime, row: &Row, fields: &str) -> fmt::Result {
     let (time, level, event, says) = (Stamp(now, true), row.level.word(), row.event, row.says);
     writeln!(line, r#"{{"time":"{time}","level":"{level}","event":"{event}","message":"{says}"{fields}}}"#)
+}
+
+pub(super) fn counted(fields: &mut String, json: bool, name: &str, count: u64, since: SystemTime) {
+    let count = Value::Number(i64::try_from(count).unwrap_or(i64::MAX));
+    put(fields, json, name, &count);
+    word(fields, json, "since", &Stamp(since, json).to_string());
 }
 
 /// Adds a field to a line.

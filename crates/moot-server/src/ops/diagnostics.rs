@@ -2,10 +2,10 @@
 
 use moot_api::{ApiError, List, ListProblems, LogLevels, Problem, SetLog};
 
-use super::{Cx, Page, account::still_admin, invalid};
+use super::{Cx, account::still_admin, invalid};
 use crate::log::{self, Levels, event};
 use crate::settings::{Slow, Value};
-use crate::{Server, auth, store};
+use crate::{ProblemPage, Server, auth, store};
 
 /// The same problems as on the first page, for the status file.
 pub(crate) fn recent() -> Vec<Problem> {
@@ -14,22 +14,15 @@ pub(crate) fn recent() -> Vec<Problem> {
 
 pub async fn list_problems(server: &Server, cx: &Cx, input: ListProblems) -> Result<List<Problem>, ApiError> {
     let (me, clock) = (cx.account()?.clone(), server.clock.clone());
-    let page = Page::of(input.limit, input.cursor.as_deref())?;
-    let problems = server
+    let page = ProblemPage::of(input)?;
+    Ok(server
         .accounts
         .read(move |tx| {
-            still_admin(tx, &me, clock.now())?;
-            Ok(log::problems())
+            page.server(tx, &me, clock.now(), || {
+                Ok(log::problems().into_iter().map(|one| (one.seq, Problem::from(one))).collect())
+            })
         })
-        .await?;
-    let items = problems
-        .into_iter()
-        .filter(|one| page.after == 0 || one.seq < page.after)
-        .filter(|one| input.request.is_none_or(|number| one.requests.contains(&number)))
-        .take(page.most() as usize)
-        .collect();
-    let List { items, count, limit, truncated, next_cursor } = page.list(items, |one| one.seq);
-    Ok(List { items: items.into_iter().map(Problem::from).collect(), count, limit, truncated, next_cursor })
+        .await?)
 }
 
 fn minutes(input: &SetLog) -> Result<i64, ApiError> {

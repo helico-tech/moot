@@ -3,12 +3,13 @@ mod line;
 mod table;
 mod values;
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use moot_api::{AskedHow, ErrorCode, Number, Time};
 
-use crate::{Clock, input, row, settings::Config};
+use crate::{Clock, input, report, row, secrets, settings::Config};
 use line::{Field, Row, via};
+pub(crate) use line::{KEYS, LINES_A_MINUTE, NUMBERS, PROBLEMS};
 pub use line::{Level, Levels};
 pub use table::{PARTS, event};
 pub(crate) use values::Own;
@@ -107,26 +108,104 @@ impl Record {
         }
         context(&mut fields);
         let mut json = String::new();
-        let at = UNIX_EPOCH + Duration::from_millis(now.0.max(0) as u64);
-        line::json(&mut json, at, self.row, &fields).ok()?;
+        line::json(&mut json, stamp(now), self.row, &fields).ok()?;
         Some(json)
     }
 }
 
-/// The fields for grouping repeats, the redacted problem, and the filtered individual line.
-/// Only an individual log line may include the browser's account and request.
+fn stamp(now: Time) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(now.0.max(0) as u64)
+}
+
+/// The private fixture inspects these views. Only `saved` may be written to the database.
 #[derive(serde::Serialize)]
 pub struct Report {
-    key: String,
+    pub(crate) key: String,
     shared: String,
     problem: String,
-    line: Option<String>,
+    pub(crate) line: Option<String>,
+    #[serde(skip)]
+    pub(crate) saved: Saved,
+}
+
+/// No line, account, request context, build or asset name. Decode through the allowlists again.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Saved {
+    kind: String,
+    page: String,
+    error: String,
+    version: String,
+    answer_request: Option<Number>,
+    position: Option<([u8; 32], u32, u32)>,
+}
+
+impl Saved {
+    fn record(self, assets: &[&'static str]) -> Option<Record> {
+        let Self { kind, page, error, version, answer_request, position } = self;
+        let input = moot_api::ReportFailure {
+            kind,
+            page,
+            error,
+            version,
+            request: answer_request,
+            location: None,
+            build: None,
+        };
+        let mut failure = report::fields(input, |_| None).ok()?;
+        failure.at = position.and_then(|(digest, line, column)| {
+            let file = assets.iter().find(|file| secrets::hash(file) == digest)?;
+            Some(Own::asset(file, line, column))
+        });
+        Some(failure.record())
+    }
+
+    pub(crate) fn problem(self) -> Option<String> {
+        let record = self.record(&[])?;
+        Some(format!("{}{}", record.row.says, line::problem(&record.fields)))
+    }
+}
+
+pub(crate) const APP: &Row = &event::app::failed::ROW;
+
+pub(crate) fn counted(
+    saved: Option<Saved>,
+    assets: &[&'static str],
+    count: u64,
+    since: Time,
+    now: Time,
+) -> Option<String> {
+    let (name, mut fields) = match saved {
+        None => ("others", String::new()),
+        Some(saved) => ("count", APP.shared(&saved.record(assets)?.fields, true)),
+    };
+    line::counted(&mut fields, true, name, count, stamp(since));
+    let mut json = String::new();
+    line::json(&mut json, stamp(now), APP, &fields).ok()?;
+    Some(json)
 }
 
 impl event::app::failed {
-    pub fn report(self, now: Time, levels: Levels, account: i64, number: Number) -> Report {
+    fn record(self) -> Record {
         let mut record = Record::from(self);
         record.fields.push(("op", "client.report".into()));
+        record
+    }
+
+    pub fn report(self, now: Time, levels: Levels, account: i64, number: Number) -> Report {
+        let saved = Saved {
+            kind: self.kind.into(),
+            page: self.page.into(),
+            error: self.error.into(),
+            version: self.version.into(),
+            answer_request: self.answer_request,
+            position: self.at.as_ref().and_then(|at| {
+                let text = at.to_string();
+                let (name, line, column) = report::position(&text)?;
+                Some((secrets::hash(name), line, column))
+            }),
+        };
+        let record = self.record();
         let key = record.row.key(&record.fields);
         let shared = record.row.shared(&record.fields, true);
         let problem = line::problem(&record.fields);
@@ -135,6 +214,6 @@ impl event::app::failed {
             line::put(fields, true, "account", &account.into());
             line::put(fields, true, "request", &number.into());
         });
-        Report { key, shared, problem, line }
+        Report { key, shared, problem, line, saved }
     }
 }

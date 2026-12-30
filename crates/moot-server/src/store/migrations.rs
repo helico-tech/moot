@@ -31,6 +31,8 @@ impl Kind {
                 include_str!("../../migrations/worker/server/0006_public_limits.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0007_address_clock.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0009_diagnostics.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),

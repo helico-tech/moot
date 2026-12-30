@@ -125,16 +125,25 @@ export class Server extends DurableObject {
     });
   }
 
-  alarm() {
-    return turn(this.ctx, async () => {
-      const storage = this.ctx.storage;
-      // Keep any earlier alarm and leave a retry in place if repair is interrupted.
-      const pending = await this.arm();
-      const next = Math.min(pending, await this.db.repair(this.send) ?? Infinity);
-      if (next !== Infinity) await storage.setAlarm(next);
-      else await storage.deleteAlarm();
-    });
-  }
+  alarm() { return serverAlarm(this); }
+}
+
+// One wake for local counts, admission expiry and directory repair. A failed drain cannot block repair.
+export function serverAlarm(server, drain) {
+  return turn(server.ctx, async () => {
+    const storage = server.ctx.storage;
+    // Leave a retry in place before attempting either transaction or any remote work.
+    const retry = Date.now() + minute;
+    const pending = await server.arm();
+    let local;
+    try { local = drain?.() ?? Infinity; }
+    catch { local = retry; }
+    // The remote turn can be interrupted. Don't strand an earlier local batch behind its retry.
+    if (local < Math.min(pending, retry)) await storage.setAlarm(local);
+    const next = Math.min(pending, local, await server.db.repair(server.send) ?? Infinity);
+    if (next !== Infinity) await storage.setAlarm(next);
+    else await storage.deleteAlarm();
+  });
 }
 
 async function pushKey() {

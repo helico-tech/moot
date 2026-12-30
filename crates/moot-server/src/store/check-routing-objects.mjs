@@ -1,5 +1,5 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
-import { Server, Workspace } from './worker.mjs';
+import { Server, Workspace, serverAlarm } from './worker.mjs';
 import { open } from './storage.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -29,19 +29,112 @@ export class CheckServer extends Server {
   }
   // Only a private check can enable the report sink. A normal call uses the unmodified Server.
   reports = [];
+  counts = [];
+  deliveries = 0;
+  async alarm() {
+    await serverAlarm(this, () => this.db.check_due(line => {
+      if (this.fault === 'count sink') throw Error('not-a-real-secret');
+      this.counts.push(JSON.parse(line));
+    }));
+    this.deliveries++;
+  }
+  async reportState() {
+    const sql = this.ctx.storage.sql;
+    const state = sql.exec(`SELECT
+      (SELECT count(*) FROM diagnostic_problems) AS problems,
+      (SELECT count(*) FROM diagnostic_repeats WHERE digest != x'') AS keys,
+      (SELECT repeats FROM diagnostic_repeats WHERE digest = x'') AS others,
+      (SELECT sum(repeats) FROM diagnostic_repeats WHERE digest != x'') AS repeats,
+      (SELECT min(due) FROM diagnostic_repeats INDEXED BY diagnostic_due) AS due,
+      (SELECT min(ends) FROM diagnostic_budgets INDEXED BY diagnostic_ends) AS ends,
+      (SELECT lines FROM diagnostic_budgets) AS lines,
+      (SELECT elapsed FROM diagnostic_clock) AS elapsed,
+      (SELECT seen FROM diagnostic_clock) AS seen,
+      (SELECT sum(json_array_length(ends)) FROM report_windows) AS charged`).one();
+    return JSON.stringify({ ...state, wake: await this.ctx.storage.getAlarm(), deliveries: this.deliveries });
+  }
+  reportFields() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT fields FROM diagnostic_problems
+      UNION ALL SELECT fields FROM diagnostic_repeats WHERE fields IS NOT NULL`).toArray());
+  }
+  advanceCounts(ms) { this.ctx.storage.sql.exec('UPDATE diagnostic_clock SET seen = seen - ?', ms); }
+  // Only test-local time jumps and synthetic state. Never change the actual request clock.
+  fillKeys() {
+    this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 999)
+      INSERT INTO diagnostic_repeats SELECT 'app.failed', CAST(printf('%032d', i) AS BLOB), seen,
+      60000, elapsed + 60000, 0, NULL FROM n, diagnostic_clock`);
+  }
+  replaceAsset() {
+    this.ctx.storage.sql.exec(`UPDATE diagnostic_repeats SET fields = json_set(fields, '$.position[0]', json(?))
+      WHERE fields IS NOT NULL`, JSON.stringify(Array(32).fill(0)));
+  }
+  busyMinute() {
+    this.ctx.storage.sql.exec(`UPDATE diagnostic_budgets SET lines = 60,
+      ends = (SELECT elapsed + 60000 FROM diagnostic_clock)`);
+    this.ctx.storage.sql.exec('UPDATE diagnostic_repeats SET due = (SELECT elapsed FROM diagnostic_clock)');
+  }
+  corruptProblem() {
+    this.ctx.storage.sql.exec(`UPDATE diagnostic_problems SET fields = json_set(fields, '$.page', 'not-a-real-secret')
+      WHERE seq = (SELECT min(seq) FROM diagnostic_problems)`);
+  }
+  diagnosticBoundary(which) {
+    const sql = this.ctx.storage.sql, max = Number.MAX_SAFE_INTEGER;
+    if (which === 'counts') {
+      sql.exec('UPDATE diagnostic_problems SET occurrences = ?', max);
+      sql.exec('UPDATE diagnostic_repeats SET repeats = ?', max);
+    } else if (which === 'elapsed') {
+      sql.exec('UPDATE diagnostic_clock SET elapsed = ?, seen = ?', max - 3_600_000, Date.now() - 60_000);
+    } else if (which === 'sequence') {
+      sql.exec('UPDATE diagnostic_clock SET elapsed = 0, seen = ?', Date.now());
+      sql.exec('UPDATE diagnostic_problems SET seq = ?', max);
+    }
+  }
+  diagnosticFault(fault) {
+    const storage = this.ctx.storage;
+    let changed;
+    const db = open({
+      transactionSync: work => storage.transactionSync(() => {
+        changed = false;
+        const result = work();
+        if (changed && fault === 'commit') throw Error('not-a-real-secret');
+        return result;
+      }),
+      sql: { exec(statement, ...values) {
+        if (statement.includes('diagnostic_')) {
+          changed = true;
+          if (fault === 'unavailable' || (fault === 'full' && statement.includes('UPDATE diagnostic_repeats'))) {
+            throw Error('not-a-real-secret');
+          }
+        }
+        return storage.sql.exec(statement, ...values);
+      } },
+    }, 'server');
+    this.db.free();
+    this.db = db;
+  }
+  takeCounts() { return JSON.stringify(this.counts.splice(0)); }
   reportMode(level) { this.reportLevel = level; }
   takeReports() { return JSON.stringify(this.reports.splice(0)); }
   async anotherBrowser() {
     const now = Date.now();
-    this.ctx.storage.sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (12, ?, ?, ?, ?)',
-      await hash('not-a-real-session-second'), now, now, now);
+    for (const [name, used] of [['second', now], ['expired', now - 90 * day]]) {
+      this.ctx.storage.sql.exec('INSERT INTO sessions (account_id, hash, created_at, verified_at, last_used_at) VALUES (12, ?, ?, ?, ?)',
+        await hash(`not-a-real-session-${name}`), used, used, used);
+    }
+  }
+  async expiredBrowser() {
+    return this.ctx.storage.sql.exec('SELECT last_used_at FROM sessions WHERE account_id = 12 AND hash = ?',
+      await hash('not-a-real-session-expired')).one().last_used_at;
   }
   request(message, number) {
-    if (!this.reportLevel || JSON.parse(message).op !== 'client.report') return super.request(message);
+    if (!this.reportLevel || !['client.report', 'server.list_problems'].includes(JSON.parse(message).op)) return super.request(message);
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.arm();
       const env = { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel };
-      return this.db.check_report(message, this.send, number, env, record => this.reports.push(JSON.parse(record)));
+      return this.db.check_report(message, this.send, number, env, record => {
+        if (this.fault === 'individual sink') throw Error('not-a-real-secret');
+        this.reports.push(JSON.parse(record));
+      });
     });
   }
   async seed() {

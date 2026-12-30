@@ -153,6 +153,10 @@ provider by default. Storage comes from the bindings. Don't offer process, disk 
 rows to Workers Logs. Keep server checks, recent problems, temporary logging and admin actions in moot. Use Cloudflare for
 infrastructure metrics, alerts and charges, not a second billing dashboard in moot.
 
+For recent problems, “since start” on the Worker means since this installation began keeping them. Eviction, a restart
+and a compatible deployment keep the same history. Keep the 50 most recently seen problems per event, not a copy of
+the log. Resolve a place in the web app against the current build before writing a count. Omit it if its file is gone.
+
 **Setup.** Require a fresh, strong random `MOOT_SETUP_KEY` as a Worker secret in the deploy form. Without proof of the key
 nobody can claim an empty installation. Use the existing setup steps to create the first passkey, administrator and workspace.
 The first successful setup disables the key permanently, including after redeployment. The owner can remove it.

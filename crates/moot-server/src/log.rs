@@ -41,7 +41,7 @@ pub use files::LogFile;
 use files::Output;
 #[cfg(test)]
 use line::LONGEST;
-use line::{Field, Stamp, put, word};
+use line::{Field, KEYS, LINES_A_MINUTE, NUMBERS, PROBLEMS, Stamp, put};
 pub use line::{Level, Levels, Row, via};
 pub(crate) use request::inside;
 pub use request::{
@@ -66,15 +66,6 @@ fn ms_of(took: Duration) -> f64 {
 const ROOM: usize = 8192;
 /// How many of those are there for `debug`, so that all others always get in.
 const ROOM_FOR_DEBUG: usize = ROOM - 1000;
-/// How many keys moot holds. What does not fit counts as `others`.
-const KEYS: usize = 1000;
-/// How many lines one event may write in a minute, whatever its keys are.
-const LINES_A_MINUTE: u32 = 60;
-/// How many different problems of one event are kept.
-const PROBLEMS: usize = 50;
-/// The numbers of how many requests each of them has.
-const NUMBERS: usize = 20;
-
 /// The one that writes. Every program has one, and each test its own.
 pub struct Log {
     json: bool,
@@ -459,9 +450,7 @@ impl Log {
                 event.lines += 1;
             }
             let mut fields = std::mem::take(&mut one.last);
-            let count = Value::Number(i64::try_from(one.count).unwrap_or(i64::MAX));
-            put(&mut fields, self.json, one.name, &count);
-            word(&mut fields, self.json, "since", &Stamp(one.since.1, self.json).to_string());
+            line::counted(&mut fields, self.json, one.name, one.count, one.since.1);
             lines.push(self.whole(one.row, &fields));
             self.lines[one.row.level as usize].fetch_add(1, Relaxed);
             (one.since, one.count, one.wait) = (now, 0, (one.wait * 10).min(self.minute * 60));

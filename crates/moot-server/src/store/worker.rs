@@ -6,6 +6,7 @@ mod bind;
 mod channels;
 #[cfg(feature = "worker-checks")]
 pub mod checks;
+mod diagnostics;
 mod events;
 mod files;
 mod invites;
@@ -31,6 +32,7 @@ pub use channels::{
     door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
     rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
+pub use diagnostics::problems;
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,

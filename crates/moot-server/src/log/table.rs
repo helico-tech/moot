@@ -54,7 +54,7 @@ macro_rules! events {
                     }
 
                     impl $name {
-                        const ROW: Row = Row {
+                        pub(in crate::log) const ROW: Row = Row {
                             part: Part::$part as usize,
                             event: concat!(stringify!($part), ".", stringify!($name)),
                             says: $says.trim_ascii(),
