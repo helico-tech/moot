@@ -16,6 +16,9 @@ mod bucket;
 #[path = "ops/directory.rs"]
 pub mod directory;
 pub mod identity;
+#[path = "ops/log_change.rs"]
+mod log_change;
+pub use log_change::LogChange;
 #[path = "ops/membership.rs"]
 pub mod membership;
 #[cfg(target_arch = "wasm32")]

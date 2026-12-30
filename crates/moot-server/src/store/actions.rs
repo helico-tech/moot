@@ -30,7 +30,6 @@ pub struct Change {
 }
 
 impl Actor {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn on_server(self) -> Change {
         Change { actor: Some(self), op: self.op, on: "server", id: None, owner: None, channel: None, role: None }
     }

@@ -4,6 +4,8 @@
 use super::table;
 #[cfg(target_arch = "wasm32")]
 mod table;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use table::{Slow, Value};
 
 // The access bindings also name two dashboard secrets, not settings of the native process.
 pub const URL: &str = "MOOT_URL";

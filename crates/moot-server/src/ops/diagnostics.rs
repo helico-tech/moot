@@ -2,10 +2,9 @@
 
 use moot_api::{ApiError, List, ListProblems, LogLevels, Problem, SetLog};
 
-use super::{Cx, account::still_admin, invalid};
-use crate::log::{self, Levels, event};
-use crate::settings::{Slow, Value};
-use crate::{ProblemPage, Server, auth, store};
+use super::{Cx, account::still_admin};
+use crate::log::{self, event};
+use crate::{LogChange, ProblemPage, Server, auth, store};
 
 /// The same problems as on the first page, for the status file.
 pub(crate) fn recent() -> Vec<Problem> {
@@ -25,45 +24,15 @@ pub async fn list_problems(server: &Server, cx: &Cx, input: ListProblems) -> Res
         .await?)
 }
 
-fn minutes(input: &SetLog) -> Result<i64, ApiError> {
-    if input.log.is_none() && input.slow.is_none() {
-        return match input.r#for {
-            None => Ok(0),
-            Some(_) => Err(invalid("Give a level or a time for slow requests too.").at("for")),
-        };
-    }
-    let Some(text) = &input.r#for else { return Ok(15) };
-    let text = text.trim().to_ascii_lowercase();
-    let number = |suffix| text.strip_suffix(suffix)?.trim_end().parse::<u32>().ok().map(i64::from);
-    number('m')
-        .or_else(|| number('h').map(|n| n * 60))
-        .filter(|n| (1..=1440).contains(n))
-        .ok_or_else(|| invalid("Write a time from 1m to 24h, like 30m or 2h.").at("for"))
-}
-
 pub async fn set_log(server: &Server, cx: &Cx, input: SetLog, actor: store::Actor) -> Result<LogLevels, ApiError> {
-    let minutes = minutes(&input)?;
-    let levels =
-        input.log.as_deref().map(Levels::extra).transpose().map_err(|why| invalid(format!("{why}.")).at("log"))?;
-    let slow = input
-        .slow
-        .as_deref()
-        .map(Slow::read)
-        .transpose()
-        .map_err(|why| invalid(format!("For slow, {why}.")).at("slow"))?
-        .and_then(|slow| slow.0);
+    let change = LogChange::of(&input)?;
+    let minutes = change.minutes;
     let (accounts, me, clock) = (server.accounts.clone(), cx.account()?.clone(), server.clock.clone());
     auth::to_the_end(async move {
         // Two changes must reach memory in the same order as the actions, even if a caller goes away.
         let _turn = log::change_turn().await;
         let (by, when) = (me.clone(), clock.clone());
-        let written = accounts
-            .write(move |tx, out| {
-                still_admin(tx, &by, when.now())?;
-                out.note(actor.on_server());
-                Ok(())
-            })
-            .await;
+        let written = accounts.write(move |tx, out| LogChange::note(tx, out, &by, actor, when.now())).await;
         let action = match written {
             Ok(()) => None,
             Err(e) if e.is_full() => {
@@ -74,7 +43,7 @@ pub async fn set_log(server: &Server, cx: &Cx, input: SetLog, actor: store::Acto
             }
             Err(e) => return Err(e.into()),
         };
-        let effective = log::change(&clock, me.id, levels, slow, minutes);
+        let effective = log::change(&clock, me.id, change.extra, minutes);
         event::server::log_changed { account: me.id, minutes, action }.log();
         Ok(effective)
     })

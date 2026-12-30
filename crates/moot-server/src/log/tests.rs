@@ -668,10 +668,25 @@ async fn a_problem_has_its_last_numbers() {
 }
 
 #[test]
+fn a_temporary_log_wish_is_canonical_and_round_trips_the_longest_duration() {
+    let change = crate::LogChange::of(&moot_api::SetLog {
+        log: Some(" HTTP=DEBUG , push=warn, app=warn ".into()),
+        slow: Some("18446744073709551615ms".into()),
+        r#for: None,
+    })
+    .unwrap();
+    assert_eq!(change.minutes(), 15);
+    let words = change.extra.show(None);
+    assert_eq!(words.log, "error,http=debug,push=warn,app=warn");
+    assert_eq!(words.slow, "18446744073709551615ms");
+    assert_eq!(Policy::wish(&words.log, &words.slow).unwrap(), change.extra);
+}
+
+#[test]
 fn a_temporary_level_only_adds_to_the_settings() {
     let (log, page) = open("error,http=warn,push=debug", false, MINUTE);
     let clock = crate::Clock::stopped_at(Time(10_000));
-    let change = |text, slow| log.control.change(&clock, 7, Some(Levels::extra(text).unwrap()), slow, 15);
+    let change = |text, slow| log.control.change(&clock, 7, Policy { levels: Levels::extra(text).unwrap(), slow }, 15);
     let raised = change("push=warn,http=debug", Some(Duration::from_secs(2)));
     assert_eq!(raised.log, "error,http=debug,push=debug");
     assert_eq!(raised.slow, "1s");

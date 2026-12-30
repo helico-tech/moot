@@ -81,7 +81,6 @@ impl Levels {
     }
 
     /// Only the parts asked for should change, even if the setting is quieter than info.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn extra(text: &str) -> Result<Self, String> {
         Self::with_others(text, Level::Error)
     }

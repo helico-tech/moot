@@ -16,6 +16,7 @@
 pub mod disk;
 mod files;
 mod line;
+mod policy;
 mod request;
 mod table;
 mod temporary;
@@ -43,6 +44,7 @@ use files::Output;
 use line::LONGEST;
 use line::{Field, KEYS, LINES_A_MINUTE, NUMBERS, PROBLEMS, Stamp, put};
 pub use line::{Level, Levels, Row, via};
+pub use policy::Policy;
 pub(crate) use request::inside;
 pub use request::{
     Access, HeldBy, Request, Turn, again, apart, failed, now, number, on_a_thread, refused, spawn, whole, within,

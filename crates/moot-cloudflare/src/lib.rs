@@ -26,6 +26,14 @@ pub fn worker_settings(env: &JsValue) -> Result<js_sys::Array, JsError> {
     Ok(js_sys::Array::of2(&config.url.into(), &(config.max_upload as f64).into()))
 }
 
+fn asked_how(bearer: bool, cli: bool) -> AskedHow {
+    match (bearer, cli) {
+        (false, _) => AskedHow::Web,
+        (true, true) => AskedHow::Cli,
+        (true, false) => AskedHow::Http,
+    }
+}
+
 /// Owned and consumed by the entry point, never sent over RPC.
 #[wasm_bindgen]
 pub struct RequestLog {
@@ -38,11 +46,7 @@ impl RequestLog {
     #[wasm_bindgen(constructor)]
     pub fn new(env: &JsValue, op: Option<String>, workspace: bool, post: bool, bearer: bool, cli: bool) -> Self {
         let config = config(env).ok();
-        let how = match (bearer, cli) {
-            (false, _) => AskedHow::Web,
-            (true, true) => AskedHow::Cli,
-            (true, false) => AskedHow::Http,
-        };
+        let how = asked_how(bearer, cli);
         let request = log::Request::begin(config.as_ref(), op.as_deref(), workspace, post, how);
         Self { request, site: config.map(|c| c.url) }
     }
@@ -55,6 +59,13 @@ impl RequestLog {
     #[wasm_bindgen(getter)]
     pub fn site(&self) -> Option<String> {
         self.site.clone()
+    }
+
+    #[cfg(feature = "worker-checks")]
+    pub fn temporary(&mut self, log: &str, slow: &str, expires: f64) {
+        if expires.fract() == 0.0 && expires <= 9_007_199_254_740_991.0 {
+            self.request.temporary(log, slow, moot_api::Time(expires as i64));
+        }
     }
 
     pub fn finish(self, status: u16, code: Option<String>, field: Option<String>) -> Option<String> {

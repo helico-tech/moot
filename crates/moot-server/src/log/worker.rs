@@ -1,5 +1,6 @@
 //! The entry Worker owns one request across all its object calls. No process log or task-local state.
 mod line;
+mod policy;
 mod table;
 mod values;
 
@@ -11,6 +12,7 @@ use crate::{Clock, input, report, row, secrets, settings::Config};
 use line::{Field, Row, via};
 pub(crate) use line::{KEYS, LINES_A_MINUTE, NUMBERS, PROBLEMS};
 pub use line::{Level, Levels};
+pub use policy::Policy;
 pub use table::{PARTS, event};
 pub(crate) use values::Own;
 use values::{Cause, Host, Value, Who};
@@ -55,6 +57,17 @@ impl Request {
 
     pub fn number(&self) -> Option<Number> {
         self.number
+    }
+
+    /// Reapply the entry's own floor. An old or unrecognized reply cannot lower it.
+    pub fn temporary(&mut self, log: &str, slow: &str, expires: Time) {
+        if Clock.now() < expires
+            && let Ok(extra) = Policy::wish(log, slow)
+        {
+            let effective = Policy { levels: self.levels, slow: self.slow }.raised(extra);
+            self.levels = effective.levels;
+            self.slow = effective.slow;
+        }
     }
 
     /// Consume the request once. Do not invent database or wait times for remote turns.
@@ -110,6 +123,16 @@ impl Record {
         let mut json = String::new();
         line::json(&mut json, stamp(now), self.row, &fields).ok()?;
         Some(json)
+    }
+}
+
+impl event::server::log_changed {
+    pub fn line(self, now: Time, levels: Levels, number: Number, how: AskedHow) -> Option<String> {
+        Record::from(self).json(now, levels, |fields| {
+            line::put(fields, true, "op", &"server.set_log".into());
+            line::put(fields, true, "via", &via(how).into());
+            line::put(fields, true, "request", &number.into());
+        })
     }
 }
 

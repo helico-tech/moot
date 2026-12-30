@@ -79,9 +79,11 @@ impl Request {
 }
 
 #[cfg(feature = "worker-checks")]
-struct CheckReport {
+struct CheckLog {
     number: moot_api::Number,
-    levels: moot_server::log::Levels,
+    base: moot_server::log::Policy,
+    run: Option<store::LogRun>,
+    cli: bool,
     inspect: Function,
 }
 
@@ -89,7 +91,7 @@ struct Server {
     db: Rc<Store>,
     binding: Function,
     #[cfg(feature = "worker-checks")]
-    report: Option<CheckReport>,
+    log: Option<CheckLog>,
 }
 
 impl Server {
@@ -306,12 +308,12 @@ impl Server {
         json(one)
     }
 
-    async fn request(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn request(&mut self, request: Request, approved: bool) -> Result<Value> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
         self.admit(request, approved).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
 
-    async fn admit(&self, request: Request, approved: bool) -> Result<Value> {
+    async fn admit(&mut self, request: Request, approved: bool) -> Result<Value> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         let now = Clock.now();
         let (asks, wrong) = self.identify(&request, now)?;
@@ -381,7 +383,7 @@ impl Server {
         answer
     }
 
-    async fn handle(&self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
+    async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
         let now = Clock.now();
         // Never run an approval-only operation until its passkey step has succeeded.
         if op.needs_a_person() && !approved {
@@ -391,21 +393,55 @@ impl Server {
         match op.id {
             // These are private until all problem producers feed the same history.
             #[cfg(feature = "worker-checks")]
+            "server.set_log" => {
+                let check = self.log.as_mut().ok_or_else(unavailable)?;
+                let me = asks.account()?;
+                let change = moot_server::LogChange::of(&input::read(input)?).map_err(|mut error| {
+                    if error.field.as_deref() == Some("log") {
+                        error.message =
+                            "Write error, warn, info or debug, optionally for a part like http=debug.".into();
+                    }
+                    error
+                })?;
+                let run = check.run.as_mut().ok_or_else(unavailable)?;
+                let effective =
+                    run.change(&self.db, me, actor()?, &change, check.base, now).map_err(|error| match error {
+                        store::Error::Api(error) => error,
+                        _ => unavailable(),
+                    })?;
+                let how = crate::asked_how(me.token().is_some(), check.cli);
+                let changed = moot_server::log::event::server::log_changed {
+                    account: me.id,
+                    minutes: change.minutes(),
+                    action: None,
+                };
+                if let Some(line) = changed.line(now, run.effective(check.base, now).levels, check.number, how) {
+                    let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                }
+                json(effective)
+            }
+            #[cfg(feature = "worker-checks")]
             "client.report" => {
-                let check = self.report.as_ref().ok_or_else(unavailable)?;
+                let check = self.log.as_ref().ok_or_else(unavailable)?;
+                // An ordinary Cargo check need not have a UI. Never treat its absence as an old tab.
+                if !ASSETS.contains(&"/index.html") || !ASSETS.iter().any(|name| moot_server::report::entry(name)) {
+                    return Err(unavailable());
+                }
                 let me = asks.account()?;
                 let failure = moot_server::report::checked(me, input::read(input)?, asset)?;
                 self.db.charge_report(me, now)?;
-                let record = failure.report(now, check.levels, me.id, check.number);
-                if let Ok(retained) = self.db.record_report(record, check.number, now)
-                    && let Ok(line) = serde_json::to_string(&retained)
-                {
-                    let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                if let Some(run) = &check.run {
+                    let record = failure.report(now, run.effective(check.base, now).levels, me.id, check.number);
+                    if let Ok(retained) = self.db.record_report(record, check.number, now)
+                        && let Ok(line) = serde_json::to_string(&retained)
+                    {
+                        let _ = check.inspect.call1(&JsValue::UNDEFINED, &line.into());
+                    }
                 }
                 json(moot_api::Done {})
             }
             #[cfg(feature = "worker-checks")]
-            "server.list_problems" if self.report.is_some() => {
+            "server.list_problems" if self.log.as_ref().is_some_and(|check| check.run.is_some()) => {
                 let page = moot_server::ProblemPage::of(input::read(input)?)?;
                 let me = asks.account()?;
                 json(self.db.read(|tx| page.server(tx, me, now, || store::problems(tx)))?)
@@ -481,15 +517,20 @@ impl Server {
         }
     }
 
-    fn dispatch(self, message: &str, approved_delete: bool) -> Promise {
+    fn dispatch(mut self, message: &str, approved_delete: bool) -> Promise {
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
                 Ok(request) if self.db.kind() == Kind::Server => {
                     let approved = approved_delete && request.op == "workspace.delete";
-                    response(self.request(request, approved).await)
+                    let result = self.request(request, approved).await;
+                    #[cfg(feature = "worker-checks")]
+                    let extra = self.log.and_then(|check| check.run?.extra(Clock.now()));
+                    #[cfg(not(feature = "worker-checks"))]
+                    let extra = None;
+                    response(result, extra)
                 }
-                _ => response(Err(unavailable())),
+                _ => response(Err(unavailable()), None),
             }
         })
     }
@@ -501,7 +542,7 @@ impl Database {
             db: self.0.clone(),
             binding,
             #[cfg(feature = "worker-checks")]
-            report: None,
+            log: None,
         }
     }
 }
@@ -511,13 +552,15 @@ impl Database {
 pub fn wrong_method(id: &str, workspace: bool) -> std::result::Result<JsValue, JsValue> {
     let Some(op) = row::find(id) else { return Ok(JsValue::NULL) };
     let error = if (op.scope == Scope::Workspace) == workspace { row::not_with_post(&op) } else { row::elsewhere(&op) };
-    response(Err(error))
+    response(Err(error), None)
 }
 
-fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
-    let encoded = match result {
-        Ok(value) => serde_json::to_string(&(200, value)),
-        Err(error) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
+fn response(result: Result<Value>, extra: Option<(String, String, Time)>) -> std::result::Result<JsValue, JsValue> {
+    let encoded = match (result, extra) {
+        (Ok(value), None) => serde_json::to_string(&(200, value)),
+        (Err(error), None) => serde_json::to_string(&(error.code.status(), ErrorBody { error })),
+        (Ok(value), Some(extra)) => serde_json::to_string(&(200, value, extra)),
+        (Err(error), Some(extra)) => serde_json::to_string(&(error.code.status(), ErrorBody { error }, extra)),
     };
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }
@@ -537,26 +580,31 @@ impl Database {
         number: &str,
         env: &JsValue,
         inspect: Function,
+        cli: bool,
     ) -> Promise {
         let mut server = self.server(binding);
-        // An ordinary Cargo check need not have a UI. Never treat its absence as an old tab.
-        if ASSETS.contains(&"/index.html")
-            && ASSETS.iter().any(|name| moot_server::report::entry(name))
-            && let (Some(number), Ok(settings)) = (moot_api::Number::read(number), crate::config(env))
-        {
-            server.report = Some(CheckReport { number, levels: settings.log, inspect });
+        let run = self.0.log_run(deployment(env), Clock.now()).ok().flatten();
+        if let (Some(number), Ok(settings)) = (moot_api::Number::read(number), crate::config(env)) {
+            let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
+            server.log = Some(CheckLog { number, base, run, inspect, cli });
         }
         server.dispatch(message, false)
     }
 
     /// Publish only once the entire batch has committed. A failed sink never replays a batch.
     #[cfg(feature = "worker-checks")]
-    pub fn check_due(&self, inspect: Function) -> std::result::Result<Option<f64>, JsValue> {
-        let (lines, next) = self.0.due_reports(Clock.now(), ASSETS).map_err(|_| JsValue::UNDEFINED)?;
+    pub fn check_due(&self, env: &JsValue, inspect: Function) -> std::result::Result<Option<f64>, JsValue> {
+        let now = Clock.now();
+        let Some(run) = self.0.log_run(deployment(env), now).map_err(|_| JsValue::UNDEFINED)? else {
+            // No trusted deployment: no override or counts. Retry on the next turn, not an idle polling loop.
+            return Ok(None);
+        };
+        let (lines, next) =
+            self.0.due_reports(now, ASSETS).unwrap_or_else(|_| (Vec::new(), Some(Time(now.0 + 60_000))));
         for line in lines {
             let _ = inspect.call1(&JsValue::UNDEFINED, &line.into());
         }
-        Ok(next.map(|time| time.0 as f64))
+        Ok(next.into_iter().chain(run.expires()).min().map(|time| time.0 as f64))
     }
 
     /// Local tests start at the approval boundary. No request parameter can supply approval.
@@ -575,6 +623,19 @@ impl Database {
             Ok(next.map_or(JsValue::NULL, |at| JsValue::from_f64(at.0 as f64)))
         })
     }
+}
+
+/// Only the Server object has authority to identify a restart. No metadata travels in a request.
+#[cfg(feature = "worker-checks")]
+fn deployment(env: &JsValue) -> Option<[u8; 32]> {
+    let version = js_sys::Reflect::get(env, &"VERSION".into()).ok()?;
+    let id = js_sys::Reflect::get(&version, &"id".into()).ok()?.as_string()?;
+    (id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        }))
+    .then(|| secrets::hash(&id))
 }
 
 #[cfg(feature = "worker-checks")]

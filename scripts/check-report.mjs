@@ -394,3 +394,5 @@ async function failures(run) {
   });
   console.log('PASS: diagnostic write, commit, read and sink faults: no partial history, replay or missed cleanup');
 }
+
+export { alarm, counts, fixture, sample, state };

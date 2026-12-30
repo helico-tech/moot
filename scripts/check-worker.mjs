@@ -1,5 +1,6 @@
 // Local fixtures only. No external requests or persistent test installation.
 import { reports } from './check-report.mjs';
+import { temporary } from './check-temporary-log.mjs';
 import { routing } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -21,7 +22,7 @@ const worker = `
   export { Fixture } from './check-storage.mjs';
   export { CheckServer, CheckWorkspace } from './check-routing-objects.mjs';
   import worker, { settings } from './worker.mjs';
-  import { checkLog } from './check-log.mjs';
+  import { checkLog, capture } from './check-log.mjs';
   import { check_assets, openapi, scope } from './moot_cloudflare.js';
   async function deployment() {
     const site = 'https://moot.example:8443';
@@ -66,6 +67,7 @@ const worker = `
       const path = new URL(request.url).pathname;
       if (path === '/check-assets') return Response.json(check_assets());
       if (path === '/check-log') return checkLog(env);
+      if (request.headers.has('x-check-log')) return capture(request, env);
       if (path !== '/') return worker.fetch(request, env);
       const ids = await request.json();
       return Response.json({ document: openapi(), scopes: ids.map(id => scope(id)), deployment: await deployment() });
@@ -219,5 +221,6 @@ try {
   });
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await routing(run);
+  await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
   await reports((check, group = 'reports') => run((_, mf) => check(mf), join(dir, group)));
 } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -32,7 +32,7 @@ export class CheckServer extends Server {
   counts = [];
   deliveries = 0;
   async alarm() {
-    await serverAlarm(this, () => this.db.check_due(line => {
+    await serverAlarm(this, () => this.db.check_due(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
       this.counts.push(JSON.parse(line));
     }));
@@ -112,6 +112,13 @@ export class CheckServer extends Server {
         return result;
       }),
       sql: { exec(statement, ...values) {
+        if ((fault === 'change full' && statement.includes('UPDATE temporary_log SET by_id')) ||
+            (fault === 'action' && statement.includes('INSERT INTO actions')) ||
+            (fault === 'restart' && statement.includes('INSERT OR REPLACE INTO temporary_log')) ||
+            (fault === 'log read' && statement.includes('SELECT version FROM temporary_log'))) {
+          throw Error('not-a-real-secret');
+        }
+        if (statement.includes('INSERT INTO actions')) changed = true;
         if (statement.includes('diagnostic_')) {
           changed = true;
           if (fault === 'unavailable' || (fault === 'full' && statement.includes('UPDATE diagnostic_repeats')) ||
@@ -126,7 +133,26 @@ export class CheckServer extends Server {
     this.db = db;
   }
   takeCounts() { return JSON.stringify(this.counts.splice(0)); }
-  reportMode(level) { this.reportLevel = level; }
+  version = '00000000-0000-4000-8000-000000000001';
+  serverVersion(id) { this.version = id; }
+  reportMode(level, slow) { this.reportLevel = level; this.slow = slow; }
+  logEnv() {
+    return { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel, MOOT_LOG_SLOW: this.slow,
+      VERSION: this.version == null ? undefined : { id: this.version } };
+  }
+  logState() {
+    return JSON.stringify(this.ctx.storage.sql.exec(`SELECT levels, slow, by_id, expires, length(version) AS bytes,
+      (SELECT count(*) FROM actions WHERE op = 'server.set_log') AS changes FROM temporary_log`).one());
+  }
+  logDeadline(offset) {
+    const now = Date.now(), expires = now + offset;
+    this.ctx.storage.sql.exec('UPDATE temporary_log SET seen = ?, expires = ?',
+      offset < 0 ? expires - 60_000 : now, expires);
+    return expires;
+  }
+  reverseLogClock() {
+    this.ctx.storage.sql.exec('UPDATE temporary_log SET seen = expires - 1');
+  }
   takeReports() { return JSON.stringify(this.reports.splice(0)); }
   async anotherBrowser() {
     const now = Date.now();
@@ -139,15 +165,14 @@ export class CheckServer extends Server {
     return this.ctx.storage.sql.exec('SELECT last_used_at FROM sessions WHERE account_id = 12 AND hash = ?',
       await hash('not-a-real-session-expired')).one().last_used_at;
   }
-  request(message, number) {
-    if (!this.reportLevel || !['client.report', 'server.list_problems'].includes(JSON.parse(message).op)) return super.request(message);
+  request(message, number, cli) {
+    if (!this.reportLevel) return super.request(message);
     return this.ctx.blockConcurrencyWhile(async () => {
       await this.arm();
-      const env = { MOOT_URL: this.env.MOOT_URL, MOOT_LOG: this.reportLevel };
-      return this.db.check_report(message, this.send, number, env, record => {
+      return this.db.check_report(message, this.send, number, this.logEnv(), record => {
         if (this.fault === 'individual sink') throw Error('not-a-real-secret');
         this.reports.push(JSON.parse(record));
-      });
+      }, cli);
     });
   }
   async seed() {

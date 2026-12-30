@@ -42,7 +42,7 @@ export function settings(env) {
   return { site, max_upload };
 }
 
-async function route(request, env, site, url, match, number) {
+async function route(request, env, site, url, match, number, cli) {
   if (!site) throw Error('Invalid Worker settings');
   if (url.protocol !== 'https:' || url.origin !== site || !match) return [404];
   if (request.method !== 'POST') {
@@ -56,13 +56,13 @@ async function route(request, env, site, url, match, number) {
     address: get('cf-connecting-ip'), authorization: get('authorization'), cookie: get('cookie'), origin: get('origin'),
     fetch_site: get('sec-fetch-site'), content_type: get('content-type') });
   // The trusted request number travels separately from anything supplied by the browser.
-  const result = await env.SERVER.getByName('server').request(message, number);
+  const result = await env.SERVER.getByName('server').request(message, number, cli);
   return JSON.parse(result);
 }
 
 export default {
   async fetch(request, env) {
-    let log, number, response, error;
+    let log, number, response, error, temporary;
     try {
       const url = new URL(request.url);
       const match = /^\/(?:([^/]+)\/)?api\/v1\/([^/]+)$/.exec(url.pathname);
@@ -70,14 +70,17 @@ export default {
       const cli = request.headers.get('user-agent')?.startsWith('moot/');
       log = new RequestLog(env, match?.[2], !!match?.[1], request.method === 'POST', bearer, cli);
       number = log.number;
-      const [status, body] = number ? await route(request, env, log.site, url, match, number)
+      const [status, body, extra] = number ? await route(request, env, log.site, url, match, number, cli)
         : [500, { error: { code: 'internal', message: didNotWork } }];
       response = answer(number, status, body);
+      temporary = extra;
       if (status >= 400) error = body?.error;
     } catch {
       error = { code: 'unavailable', message: didNotWork };
       response = answer(number, 503, { error });
     }
+    // A private Server reply may raise this request's levels. Never forward it to the browser.
+    try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
     try {
       const json = log?.finish(response.status, error?.code, error?.field);
       if (json) {

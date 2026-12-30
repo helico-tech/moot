@@ -72,3 +72,32 @@ export async function checkLog(env) {
     Object.assign(console, saved);
   }
 }
+
+// A private fixture can vary the entry independently of the Server and inspect the RPC envelope.
+export async function capture(request, env) {
+  const lines = [], saved = {};
+  let extra = null;
+  const entry = { ...env, MOOT_LOG: request.headers.get('x-check-log'), MOOT_LOG_SLOW: request.headers.get('x-check-slow') ?? 'off',
+    VERSION: { id: request.headers.get('x-check-entry') },
+    SERVER: { getByName: name => ({ async request(...args) {
+      const reply = await env.SERVER.getByName(name).request(...args);
+      const tuple = JSON.parse(reply);
+      extra = tuple[2] ?? null;
+      if (extra && request.headers.has('x-check-stale')) {
+        extra[2] = Date.now() - 1;
+        return JSON.stringify(tuple);
+      }
+      if (request.headers.has('x-check-delay')) await new Promise(resolve => setTimeout(resolve, 12));
+      return reply;
+    } }) } };
+  try {
+    for (const level of ['debug', 'info', 'warn', 'error', 'log']) {
+      saved[level] = console[level];
+      console[level] = record => lines.push(record);
+    }
+    const response = await worker.fetch(request, entry);
+    const text = await response.text();
+    return Response.json({ status: response.status, number: response.headers.get('x-request-id'),
+      body: text ? JSON.parse(text) : null, lines, extra });
+  } finally { Object.assign(console, saved); }
+}
