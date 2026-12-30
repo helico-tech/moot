@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const native = readFileSync('target/check-worker/native.txt', 'utf8').split('\n');
-const worker = readFileSync('target/check-worker/worker.txt', 'utf8').split('\n');
+const output = process.argv[2] ?? 'target/check-worker';
+const native = readFileSync(resolve(output, 'native.txt'), 'utf8').split('\n');
+const worker = readFileSync(resolve(output, 'worker.txt'), 'utf8').split('\n');
 for (const [name, expected] of [
   ['webauthn-rs', 'ef49bda0003eb2d0217d53473ed72b8eea52f0475e59fc6ccfd36227a19c0cbf'],
   ['webauthn-rs-core', 'ac30aedd06d506426092c6e7a2c667e3f0b9d37ac78b3754e68e02096e01ce29'],
