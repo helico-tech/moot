@@ -39,7 +39,7 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | When | What |
 |---|---|
 | M5.7-04 | Only if promoting hosted AWS or Azure support: authorize disposable targets for verification. Routine tests use containers. |
-| M5.9-11 to 14 | Authorize isolated deployment and usage tests, a test domain, and publication to the generated deployment repository |
+| M5.9-11 to 14 | [Isolated tests approved](epics/M5.9-cloudflare.md#hosted-test-approval) on `moot.helico.app` with a $5 total additional budget. Publication still needs approval. |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-07 and M6-06 | Authorize disposable Cloudflare installs to verify the deploy page and the released package |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
