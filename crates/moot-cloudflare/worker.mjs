@@ -88,6 +88,13 @@ export class Server extends DurableObject {
     this.streams = new Streams(ctx, this.db, this.send);
   }
 
+  // The push coordinator asks once for a room, then for one recipient just before sending.
+  looking = (key, now, only) => {
+    const { presence } = this.streams;
+    if (!presence.started) presence.snapshot(this.streams.readers(), null, now, true);
+    return presence.looking(key, now, only);
+  };
+
   send = async (id, message) => {
     try {
       const result = await this.env.WORKSPACES.getByName(id).receive(message);

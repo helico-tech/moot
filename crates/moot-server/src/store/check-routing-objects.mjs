@@ -31,6 +31,10 @@ export class CheckServer extends Server {
     if (step === 'team') await team.seed();
     if (step === 'lose join') await team.loseJoin();
     if (step === 'readers') return this.readers.splice(0).join(',');
+    if (step === 'looking') {
+      const { key } = this.streams.readers()[0].state.next;
+      return JSON.stringify(this.looking(key, Date.now()).sort());
+    }
     if (step === 'close member') {
       const reader = this.streams.readers().find(reader => reader.state.next.user === 2);
       reader.socket.close(1000, 'leaving');

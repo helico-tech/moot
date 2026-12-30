@@ -49,8 +49,30 @@ function crowded() {
   assert.equal(observer.list.frame, '[]');
 }
 
+function looking() {
+  const key = { id: 2, stamp: 'sample', generation: 1 };
+  const live = new Presence({ here: ids => {
+    assert.deepEqual(JSON.parse(ids), [7]);
+    return '[7]';
+  } });
+  live.say({ key, user: 2, active: true, session: 7 }, 1000);
+  live.say({ key, user: 3, active: true, token: 9 }, 1000);
+  assert.deepEqual(live.looking(key, 999), []);
+  assert.deepEqual(live.looking(key, 120_999), [2, 3]);
+  assert.deepEqual(live.looking(key, 121_000), []);
+  assert.deepEqual(live.looking({ ...key, generation: 2 }, 1001), []);
+  assert.deepEqual(live.looking({ ...key, stamp: 'other' }, 1001), []);
+  live.say({ key, user: 4, active: true, session: 8 }, 1000);
+  assert.deepEqual(live.looking(key, 1001, 2), [2]); // never reads the other session
+  assert.deepEqual(live.looking(key, 1001, 3), [3]);
+  assert.deepEqual(live.looking(key, 1001, 5), []);
+  live.db.here = () => '[]';
+  assert.deepEqual(live.looking(key, 1001), [3]);
+}
+
 export async function streams(config, resourcePersistencePath) {
   crowded();
+  looking();
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
     resourcePersistencePath, workers: [{ config }] });
   const fixture = async step => {
@@ -107,6 +129,7 @@ export async function streams(config, resourcePersistencePath) {
     assert.deepEqual(await say(member, 'active'), {});
     await assert.rejects(one.next(30), /timed out/); // no stream for this person yet
     await hibernateServer(mf, 'CheckServer'); // the person has spoken but has no socket yet
+    assert.equal(await fixture('looking'), '[2]'); // suppressed before a stream opens, even on wake
     const tab = await openSocket(mf, url + '?since=7', member);
     const { membership } = await frame(tab, 'read.updated', 8);
     await caughtUp(tab, 8, [2]);
@@ -131,10 +154,12 @@ export async function streams(config, resourcePersistencePath) {
     await say(member, 'away');
     for (const stream of all) await presence(stream, [1]);
     assert.deepEqual((await boot(bot)).active_user_ids, [1]);
+    assert.equal(await fixture('looking'), '[1]');
     // A session that spoke without a socket must take its own claim away on logout.
     await fixture('extra session');
     await say(session('extra'), 'active');
     await fixture('end extra');
+    assert.equal(await fixture('looking'), '[]');
     for (const stream of all) await presence(stream, []);
     // But not a later claim by another client of that account.
     await fixture('extra session');

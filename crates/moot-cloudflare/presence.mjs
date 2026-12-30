@@ -1,6 +1,7 @@
 // Keep only the last word per person, not a presence table or history. During hibernation
 // the word lives with the stream. Without any open sockets a restart forgets presence.
 const activeFor = 10 * 60_000;
+const lookingFor = 2 * 60_000;
 const leaveAfter = 10_000;
 const room = key => `${key.id}:${key.stamp}:${key.generation}`;
 
@@ -38,9 +39,27 @@ export class Presence {
     if (said) this.say({ key, user, ...said, active: true }, said.at);
   }
 
-  sessions() {
+  // A push is suppressed by the last word, even if its client has no stream. This is
+  // shorter than the presence dot and independent of the reconnect grace period.
+  looking(key, now, only) {
+    const users = this.rooms.get(room(key));
+    if (!users) return [];
+    const candidates = only == null ? users : [[only, users.get(only)]];
+    const recent = new Map();
+    for (const [user, word] of candidates) {
+      if (word && now >= word.at && now - word.at < lookingFor) recent.set(user, word);
+    }
+    const sessions = this.sessions([recent]);
+    const looking = [];
+    for (const [user, word] of recent) {
+      if (!word.session || sessions.has(word.session)) looking.push(user);
+    }
+    return looking;
+  }
+
+  sessions(rooms = this.rooms.values()) {
     const ids = new Set();
-    for (const users of this.rooms.values()) {
+    for (const users of rooms) {
       for (const { session } of users.values()) if (session) ids.add(session);
     }
     return new Set(ids.size ? JSON.parse(this.db.here(JSON.stringify([...ids]))) : []);
