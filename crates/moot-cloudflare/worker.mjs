@@ -1,5 +1,6 @@
 // Only this module receives public requests. The two object classes have no fetch method.
 import { DurableObject } from 'cloudflare:workers';
+import { MemoryLease } from './memory.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
 import { access_settings, initSync } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
@@ -143,6 +144,8 @@ async function turn(ctx, work) {
 }
 
 export class Server extends DurableObject {
+  memory = new MemoryLease();
+
   constructor(ctx, env) {
     super(ctx, env);
     this.db = open(ctx.storage, 'server');
@@ -151,6 +154,11 @@ export class Server extends DurableObject {
   }
 
   send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+
+  async #remember(result) {
+    try { return await result; }
+    finally { this.memory.holdUntil(this.db.memory_until()); }
+  }
 
   async arm() {
     const storage = this.ctx.storage;
@@ -170,14 +178,14 @@ export class Server extends DurableObject {
     const { op } = this.#check(message);
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
-    const redirect = await this.db.provider_redirect(message, this.send);
+    const redirect = await this.#remember(this.db.provider_redirect(message, this.send));
     if (redirect === null) return null;
     return turn(this.ctx, async () => {
       if (redirect.joining()) {
         try { await this.arm(); } catch { return JSON.stringify([redirect.failed(), null]); }
       }
       const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
-      const reply = await redirect.finish();
+      const reply = await this.#remember(redirect.finish());
       const [to] = JSON.parse(reply);
       if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
         return JSON.stringify([unreachable, null]);
@@ -191,7 +199,7 @@ export class Server extends DurableObject {
       const request = this.#check(message);
       // Set a durable wakeup *before* reserving, deleting or asking another object to commit.
       if (this.db.needs_repair_alarm(message)) await this.arm();
-      const reply = await this.db.request(message, this.send);
+      const reply = await this.#remember(this.db.request(message, this.send));
       // A receipt for configuration committed by this object, not the version serving ingress.
       if (request.op !== 'server.info') return reply;
       const fields = JSON.parse(reply);

@@ -94,6 +94,10 @@ pub enum Aim {
 }
 
 impl Aim {
+    pub(crate) fn current(&self) -> bool {
+        !matches!(self, Self::Connect { generation, .. } if !generation.current())
+    }
+
     /// The page that they came from.
     pub fn page(&self) -> String {
         match self {
@@ -216,7 +220,7 @@ pub fn take(
     let what = attempts.take(key?, site, now).ok()?;
     match &what {
         What::ToProvider { aim, browser: tied } | What::AtProvider { aim, browser: tied, .. }
-            if Some(*tied) == browser && !matches!(aim, Aim::Connect { generation, .. } if !generation.current()) =>
+            if Some(*tied) == browser && aim.current() =>
         {
             Some(what)
         }

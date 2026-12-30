@@ -43,6 +43,11 @@ impl Database {
         self.0.version()
     }
 
+    /// Only a deadline crosses into JS, never an attempt, question or answer.
+    pub fn memory_until(&self) -> f64 {
+        self.1.as_ref().map_or(0.0, |access| access.attempts.memory_until().max(access.questions.memory_until()) as f64)
+    }
+
     /// Run once with trusted bindings in the Server constructor, never from a request body.
     pub fn configure(&mut self, site: &str, setup: &str, rescue: &str, version: &str) -> Result<(), JsError> {
         let keys = self

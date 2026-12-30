@@ -426,6 +426,9 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const wire = JSON.parse(await server.request(JSON.stringify({ site, origin: site, op: use,
       content_type: 'application/json', body: '{}' })));
     assert.ok(wire[0] === 200 && wire[3] === null && /^[A-Za-z0-9_-]{43}$/.test(wire[4]));
+    assert.ok(await server.memoryUntil() > Date.now());
+    await follow(wire[1].url, '', late);
+    assert.equal(await server.memoryUntil(), 0);
     for (const invalid of ['//bad.example', '/\\wrong', '/x#fragment', 'https://elsewhere.example', '/' + 'x'.repeat(1000)]) {
       assert.equal((await (await post(use, { to: invalid }, '', 400)).json()).error.field, 'to');
     }
@@ -448,10 +451,12 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await follow(wrong.start, '', late);
     await follow(wrong.start, wrong.browser, late);
     const original = await authorize();
+    assert.ok(await server.memoryUntil() > Date.now());
     await follow(original.start, original.browser, late);
     assert.equal((await get(original.callback, original.browser, other)).status, 404);
     assert.equal((await mf.dispatchFetch(site + original.callback, { method: 'POST', redirect: 'manual' })).status, 404);
     const signed = await finish(original);
+    assert.equal(await server.memoryUntil(), 0);
     await follow(original.callback, original.browser, late);
     assert.deepEqual((await providerState()).calls, ['/.well-known/openid-configuration', '/keys', '/token']);
     const expiredState = await authorize();
@@ -503,7 +508,9 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await pending;
     await post('account.show', {}, renewed, 401);
     const lost = await authorize();
+    assert.ok(await server.memoryUntil() > Date.now());
     await deploy('on');
+    assert.equal(await server.memoryUntil(), 0);
     await follow(lost.callback, lost.browser, late);
     console.log('PASS: provider browser and session binding, one-use redirects, sign-in, unknown accounts, rotation, freshness, eviction and concurrent logout');
     await invitations(switchToAna);

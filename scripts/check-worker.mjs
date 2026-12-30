@@ -33,6 +33,7 @@ const config = {
       'check.mjs': { type: 'esm', contents: worker },
       'worker.mjs': { type: 'esm', contents: readFileSync('worker.mjs', 'utf8') },
       'check-routing-objects.mjs': { type: 'esm', contents: readFileSync('check-routing-objects.mjs', 'utf8') },
+      'memory.mjs': { type: 'esm', contents: readFileSync('memory.mjs', 'utf8') },
       'storage.mjs': { type: 'esm', contents: readFileSync('storage.mjs', 'utf8') },
       'check-provider.mjs': { type: 'esm', contents: readFileSync('check-provider.mjs', 'utf8') },
       'check-storage.mjs': { type: 'esm', contents: readFileSync('check-storage.mjs', 'utf8') },

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
@@ -140,6 +141,7 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   };
   const input = { name: '  My   laptop ' };
   const q = await ask(issue, input), otherQ = await ask(issue, input);
+  assert.equal(await server.memoryUntil(), otherQ.error.expires_at);
   assert.ok(q.again.question !== otherQ.again.question, 'Distinct calls must receive distinct questions');
   const shown = await call(show, q.page);
   assert.deepEqual([shown.operation, shown.asked_with.token_id, shown.asked_with.name, shown.asked_how],
@@ -328,9 +330,13 @@ async function approvals({ call, check, post, session, sign, create, server, dep
   const final = await token('After rotation');
   const completed = await ask(link, {}, final.headers);
   await allow(completed);
+  const answerDeadline = await server.memoryUntil();
+  assert.ok(answerDeadline > completed.error.expires_at && answerDeadline <= Date.now() + 600_000);
   assert.equal((await completed.poll()).handle, 'owner');
+  assert.equal(await server.memoryUntil(), answerDeadline);
   const lost = await ask(issue, input, final.headers);
   const pressed = await press(lost);
+  assert.equal(await server.memoryUntil(), lost.error.expires_at);
   await deploy();
   await call(answer, pressed, 410);
   await call(show, lost.page, 410);
@@ -425,7 +431,7 @@ export async function login(config, resourcePersistencePath) {
   const setup = { token: secret(), workspace_name: 'First', workspace_address: 'first', name: 'Owner', handle: 'owner' };
   const owner = (key, at = Date.now()) => `owner:${at}:${key}`;
   let mf, site, server, pages = false, storage = resourcePersistencePath;
-  const deploy = async (rescue = '', version = 'one', address = original, key = setup.token, provider = false) => {
+  const boot = async (rescue = '', version = 'one', address = original, key = setup.token, provider = false) => {
     await mf?.dispose();
     site = address;
     const env = { ...config.env, MOOT_URL: text(site), MOOT_SETUP_KEY: text(key), MOOT_RESCUE_KEY: text(rescue),
@@ -433,12 +439,16 @@ export async function login(config, resourcePersistencePath) {
     if (provider) env.TEST_PROVIDER = text('on');
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
       resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
-    server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
+    server = undefined;
     const receipt = await post('server.info', {}, { 'moot-deployment': 'not-the-deployment' });
     assert.equal(receipt.status, 200);
     assert.equal(receipt.headers.get('moot-deployment'), version);
     assert.equal(receipt.headers.get('cache-control'), 'no-store');
     await receipt.json();
+  };
+  const deploy = async (...options) => {
+    await boot(...options);
+    server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
   };
   const post = (op, input = {}, headers = { origin: site }, workspace = '') => mf.dispatchFetch(`${site}${workspace}/api/v1/${op}`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(input),
@@ -498,9 +508,25 @@ export async function login(config, resourcePersistencePath) {
     await deploy();
     await call('setup.start', { ...setup, token: secret() }, 404);
     await check(403, 'setup.start', setup, {});
+    assert.equal(await server.memoryUntil(), 0);
     const stale = await call('setup.start', setup);
+    const deadline = await server.memoryUntil();
+    assert.equal(await server.armed(), false);
+    assert.ok(deadline > Date.now() && deadline <= Date.now() + 300_000);
+    await call('server.info');
+    assert.equal(await server.memoryUntil(), deadline);
     await deploy();
+    assert.equal(await server.memoryUntil(), 0);
     await call('setup.finish', { attempt: stale.attempt, credential: {} }, 400);
+    const older = await call('setup.start', setup);
+    const previous = await server.memoryUntil();
+    await wait(5); // Distinct deadlines even on fast machines.
+    const newer = await call('setup.start', setup);
+    assert.ok(await server.memoryUntil() > previous);
+    await call('setup.finish', { attempt: newer.attempt, credential: {} }, 400);
+    assert.equal(await server.memoryUntil(), previous);
+    await call('setup.finish', { attempt: older.attempt, credential: {} }, 400);
+    assert.equal(await server.memoryUntil(), 0);
     const first = await create(await call('setup.start', setup));
     const second = await create(await call('setup.start', setup));
     await check(403, 'setup.finish', first, { origin: moved });
@@ -516,14 +542,20 @@ export async function login(config, resourcePersistencePath) {
     const other = [second, first][winner];
     await cdp.send('WebAuthn.removeCredential', { authenticatorId, credentialId: Buffer.from(other.credential.id, 'base64url').toString('base64') });
     await check(200, 'auth.logout', {}, { cookie: cookie.split(';')[0], origin: site });
-    await deploy();
+    const interrupted = await sign();
+    assert.ok(await server.memoryUntil() > Date.now());
+    await boot(); // No fixture stub to keep Server alive during sign-in.
+    await call('auth.finish', interrupted, 400);
+    assert.ok(!await session());
     await call('setup.start', setup, 409);
     assert.equal((await call('server.info')).needs_setup, false);
     console.log('PASS: real Worker setup, no key, wrong key and origin, eviction, concurrent finishes, one account, reservation and audit');
 
     const login = await sign();
+    await wait(17_000); // Longer than workerd's ordinary idle window.
     await check(403, 'auth.finish', login, { origin: site, 'sec-fetch-site': 'cross-site' });
     assert.equal((await call('auth.finish', login)).handle, 'owner');
+    console.log('PASS: real passkey sign-in across 17 seconds of natural idle with no fixture stub');
     const before = await session();
     assert.ok(before?.secure && before.httpOnly && before.sameSite === 'Lax' && before.path === '/');
     assert.ok(Math.abs(before.expires - Date.now() / 1000 - 90 * 86400) < 60);

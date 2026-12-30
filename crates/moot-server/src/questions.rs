@@ -143,14 +143,27 @@ impl Question {
 }
 
 #[derive(Default)]
-pub struct Questions(Mutex<Vec<Question>>);
+pub struct Questions {
+    all: Mutex<Vec<Question>>,
+    #[cfg(target_arch = "wasm32")]
+    until: std::cell::Cell<i64>,
+}
 
 impl Questions {
     /// Looks at those that are not over, and at no other.
     fn with<T>(&self, now: Time, look: impl FnOnce(&mut Vec<Question>) -> T) -> T {
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         all.retain(|one| now.0 < one.ends.0);
-        look(&mut all)
+        let result = look(&mut all);
+        // Answers have their own deadline. Don't scan questions on unrelated requests.
+        #[cfg(target_arch = "wasm32")]
+        self.until.set(all.iter().map(|one| one.ends.0).max().unwrap_or(0));
+        result
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn memory_until(&self) -> i64 {
+        self.until.get()
     }
 
     /// Keeps a new one. `address`: where people open moot. The error says where somebody answers it.

@@ -37,6 +37,7 @@ export class CheckServer extends Server {
     if (this.fault === 'after redirect') throw Error('Lost reply');
     return reply;
   }
+  memoryUntil() { return this.memory.until; }
   async seed() {
     const sql = this.ctx.storage.sql;
     const now = Date.now();

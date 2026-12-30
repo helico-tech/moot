@@ -137,6 +137,15 @@ from outside past that. The actions that need both databases
 ([contract](contract.md#when-a-write-needs-both-databases)) are calls from one object to another, in the same order; an alarm of
 `Server` does the repair that the binary does at each start.
 
+**While somebody signs in or answers a question.** `Server` keeps passkey and login provider attempts, approval
+questions and their answers in memory only. One timer keeps it awake through ordinary idle periods. It ends with the
+last item: each attempt has five minutes, a question has ten minutes and its answer has another ten. Checking again
+never extends those times. No alarm wakes a sleeping object for this.
+
+Cloudflare can charge for that active time, even while the browser is away. Repeated starts can keep `Server` active.
+The timer cannot prevent eviction, a restart or a deployment from losing these steps. Start sign-in again. For a lost
+answer check what happened before asking again: an approved change may already have taken effect.
+
 **Install.** The [official button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) points to the
 [prebuilt release](release.md#cloudflare-distribution). The owner needs a Cloudflare account with [R2 enabled](https://developers.cloudflare.com/r2/get-started/)
 and GitHub or GitLab. Cloudflare copies the template to the owner's account and provisions the bindings. No local tools,

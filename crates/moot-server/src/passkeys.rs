@@ -223,6 +223,21 @@ impl ConnectionGeneration {
 }
 
 impl Attempts {
+    /// The newest attempt ends last. Discard invalidated connections as they reach the back.
+    #[cfg(target_arch = "wasm32")]
+    pub fn memory_until(&self) -> i64 {
+        let mut all = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Some(last) = all.back() {
+            match &last.what {
+                What::ToProvider { aim, .. } | What::AtProvider { aim, .. } if !aim.current() => {
+                    all.pop_back();
+                }
+                _ => return last.since.0 + ATTEMPT,
+            }
+        }
+        0
+    }
+
     pub fn connecting(&self, account: i64, now: Time) -> Result<ConnectionGeneration, ApiError> {
         let mut active = self.connections.lock().unwrap_or_else(PoisonError::into_inner);
         if active.len() >= ATTEMPTS && !active.contains_key(&account) {
