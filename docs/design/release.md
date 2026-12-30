@@ -805,7 +805,7 @@ back, so the next run finds a clean tree.
 5. **Commit and push.** `git add -A`, `git commit -m "Release 0.2.0"` (when there is something to commit),
    `git push origin main`.
 6. **Wait for `ci.yml`** on that commit (`wait_for` below). The tag comes after, because it can never move.
-7. **Tag.** `git tag -a v0.2.0 -m "moot 0.2.0"`, `git push origin v0.2.0`.
+7. **Tag.** Check the [hosted candidate](#cloudflare-distribution) first. `git tag -a v0.2.0 -m "moot 0.2.0"`, `git push origin v0.2.0`. Reuse a local annotated tag only on that same commit.
 8. **Wait for `release.yml`.** It pushes the image, builds the programs to download, and makes the GitHub release with them
    and `SHA256SUMS`. When one of them is missing there is no release, and no version of the image.
 9. **Update the tap** as in section 5.
@@ -827,7 +827,7 @@ back, so the next run finds a clean tree.
     For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so and goes on.
     For any other version it stops.
 13. **Deploy the site** when `site/` changed since the last tag (section 9).
-14. **Record it.** `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
+14. **Record it.** Check the [published Worker](#cloudflare-distribution) first. `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
     `git commit -m "Record the release of 0.2.0 [skip ci]" -- work/progress.json` and `git push origin main`. Only that
     file is in it, so it needs no CI run.
 
@@ -902,6 +902,20 @@ not the product site in section 9. Use the same version, tag and release workflo
 - **Before recording the release:** verify the archive, generated repository, button and `server.info` version.
   Publication never updates a user's installation. The copy made by the button is not assumed to follow upstream.
   Document the tested upgrade steps and schema compatibility in [hosting](hosting.md#5-cloudflare).
+
+**Two stops for browser checks.** `just release` does not sign in to Cloudflare. Keep the dated results, usage and
+teardown with the release evidence. Only after each approved check, record its result on the release Mac under
+`target/cloudflare/` and repeat the same command. These local, single-line records contain no secrets. They confirm
+manual work, not permission to spend money or publish a release.
+
+1. Before step 7, check the exact release commit printed by the script. After hosted install, upgrade and review,
+   put `hosted <full commit id>` in `candidate-v<version>`. A retry does not commit a panel timestamp alone.
+   Changing the commit requires new evidence.
+2. Before step 14, try the released button on an isolated installation. Check `server.info` against the version and
+   verify the Worker download against `SHA256SUMS`. Put `button server.info=<version> sha256=<64 lowercase hex digits>`
+   in `verified-v<version>`. Use the version without `v` inside this line. The script downloads the archive and
+   checksums again, checks the recorded digest, and compares the extracted files with the latest public tag and branch.
+   A missing check or a mismatch stops the release record. Never repeat installation on a team's existing Worker.
 
 ## 7. Docker
 

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { checkPublished, prepare, publish } from './distribute-cloudflare.mjs';
+import { checkPublished, checkRelease, prepare, publish } from './distribute-cloudflare.mjs';
 
 process.env.GIT_ALLOW_PROTOCOL = 'file';
 const target = resolve(import.meta.dirname, '../target');
@@ -48,6 +48,31 @@ try {
   assert.equal(git('for-each-ref').length, 0);
   first.send();
   first.check();
+  const sums = join(first.dir, 'SHA256SUMS');
+  const line = `${first.expected.sha256}  ${first.expected.archive}\n`;
+  const receipt = `button server.info=1.2.9 sha256=${first.expected.sha256}\n`;
+  const released = note => checkRelease(first.dir, first.tag, first.expected.tree, note, remote);
+  writeFileSync(sums, line + line);
+  assert.throws(() => released(receipt), /one Worker checksum/);
+  writeFileSync(sums, line);
+  for (const note of ['', receipt.replace('1.2.9', '1.2.8'), receipt.replace(first.expected.sha256, '0'.repeat(64))]) {
+    assert.throws(() => released(note), /browser first/);
+  }
+  released(receipt);
+  // A local tag may already exist on a retry. The pre-check push must send only main,
+  // even when the release Mac normally follows all reachable annotated tags.
+  const origin = join(root, 'release.git');
+  git('init', '--bare', '--template=', '--initial-branch=main', origin);
+  git('remote', 'add', 'origin', origin);
+  const script = readFileSync(new URL('./release.sh', import.meta.url), 'utf8');
+  const pushes = script.trim().split('\n').map(line => line.trim()).filter(line => line.startsWith('git push '));
+  const push = ['push', '--quiet', '--no-follow-tags', 'origin'];
+  assert.deepEqual(pushes, ['main', '"refs/tags/$tag"', 'main'].map(ref => ['git', ...push, ref].join(' ')));
+  git('-c', 'push.followTags=true', ...push, 'main');
+  assert.ok(git('ls-remote', '--heads', 'origin').toString().includes(ref('main')));
+  assert.equal(git('ls-remote', '--tags', 'origin').length, 0, 'Main push published a tag before verification');
+  git('-c', 'push.followTags=true', ...push, `refs/tags/${first.tag}`);
+  assert.ok(git('ls-remote', '--tags', 'origin').toString().includes(`refs/tags/${first.tag}^{}`));
   const original = ref(first.tag);
   const initial = ref('main');
   assert.equal(ref(`${first.tag}^{commit}`), initial);
@@ -71,6 +96,7 @@ try {
   const latest = ref('main');
   assert.throws(first.send, /older distribution/);
   assert.throws(first.check, /older distribution/);
+  assert.throws(() => released(receipt), /older distribution/);
   assert.equal(ref(first.tag), original);
   assert.equal(ref('main'), latest);
 

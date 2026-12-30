@@ -102,6 +102,18 @@ export function checkPublished(directory, tag, expected, remote) {
   assert.ok(inspect(repo, tag, expected.tree, remote).current, 'Worker release not published');
 }
 
+// The operator checks the published button in a browser. Bind that observation to this exact download.
+export function checkRelease(directory, tag, tree, receipt, remote = github) {
+  assert.match(tag, version);
+  const name = `moot-${tag.slice(1)}-cloudflare.tar.gz`;
+  const entries = readFileSync(join(directory, 'SHA256SUMS'), 'utf8').split('\n').filter(line => line.endsWith(`  ${name}`));
+  assert.ok(entries.length === 1 && /^[a-f0-9]{64}  /.test(entries[0]) && entries[0].length === 66 + name.length,
+    'Expected one Worker checksum');
+  const sha256 = entries[0].slice(0, 64);
+  assert.ok(receipt.trim() === `button server.info=${tag.slice(1)} sha256=${sha256}`, 'Verify the published Worker in the browser first');
+  checkPublished(directory, tag, { sha256, tree }, remote);
+}
+
 export function publish(repo, tag, expectedTree, remote, token) {
   if (token) assert.equal(remote, github);
   const { parent, current } = inspect(repo, tag, expectedTree, remote);
@@ -121,7 +133,11 @@ if (import.meta.main) {
   const { GITHUB_REF_NAME: tag, WORKER_SHA256: sha256, WORKER_TREE: tree } = process.env;
   const directory = resolve('target/cloudflare');
   const mode = process.argv[2];
-  if (mode === 'check') {
+  if (mode === 'released') {
+    const [, , , downloads, release, expectedTree] = process.argv;
+    assert.match(release, version);
+    checkRelease(resolve(downloads), release, expectedTree, readFileSync(join(directory, `verified-${release}`), 'utf8'));
+  } else if (mode === 'check') {
     checkPublished(resolve(process.argv[3]), tag, { sha256, tree }, github);
   } else if (mode === 'publish') {
     const token = process.env.MOOT_DISTRIBUTION_GITHUB_TOKEN;
