@@ -238,10 +238,9 @@ Resolved Workspace tools enter the ordinary dispatcher inside that turn. Keep th
 
 An ended bearer with a completed answer gets through `mcp_access` as **nobody**. Only a matching workspace, operation, question and full input can collect that answer through `Requester::answered`. A live workspace token pays once for the completed poll. The approval page identifies MCP, never a caller-supplied label.
 
-Before enabling either public URL, join these paths:
+The private adapter uses separate wrong-site, wrong-token and anonymous buckets for the trusted address group. A limit refusal is 429, not a bearer challenge. A resolved workspace tool spends one allowance in Workspace, even for `server.info` there. Discovery and file continuations spend none.
 
-- **09, limits.** Use the trusted address for wrong site, wrong token and public anonymous calls. A limit refusal is 429, not a bearer challenge. Charge a resolved operation once, after identifying who asks and before checking role or input. Charge a workspace bearer in Workspace, not again on Server or during the preliminary lookup. Use the same message, search and extra limits as HTTP.
-- **09, log.** Replace the local number generator with one entry-owned `RequestLog` for the whole request. Keep `AskedHow::Mcp`, the route pattern and the trusted resolved row. Pass its number separately across turns. Use that number in the header and both representations of an operation error, then finish the log once. Do not log request content, credentials or arbitrary tool names.
+Before enabling a public URL, replace the local number generator with one entry-owned `RequestLog` for the whole request. Keep `AskedHow::Mcp`, the route pattern and the trusted resolved row. Pass its number separately across turns. Use that number in the header and both representations of an operation error, then finish the log once. Do not log request content, credentials or arbitrary tool names.
 ## JSON operation bodies
 
 Read at most 256 KiB into one buffer, with one 30-second deadline for the whole body. Keep the same operation promise alive with `waitUntil` if the client disconnects. Never dispatch a second time. A complete empty body is an empty string. On overflow send only the `oversized` flag in place of the body. On interruption omit both. Neither headers nor JSON fields can supply these signals. Apply the normal identity, allowance and rights checks before reporting the input error. A failed read cannot run a handler.

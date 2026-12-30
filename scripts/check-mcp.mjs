@@ -265,6 +265,21 @@ export async function admission(mf, exact, wire) {
   assert.equal((await tool('', serverManage, 'account_update', { handle: 'other-name' })).handle, 'other-name');
   const afterChange = await server.accessWake();
   assert.ok(afterChange >= now + kept && afterChange <= Date.now() + kept, 'arm access before an MCP handle change');
+  const group = '2001:db8:20:6::';
+  await server.setPeer(group + '1');
+  const foreign = { ...serverRead, origin: 'https://other.example' };
+  await send('', foreign, list, 403);
+  await send('missing', serverRead, list, 401);
+  await tool('', {}, 'server_info');
+  for (const kind of ['site', 'token', 'anonymous']) assert.equal(await server.addressBucket(kind, group), 1);
+  await server.setPeer(group + 'ffff');
+  await send('', foreign, list, 429);
+  await send('harbour', serverRead, list, 429);
+  await tool('', {}, 'server_info', {}, 'rate_limited');
+  await tool('harbour', read, 'server_info'); // uses the Workspace token, not the anonymous bucket
+  await send('', serverRead, list);
+  await server.setPeer('2001:db8::1');
+  console.log('PASS: independent MCP wrong-site, wrong-token and anonymous debt on a trusted address group');
   await server.remove('harbour');
   await send('harbour', manage, list, 401);
   assert.equal(await server.lastLookup(), '0:McpBearer');

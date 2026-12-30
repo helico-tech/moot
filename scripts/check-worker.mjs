@@ -219,7 +219,12 @@ const worker = `
           if (status === 401) out.set('www-authenticate', 'Bearer');
           return new Response(new TextEncoder().encode(body), { status, headers: out });
         };
-        if (refusal) return send(refusal);
+        if (refusal) {
+          try {
+            const limited = await env.SERVER.getByName('server').mcpSite(number);
+            return send(limited ? JSON.parse(limited) : refusal);
+          } catch { return send(JSON.parse(mcp_unavailable(number))); }
+        }
         // Forward only transport headers. Keep the JSON-RPC payload as bytes, including large integer ids.
         const names = ['accept', 'content-type', 'mcp-method', 'mcp-name', 'mcp-protocol-version', 'mcp-session-id'];
         const headers = Object.fromEntries(names.map(name => [name, request.headers.get(name)]));
@@ -230,7 +235,7 @@ const worker = `
           if (bytes === undefined) return send(JSON.parse(mcp_broken_body(number ?? '00000000')));
           if (!match) return send(JSON.parse(mcp_wire(path === '/_wire/workspace', request.method, JSON.stringify(headers), bytes)));
           const authorization = request.headers.get('authorization');
-          const head = JSON.stringify({ workspace: match[1], address: '2001:db8::1', max_upload: settings(env).max_upload, method: request.method, authorization, headers });
+          const head = JSON.stringify({ workspace: match[1], max_upload: settings(env).max_upload, method: request.method, authorization, headers });
           const response = await withUploadBuffers(2 * head.length + bytes.buffer.byteLength,
             () => env.SERVER.getByName('server').mcp(head, bytes, number));
           return send(JSON.parse(response));
@@ -387,6 +392,7 @@ const worker = `
         sent = args[2]?.byteLength ?? null;
         return env.SERVER.getByName(name).incoming(...args);
       },
+      mcpSite(number) { return env.SERVER.getByName(name).mcpSite(number); },
       mcp(...args) {
         dispatches++;
         return env.SERVER.getByName(name).mcp(...args);

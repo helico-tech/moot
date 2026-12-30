@@ -1171,6 +1171,12 @@ export class CheckServer extends Server {
   addresses() {
     return JSON.stringify(this.ctx.storage.sql.exec('SELECT kind, hex(address) AS digest, full_at, charged_at FROM address_buckets ORDER BY address').toArray());
   }
+  mcpSite(number) {
+    return turn(this.ctx, async () => {
+      await this.armCleanup();
+      return this.db.mcp_site(this.peer, number);
+    });
+  }
   async mcp(head, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
     let completed, pending, failed = false;
@@ -1179,7 +1185,8 @@ export class CheckServer extends Server {
         const arm = async access => {
           try { await schedule(access); } catch (error) { failed = !access; throw error; }
         };
-        const reply = await this.db.mcp(this.env.MOOT_URL, head, bytes, number, send, arm);
+        const trusted = JSON.stringify({ ...JSON.parse(head), address: this.peer });
+        const reply = await this.db.mcp(this.site, trusted, bytes, number, send, arm);
         if (typeof reply === 'string') { completed = reply; return; }
         const [message, tool] = reply;
         pending = tool;

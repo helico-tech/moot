@@ -2,7 +2,8 @@
 use super::{Command, Database, Key, Result, Server, bearer, unavailable};
 use crate::mcp::{self, Reply};
 use js_sys::{Function, Promise, futures::future_to_promise};
-use moot_api::{ApiError, ErrorCode, Number, Scope};
+use moot_api::{ApiError, ErrorCode, Number, Scope, Who};
+use moot_server::store::AddressLimit;
 use moot_server::{Clock, identity, identity::Asks, input, secrets, store, store::lifecycle};
 use serde::Deserialize;
 use serde_json::Value;
@@ -48,7 +49,7 @@ pub fn mcp_unavailable(number: &str) -> std::result::Result<String, JsError> {
 #[serde(deny_unknown_fields)]
 struct Head {
     workspace: Option<String>,
-    address: String,
+    address: std::net::IpAddr,
     max_upload: u64,
     method: String,
     authorization: Option<String>,
@@ -83,6 +84,7 @@ impl Server {
         if self.access.questions.waits_for(&hash, Clock.now()) {
             return Ok(access);
         }
+        self.wrong_key(AddressLimit::WrongToken, identity::address_group(head.address), Clock.now())?;
         Err(identity::sign_in_first())
     }
 
@@ -124,9 +126,26 @@ impl Server {
                 "authorization": head.authorization, "address": head.address, "max_upload": head.max_upload, "mcp": true, "content_type": "application/json"}))
             .map_err(|_| JsValue::UNDEFINED)?;
             let now = Clock.now();
-            let result = if let Err(error) = self.db.charge(&access.asks, row.limit, now) {
-                Err(error.into())
-            } else if let Some(answer) = self.requester(&access.asks, &request).answered(&row, Some(&arguments)) {
+            let answered = self.requester(&access.asks, &request).answered(&row, Some(&arguments));
+            let charge = if let Some((key, hash)) = &access.workspace {
+                // Only server.info resolves here. Its verified bearer belongs to Workspace.
+                match self.call::<bool>(key, Command::CheckScope { hash: *hash }).await {
+                    Ok(true) => Ok(()),
+                    Ok(false) => Err(identity::sign_in_first()),
+                    Err(error) => Err(error),
+                }
+            } else if access.asks.account.is_some() {
+                self.db.charge(&access.asks, row.limit, now).map_err(Into::into)
+            } else if row.who == Who::Anyone || answered.is_some() {
+                self.db.charge_address(AddressLimit::Anonymous, request.address(), now).map_err(Into::into)
+            } else if request.bearer().is_some() {
+                self.wrong_key(AddressLimit::WrongToken, request.address(), now)
+            } else {
+                Ok(())
+            };
+            let result = if let Err(error) = charge {
+                Err(error)
+            } else if let Some(answer) = answered {
                 answer
             } else {
                 match self.server_input(&access.asks, row, Ok(arguments), &request, now) {
@@ -182,6 +201,13 @@ impl PendingTool {
 
 #[wasm_bindgen]
 impl Database {
+    /// Refuse a foreign Origin before acquiring a body buffer or looking up a bearer.
+    pub fn mcp_site(&self, address: &str, number: &str) -> std::result::Result<Option<String>, JsError> {
+        let address = identity::address_group(address.parse()?);
+        let result = self.0.charge_address(AddressLimit::WrongSite, address, Clock.now());
+        result.err().map(|error| refusal(number, error.into())).transpose()
+    }
+
     pub fn mcp(
         &self,
         site: String,
