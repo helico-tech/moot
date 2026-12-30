@@ -416,8 +416,14 @@ async function confirming(mf, call, server, team) {
   assert.deepEqual((await ask('remove_member', bot)).lines,
     ['@helper, out of #new-boats', 'Its webhook stops until somebody adds the bot again.']);
   await server.socketFixture('extra session');
+  await server.faultAt('revoke after preview');
+  await chat('archive', close, session('extra'), 401);
+  await server.socketFixture('idle session');
   await server.faultAt('expire after preview');
   await chat('archive', close, session('extra'), 401);
+  await server.faultAt(null);
+  // The rejected commit must not touch the retained row and bring the old cookie back to life.
+  await chat('show', boats, session('extra'), 401);
   await server.faultAt('replace before commit');
   await chat('archive', close, admin, 404);
   await team.replaceStamp((await server.info('harbour')).incarnation);

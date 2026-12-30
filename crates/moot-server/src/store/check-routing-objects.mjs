@@ -25,8 +25,11 @@ export class CheckServer extends Server {
         if (this.fault === 'replace before commit') await team.replaceStamp('replaced');
       }
       const reply = await send(id, message);
-      if (op === 'Call' && this.fault === 'expire after preview') {
+      if (op === 'Call' && this.fault === 'revoke after preview') {
         this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', this.extra);
+      }
+      if (op === 'Call' && this.fault === 'expire after preview') {
+        this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day, this.extra);
       }
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
@@ -55,8 +58,8 @@ export class CheckServer extends Server {
       this.streams.changed.add('1');
       await this.streams.flush();
     }
-    if (step === 'extra session') {
-      const now = Date.now();
+    if (step === 'extra session' || step === 'idle session') {
+      const now = Date.now() - (step === 'idle session' ? 89 * day : 0);
       this.extra = this.ctx.storage.sql.exec(`INSERT INTO sessions
         (account_id, hash, created_at, verified_at, last_used_at) VALUES (11, ?, ?, ?, ?) RETURNING id`,
         await hash('not-a-real-session-extra'), now, now, now).one().id;
