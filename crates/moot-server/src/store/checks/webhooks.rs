@@ -335,6 +335,41 @@ pub fn limits(db: &store::Store, resumed: bool) -> Result<()> {
         if !refused(0) || !refused(refill - 1) || take(Time(refill)).is_err() || !refused(refill) {
             return Err(Error::Value);
         }
+        let table = if server { "address_buckets" } else { "rate_buckets" };
+        db.write(
+            |tx, _| {
+                tx.execute(
+                    &format!(
+                        "CREATE TRIGGER no_rewrite BEFORE UPDATE ON {table}
+                    WHEN OLD.full_at = NEW.full_at AND OLD.charged_at = NEW.charged_at
+                    BEGIN SELECT RAISE(ABORT, 'unchanged bucket'); END"
+                    ),
+                    [],
+                )?;
+                Ok(())
+            },
+            |_| {},
+        )?;
+        // A refusal one millisecond short of the refill must not undo elapsed time on reversal.
+        let partial = |at, attempt: &dyn Fn(Time) -> Result<()>| -> Result<()> {
+            for now in [at, at, 0, 0] {
+                if !matches!(attempt(Time(now)), Err(Error::Api(e)) if e.code == ErrorCode::RateLimited && e.retry_after == Some(1))
+                {
+                    return Err(Error::Value);
+                }
+            }
+            attempt(Time(1))
+        };
+        partial(2 * refill - 1, &take)?;
+        if !server {
+            use crate::identity::{Caller, Key};
+            let caller = Caller::new(1, 42, moot_api::Role::Owner, Key::Session(1), moot_api::May::Manage, None);
+            let make = |at| db.write(|tx, _| tx.charge_makes(&caller, at), |_| {});
+            for _ in 0..Limit::Makes.size() {
+                make(Time(120_000))?;
+            }
+            partial(120_000 + Limit::Makes.every().as_millis() as i64 - 1, &make)?;
+        }
     }
     Ok(())
 }

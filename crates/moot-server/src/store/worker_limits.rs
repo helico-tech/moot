@@ -174,7 +174,7 @@ fn charge_address(tx: &Transaction, kind: &str, digest: &[u8; 32], now: Time) ->
         .optional()?;
     let (full_at, charged_at) = saved.unwrap_or((now.0, now.0));
     let (next, wait) = deadline(Limit::Others, full_at, Some(charged_at), now)?;
-    if wait.is_some() && next == full_at {
+    if wait.is_some() && next == full_at && charged_at == now.0 {
         return Ok(wait);
     }
     tx.execute(
@@ -237,7 +237,7 @@ fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> 
     let (full_at, charged_at) = saved.unwrap_or((now.0, None));
     let (next, wait) = deadline(limit, full_at, charged_at, now)?;
     if let Some(wait) = wait {
-        if next == full_at && charged_at.is_some() {
+        if next == full_at && charged_at == Some(now.0) {
             return Ok(Some(wait));
         }
         if limit == Limit::Makes {
