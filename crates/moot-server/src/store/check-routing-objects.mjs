@@ -45,7 +45,8 @@ export class CheckServer extends Server {
   counts = [];
   deliveries = 0;
   async alarm() {
-    const repair = { ctx: this.ctx, db: this.db, arm: () => this.arm(), send: this.repairSend };
+    const db = { repair: send => this.withActions(view => view.repair(send)) };
+    const repair = { ctx: this.ctx, db, arm: () => this.arm(), send: this.repairSend };
     await serverAlarm(repair, () => this.db.check_due(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
       this.counts.push(JSON.parse(line));
@@ -134,7 +135,8 @@ export class CheckServer extends Server {
         return result;
       }),
       sql: { exec(statement, ...values) {
-        if ((fault === 'log completion' && server.completed && statement.includes('UPDATE temporary_log')) ||
+        if ((fault === 'touch' && /UPDATE (sessions|tokens) SET last_used_at/.test(statement)) ||
+            (fault === 'log completion' && server.completed && statement.includes('UPDATE temporary_log')) ||
             (fault === 'change full' && statement.includes('UPDATE temporary_log SET by_id')) ||
             (fault === 'action' && statement.includes('INSERT INTO actions')) ||
             (fault === 'restart' && statement.includes('INSERT OR REPLACE INTO temporary_log')) ||
@@ -164,6 +166,22 @@ export class CheckServer extends Server {
   takeCounts() { return JSON.stringify(this.counts.splice(0)); }
   version = '00000000-0000-4000-8000-000000000001';
   serverVersion(id) { this.version = id; }
+  producerMode(level) { this.producers = true; this.reportMode(level, 'off'); }
+  inspect = record => {
+    if (this.fault === 'individual sink') throw Error('not-a-real-secret');
+    const line = JSON.parse(record);
+    if (this.fault === 'reenter' && line.event === 'action.done') {
+      this.rejected = false;
+      try { this.db.check_due(this.logEnv(), () => {}); } catch { this.rejected = true; }
+    }
+    this.reports.push(line);
+  };
+  reentryRejected() { return this.rejected; }
+  async withActions(work) {
+    if (!this.producers) return work(this.db);
+    const view = this.db.check_actions(this.logEnv(), this.inspect);
+    try { return await work(view); } finally { view.free(); }
+  }
   reportMode(level, slow, http = false) { this.reportLevel = level; this.slow = slow; this.http = http; }
   httpProblem(observation, at) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -338,11 +356,8 @@ export class CheckServer extends Server {
       }
       const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
         ? [received, admitted] : undefined;
-      const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission });
-      return this.db.check_report(message, send, metadata, this.logEnv(), record => {
-        if (this.fault === 'individual sink') throw Error('not-a-real-secret');
-        this.reports.push(JSON.parse(record));
-      }, measure);
+      const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
+      return this.db.check_report(message, send, metadata, this.logEnv(), this.inspect, measure);
     });
     if (typeof result === 'string') return result;
     let sizes;
@@ -397,7 +412,7 @@ export class CheckServer extends Server {
       const site = this.env.MOOT_URL;
       const message = { site, origin: site, op: 'workspace.delete', cookie: '__Host-moot_session=not-a-real-session-ana',
         content_type: 'application/json', body: JSON.stringify({ address }) };
-      const [status, body] = JSON.parse(await this.db.approved_delete(JSON.stringify(message), this.send));
+      const [status, body] = JSON.parse(await this.withActions(db => db.approved_delete(JSON.stringify(message), this.send)));
       return [status, JSON.parse(body)];
     });
   }
@@ -408,7 +423,7 @@ export class CheckServer extends Server {
   }
   async runRepair() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      try { await this.db.repair(this.repairSend); return true; } catch { return false; }
+      try { await this.withActions(db => db.repair(this.repairSend)); return true; } catch { return false; }
     });
   }
   async cleanupState() {
@@ -567,6 +582,7 @@ export class CheckWorkspace extends Workspace {
         return result;
       }),
       sql: { exec(statement, ...values) {
+        if (fault === 'touch' && statement.includes('UPDATE tokens SET last_used_at')) throw Error('not-a-real-secret');
         if (fault === 'handler' && statement.includes('FROM channels c')) throw Error('not-a-real-secret');
         if (statement.includes('DELETE FROM actions')) cleaning = true;
         if ((cleaning && fault === 'cleanup') || (fault === 'deadline' && statement.includes('SELECT min(full_at)'))) {

@@ -46,6 +46,12 @@ impl LogRun {
         Ok(())
     }
 
+    #[cfg(feature = "worker-checks")]
+    pub(super) fn observed_levels(&self, tx: &Transaction, base: Policy, now: Time) -> Result<crate::log::Levels> {
+        current(tx, self.version, self.generation)?;
+        Ok(resume(tx, now)?.map_or(base, |one| base.raised(one.extra)).levels)
+    }
+
     pub fn expires(&self) -> Option<Time> {
         self.active.as_ref().map(|one| one.expires)
     }

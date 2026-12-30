@@ -54,6 +54,10 @@ The private checks record `http.failed`, `http.unavailable` and `http.slow` alon
 
 Only the entry prints the individual HTTP line. It uses `waitUntil` to ask the Server for a decision without delaying the response. A committed repeat belongs to the Server’s count. If no call was made or the Server confirms no commit, print the filtered line once. If the reply is lost or takes more than two seconds, do not print or retry: the Server may already have counted it. An individual line can be lost. There is no durable HTTP history without a numbered request and a trusted Server reply. These checks do not expose the diagnostic operations publicly.
 
+The private Server also logs `action.done` once a Server action commits, including when repair finishes a creation. Repair has no request number. The sink shares the store’s guard against nested writes. A failed sink never retries the action.
+
+A rejected session or token lookup gives `auth.bad_key`, not a missing key, a wrong site or a denied operation. A failed write of the last use gives `db.not_noted`. The private Workspace reply carries only a flag for that failure, not the storage error. Count repeats by key kind or by what could not be noted. Only the warning goes into problem history. Neither stored observations nor counts contain a caller or address. These checks do not aggregate guesses by address.
+
 ## Private server check
 
 Only the local fixture enables `server.check`. Use the shared report text, the Server’s recorded start time, its effective log levels and the names of supplied bindings, never their values. The Worker has no local log, backups, upgrade copies or separate write-ahead log. Free space is unknown. This fixture has no login provider or connection and delivery services. It does not probe writes. Before public activation, connect the actual live stream counts, delivery and provider totals and their current problems. Do not use the empty fixture values for those services.

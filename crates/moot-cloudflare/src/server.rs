@@ -8,6 +8,8 @@ use moot_api::{
     RestoreWorkspace, Scope, Time, Who,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
+#[cfg(feature = "worker-checks")]
+use moot_server::log::{CredentialCall, CredentialEvent};
 use moot_server::store::{
     self, AddressLimit, Kind, Store,
     lifecycle::{self, Entry, Key, Projection},
@@ -95,11 +97,14 @@ struct CheckRequest {
     number: moot_api::Number,
     cli: bool,
     http: bool,
+    producers: bool,
     admission: Option<[Time; 2]>,
 }
 
 #[cfg(feature = "worker-checks")]
 struct CheckLog {
+    producers: bool,
+    call: Option<CredentialCall>,
     context: Option<moot_server::log::HttpContext>,
     number: moot_api::Number,
     base: moot_server::log::Policy,
@@ -113,6 +118,8 @@ struct CheckLog {
 
 #[cfg(feature = "worker-checks")]
 mod check;
+#[cfg(feature = "worker-checks")]
+mod producers;
 
 enum Admitted {
     Done(Value),
@@ -166,18 +173,36 @@ impl Server {
         Ok((Asks { account, caller: None }, wrong))
     }
 
+    fn wrong_key(&self, kind: AddressLimit, address: IpAddr, now: Time) -> Result<()> {
+        let charged = self.db.charge_address(kind, address, now);
+        #[cfg(feature = "worker-checks")]
+        match kind {
+            AddressLimit::WrongToken => self.credential(CredentialEvent::BadToken),
+            AddressLimit::WrongSession => self.credential(CredentialEvent::BadSession),
+            AddressLimit::WrongSite | AddressLimit::Anonymous => {}
+        }
+        charged.map_err(Into::into)
+    }
+
     fn touch(&self, asks: &Asks) {
         let now = Clock.now();
         if let Some(me) = &asks.account {
             let before = Time(now.0 - identity::HOUR);
             if me.used_at.is_none_or(|at| at.0 <= before.0) {
-                let _ = self.db.write(
+                let _used = self.db.write(
                     |tx, _| match &me.with {
                         With::Session(session) => store::use_session(tx, session.id, now, before).map(drop),
                         With::Token(_) => store::use_account_token(tx, &me.hash, now, before),
                     },
                     |_| {},
                 );
+                #[cfg(feature = "worker-checks")]
+                if _used.is_err() {
+                    self.credential(match me.with {
+                        With::Session(_) => CredentialEvent::SessionNotNoted,
+                        With::Token(_) => CredentialEvent::ServerTokenNotNoted,
+                    });
+                }
             }
         }
     }
@@ -353,11 +378,13 @@ impl Server {
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
+        #[cfg(feature = "worker-checks")]
+        self.begin_producers(op.id, request.bearer().is_some(), now);
         // A public call needs no key. A protected one without a key always gets its 401.
         if op.who != Who::Anyone
             && let Some(kind) = wrong
         {
-            self.db.charge_address(kind, request.address(), now)?;
+            self.wrong_key(kind, request.address(), now)?;
         } else if op.who == Who::Anyone && op.limit == Limit::Others && asks.account.is_none() {
             self.db.charge_address(AddressLimit::Anonymous, request.address(), now)?;
         } else {
@@ -383,28 +410,36 @@ impl Server {
                 oversized: request.oversized,
             };
             #[cfg(feature = "worker-checks")]
-            let answer = self.call::<(i64, Result<Value>, Value)>(&key, command).await.map(|(user, answer, wait)| {
-                // No workspace context on a failed lookup, failed handoff or missing membership.
-                if let Some(check) = self.log.as_mut() {
-                    if let Some(context) = check.context.as_mut() {
-                        context.workspace = Some(key.id);
-                        context.user = Some(user);
+            let answer = self.call::<(i64, Result<Value>, Value, bool)>(&key, command).await.map(
+                |(user, answer, wait, not_noted)| {
+                    // No workspace context on a failed lookup, failed handoff or missing membership.
+                    if let Some(check) = self.log.as_mut() {
+                        if let Some(context) = check.context.as_mut() {
+                            context.workspace = Some(key.id);
+                            context.user = Some(user);
+                        }
+                        if let Some(call) = &mut check.call {
+                            call.member = Some((key.id, user));
+                        }
+                        // The inner answer is final, even on a handler refusal or a failed timing write.
+                        if let (Some(run), Some([received, admitted]), Some(workspace_wait_ms)) =
+                            (&check.run, check.admission, wait.as_i64())
+                        {
+                            let timing = store::Timing { received, admitted, finished: Clock.now(), workspace_wait_ms };
+                            let _ = run.record_timing(&self.db, &key, &op, timing);
+                        }
                     }
-                    // The inner answer is final, even on a handler refusal or a failed timing write.
-                    if let (Some(run), Some([received, admitted]), Some(workspace_wait_ms)) =
-                        (&check.run, check.admission, wait.as_i64())
-                    {
-                        let timing = store::Timing { received, admitted, finished: Clock.now(), workspace_wait_ms };
-                        let _ = run.record_timing(&self.db, &key, &op, timing);
+                    if bearer && not_noted {
+                        self.credential(CredentialEvent::TokenNotNoted);
                     }
-                }
-                answer
-            });
+                    answer
+                },
+            );
             #[cfg(not(feature = "worker-checks"))]
             let answer = self.call::<Result<Value>>(&key, command).await;
             // The outer 401 is a failed lookup. Never count an admitted handler's own error.
             if bearer && op.who != Who::Anyone && matches!(&answer, Err(e) if e.code == ErrorCode::Unauthorized) {
-                self.db.charge_address(AddressLimit::WrongToken, from, Clock.now())?;
+                self.wrong_key(AddressLimit::WrongToken, from, Clock.now())?;
             }
             // A missing workspace or membership has no user bucket. Only a lookup refusal
             // falls back to the session, never a handler's own not_found response.
@@ -418,8 +453,14 @@ impl Server {
             return answer.map(Admitted::Done);
         }
         #[cfg(feature = "worker-checks")]
-        if let Some(context) = self.log.as_mut().and_then(|check| check.context.as_mut()) {
-            context.account = asks.account.as_ref().map(|me| me.id);
+        if let Some(check) = self.log.as_mut() {
+            let account = asks.account.as_ref().map(|me| me.id);
+            if let Some(context) = &mut check.context {
+                context.account = account;
+            }
+            if let Some(call) = &mut check.call {
+                call.account = account;
+            }
         }
         let body = operation_input(request.content_type.as_deref(), request.body.as_deref(), request.oversized);
         access::admit(&asks, op.who).map_err(|mut e| {
@@ -676,12 +717,24 @@ impl Database {
                 }
             },
         );
-        if let (Ok(CheckRequest { number, cli, http, admission }), Ok(settings)) =
+        if let (Ok(CheckRequest { number, cli, http, producers, admission }), Ok(settings)) =
             (serde_json::from_str(metadata), settings)
         {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
-            server.log = Some(CheckLog { number, base, run, inspect, cli, context, measure, sources, admission });
+            server.log = Some(CheckLog {
+                number,
+                base,
+                run,
+                inspect,
+                cli,
+                context,
+                measure,
+                sources,
+                admission,
+                producers,
+                call: None,
+            });
         }
         server.dispatch(message, false)
     }

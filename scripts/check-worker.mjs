@@ -1,4 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { producers } from './check-producers.mjs';
 import { reports } from './check-report.mjs';
 import { httpProblems } from './check-http-problems.mjs';
 import { serverCheck } from './check-server-check.mjs';
@@ -240,6 +241,7 @@ try {
   await run((_, mf) => bodyAdmission(mf), join(dir, 'bodies'));
   await workspaceExpiry(check => run((_, mf) => check(mf), join(dir, 'workspace-expiry')));
   await temporary(check => run((_, mf) => check(mf), join(dir, 'temporary')));
+  await producers((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await checkTimings((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await serverCheck((check, group) => run((_, mf) => check(mf), join(dir, group)));
   await httpProblems((check, group) => run((_, mf) => check(mf), join(dir, group)));

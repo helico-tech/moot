@@ -3,7 +3,7 @@
 use moot_api::{Action, ApiError, ErrorCode, LinkMade, Noting, Time, UserRef};
 
 use super::{OptionalExtension, Out, QueryResult, Result, Row, Transaction, bind::params};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 use crate::log::event;
 use crate::{text, time};
 
@@ -81,12 +81,19 @@ impl Change {
         self.actor.is_some_and(|a| a.server)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn committed(self) {
-        if self.is_server() {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
+    pub(super) fn server_action(self) -> Option<event::action::done> {
+        self.is_server().then(|| {
             let by = self.actor.map(|a| a.by);
             let token = self.actor.and_then(|a| a.token.or(a.asked_by));
-            event::action::done { op: self.op, by, token, on: self.on, id: self.id }.log();
+            event::action::done { op: self.op, by, token, on: self.on, id: self.id }
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn committed(self) {
+        if let Some(action) = self.server_action() {
+            action.log();
         }
     }
 }

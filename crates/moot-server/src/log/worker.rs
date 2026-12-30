@@ -1,4 +1,8 @@
 //! The entry Worker owns one request across all its object calls. No process log or task-local state.
+#[cfg(feature = "worker-checks")]
+mod credential;
+#[cfg(feature = "worker-checks")]
+pub use credential::{CredentialCall, CredentialEvent};
 mod line;
 mod policy;
 mod table;
@@ -234,6 +238,19 @@ impl Record {
     }
 }
 
+#[cfg(feature = "worker-checks")]
+impl event::action::done {
+    /// A committed Server action has its own op and is never held back by a repeat or line budget.
+    pub fn line(self, now: Time, levels: Levels, request: Option<(Number, AskedHow)>) -> Option<String> {
+        Record::from(self).json(now, levels, |fields| {
+            if let Some((number, how)) = request {
+                line::put(fields, true, "via", &via(how).into());
+                line::put(fields, true, "request", &number.into());
+            }
+        })
+    }
+}
+
 impl event::server::log_changed {
     pub fn line(self, now: Time, levels: Levels, number: Number, how: AskedHow) -> Option<String> {
         Record::from(self).json(now, levels, |fields| {
@@ -298,6 +315,8 @@ impl Browser {
 pub(crate) enum Saved {
     Browser(Browser),
     Http(Http),
+    #[cfg(feature = "worker-checks")]
+    Credential(credential::SavedCredential),
 }
 
 impl Saved {
@@ -305,6 +324,8 @@ impl Saved {
         let record = match self {
             Self::Browser(browser) => browser.record(assets)?,
             Self::Http(http) => http.record()?,
+            #[cfg(feature = "worker-checks")]
+            Self::Credential(saved) => saved.record()?,
         };
         (record.row.event == row.event).then_some(record)
     }
@@ -317,11 +338,25 @@ impl Saved {
 
 pub(crate) const APP: &Row = &event::app::failed::ROW;
 
-pub(crate) const DIAGNOSTICS: [&Row; 4] =
-    [APP, &event::http::failed::ROW, &event::http::unavailable::ROW, &event::http::slow::ROW];
+pub(crate) const DIAGNOSTICS: &[&Row] = &[
+    APP,
+    &event::http::failed::ROW,
+    &event::http::unavailable::ROW,
+    &event::http::slow::ROW,
+    #[cfg(feature = "worker-checks")]
+    &event::db::not_noted::ROW,
+];
 
 pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
-    DIAGNOSTICS.into_iter().find(|row| row.event == name)
+    DIAGNOSTICS.iter().copied().find(|row| row.event == name)
+}
+
+pub(crate) fn repeat(name: &str) -> Option<&'static Row> {
+    #[cfg(feature = "worker-checks")]
+    if name == event::auth::bad_key::ROW.event {
+        return Some(&event::auth::bad_key::ROW);
+    }
+    diagnostic(name)
 }
 
 pub(crate) fn counted(

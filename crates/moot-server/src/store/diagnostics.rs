@@ -53,6 +53,31 @@ impl Store {
         )
     }
 
+    /// Admission or the failed use write has already finished. Only a committed observation
+    /// can send a line. Unlike warnings, wrong-key info lines never enter problem history.
+    #[cfg(feature = "worker-checks")]
+    pub fn record_credential(
+        &self,
+        run: &super::LogRun,
+        base: log::Policy,
+        call: &log::CredentialCall,
+        event: log::CredentialEvent,
+        now: Time,
+    ) -> Result<Option<String>> {
+        if self.kind() != Kind::Server {
+            return Err(Error::WrongSchema);
+        }
+        self.write(
+            |tx, _| {
+                let levels = run.observed_levels(tx, base, now)?;
+                let (saved, row, key, line) = call.observation(event, now, levels).ok_or(Error::Value)?;
+                let item = Observation { row, key: &key, saved: &saved, number: call.number, enabled: line.is_some() };
+                Ok(if note(tx, item, now)? { line } else { None })
+            },
+            |_| {},
+        )
+    }
+
     /// Drain a bounded batch before any remote repair. The returned deadline competes with the other Server work.
     pub fn due_reports(&self, now: Time, assets: &[&'static str]) -> Result<(Vec<String>, Option<Time>)> {
         if self.kind() != Kind::Server {
@@ -75,6 +100,9 @@ fn note(tx: &Transaction, item: Observation<'_>, now: Time) -> Result<bool> {
     let Observation { row, key, saved, number, enabled } = item;
     let digest = &secrets::hash(key);
     let fields = serde_json::to_string(saved)?;
+    if row.level > log::Level::Warn {
+        return if enabled { hold(tx, row, digest, &fields, now) } else { Ok(false) };
+    }
     let (first, last, count, mut requests): (i64, i64, i64, Vec<Number>) = tx
         .query_row(
             "SELECT first_at, last_at, occurrences, requests FROM diagnostic_problems WHERE event = ?1 AND digest = ?2",
@@ -204,7 +232,7 @@ fn repeat_line(
     assets: &[&'static str],
     now: Time,
 ) -> QueryResult<Option<(&'static log::Row, String)>> {
-    let Some(event) = log::diagnostic(&row.text(1)?) else { return Ok(None) };
+    let Some(event) = log::repeat(&row.text(1)?) else { return Ok(None) };
     let count: i64 = row.get(5)?;
     if count == 0 {
         return Ok(None);

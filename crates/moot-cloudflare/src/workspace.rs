@@ -279,16 +279,15 @@ impl Database {
                     }
                     _ => Err(unavailable()),
                 })();
-                if let Some(id) = caller.token() {
-                    let before = Time(now.0 - identity::HOUR);
-                    if caller.used_at.is_none_or(|at| at.0 <= before.0) {
-                        let _ = db.write(|tx, _| store::use_token(tx, id, now, before), |_| {});
-                    }
-                }
+                let before = Time(now.0 - identity::HOUR);
+                let _not_noted = caller.token().is_some_and(|id| {
+                    caller.used_at.is_none_or(|at| at.0 <= before.0)
+                        && db.write(|tx, _| store::use_token(tx, id, now, before), |_| {}).is_err()
+                });
                 // Admission succeeded even if the handler could not find a channel.
                 // Only the private object handoff carries the user and measured admission wait.
                 #[cfg(feature = "worker-checks")]
-                let answer = (caller.id, answer, _waited_ms.map(|n| n as i64));
+                let answer = (caller.id, answer, _waited_ms.map(|n| n as i64), _not_noted);
                 authorized(answer)
             }
             Command::VerifyPurge | Command::Forget => {
