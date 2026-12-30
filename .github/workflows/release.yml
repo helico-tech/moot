@@ -140,7 +140,6 @@ jobs:
         with:
           node-version: 24
       - run: cargo install --locked --root target/tools wasm-bindgen-cli --version 0.2.130
-      - run: node scripts/check-cloudflare-distribution.mjs
       - run: just build-cloudflare
       - id: package
         run: node scripts/distribute-cloudflare.mjs build >> "$GITHUB_OUTPUT"
@@ -181,12 +180,24 @@ jobs:
         run: node scripts/distribute-cloudflare.mjs publish
 
   manifest:
-    needs: distribution   # no version of the image without all four downloads
+    needs: [distribution, cloudflare]   # no version of the image without all four downloads
     permissions:
       contents: read
       packages: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/distribute-cloudflare.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: cloudflare
+          path: programs
       - uses: actions/download-artifact@v8
         with:
           pattern: digest-*
@@ -204,6 +215,10 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+      - run: node scripts/distribute-cloudflare.mjs check programs
+        env:
+          WORKER_SHA256: ${{ needs.cloudflare.outputs.sha256 }}
+          WORKER_TREE: ${{ needs.cloudflare.outputs.tree }}
       - name: Create the tags for both architectures
         working-directory: ${{ runner.temp }}/digests
         run: |
@@ -241,6 +256,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - uses: actions/download-artifact@v8
         with:
           pattern: program-*
@@ -250,6 +270,10 @@ jobs:
         with:
           name: cloudflare
           path: programs
+      - run: node scripts/distribute-cloudflare.mjs check programs
+        env:
+          WORKER_SHA256: ${{ needs.cloudflare.outputs.sha256 }}
+          WORKER_TREE: ${{ needs.cloudflare.outputs.tree }}
       - name: Make the GitHub release from CHANGELOG.md, with the programs and Worker
         env:
           GH_TOKEN: ${{ github.token }}

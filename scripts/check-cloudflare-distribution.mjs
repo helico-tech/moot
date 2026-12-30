@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { prepare, publish } from './distribute-cloudflare.mjs';
+import { checkPublished, prepare, publish } from './distribute-cloudflare.mjs';
 
 process.env.GIT_ALLOW_PROTOCOL = 'file';
 const target = resolve(import.meta.dirname, '../target');
@@ -36,14 +36,18 @@ function candidate(version, content) {
   const archive = join(dir, expected.archive);
   assert.equal(expected.sha256, createHash('sha256').update(readFileSync(archive)).digest('hex'));
   const { repo } = prepare(dir, tag, expected);
-  return { dir, tag, archive, expected, send: () => publish(repo, tag, expected.tree, remote) };
+  return { dir, tag, archive, expected, send: () => publish(repo, tag, expected.tree, remote),
+    check: () => checkPublished(dir, tag, expected, remote) };
 }
 
 try {
   mkdirSync(remote);
   git('init', '--bare', '--template=', '--initial-branch=main', '.');
   const first = candidate('1.2.9', 'original');
+  assert.throws(first.check, /not published/);
+  assert.equal(git('for-each-ref').length, 0);
   first.send();
+  first.check();
   const original = ref(first.tag);
   const initial = ref('main');
   assert.equal(ref(`${first.tag}^{commit}`), initial);
@@ -51,39 +55,50 @@ try {
   assert.deepEqual(git('show', 'main:moot_cloudflare_bg.wasm'), binary);
   assert.equal(git('show', 'main:.dev.vars.example').toString(), prompts);
   candidate('1.2.9', 'original').send();
-  assert.throws(candidate('1.2.9', 'edited').send, /Existing distribution differs/);
+  const changed = candidate('1.2.9', 'edited');
+  assert.throws(changed.send, /Existing distribution differs/);
+  assert.throws(changed.check, /Existing distribution differs/);
   assert.equal(ref(first.tag), original);
   assert.equal(ref('main'), initial);
 
   const next = candidate('1.2.10', 'updated');
+  assert.throws(next.check, /not published/);
+  assert.equal(ref('main'), initial);
   next.send();
+  next.check();
   assert.equal(ref('main^'), initial);
   assert.equal(ref('main^{tree}'), next.expected.tree);
   const latest = ref('main');
   assert.throws(first.send, /older distribution/);
+  assert.throws(first.check, /older distribution/);
   assert.equal(ref(first.tag), original);
   assert.equal(ref('main'), latest);
 
   const edited = git('commit-tree', next.expected.tree, '-p', latest, '-m', 'hand edit').toString().trim();
   git('update-ref', 'refs/heads/main', edited);
   assert.throws(next.send, /latest annotated release/);
+  assert.throws(next.check, /latest annotated release/);
   assert.throws(candidate('1.3.0', 'new').send, /latest annotated release/);
   assert.equal(ref('main'), edited);
   assert.equal(ref(`${next.tag}^{commit}`), latest);
+  git('tag', 'v1.2.11', edited); // A lightweight tag at main is not a release.
+  assert.throws(next.check, /latest annotated release/);
 
   const { dir, tag, archive, expected } = first;
+  assert.throws(() => checkPublished(dir, tag, { tree: expected.tree }, remote), /Missing Worker build outputs/);
+  assert.throws(() => checkPublished(dir, tag, { sha256: expected.sha256 }, remote), /Missing Worker build outputs/);
   writeFileSync(join(dir, 'repository/.git'), 'not a repository');
   assert.throws(() => prepare(dir, tag), /Unexpected Git files/);
   rmSync(join(dir, 'repository/.git'));
   rmSync(join(dir, 'repository/.dev.vars.example'));
   const mismatch = prepare(dir, tag);
-  assert.throws(() => prepare(dir, tag, mismatch), /Archive differs/);
+  assert.throws(() => checkPublished(dir, tag, mismatch, remote), /Archive differs/);
   writeFileSync(join(dir, 'repository/package.json'), '{}');
   assert.throws(() => prepare(dir, tag), /Wrong Worker version/);
   writeFileSync(archive, 'changed');
-  assert.throws(() => prepare(dir, tag, expected), /archive changed/);
+  assert.throws(first.check, /archive changed/);
   rmSync(archive);
-  assert.throws(() => prepare(dir, tag, expected), { code: 'ENOENT' });
+  assert.throws(first.check, { code: 'ENOENT' });
   console.log('Checked Worker archive, checksum, Git bytes, upgrades, retries and drift in a local fixture.');
 } finally {
   rmSync(root, { recursive: true, force: true });

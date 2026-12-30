@@ -888,9 +888,10 @@ not the product site in section 9. Use the same version, tag and release workflo
   The GitHub release checks the digest again and includes `moot-<version>-cloudflare.tar.gz` and its line in
   `SHA256SUMS` beside the three programs.
 - **Order and retries:** after the image builds and programs pass, publish `main` and the annotated `v<version>`
-  together in the generated repository. Check the branch and tag before tagging the image. A later failure can
-  leave this copy published. A retry accepts only the same files at the latest tag. Stop if `main` no longer
-  points to that tag's commit, the package is missing or the version is older. Never move a tag.
+  together in the generated repository. A later failure can leave this copy published. Before tagging the image
+  and again before making the GitHub release, check the archive, latest annotated tag, `main` and their files
+  without write access to the generated repository. These checks run even when retrying only failed jobs. Stop
+  if the archive has expired, the files differ or the tag and `main` no longer identify this release. Never move a tag.
   `node scripts/check-cloudflare-distribution.mjs` tests this with local files under `target/`, without an account.
 - **Check outbound routing in both copies.** Require `global_fetch_strictly_public` in the Worker’s `compatibility_flags`.
   Reject a missing or conflicting flag. [Public HTTPS routing](../adr/0022-worker-public-https.md) matters even within the same zone.
