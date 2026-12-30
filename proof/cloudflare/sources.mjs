@@ -39,7 +39,7 @@ export function select(src, out) {
   save('login', from('ops/auth')('start', 'finish', 'show_passkey', 'logout'));
   save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show', 'gone', 'root'),
     from('ops/channel')('can_write', 'is_in', 'open'));
-  save('file', from('ops/file')('gone'));
+  save('file', from('ops/attachments')('gone'));
   save('accounts', from('store/accounts')(
     ['pub(super) const SESSION:', '/// A sign-in link'], ['pub const SESSIONS:', '/// What a workspace knows'],
     ['pub struct NewAccount', 'pub fn add_account'], 'add_account', 'account', 'account_of', 'has_accounts',
