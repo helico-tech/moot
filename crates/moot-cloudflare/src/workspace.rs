@@ -199,10 +199,9 @@ impl Database {
                     {
                         return Err(identity::sign_in_first());
                     }
-                    if current.may != caller.may {
-                        return Err(caller.token_may_not());
-                    }
-                    (current, now)
+                    // Management expiry leaves a working write token. Never gain rights if the
+                    // clock moves back. Keep the matching effective role as well as the grant.
+                    (if current.may <= caller.may { current } else { caller }, now)
                 } else {
                     (caller, now)
                 };

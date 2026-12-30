@@ -300,12 +300,15 @@ export class CheckWorkspace extends Workspace {
     if (!this.watch) return super.receive(message);
     const storage = this.ctx.storage;
     const original = Date.now, setAlarm = storage.setAlarm;
+    // Simulate reversal by coming back to wall time. A deadline set in the real past
+    // would let the host immediately collect the just-charged bucket.
+    if (this.watch.jump < 0) Date.now = () => original() - this.watch.jump;
     storage.setAlarm = async at => {
       this.alarmWrites++;
       if (this.watch.fail) throw Error('not-a-real-secret');
       await setAlarm.call(storage, at);
       if (this.watch.jump) {
-        const finish = original() + this.watch.jump;
+        const finish = original() + Math.max(0, this.watch.jump);
         Date.now = () => finish;
       }
     };

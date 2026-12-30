@@ -627,11 +627,22 @@ async function duringPrearm(call, harbour) {
   await call('harbour/channel.show', general, workspaceToken, 401);
   await call('harbour/message.send', {}, admin, 401);
   assert.equal(await harbour.wake(), null);
+  assert.equal((await expiryState(harbour)).buckets, 0, 'expired credentials are not charged');
   await harbour.seedActions();
-  await harbour.watchAlarms(false, 2 * day);
-  await call('harbour/channel.show', general, workspaceManager, 403);
+  // Management ends during the alarm write, but the key still works with write rights.
+  for (const [op, fields, status, jump] of [
+    ['channel.show', general, 200, 2 * day],
+    ['workspace.list_actions', {}, 403, 2 * day],
+    ['workspace.list_actions', {}, 403, -2 * day],
+  ]) {
+    await harbour.clearWake();
+    await harbour.refill();
+    await harbour.watchAlarms(false, jump);
+    await call(`harbour/${op}`, fields, workspaceManager, status);
+    assert.equal(await harbour.debt('token', 2), 50, 'charge the authenticated key exactly once');
+  }
   await harbour.watchAlarms(false);
-  assert.equal((await expiryState(harbour)).buckets, 0, 'no charge after a credential or grant expires');
+  await harbour.refill();
   await harbour.afterYear();
   assert.equal((await workspaceAlarm(harbour)).wake, null);
 }
