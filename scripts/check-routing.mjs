@@ -459,7 +459,7 @@ export async function routing(run) {
     await server.faultAt('before Probe');
     const attempt = Date.now();
     const failed = await repairAlarm(server);
-    assert.equal(await server.lastLookup(), `${failed.id}:Probe`);
+    assert.equal(await server.lastRepairLookup(), `${failed.id}:Probe`);
     assert.deepEqual([failed.ready, failed.memberships, failed.actions], [0, 0, 0]);
     const retry = (await cleanupState(server)).wake;
     assert.ok(retry >= attempt + 60_000 && retry <= Date.now() + 60_000, `retry: ${retry - attempt} ms`);
@@ -486,6 +486,9 @@ export async function routing(run) {
     await call('workspace.restore', { address: 'harbour' }, admin, 503);
     assert.ok((await call('account.show', {})).workspaces.some(w => w.address === 'bikes'));
     await call('harbour/channel.show', general, serverToken, 401);
+    // Force the alarm's repair path between the response and inspection of its lookup.
+    assert.equal(await server.runRepair(), false);
+    assert.equal(await server.lastRepairLookup(), '1:Advance');
     assert.equal(await server.lastLookup(), '0:Call');
     const absent = await call('invite.show', { url: link.url.replace('/harbour/', '/absent/') }, {}, 404);
     assert.equal(await server.lastLookup(), '0:Invite');
@@ -513,7 +516,7 @@ export async function routing(run) {
     await server.faultAt('after Forget');
     await team(1).replaceStamp(before.incarnation);
     await repairAlarm(server);
-    assert.equal(await server.lastLookup(), '1:Forget');
+    assert.equal(await server.lastRepairLookup(), '1:Forget');
     assert.equal(await team(1).state(), null);
     assert.equal(await server.runRepair(), false);
     assert.equal((await server.info('harbour')).purging, 1);

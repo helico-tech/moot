@@ -18,10 +18,10 @@ export class CheckServer extends Server {
   constructor(ctx, env) {
     super(ctx, env);
     const send = this.send;
-    this.send = async (id, message) => {
+    const observe = field => async (id, message) => {
       const [, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
-      this.lookup = `${id}:${op}`;
+      this[field] = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
       if (op === 'Call') {
@@ -37,13 +37,16 @@ export class CheckServer extends Server {
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
       return reply;
     };
+    this.send = observe('lookup');
+    this.repairSend = observe('repairLookup');
   }
   // Only a private check can enable the report sink. A normal call uses the unmodified Server.
   reports = [];
   counts = [];
   deliveries = 0;
   async alarm() {
-    await serverAlarm(this, () => this.db.check_due(this.logEnv(), line => {
+    const repair = { ctx: this.ctx, db: this.db, arm: () => this.arm(), send: this.repairSend };
+    await serverAlarm(repair, () => this.db.check_due(this.logEnv(), line => {
       if (this.fault === 'count sink') throw Error('not-a-real-secret');
       this.counts.push(JSON.parse(line));
     }));
@@ -299,6 +302,7 @@ export class CheckServer extends Server {
       await hash('not-a-real-session-expired')).one().last_used_at;
   }
   async request(message, number, cli) {
+    this.lookup = undefined;
     if (!this.reportLevel && !this.health) return super.request(message);
     const received = this.clock?.[0] ?? Date.now();
     const health = this.health && JSON.parse(message).op === 'server.check'
@@ -378,6 +382,7 @@ export class CheckServer extends Server {
   bucket(kind, owner, debt) { return bucket(this.ctx.storage.sql, kind, owner, debt); }
   faultAt(fault) { this.fault = fault; }
   lastLookup() { return this.lookup; }
+  lastRepairLookup() { return this.repairLookup; }
   info(address) {
     const sql = this.ctx.storage.sql;
     const [row] = sql.exec(`SELECT id, ready, dirty, purging, incarnation, generation,
@@ -403,7 +408,7 @@ export class CheckServer extends Server {
   }
   async runRepair() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      try { await this.db.repair(this.send); return true; } catch { return false; }
+      try { await this.db.repair(this.repairSend); return true; } catch { return false; }
     });
   }
   async cleanupState() {
