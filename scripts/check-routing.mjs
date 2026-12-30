@@ -2105,6 +2105,63 @@ async function rawCalls(_, mf) {
   console.log('PASS: raw inspection gets a fresh turn after R2, timed out publication consumes the claim once');
 }
 
+async function handoffFence(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  await ws.seed();
+  const mine = async () => (await call('account.show', {}, member)).workspaces.map(w => w.address);
+  for (const committed of [false, true]) {
+    await server.faultAt(committed ? 'delay receipt' : 'delay join');
+    await call('invite.join', link, member, 503);
+    assert.equal(await server.isHeld(), 1);
+    assert.equal((await server.info('harbour')).dirty, 1);
+    // A different request can publish a full projection before the old RPC finishes.
+    await call('invite.join', link, admin);
+    const projected = await server.info('harbour');
+    assert.equal(projected.dirty, 0);
+    assert.equal(projected.memberships, committed ? 2 : 1);
+    const before = await ws.state();
+    const delivered = await server.releaseJoin();
+    assert.equal(await ws.state(), before);
+    assert.equal(delivered, committed);
+    const after = await server.info('harbour');
+    assert.deepEqual([after.dirty, after.memberships], [0, projected.memberships]);
+    assert.deepEqual(await mine(), committed ? ['harbour'] : []);
+    await call('harbour/channel.show', general, member, committed ? 200 : 404);
+  }
+  await call('invite.join', link, member);
+  assert.equal(JSON.parse(await ws.state()).used, 1);
+  console.log('PASS: an expired join cannot change a clean projection; a lost receipt keeps the committed join');
+}
+
+async function slowGuard(_, mf) {
+  const { server, call, create, team } = await fixture(mf);
+  await server.seed();
+  await create('harbour');
+  const ws = team(1);
+  await ws.seed();
+  const revoke = { invite_id: 1, sure: true };
+  for (const fault of ['slow alarm', 'late prearm']) {
+    const now = Date.now(), prior = await ws.wake();
+    await server.at(now);
+    await ws.freezeAdmission(now);
+    await ws.faultAt(fault);
+    await call('harbour/invite.revoke', revoke, admin, 503);
+    assert.equal(await ws.alarmAttempts(), 1);
+    if (fault === 'slow alarm') assert.equal(await ws.wake(), prior); // rollback inside the alarm transaction
+    else assert.equal(await ws.wake(), now + 60_000); // alarm committed, but no revocation
+    await ws.faultAt(null);
+    await ws.freezeAdmission(null);
+    await server.at(null);
+    await call('invite.show', link, member);
+  }
+  await call('harbour/invite.revoke', revoke);
+  await call('invite.show', link, member, 410);
+  console.log('PASS: expiry while arming the Workspace alarm prevents the confirmed mutation');
+}
+
 async function upgradedAlarm(_, mf) {
   const { server, create } = await fixture(mf);
   await server.seed();
@@ -2124,6 +2181,8 @@ async function upgradedAlarm(_, mf) {
 export async function routing(run) {
   await run(rawCalls, 'raw-calls');
   await run(upgradedAlarm, 'upgraded-alarm');
+  await run(handoffFence, 'handoff-fence');
+  await run(slowGuard, 'slow-guard');
   await run(liveUploads, 'live-uploads');
   await run(competingCleanup, 'competing-cleanup');
   await fileTransfers(check => run(check, 'transfers'));

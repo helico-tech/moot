@@ -200,14 +200,20 @@ async function turn(ctx, work) {
 // One absolute deadline per handoff sequence. Only the raw Workspace RPC can outlive
 // the gate. Rust and the code applying the reply must finish before the next turn.
 const handoffBudget = 2000;
-async function workspaceReply(deadline, call) {
+function handoffTime(deadline) {
   const left = deadline - Date.now();
-  if (left <= 0 || left > handoffBudget) throw new Error('Workspace unavailable');
+  if (!Number.isSafeInteger(deadline) || left <= 0) throw new Error('Workspace unavailable');
+  return left;
+}
+
+async function workspaceReply(deadline, call) {
+  const left = handoffTime(deadline);
+  if (left > handoffBudget) throw new Error('Workspace unavailable');
   let timer;
   try {
     const timeout = new Promise((_, reject) => { timer = setTimeout(reject, left); });
     const reply = await Promise.race([call(), timeout]);
-    if (Date.now() >= deadline) throw new Error('Workspace unavailable');
+    handoffTime(deadline);
     return reply;
   } finally { clearTimeout(timer); }
 }
@@ -326,13 +332,13 @@ export class Server extends DurableObject {
     return presence.looking(key, now, only);
   };
 
-  handoff = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);
+  handoff = (id, message, deadline) => this.env.WORKSPACES.getByName(id).receive(message, deadline);
 
   sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
 
   send = async (id, message, deadline) => {
     try {
-      const result = await workspaceReply(deadline, () => this.handoff(id, message));
+      const result = await workspaceReply(deadline, () => this.handoff(id, message, deadline));
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
@@ -608,10 +614,11 @@ function membershipExpiry(workspace, now, cleanup) {
 
 // Keep absolute deadlines together with the alarm they select. A change can advance
 // the guard, never consume a due batch or discard a displaced, unrelated wake.
-function wake(storage, now, deadlines, consuming = false) {
+function wake(storage, now, deadlines, { consuming, deadline } = {}) {
   return storage.transaction(async tx => {
     const current = await tx.getAlarm();
     const saved = await tx.get('deadlines');
+    if (deadline !== undefined) handoffTime(deadline);
     const state = { ...saved };
     if (current !== null && current !== state.membership && current !== state.uploads && current !== state.guard) {
       state.other = current;
@@ -644,6 +651,7 @@ function wake(storage, now, deadlines, consuming = false) {
                saved?.other !== state.other || saved?.guard !== state.guard) {
       await tx.put('deadlines', state);
     }
+    if (deadline !== undefined) handoffTime(deadline); // Roll back a slow prearm.
     // A due guard means the write may have committed without a new plan. Check
     // both tasks then, and discover any missing deadline on an older database.
     if (consuming) {
@@ -683,7 +691,7 @@ export class Workspace extends DurableObject {
   async alarm() {
     const batch = await turn(this.ctx, async () => {
       if (!this.db && isEmpty(this.ctx.storage)) return;
-      const due = await wake(this.ctx.storage, this.now(), null, true);
+      const due = await wake(this.ctx.storage, this.now(), null, { consuming: true });
       this.db ??= open(this.ctx.storage, 'workspace');
       return schedule(this, due);
     });
@@ -698,8 +706,10 @@ export class Workspace extends DurableObject {
     });
   }
 
-  receive(message) {
+  receive(message, deadline) {
     return turn(this.ctx, async () => {
+      // A newer projection may have cleared Server's repair mark while this RPC waited.
+      handoffTime(deadline);
       const [key, command] = JSON.parse(message);
       if (!owns(this, key.id)) throw new Error('Wrong object');
       const storage = this.ctx.storage;
@@ -721,10 +731,13 @@ export class Workspace extends DurableObject {
         command.Commit?.op === 'invite.revoke' || (member?.active && !member.returning && member.account) ||
         command.Stage || command.Discarded || command.Call?.staged || removesFiles(command.Commit?.op) ||
         change?.Profile?.changes_avatar);
-      if (changing) await wake(storage, this.now());
+      if (changing) await wake(storage, this.now(), null, { deadline });
+      const push = creating ? await pushKey() : undefined;
+      // No await from here through the command's synchronous transaction and callbacks.
+      handoffTime(deadline);
       this.db ??= open(storage, 'workspace');
       let reply, signal, count, check;
-      try { [reply, signal] = this.db.receive(message, creating ? await pushKey() : undefined, this.tokenCalls); }
+      try { [reply, signal] = this.db.receive(message, push, this.tokenCalls); }
       finally { [count, check] = this.db.take_changes(); }
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
@@ -745,6 +758,7 @@ export class Workspace extends DurableObject {
       if (!ok) return { reply, recheck, count, key };
       if (forgetting) {
         await storage.deleteAlarm();
+        handoffTime(deadline);
         await storage.deleteAll();
         this.db?.free();
         this.db = undefined;

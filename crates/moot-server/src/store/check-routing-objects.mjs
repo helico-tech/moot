@@ -83,8 +83,17 @@ export class CheckServer extends Server {
     // Keep heartbeat alarms out of the per-commit fanout count, including after eviction.
     if (env.TEST_STREAM_TIME) this.streams.now = () => Number(env.TEST_STREAM_TIME);
     const handoff = this.handoff;
-    this.handoff = async (id, message) => {
-      const answer = await handoff(id, message);
+    this.handoff = async (id, message, deadline) => {
+      if ((this.fault === 'delay join' || this.fault === 'delay receipt') && JSON.parse(message)[1].Join) {
+        const before = this.fault === 'delay join';
+        const gate = this.hold();
+        const dispatch = () => handoff(id, message, deadline);
+        const pending = before ? gate.then(dispatch) : dispatch().then(async answer => { await gate; return answer; });
+        this.join = pending.then(() => true, () => false);
+        this.ctx.waitUntil(this.join);
+        return pending;
+      }
+      const answer = await handoff(id, message, deadline);
       const hold = storage.kv.get('delay-reply');
       if (!hold && !this.fault) return answer;
       const command = JSON.parse(message)[1];
@@ -339,9 +348,9 @@ export class CheckServer extends Server {
       const clock = Date.now, handoff = this.handoff, attempts = [];
       let now = clock();
       Date.now = () => now;
-      this.handoff = async (id, message) => {
+      this.handoff = async (id, message, deadline) => {
         if (cursor() !== Number(id)) throw new Error('Missing crash rotation before dispatch');
-        const result = await handoff(id, message);
+        const result = await handoff(id, message, deadline);
         if (JSON.parse(message)[1].Advance) {
           attempts.push(id);
           if (id === '2') { now += 1800; throw new Error('Lost reply'); }
@@ -374,8 +383,8 @@ export class CheckServer extends Server {
       // Hold the real reply after commit. Release only after the gate has returned.
       const handoff = this.handoff, calls = [];
       let release, timer, overran = false;
-      this.handoff = async (id, message) => {
-        const result = await handoff(id, message);
+      this.handoff = async (id, message, deadline) => {
+        const result = await handoff(id, message, deadline);
         if (id === '1') return result;
         if (await storage.getAlarm() !== earlier) throw new Error('Prearm displaced an earlier alarm');
         calls.push(id);
@@ -512,6 +521,10 @@ export class CheckServer extends Server {
       if (fail) gate.reject(new Error('interrupted'));
       else gate.resolve();
     }
+  }
+  releaseJoin() {
+    this.release();
+    return this.join;
   }
   holdBuffers(size) { return withUploadBuffers(size, () => this.hold()); }
   async fits(size) {
@@ -741,8 +754,12 @@ export class CheckWorkspace extends Workspace {
         this.alarmWrites++;
         if (this.fault === 'alarm' || (this.fault === 'replan' && this.alarmWrites > 1)) throw new Error('Alarm unavailable');
         await set(at);
+        if (this.fault === 'slow alarm') this.admission += 2000;
       };
       return work(tx);
+    }).then(result => {
+      if (this.fault === 'late prearm') this.admission += 2000;
+      return result;
     });
     storage.transactionSync = work => transaction(() => {
       const changes = () => storage.sql.exec("SELECT count(*) AS n FROM actions WHERE op = 'user.update'").one().n;
@@ -951,7 +968,7 @@ export class CheckWorkspace extends Workspace {
   freezeAdmission(at) { this.admission = at; }
 
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
-  async receive(message) {
+  async receive(message, deadline) {
     if (this.fault) {
       const { Commit: commit, Directory: directory } = JSON.parse(message)[1];
       if (directory?.pending.change.Profile) {
@@ -995,10 +1012,10 @@ export class CheckWorkspace extends Workspace {
     if (this.admission) {
       const original = Date.now;
       Date.now = () => this.admission;
-      try { return await super.receive(message); }
+      try { return await super.receive(message, deadline); }
       finally { Date.now = original; }
     }
-    const result = await super.receive(message);
+    const result = await super.receive(message, deadline);
     if (this.lose && JSON.parse(message)[1][this.lose]) {
       this.lose = null;
       throw new Error('Lost reply after commit');
@@ -1020,7 +1037,7 @@ export class CheckWorkspace extends Workspace {
   async lateOpen() {
     const key = this.ctx.storage.sql.exec(`SELECT server_id AS id, address, incarnation AS stamp,
       generation + 1 AS generation FROM workspace`).one();
-    const result = await super.receive(JSON.stringify([key, { Advance: { closed: false } }]));
+    const result = await super.receive(JSON.stringify([key, { Advance: { closed: false } }]), Date.now() + 2000);
     return Object.hasOwn(JSON.parse(result.reply), 'Ok');
   }
   sealed() {
