@@ -590,14 +590,7 @@ impl Database {
         let calls = calls::Calls { kv: &turn.counts, key: &key };
         let counts = &turn.arrivals;
         let webhook_now = turn.webhook_now;
-        let incoming = |_run| incoming::Incoming {
-            db: self,
-            key: &key,
-            counts,
-            now: webhook_now,
-            #[cfg(feature = "worker-checks")]
-            run: _run,
-        };
+        let incoming = |run| incoming::Incoming { db: self, key: &key, counts, now: webhook_now, run };
         match command {
             Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
             Command::Post { hash, id, body, notification, run } => incoming(run).post(hash, id, body, notification),

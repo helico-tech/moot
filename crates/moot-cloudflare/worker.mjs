@@ -686,7 +686,14 @@ export class Server extends DurableObject {
     finally { this.memory.holdUntil(this.db.memory_until()); }
   }
 
-  webhookActive(key) { return this.db.webhook_active(key); }
+  deliveryRun() {
+    try { return this.db.delivery_run(this.env); } catch { return undefined; }
+  }
+
+  webhookActive(key) {
+    const active = this.db.webhook_active(key);
+    return active === true ? { active, run: this.deliveryRun() } : active;
+  }
 
   async arm(access = false) {
     const next = this.pushNow() + minute;
@@ -834,7 +841,7 @@ export class Server extends DurableObject {
       await this.armCleanup();
       const send = this.sequence();
       if (this.departure) await this.recoverDeparture(send);
-      const message = JSON.stringify({ workspace, hash, address, number, now: this.pushNow(), run: this.deliveryRun?.() });
+      const message = JSON.stringify({ workspace, hash, address, number, now: this.pushNow(), run: this.deliveryRun() });
       try { return await this.db.incoming(message, bytes, send, this.pushes.enabled ? this.beforeSend : undefined); }
       finally { await this.streams.flush(); }
     });
@@ -1204,7 +1211,7 @@ function delivery(workspace, now, claim, rejected) {
 
 // The trusted binding receives only one post and a cancellation signal. Only the status comes back.
 async function sendPost(workspace, post, controller) {
-  if (!post) return 'broken_key';
+  if (typeof post === 'string') return post; // Local policy or signing failure.
   let timer;
   try {
     const expired = new Promise(resolve => {
@@ -1247,7 +1254,7 @@ async function attempt(workspace, db, claim) {
       if (!saved || db !== workspace.db) return;
       const site = settings(workspace.env).site;
       // Re-read the lease, lifecycle and current head after the wait. No await
-      // between the final local decision and starting the synthetic receiver.
+      // between the final local decision and starting the POST.
       const prepared = db.prepare_webhook(saved, JSON.stringify(claim), site, BigInt(workspace.now()), lost);
       if (prepared && !controller.signal.aborted) {
         const [tag, post] = JSON.parse(prepared);
@@ -1373,6 +1380,11 @@ export class Workspace extends DurableObject {
     if (value === undefined) return kv.get(key);
     if (value === '') kv.delete(key);
     else kv.put(key, value);
+  };
+  sendWebhook = async ({ url, headers, body }, signal) => {
+    const response = await fetch(url, { method: 'POST', headers, body, redirect: 'manual', signal });
+    response.body?.cancel().catch(() => {});
+    return response.status;
   };
   sending = new Map();
   trackAttempts = attempts => {

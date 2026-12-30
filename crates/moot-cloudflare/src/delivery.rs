@@ -1,11 +1,9 @@
 //! Private delivery observations. Only aggregates and bounded endpoint digests leave Workspace.
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(feature = "worker-checks")]
 use crate::{Database, server::deployment};
 use js_sys::Function;
 use moot_api::{ApiError, PushCheck, PushSkipped, Time, WebhookCheck, Wrong};
-#[cfg(feature = "worker-checks")]
 use moot_server::Clock;
 use moot_server::{
     push_protocol, secrets,
@@ -20,7 +18,6 @@ use crate::{
     webhooks::{incarnation, recent},
 };
 
-#[cfg(feature = "worker-checks")]
 #[wasm_bindgen]
 impl Database {
     /// A generation is never reused, even on a rollback to an older version.
@@ -30,6 +27,7 @@ impl Database {
         (1..=9_007_199_254_740_991).contains(&generation).then_some(generation as f64)
     }
 
+    #[cfg(feature = "worker-checks")]
     pub fn check_service(&self, url: &str) -> Option<String> {
         push_protocol::service_of(url).map(str::to_owned)
     }
@@ -60,7 +58,6 @@ impl Hooks {
     }
 }
 
-#[cfg(feature = "worker-checks")]
 impl Database {
     /// Statistics cannot change the result of a committed post or ask the sender to repeat it.
     pub(crate) fn note_hook(&self, kv: &Function, owner: [u8; 32], run: i64, id: i64, sent: bool) {

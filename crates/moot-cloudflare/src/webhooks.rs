@@ -217,13 +217,15 @@ fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) ->
                 return Ok(Prepared::HistoricalGap);
             }
         }
-        Due::Send(mut event) => {
+        Due::Send(event) => {
             let tag = version(&event, site)?;
-            let url = std::mem::take(&mut event.url);
-            let maker = event.maker;
-            let post = webhook_protocol::outgoing(id, *event, site, now).ok().map(
-                |post| serde_json::json!({"url": url, "maker": maker, "headers": post.headers, "body": post.body}),
-            );
+            let post = match moot_server::webhook_destination(&event.url) {
+                Err(_) => serde_json::json!("not_allowed"),
+                Ok(url) => match webhook_protocol::outgoing(id, *event, site, now) {
+                    Ok(post) => serde_json::json!({"url": url, "headers": post.headers, "body": post.body}),
+                    Err(_) => serde_json::json!("broken_key"),
+                },
+            };
             return Ok(Prepared::Post(serde_json::to_string(&(tag, post))?));
         }
     }
@@ -234,6 +236,7 @@ fn prepare(tx: &Transaction, saved: &str, claim: &str, site: &str, now: Time) ->
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Status(u16),
+    NotAllowed,
     BrokenKey,
     Timeout,
     Other,
@@ -245,7 +248,6 @@ struct Outcome {
     tag: [u8; 32],
     answer: Answer,
     received: Time,
-    #[cfg(feature = "worker-checks")]
     run: Option<i64>,
 }
 
@@ -253,32 +255,17 @@ struct Finished {
     schedule: String,
     skipped: bool,
     delivered: Option<([u8; 32], i64, Time)>,
-    #[cfg(feature = "worker-checks")]
     observation: Option<([u8; 32], i64, i64, bool)>,
 }
 
 fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<Finished> {
-    let Outcome {
-        claim,
-        tag,
-        answer,
-        received,
-        #[cfg(feature = "worker-checks")]
-        run,
-    } = serde_json::from_str(outcome)?;
+    let Outcome { claim, tag, answer, received, run } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
     let Some(key) = current(tx, &schedule, &claim, now)? else {
-        return Ok(Finished {
-            schedule: saved.to_owned(),
-            skipped: false,
-            delivered: None,
-            #[cfg(feature = "worker-checks")]
-            observation: None,
-        });
+        return Ok(Finished { schedule: saved.to_owned(), skipped: false, delivered: None, observation: None });
     };
     let mut delivered = None;
     let mut skipped = false;
-    #[cfg(feature = "worker-checks")]
     let mut observation = None;
     schedule.leases.remove(&claim.id);
     let id = claim.id;
@@ -286,15 +273,13 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
         && version(&event, site)? == tag
     {
         let sent = matches!(answer, Answer::Status(200..=299));
-        #[cfg(feature = "worker-checks")]
-        {
-            observation = run.map(|run| (incarnation(&key), run, id, sent));
-        }
+        observation = run.map(|run| (incarnation(&key), run, id, sent));
         if sent {
             store::record_delivery(tx, id, received, Some(event.seq))?;
             delivered = Some((incarnation(&key), id, received));
         } else {
             let reason = match answer {
+                Answer::NotAllowed => "not_allowed",
                 Answer::BrokenKey => "broken_key",
                 Answer::Timeout => "timeout",
                 Answer::Status(_) => "status",
@@ -304,13 +289,7 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
             skipped = received.0.saturating_sub(event.at.0) > KEPT && store::passed_over(tx, id, event.seq, false)?;
         }
     }
-    Ok(Finished {
-        schedule: serde_json::to_string(&schedule)?,
-        skipped,
-        delivered,
-        #[cfg(feature = "worker-checks")]
-        observation,
-    })
+    Ok(Finished { schedule: serde_json::to_string(&schedule)?, skipped, delivered, observation })
 }
 
 fn failed(_: store::Error) -> JsError {
@@ -409,7 +388,6 @@ impl Database {
     ) -> Result<String, JsError> {
         let now = Time(now);
         let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
-        #[cfg(feature = "worker-checks")]
         if let Some((owner, run, id, sent)) = finished.observation {
             self.note_hook(counts, owner, run, id, sent);
         }

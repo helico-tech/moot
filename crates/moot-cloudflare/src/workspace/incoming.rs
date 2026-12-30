@@ -50,7 +50,6 @@ pub(super) struct Incoming<'a> {
     pub key: &'a Key,
     pub counts: &'a Function,
     pub now: Time,
-    #[cfg(feature = "worker-checks")]
     pub run: Option<i64>,
 }
 
@@ -115,7 +114,6 @@ impl Incoming<'_> {
             },
             |_| {},
         );
-        #[cfg(feature = "worker-checks")]
         if let Some(run) = self.run {
             self.db.note_hook(self.counts, incarnation(self.key), run, id, failure.is_none());
         }

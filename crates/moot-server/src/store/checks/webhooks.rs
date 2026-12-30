@@ -22,7 +22,7 @@ pub fn synthetic(hook: webhooks::Outgoing) -> Result<webhooks::CheckedOutgoing> 
     if hook.url().as_str() != "https://hooks.example/receive" {
         return Err(crate::input::invalid("Only the local test receiver is available.").at("url").into());
     }
-    Ok(webhooks::CheckedOutgoing(hook))
+    Ok(crate::check_webhook(hook)?)
 }
 
 pub fn run(tx: &Transaction, out: &mut Out, step: &str) -> Result<bool> {

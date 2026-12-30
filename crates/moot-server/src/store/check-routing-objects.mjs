@@ -1484,8 +1484,7 @@ export class CheckServer extends Server {
     this.checks++;
     if (this.fault === 'failed check') throw Error('private directory failure');
     if (this.fault === 'delay check') await new Promise(resolve => { this.releaseCheck = resolve; });
-    const active = super.webhookActive(key);
-    return active === true ? { active, run: this.deliveryRun() } : active;
+    return super.webhookActive(key);
   }
   checking() { return !!this.releaseCheck; }
   resumeCheck() { this.releaseCheck(); this.releaseCheck = undefined; }
@@ -1827,7 +1826,7 @@ export class CheckWorkspace extends Workspace {
     this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
       VALUES (2, ?, 'member', 'manage', ?, 2, ?)`, await hash('moot_not-a-real-member'), now + day, now);
   }
-  // Only this local subclass can post. The receiver never opens a connection.
+  // Replace Fetch with an in-process receiver for the alarm and fault checks.
   posts = [];
   sendWebhook = async (post, signal) => {
     this.posts.push(post);
@@ -2155,6 +2154,9 @@ export class CheckWorkspace extends Workspace {
       ORDER BY seq LIMIT 1) + ? AS expiry`, 30 * day).one();
     return { hooks, expiry, alarm: await this.transferWake(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
       posted: this.posts.length, aborted: this.aborted };
+  }
+  storedHookDestination(url) {
+    this.ctx.storage.sql.exec('UPDATE webhooks SET url = ? WHERE id = 2', url);
   }
   changeHook(change) {
     const sql = this.ctx.storage.sql;

@@ -273,6 +273,22 @@ export async function webhookAlarms(run) {
   const now = Date.now() + day; // deterministic turns without firing the real alarm
   await run(async (_, mf) => {
     const team = await teamOf(mf);
+    const legacy = team(141);
+    await legacy.seedHooks(141, now);
+    let at = now;
+    for (const [url, delay] of [['http://hooks.example/', 5000], ['https://0x7f000001/', 30_000],
+      ['https://[::1]/', 120_000], ['https://sub.HOME.arpa./', 600_000], ['https://user@hooks.example/', 1_800_000]]) {
+      await legacy.storedHookDestination(url);
+      assert.deepEqual(await legacy.runHooks(at), []);
+      const { hooks: [hook], alarm } = await legacy.hookState();
+      assert.deepEqual([hook.reason, hook.retry_seq, hook.cursor_seq, alarm], ['not_allowed', 5, 1, at + delay]);
+      at += delay;
+    }
+    await legacy.storedHookDestination('https://Hooks.Example:8443/path?key=not-a-real-key');
+    const [postAgain] = await legacy.runHooks(at);
+    assert.equal(postAgain.url, 'https://hooks.example:8443/path?key=not-a-real-key');
+    assert.deepEqual(ids([postAgain]), ['2-5']);
+    console.log('PASS: stored destinations checked on every retry, even after a legacy or rejected address');
     const retry = team(42);
     await retry.seedHooks(42, now);
     const [post] = await retry.runHooks(now, 302);
