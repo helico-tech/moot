@@ -474,7 +474,36 @@ async function pushOutage(run) {
   }, 'push-window');
 }
 
+async function pushLate(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const first = Date.now() + 86_400_000, due = first + 600_000;
+  await server.seed();
+  await server.healthMode();
+  await server.enablePush(first - 100);
+  for (const name of ['boats', 'other']) await seed(team((await create(name)).id));
+  await server.pushMessage('boats', 'first');
+  await server.pushRun(first, 500);
+  await server.pushRun(first + 100);
+  await server.pushMessage('other', 'held');
+  const held = server.pushRun(due - 100, 'hold');
+  const stop = Date.now() + 5000;
+  while ((await push(server)).sent.length < 2) {
+    assert.ok(Date.now() < stop);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  await server.setClock(due + 1);
+  await server.resumePush(500);
+  await held;
+  await server.pushRun(due + 100);
+  const check = await call('server.check', {});
+  assert.equal(check.pushes[0].failed, 2);
+  assert.ok(!check.wrong.some(w => w.what === 'push_fails'), 'a held response one millisecond beyond the first window cannot pair with it');
+  assert.equal((await server.pushHealth()).wake, null);
+  console.log('PASS: a delayed alarm cannot mix failures more than ten minutes apart');
+}
+
 export async function incoming(run) {
+  await run(pushLate, 'push-late');
   await run(pushReceipts, 'push-receipts');
   await run(pushSkips, 'push-skips');
   await pushOutage(run);

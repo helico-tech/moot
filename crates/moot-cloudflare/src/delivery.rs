@@ -205,7 +205,9 @@ impl Failures {
         self.recent.retain(|(id, _)| *id != digest);
         self.recent.insert(0, (digest, now));
         self.recent.truncate(3);
-        self.due.get_or_insert(now);
+        // A held response can finish after the timer's deadline but before its alarm.
+        // Evaluate at the newest failure instead of combining two disjoint windows.
+        self.due = Some(self.due.unwrap_or(now).max(now));
     }
 
     fn ready(&self, now: i64) -> bool {
@@ -216,7 +218,7 @@ impl Failures {
     fn recent(&self) -> BTreeSet<[u8; 32]> {
         self.recent
             .iter()
-            .filter(|(_, when)| self.due.is_some_and(|at| at.saturating_sub(*when) <= WINDOW))
+            .filter(|(_, when)| self.due.is_some_and(|at| (0..=WINDOW).contains(&at.saturating_sub(*when))))
             .map(|(id, _)| *id)
             .collect()
     }
