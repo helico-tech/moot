@@ -326,12 +326,12 @@ pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot, actor: store::Acto
         let _turn = app.my_turn().await?;
         let wanted = handle.clone();
         let of_an_account = !app.accounts.read(move |tx| store::handle_is_free(tx, &wanted, None, now)).await?;
-        let room = app.clone();
+        let make = app.maker(me);
         let bot = app.store.write(move |tx, out| {
             if of_an_account || store::is_handle_taken(tx, &handle, None)? {
                 return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
             }
-            room.may_make(out, me)?;
+            make(tx, out)?;
             let id =
                 store::add_user(tx, &NewUser { account: None, handle: &handle, name: &name, role: Role::Member }, now)?;
             let bot = store::user(tx, &UserRef::Id(id))?;

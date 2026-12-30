@@ -9,6 +9,8 @@ pub use native::*;
 
 #[path = "ops/access.rs"]
 pub mod access;
+#[path = "ops/attachments.rs"]
+pub mod attachments;
 #[cfg(target_arch = "wasm32")]
 mod bucket;
 #[path = "ops/chat.rs"]

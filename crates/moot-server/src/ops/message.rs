@@ -1,51 +1,18 @@
 use moot_api::{
-    ApiError, DeleteMessage, Done, EditMessage, ErrorCode, EventBody, List, ListMessages, Message, MessagePage,
-    OneMessage, ReactToMessage, Role, SearchMessages, SendMessage, UserRef,
+    ApiError, DeleteMessage, Done, EditMessage, EventBody, List, ListMessages, Message, MessagePage, OneMessage,
+    ReactToMessage, Role, SearchMessages, SendMessage, UserRef,
 };
 
 use super::Cx;
-use super::channel::can_write;
 use crate::auth::Caller;
-use crate::history::{self, Reaction, root, there};
+use crate::history::{self, Reaction, there};
 use crate::store::{self, Out, Sent, Transaction};
-use crate::{App, auth, mentions, push, text, time};
+use crate::{App, auth, push, text, time};
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let caller = cx.caller()?.clone();
     let me = caller.id;
-    let text = crate::input::message_text(&input)?;
-    let (room, now) = (app.clone(), app.clock.now());
-    let send = move |tx: &Transaction, out: &mut Out| {
-        let channel = match input.channel.person() {
-            // The first message to somebody makes the place for it. When the message is refused after this, nothing is made.
-            Some(person) => super::dm::with(&room, tx, out, &[person], me)?,
-            None => store::readable(tx, &input.channel, me)?,
-        };
-        // Before the rest: whoever tries again gets the answer that was lost, also when the channel has been archived since.
-        if let Some(nonce) = &input.nonce
-            && let Some(first) = store::message_with_nonce(tx, me, nonce)?
-        {
-            if is_again(tx, &first, channel, &text, input.thread_id, &input.file_ids)? {
-                return Ok((first, false));
-            }
-            let text = format!("You used this nonce for message {}, and that is another one.", first.id);
-            return Err(ApiError::new(ErrorCode::Conflict, text).at("nonce").into());
-        }
-        can_write(tx, channel, me)?;
-        let thread = input.thread_id.map(|id| root(tx, channel, id)).transpose()?;
-        let id = store::add_message(tx, channel, me, &text, thread, input.nonce.as_deref(), now)?;
-        if !store::attach(tx, id, me, &input.file_ids)? {
-            return Err(super::file::gone().at("file_ids").into());
-        }
-        store::set_mentions(tx, id, thread, &mentions::named(&text))?;
-        let message = store::message(tx, id)?;
-        out.events.push(Sent {
-            channel_id: Some(channel),
-            user_id: None,
-            body: EventBody::MessageCreated { message: message.clone(), thread: store::thread_of(tx, &message)? },
-        });
-        Ok((message, true))
-    };
+    let send = history::send(me, input, app.clock.now(), app.maker(me))?;
     let app = app.clone();
     // Also when whoever wrote it is gone in between: else nobody hears of what they said last.
     let to_the_end = auth::to_the_end(async move {
@@ -57,35 +24,6 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         Ok(message)
     });
     to_the_end.await
-}
-
-/// Whether this is the first message once more: contract.md, section 1, "A second try".
-fn is_again(
-    tx: &Transaction,
-    first: &Message,
-    channel: i64,
-    text: &str,
-    thread: Option<i64>,
-    files: &[i64],
-) -> store::Result<bool> {
-    let in_it = match thread {
-        Some(id) => first.thread_id.is_some() && store::thread_with(tx, channel, id)? == first.thread_id,
-        None => first.thread_id.is_none(),
-    };
-    if first.channel_id != channel || !in_it {
-        return Ok(false);
-    }
-    if first.edited_at.is_some() || first.deleted_at.is_some() {
-        return Ok(true);
-    }
-    // Somebody can delete one file of it, and that is no edit. So one that is named and not on it has to be gone.
-    let has = |id: &i64| first.files.iter().any(|file| file.id == *id);
-    for id in files.iter().filter(|id| !has(id)) {
-        if store::is_upload_of(tx, *id, first.user_id)? {
-            return Ok(false);
-        }
-    }
-    Ok(first.text == text && first.files.iter().all(|file| files.contains(&file.id)))
 }
 
 pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage, ApiError> {

@@ -1,36 +1,21 @@
 use moot_api::{
     ApiError, ArchiveChannel, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody,
-    LeaveChannel, List, ListChannels, ListMembers, MarkRead, May, Member, Membership, NewChannelKind, OneChannel,
-    OneChat, OneMember, Role, SetNotify, UpdateChannel, User, UserKind, UserRef,
+    LeaveChannel, List, ListChannels, ListMembers, MarkRead, May, Member, Membership, OneChannel, OneChat, OneMember,
+    Role, SetNotify, UpdateChannel, User, UserKind, UserRef,
 };
 
 use super::Cx;
+use crate::App;
 use crate::auth::Caller;
-use crate::chat::{self, free};
+use crate::chat;
 pub use crate::chat::{can_write, named, tell};
 pub use crate::membership::enter;
 use crate::membership::show_channel;
 use crate::store::{self, Out, Sent, Transaction};
-use crate::{App, text};
 
 pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
-    let name = text::channel_name(&input.name).map_err(|e| e.at("name"))?;
-    let topic = text::topic(&input.topic).map_err(|e| e.at("topic"))?;
-    let kind = match input.kind {
-        NewChannelKind::Public => ChannelKind::Public,
-        NewChannelKind::Private => ChannelKind::Private,
-    };
-    let (room, now) = (app.clone(), app.clock.now());
-    let channel = app.store.write(move |tx, out| {
-        free(tx, &name)?;
-        room.may_make(out, me)?;
-        let id = store::add_channel(tx, kind, &name, &topic, me, now)?;
-        tell(tx, out, id, |channel| EventBody::ChannelCreated { channel })?;
-        enter(tx, out, id, me, me, now)?;
-        store::channel_for(tx, id, me)
-    });
-    Ok(channel.await?)
+    Ok(app.store.write(chat::create(me, input, app.clock.now(), app.maker(me))?).await?)
 }
 
 pub async fn list(app: &App, cx: &Cx, input: ListChannels) -> Result<List<Channel>, ApiError> {

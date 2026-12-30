@@ -88,11 +88,11 @@ pub fn file_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<(File,
 pub fn attach(tx: &Transaction, message_id: i64, user_id: i64, files: &[i64]) -> Result<bool> {
     let sql = format!(
         "UPDATE files AS f SET message_id = ?1, position = ?4
-         WHERE id = ?2 AND user_id = ?3 AND message_id IS NULL AND NOT {AVATAR}"
+         WHERE id = CAST(?2 AS BIGINT) AND user_id = ?3 AND message_id IS NULL AND NOT {AVATAR}"
     );
     let mut attach = tx.prepare_cached(&sql)?;
     for (id, position) in files.iter().zip(0_i64..) {
-        if attach.execute([message_id, *id, user_id, position])? == 0 {
+        if attach.execute(params![message_id, super::bind::comparison(*id), user_id, position])? == 0 {
             return Ok(false);
         }
     }
@@ -121,7 +121,9 @@ pub fn loose_file(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<File
 
 /// Whether this person uploaded it and it is still there, on a message or not.
 pub fn is_upload_of(tx: &Transaction, id: i64, user_id: i64) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM files WHERE id = ?1 AND user_id = ?2")?.exists([id, user_id])?)
+    Ok(tx
+        .prepare_cached("SELECT 1 FROM files WHERE id = CAST(?1 AS BIGINT) AND user_id = ?2")?
+        .exists(params![super::bind::comparison(id), user_id])?)
 }
 
 /// The id of somebody's picture.

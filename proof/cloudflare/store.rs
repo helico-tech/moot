@@ -178,8 +178,8 @@ pub fn connect_to_provider(_: &Transaction, _: i64, who: &std::convert::Infallib
     match *who {}
 }
 mod accounts {
-    use super::*;
     use super::Result as QueryResult;
+    use super::*;
     use crate::{
         Uid,
         auth::{OpenSession, SignedIn, With},
@@ -205,16 +205,16 @@ mod channels {
     include!("channels.rs");
 }
 mod messages {
+    use super::Result as QueryResult;
     use super::files::file_json;
     use super::*;
     use crate::mentions::Named;
     use moot_api::{Message, ThreadState};
-    use super::Result as QueryResult;
     include!("messages.rs");
 }
 mod events {
-    use super::*;
     use super::Result as QueryResult;
+    use super::*;
     use moot_api::{Event, EventBody};
     include!("events.rs");
 }

@@ -275,6 +275,11 @@ export class CheckWorkspace extends Workspace {
       VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
       await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
   }
+  seedAttachments() {
+    this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES
+      (1, 'one.txt', 'text/plain', 1, 'one', 91), (1, 'two.txt', 'text/plain', 2, 'two', 92),
+      (2, 'three.txt', 'text/plain', 3, 'three', 93)`);
+  }
   failNextAction() {
     const { storage } = this.ctx;
     let fail = true;

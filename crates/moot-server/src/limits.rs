@@ -49,7 +49,7 @@ enum Key {
 #[derive(Debug, Default)]
 pub struct Limits(Mutex<Buckets>, Mutex<Guessed>, Mutex<Reports>);
 
-/// A creation takes a place before inserting anything. Keep it only if the write can commit.
+/// A creation takes a place in its write. Keep it only if the write can commit.
 #[derive(Debug)]
 pub(crate) struct Maker(Arc<Limits>, Key);
 

@@ -21,6 +21,11 @@ async function fixture(mf) {
       body: JSON.stringify(body) });
     const value = await response.json();
     assert.equal(response.status, expected, `${path}: ${JSON.stringify(value)}`);
+    if (expected === 429) {
+      assert.equal(value.error.code, 'rate_limited');
+      assert.ok(value.error.retry_after > 0 && value.error.retry_after <= 60);
+      assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
+    }
     return value;
   }
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
@@ -52,6 +57,9 @@ async function history(call, bot) {
   await call('harbour/channel.mark_read', general, workspaceToken, 403);
   await call('harbour/channel.set_notify', { ...general, notify: 'all' }, workspaceToken, 403);
   assert.deepEqual((await call('harbour/channel.list', {}, workspaceToken)).items.map(c => c.name), ['general', 'plans']);
+  await call('harbour/channel.create', { name: 'no' }, workspaceToken, 403);
+  await call('harbour/dm.open', { users: [2] }, workspaceToken, 403);
+  await call('harbour/message.send', { ...general, text: 'No' }, workspaceToken, 403);
   await call('harbour/message.edit', { message_id: 1, text: 'Change' }, workspaceToken, 403);
   await call('harbour/message.react', { message_id: 1, emoji: '🎉' }, workspaceToken, 403);
   await list({}, {}, 401);
@@ -218,6 +226,89 @@ async function channelUpdates(mf, call, team) {
   assert.deepEqual(boot.channels.find(c => c.id === 3), { ...updated, me: joined.me });
   await call('bikes/channel.show', { channel: updated.name }, admin, 404);
   console.log('PASS: private updates, archive checks, action rollback and attribution, join read position, retries and live events');
+}
+
+async function sending(mf, call, server) {
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  const create = (name, who, status) => call('harbour/channel.create', { name, kind: 'private' }, who, status);
+  const open = (users, who, status) => call('harbour/dm.open', { users }, who, status);
+  const send = (body, who, status) => call('harbour/message.send', body, who, status);
+  const seq = async () => (await call('harbour/event.list', {})).seq;
+  const events = async (since, who) => (await call('harbour/event.list', { since }, who)).items;
+  const high = JSON.rawJSON('9223372036854775807');
+  await open([], admin, 400);
+  await open([high], admin, 404);
+  await open(Array(9).fill(1), admin, 400);
+  await create('123', writer, 400);
+  const start = await seq();
+  const room = await create(' #Private Sea ', writer);
+  assert.deepEqual([room.name, room.kind, room.member_count], ['private-sea', 'private', 1]);
+  assert.equal(room.me.channel_id, room.id);
+  await create(room.name, admin, 409);
+  const secret = { channel: room.id, text: 'Our new route', nonce: 'one' };
+  await send(secret, {}, 401);
+  await send(secret, member, 404);
+  const saved = await send(secret, writer);
+  assert.deepEqual((await events(start)).map(e => e.type), ['channel.created', 'member.joined', 'read.updated', 'message.created']);
+  assert.deepEqual(await events(start, member), []);
+  assert.equal((await call('harbour/message.search', { query: 'route' }, member)).count, 0);
+  assert.deepEqual(await send(secret), saved);
+  await send({ ...secret, text: 'Another route' }, writer, 409);
+  const before = await seq();
+  const note = { channel: '@ben', text: 'See @ben', nonce: 'second', file_ids: [2, 1] };
+  await send({ ...note, nonce: 'one' }, writer, 409);
+  await send({ ...note, thread_id: saved.id }, admin, 404);
+  for (const id of [3, high]) {
+    assert.equal((await send({ ...note, file_ids: [1, id] }, writer, 404)).error.field, 'file_ids');
+  }
+  assert.equal(await seq(), before);
+  const reader = await openSocket(mf, `${site}/harbour/api/v1/events?since=${before}`, member);
+  const next = async () => JSON.parse((await reader.next()).data);
+  assert.equal((await next()).type, 'presence');
+  assert.equal((await next()).seq, before);
+  await server.faultAt('after Call');
+  await send(note, writer, 503);
+  await server.faultAt(null);
+  const received = await events(before, member);
+  assert.deepEqual(received.map(e => e.type), ['channel.created', 'read.updated', 'message.created']);
+  for (const event of received) assert.deepEqual(await next(), event);
+  reader.socket.close();
+  const [first, retry] = await Promise.all([send(note, writer), send(note)]);
+  assert.deepEqual(retry, first);
+  assert.deepEqual(first.files.map(f => f.id), [2, 1]);
+  assert.deepEqual(first.for_user_ids, [2]);
+  assert.deepEqual(received[2].data.message, first);
+  assert.deepEqual(await events(before, member), received);
+  assert.equal((await open(['ana', 2, 'ben'], member)).id, first.channel_id);
+  assert.equal((await open(['@ben'], writer)).id, first.channel_id);
+  const reply = { channel: first.channel_id, text: 'Yes', thread_id: first.id, nonce: 'reply' };
+  const second = await send(reply, member);
+  assert.equal(second.thread_id, first.id);
+  assert.deepEqual(await send({ ...reply, thread_id: second.id }, member), second);
+  await send({ ...note, nonce: 'again' }, writer, 404); // files already attached
+  const end = await seq();
+  const current = await call('harbour/message.show', { message_id: first.id });
+  assert.equal(current.reply_count, 1);
+  await mf.unsafeEvictDurableObject('check', 'CheckWorkspace', { name: '1' });
+  assert.deepEqual(await send(note), current);
+  assert.equal(await seq(), end);
+  // One private channel and one DM. Leave one place, as in the native maker test.
+  for (let i = 0; i < 27; i++) await create(`trip-${i}`, writer);
+  await send({ channel: '@helper', text: 'First', file_ids: [high] }, admin, 404);
+  const last = await send({ channel: '@helper', text: 'First' }, writer);
+  await create('full', admin, 429);
+  await open([1], writer, 429);
+  const again = { channel: '@ana', text: 'First' };
+  const full = await seq();
+  await send({ ...again, nonce: 'one' }, writer, 409);
+  await send({ ...again, thread_id: first.id }, admin, 404);
+  await send({ ...again, file_ids: [3] }, writer, 404);
+  await send(again, admin, 429);
+  assert.equal(await seq(), full);
+  assert.equal((await open(['helper'])).id, last.channel_id);
+  assert.deepEqual(await send(note, writer), current);
+  await create('another-user', member);
+  console.log('PASS: shared creation allowance, private channels, first DM rollback, attachments, one live send and thread retries across eviction');
 }
 
 async function edits(mf, call) {
@@ -468,13 +559,14 @@ export async function routing(run) {
     assert.equal((await server.info('alarm')).actions, 1);
     console.log('PASS: persistent reservations, failed probe, lost replies, concurrent repair, exactly one membership and action, actual alarm delivery');
   });
+  let stamp, prefix, other;
   await run(async (_, mf) => {
-    const { server, call, create, team } = await fixture(mf);
+    const { server, call, team } = await fixture(mf);
     await server.expireRequests();
     const bucket = await mf.getR2Bucket('FILES');
-    const before = await server.info('harbour');
-    const prefix = `workspaces/1/${before.incarnation}/`;
-    const other = [`workspaces/1/other/file`, `workspaces/11/${before.incarnation}/file`, `workspaces/2/${(await server.info('bikes')).incarnation}/file`];
+    stamp = (await server.info('harbour')).incarnation;
+    prefix = `workspaces/1/${stamp}/`;
+    other = [`workspaces/1/other/file`, `workspaces/11/${stamp}/file`, `workspaces/2/${(await server.info('bikes')).incarnation}/file`];
     for (const key of [prefix + 'file', ...other]) await bucket.put(key, 'private');
     assert.equal((await server.remove('harbour'))[0], 200);
     await call('harbour/channel.show', general, admin, 404);
@@ -502,6 +594,13 @@ export async function routing(run) {
     await edits(mf, call);
     await reading(mf, call);
     await channelUpdates(mf, call, team(1));
+    await team(1).seedAttachments();
+  });
+  // Drop Miniflare's direct fixture stubs before forcing a Workspace eviction during a send retry.
+  await run(async (_, mf) => {
+    const { server, call, create, team } = await fixture(mf);
+    const bucket = await mf.getR2Bucket('FILES');
+    await sending(mf, call, server);
     await team(1).deactivate();
     await call('harbour/user.list', {}, member, 404);
     const former = await call('harbour/user.show', { user: 'ben' });
@@ -519,7 +618,7 @@ export async function routing(run) {
     await team(1).replaceStamp('not-this-object');
     assert.equal(await server.runRepair(), false);
     assert.ok(await bucket.head(prefix + 'file'));
-    await team(1).replaceStamp(before.incarnation);
+    await team(1).replaceStamp(stamp);
     await server.faultAt('after Forget');
     assert.equal(await server.runRepair(), false);
     assert.equal((await server.info('harbour')).purging, 1);

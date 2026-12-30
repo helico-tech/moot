@@ -171,7 +171,4 @@ pub async fn find(app: &App, me: i64, id: i64) -> Result<(File, String), ApiErro
     app.store.read(move |tx| store::file_for(tx, id, me)).await?.ok_or_else(gone)
 }
 
-/// The same words for one that somebody else has: nobody learns that there is one.
-pub fn gone() -> ApiError {
-    ApiError::new(ErrorCode::NotFound, "That file is gone.")
-}
+pub use crate::attachments::gone;

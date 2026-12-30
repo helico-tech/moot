@@ -177,8 +177,22 @@ impl Database {
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
+                let make = |tx: &store::Transaction, _: &mut store::Out| tx.charge_makes(caller, now);
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
+                    "channel.create" => {
+                        let create = chat::create(caller.id, input::read(fields)?, now, make)?;
+                        json(db.write(create, |_| {})?)
+                    }
+                    "dm.open" => {
+                        let open = chat::open_dm(caller.id, input::read(fields)?, now, make)?;
+                        json(db.write(open, |_| {})?)
+                    }
+                    "message.send" => {
+                        let send = history::send(caller.id, input::read(fields)?, now, make)?;
+                        let (message, _created) = db.write(send, |_| {})?;
+                        json(message)
+                    }
                     "message.edit" => {
                         let edit = history::edit(caller.id, input::read(fields)?, now)?;
                         json(db.write(edit, |_| {})?)

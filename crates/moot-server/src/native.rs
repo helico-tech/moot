@@ -412,12 +412,15 @@ impl App {
         self.still_open().map(|()| turn)
     }
 
-    /// Before a channel, a bot or a direct message is made: fails when this person made too many. In the transaction, once all else is
-    /// right, so that nothing counts that was not made.
-    fn may_make(&self, out: &mut store::Out, user: i64) -> Result<(), ApiError> {
-        if self.limits {
-            out.maker = Some(self.buckets.check_makes(self.id, user)?);
+    /// Charge for a new channel, bot or direct message after the other checks, inside its write.
+    fn maker(&self, user: i64) -> impl FnOnce(&store::Transaction, &mut store::Out) -> store::Result<()> + use<> {
+        let workspace = self.id;
+        let buckets = self.limits.then(|| self.buckets.clone());
+        move |_, out| {
+            if let Some(buckets) = buckets {
+                out.maker = Some(buckets.check_makes(workspace, user)?);
+            }
+            Ok(())
         }
-        Ok(())
     }
 }

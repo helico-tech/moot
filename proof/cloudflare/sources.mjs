@@ -38,9 +38,8 @@ export function select(src, out) {
     'Ok(SetupDone { account, uid, workspace_name, address })\n}', from('ops/setup')('check'));
   save('login', from('ops/auth')('start', 'finish', 'show_passkey', 'logout'));
   save('message', from('ops/message')(['pub async fn send(', 'pub async fn list('], 'show'),
-    'mod history { use super::*;', from('ops/history')('show', 'gone', 'root'), '}', 'use history::root;',
+    'mod history { use super::*;', from('ops/history')('send', 'is_again', 'show', 'gone', 'root'), '}',
     from('ops/chat')('can_write', 'is_in', 'open'));
-  save('file', from('ops/file')('gone'));
   save('accounts', from('store/accounts')(
     ['pub(super) const SESSION:', '/// A sign-in link'], ['pub const SESSIONS:', '/// What a workspace knows'],
     ['pub struct NewAccount', 'pub fn add_account'], 'add_account', 'account', 'account_of', 'has_accounts',

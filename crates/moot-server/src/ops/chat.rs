@@ -1,12 +1,101 @@
 //! Conversations, who can write in them, and each reader's place.
+use std::collections::BTreeSet;
+
 use crate::input::{Page, invalid};
 use crate::membership::{enter, seen};
 use crate::store::{self, Actor, Door, Out, Sent, Transaction};
 use crate::text;
 use moot_api::{
-    ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, List, ListChannels, ListMembers, MarkRead,
-    Member, Membership, OneChannel, OneChat, SetNotify, Time, UpdateChannel,
+    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
+    MarkRead, Member, Membership, NewChannelKind, OneChannel, OneChat, OpenDm, SetNotify, Time, UpdateChannel, UserRef,
 };
+
+pub fn create(
+    me: i64,
+    input: CreateChannel,
+    now: Time,
+    make: impl FnOnce(&Transaction, &mut Out) -> store::Result<()>,
+) -> Result<impl FnOnce(&Transaction, &mut Out) -> store::Result<Channel>, ApiError> {
+    let name = text::channel_name(&input.name).map_err(|e| e.at("name"))?;
+    let topic = text::topic(&input.topic).map_err(|e| e.at("topic"))?;
+    let kind = match input.kind {
+        NewChannelKind::Public => ChannelKind::Public,
+        NewChannelKind::Private => ChannelKind::Private,
+    };
+    Ok(move |tx: &Transaction, out: &mut Out| {
+        free(tx, &name)?;
+        make(tx, out)?;
+        let id = store::add_channel(tx, kind, &name, &topic, me, now)?;
+        tell(tx, out, id, |channel| EventBody::ChannelCreated { channel })?;
+        enter(tx, out, id, me, me, now)?;
+        store::channel_for(tx, id, me)
+    })
+}
+
+/// The most people in one direct message, whoever opens it included.
+const PEOPLE: usize = 8;
+
+pub fn open_dm(
+    me: i64,
+    input: OpenDm,
+    now: Time,
+    make: impl FnOnce(&Transaction, &mut Out) -> store::Result<()>,
+) -> Result<impl FnOnce(&Transaction, &mut Out) -> store::Result<Channel>, ApiError> {
+    if input.users.is_empty() {
+        return Err(invalid("Pick at least one person.").at("users"));
+    }
+    if input.users.len() > PEOPLE {
+        return Err(too_many());
+    }
+    Ok(move |tx: &Transaction, out: &mut Out| {
+        let (id, created) = direct(tx, out, &input.users, me, now)?;
+        if created {
+            make(tx, out)?;
+        }
+        store::channel_for(tx, id, me)
+    })
+}
+
+fn too_many() -> ApiError {
+    invalid(format!("At most {PEOPLE} people can be in it, you included.")).at("users")
+}
+
+/// Return whether the caller must charge for creation, after checking any first message.
+pub(crate) fn direct(
+    tx: &Transaction,
+    out: &mut Out,
+    users: &[UserRef],
+    me: i64,
+    now: Time,
+) -> store::Result<(i64, bool)> {
+    let mut people = BTreeSet::from([me]);
+    let mut gone = None;
+    for user in users {
+        let user = store::user(tx, user)?;
+        people.insert(user.id);
+        gone = gone.or(user.deactivated_at.map(|_| user.name));
+    }
+    if people.len() > PEOPLE {
+        return Err(too_many().into());
+    }
+    let key = store::dm_key(&people);
+    if let Some(id) = store::dm(tx, &key)? {
+        return Ok((id, false));
+    }
+    if let Some(name) = gone {
+        return Err(ApiError::new(ErrorCode::Conflict, format!("{name} is deactivated.")).into());
+    }
+    let id = store::add_dm(tx, &key, me, now)?;
+    for &person in &people {
+        store::add_member(tx, id, person, now)?;
+    }
+    tell(tx, out, id, |channel| EventBody::ChannelCreated { channel })?;
+    for &person in &people {
+        let body = EventBody::ReadUpdated { membership: store::membership(tx, id, person)? };
+        out.events.push(Sent { channel_id: None, user_id: Some(person), body });
+    }
+    Ok((id, true))
+}
 
 pub fn list(
     me: i64,
@@ -128,7 +217,7 @@ pub fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(
 }
 
 /// Fails when a channel has this name, whether the caller may know of it or not: contract.md, section 4, `channel.create`.
-pub(crate) fn free(tx: &Transaction, name: &str) -> store::Result<()> {
+fn free(tx: &Transaction, name: &str) -> store::Result<()> {
     if store::is_channel(tx, name)? {
         let text = format!("There is already a channel called #{name}.");
         return Err(ApiError::new(ErrorCode::Conflict, text).at("name").into());
