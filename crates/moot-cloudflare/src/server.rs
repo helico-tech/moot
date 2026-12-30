@@ -382,6 +382,11 @@ impl Server {
             None => Self::identify(&self.db, &request, now)?,
         };
         if let Some(address) = &request.workspace {
+            let initial = request.checked_workspace.is_none() && publication.is_none();
+            // A session counts even for a missing workspace. Raw transfers use only the uploader's bucket.
+            if initial && op.id == "file.upload" && request.stream.is_none() {
+                self.db.charge(&asks, op.limit, now)?;
+            }
             let principal = if let Some(me) = &asks.account {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             } else if let Some(Login::Bearer(hash)) = grant.as_ref().map(|g| g.login) {
@@ -398,7 +403,6 @@ impl Server {
             {
                 return Err(Self::changed_workspace(&asks, grant.is_some()));
             }
-            let initial = request.checked_workspace.is_none() && staged.is_none();
             let touch = initial && request.bytes.is_none() && grant.is_none();
             let command = Command::Call {
                 principal,

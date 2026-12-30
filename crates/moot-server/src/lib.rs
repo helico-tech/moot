@@ -12,6 +12,8 @@ pub mod access;
 pub mod addresses;
 #[path = "ops/attachments.rs"]
 pub mod attachments;
+#[cfg(target_arch = "wasm32")]
+mod bucket;
 #[path = "ops/directory.rs"]
 pub mod directory;
 #[path = "ops/download.rs"]

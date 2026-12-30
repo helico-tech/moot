@@ -263,6 +263,10 @@ impl Database {
                     }
                 })?;
                 let asks = Asks { account: None, caller: Some(caller) };
+                // Server counted ordinary sessions. Only Workspace knows the token owner.
+                if initial && row.id == "file.upload" && stream.is_none() {
+                    db.charge(&asks, row.limit, now)?;
+                }
                 access::admit(&asks, row.who)?;
                 let caller = asks.caller()?;
                 if let Some(original) = granted
@@ -270,9 +274,11 @@ impl Database {
                 {
                     return Err(addresses::ended());
                 }
-                // Only initial calls spend a bucket: Uploads for raw POSTs (including
-                // keyed ones), the row's ordinary limit for JSON. Never on rechecks.
                 let answer = if let Some(step) = stream {
+                    // As on native, count a raw attempt before token rights and header checks.
+                    if matches!(*step, Stream::Start { .. }) {
+                        db.charge_upload(caller, now)?;
+                    }
                     access::key_opens(&asks, &row, None)?;
                     streamed_upload(db, key, caller.id, *step, staged.map(|s| *s))
                 } else {
@@ -296,7 +302,7 @@ impl Database {
                             json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
                         }
                         "file.download" => source(db, key, caller.id, input::read(fields)?),
-                        "file.upload" => inline_upload(db, key, caller.id, input::read(fields)?, staged.map(|s| *s)),
+                        "file.upload" => inline_upload(db, key, caller, input::read(fields)?, staged.map(|s| *s)),
                         _ => Err(unavailable()),
                     })()
                 };
@@ -350,13 +356,22 @@ fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value,
     json(Source { key, membership, file, digest, name, inline: input.inline })
 }
 
-fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Option<Staged>) -> Result<Value, ApiError> {
+fn inline_upload(
+    db: &Store,
+    key: Key,
+    caller: &Caller,
+    input: UploadFile,
+    staged: Option<Staged>,
+) -> Result<Value, ApiError> {
+    let me = caller.id;
     let (coming, content) = upload::split(input);
     let Some(content) = content else {
         let membership = db.read(|tx| lifecycle::active_membership(tx, me))?;
         return json(Prepared::Address(Owner { key, membership }, coming));
     };
-    // The additional Uploads bucket belongs here, before decoding and only without a staged file.
+    if staged.is_none() {
+        db.charge_upload(caller, Clock.now())?;
+    }
     let bytes = upload::decoded(&content)?;
     let file = coming.inline(&bytes);
     let Some(staged) = staged else {

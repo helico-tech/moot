@@ -265,8 +265,17 @@ export class CheckWorkspace extends Workspace {
     await this.ctx.storage.setAlarm(now);
   }
 
+  expireUploads() { this.ctx.storage.sql.exec("DELETE FROM rate_buckets WHERE kind = 'uploads'"); }
+  freezeAdmission(at) { this.admission = at; }
+
   // Read only what the real HTTP call could see. No fixture-supplied caller, file id or path.
   async receive(message) {
+    if (this.admission) {
+      const original = Date.now;
+      Date.now = () => this.admission;
+      try { return await super.receive(message); }
+      finally { Date.now = original; }
+    }
     const reply = await super.receive(message);
     const [key, command] = JSON.parse(message);
     if (command.Call?.op === 'file.show') {
@@ -303,10 +312,10 @@ export class CheckWorkspace extends Workspace {
   writerUsage() { return this.ctx.storage.sql.exec("SELECT last_used_at FROM tokens WHERE name = 'writer'").one().last_used_at; }
   restrictWriter() { this.ctx.storage.sql.exec("UPDATE tokens SET may = 'read' WHERE name = 'writer'"); }
   revokeWriter() { this.ctx.storage.sql.exec("DELETE FROM tokens WHERE name = 'writer'"); }
-  async seedWriter() {
+  async seedWriter(name = 'writer') {
     const sql = this.ctx.storage.sql;
-    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, 'writer', 'write', 1, ?)`,
-      await hash('moot_not-a-real-writer'), Date.now());
+    sql.exec(`INSERT INTO tokens (user_id, hash, name, may, created_by, created_at) VALUES (1, ?, ?, 'write', 1, ?)`,
+      await hash(`moot_not-a-real-${name}`), name, Date.now());
   }
   changeObject(id, name) {
     this.ctx.storage.sql.exec('UPDATE upload_objects SET object_key = ? WHERE sha256 = (SELECT sha256 FROM files WHERE id = ?)', name, id);

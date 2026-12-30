@@ -1,5 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
-import { routing, uploadCleanup, workspacePurge } from './check-routing.mjs';
+import { routing, uploadCleanup, uploadLimits, workspacePurge } from './check-routing.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -231,5 +231,6 @@ try {
   console.log('PASS: both schemas, refusal, rollback before and after the stamp, restart, retry, FTS triggers and shared Rust search pages');
   await workspacePurge(check => run(check, join(dir, 'purge')));
   await uploadCleanup(check => run(check, join(dir, 'cleanup')));
+  await uploadLimits(check => run(check, join(dir, 'upload-limits')));
   await routing(run);
 } finally { rmSync(dir, { recursive: true, force: true }); }

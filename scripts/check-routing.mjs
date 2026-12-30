@@ -59,8 +59,8 @@ async function post(mf, url, body, headers = {}, expected = 200) {
   assert.equal(response.status, expected);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(response.headers.get('set-cookie'), null);
-  if (expected === 429) assert.equal(response.headers.get('retry-after'), '10');
   const value = await response.json();
+  if (expected === 429) assert.equal(response.headers.get('retry-after'), String(value.error.retry_after));
   if (expected === 410) assert.equal(value.error.message, 'This address has ended. Ask for a new one.');
   return value;
 }
@@ -251,8 +251,9 @@ async function uploadCapacity(mf, server, call, writer, large) {
         assert.deepEqual([error.code, error.retry_after, error.message], ['rate_limited', 10,
           'You have 10 files on their way already. Wait until one is there and try again.']);
       }
-      await post(mf, files, null, writer, 429); // even before the missing name or empty body
-      await post(mf, address, 'hi', {}, 429);
+      // Even before the missing name or empty body. Slot pressure has a different wait from refill.
+      assert.equal((await post(mf, files, null, writer, 429)).error.retry_after, 10);
+      assert.equal((await post(mf, address, 'hi', {}, 429)).error.retry_after, 10);
       // The serialized and parsed plans plus Server's original messages exceed 14 MB alone.
       assert.equal(await server.fits(budget - 14_000_000), false);
       await send(small, member);
@@ -592,7 +593,10 @@ async function inlineFiles(mf, server, call, team) {
   assert.equal((await download(frame.id)).content, picture.toString('base64'));
   assert.equal(await server.fits(50 * 1024 * 1024), true);
   console.log('PASS: inline text, binary, unsafe media type, UTF-16 limits, bounded inline buffers and retry');
+  // Independent pressure cases share the same files, not a burst of attempts.
+  await team.expireUploads();
   await uploadCapacity(mf, server, call, writer, { name: 'large', content: lines });
+  await team.expireUploads();
   await streamedFiles(mf, server, team, call, writer, png, keys, counts);
   const fresh = { name: 'new', content: 'bmV3' };
   const initial = await keys(), start = await counts();
@@ -914,6 +918,90 @@ export async function routing(run) {
     console.log('PASS: an empty database is not permission to remove any files or release the address');
   });
   await run(idleFileAddresses);
+}
+
+export async function uploadLimits(run) {
+  const writer = { authorization: 'Bearer moot_not-a-real-writer' };
+  const other = { authorization: 'Bearer moot_not-a-real-other' };
+  const name = { name: 'note' }, inline = { ...name, content: 'aGk=' }, invalid = { ...name, content: '!' };
+  const direct = files + '?name=note';
+  const limited = ({ error }) => assert.deepEqual([error.code, error.retry_after, error.message],
+    ['rate_limited', 1, 'Too many tries. Wait 1 second and try again.']);
+  const now = Date.now() + 60_000;
+  const freeze = async (server, ws, elapsed) => {
+    await server.at(now + elapsed);
+    await ws.freezeAdmission(now + elapsed);
+  };
+  await run(async (_, mf) => {
+    const { call, create, team, server } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await create('bikes');
+    const ws = team(1);
+    await ws.seed();
+    await ws.seedWriter();
+    await ws.seedWriter('other');
+    await call('invite.join', link, member);
+    await freeze(server, ws, 0);
+    const upload = (body, who, status) => call('harbour/file.upload', body, who, status);
+    // A session and two writers share a user. Publishing a shared object costs nothing more.
+    const key = (await upload(name, admin)).upload_url;
+    await upload(inline, admin);
+    await upload(inline, writer);
+    await upload({}, writer, 400);
+    await upload(invalid, workspaceToken, 403);
+    await post(mf, key, 'keyed');
+    await post(mf, direct, 'direct', writer);
+    await post(mf, direct, 'direct', admin);
+    await post(mf, files, null, workspaceToken, 403); // raw counts before token rights
+    await post(mf, key, 'already used', admin, 410);
+    // Six attempts: two inline and four raw. No cost for issuance, bad fields or forbidden JSON.
+    for (let i = 6; i < 60; i++) {
+      assert.equal((await upload(invalid, other, 400)).error.field, 'content');
+    }
+    await upload(invalid, workspaceToken, 403); // JSON rights before the extra bucket
+    limited(await upload(invalid, other, 429)); // before decoding
+    limited(await post(mf, files, null, writer, 429)); // before header checks
+    limited(await post(mf, direct, 'another', workspaceToken, 429));
+    const retry = (await upload(name, other)).upload_url; // issuance still works
+    limited(await post(mf, retry, 'wait', {}, 429));
+    await upload(inline, member);
+    await call('bikes/file.upload', inline, member, 404);
+    await post(mf, direct.replace('harbour', 'bikes'), 'another workspace', admin);
+    await freeze(server, ws, 999);
+    limited(await post(mf, retry, 'still waiting', {}, 429));
+    await freeze(server, ws, 1000);
+    await post(mf, retry, 'retry');
+    limited(await post(mf, direct, 'second', writer, 429));
+    console.log('PASS: one upload per attempt across sessions and tokens, inline before decode, raw before rights, one-second refill and key retry');
+  });
+  await run(async (_, mf) => {
+    const { call, team, server } = await fixture(mf);
+    // The uploader debt survives a restart. Refill both buckets for an exact second burst.
+    await freeze(server, team(1), 1000);
+    limited(await post(mf, direct, 'after restart', admin, 429));
+    await freeze(server, team(1), 61_000);
+    const upload = (body, who, status) => call('harbour/file.upload', body, who, status);
+    for (const who of [admin, writer]) {
+      const key = (await upload(name, who)).upload_url;
+      await upload(inline, who);
+      await post(mf, direct, 'raw', who);
+      // Ordinary counts JSON once, including invalid input, but not raw or any storage recheck.
+      for (let i = 2; i < 300; i++) await upload({}, who, 400);
+      limited(await upload(name, who, 429));
+      await post(mf, key, 'keyed');
+      await post(mf, direct, 'raw', who);
+    }
+    limited(await call('missing/file.upload', name, admin, 429));
+    await upload(name, other);
+    await freeze(server, team(1), 61_049);
+    limited(await upload(invalid, writer, 429));
+    await freeze(server, team(1), 61_050);
+    await upload(inline, writer);
+    await upload(inline, admin);
+    limited(await upload(name, writer, 429));
+    console.log('PASS: restart preserves uploader debt; 300 JSON calls per session or token, no raw or publication recharge, 50 ms refill');
+  });
 }
 
 export async function uploadCleanup(run) {
