@@ -1665,13 +1665,9 @@ export class CheckServer extends Server {
   async alarm() {
     if (this.synthetic) return;
     if (this.env.MANUAL_REPAIR && !this.ctx.storage.kv.get('deliver-repair')) {
-      // A suppressed push or heartbeat wake has consumed the physical alarm.
-      // Retire that deadline without losing a later directory recovery wake.
-      return turn(this.ctx, async () => {
-        const now = Date.now();
-        const repair = await this.ctx.storage.get('repairAt');
-        if (repair === null || repair > now) await this.streams.wakeAt(Infinity, { alarm: now });
-      });
+      // Even a manual turn consumes the physical alarm. Keep later deadlines and
+      // rearm a due repair, or every new request schedules the same past alarm.
+      return turn(this.ctx, () => this.streams.wakeAt(Infinity, { alarm: Date.now() }));
     }
     this.ctx.storage.kv.delete('deliver-repair');
     await super.alarm();

@@ -40,12 +40,42 @@ function operations(mf) {
 }
 
 export async function fixture(mf) {
-  const server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
-  const teams = await mf.getDurableObjectNamespace('WORKSPACES');
-  const team = id => teams.getByName(String(id));
+  // Miniflare awaits custom method properties and Node cannot dispose the resulting
+  // function. Use native Fetch on the private fixture and call the method in workerd.
+  const control = (await mf.getDurableObjectNamespace('OBJECTS')).getByName('routing');
+  async function invoke(id, method, values) {
+    // Wrap each argument so an explicit undefined stays undefined, not null.
+    const args = values.map(value => ({ value }));
+    const reply = await control.fetch('http://127.0.0.1/', { method: 'POST', body: JSON.stringify({ id, method, args }) });
+    if (!reply.ok) throw Error(`Fixture ${method} failed (${reply.status})`);
+    return (await reply.json()).value;
+  }
+  const commands = id => new Proxy({}, {
+    get: (_, method) => method === 'then' ? undefined : (...args) => invoke(id, method, args),
+  });
+  const server = commands(null);
+  const team = id => commands(String(id));
   const call = operations(mf);
   const create = (address, expected = 200) => call('workspace.create', { name: `Team ${address}`, address }, admin, expected);
   return { server, call, create, team };
+}
+
+// Miniflare can leak a remote function on the property read alone. Exercise the real
+// controls with only native Fetch available in Node, without depending on GC timing.
+export async function fixtureLifetime(mf) {
+  const { server, team } = await fixture({
+    async getDurableObjectNamespace(binding) {
+      const objects = await mf.getDurableObjectNamespace(binding);
+      return { getByName: name => ({ fetch: (...args) => objects.getByName(name).fetch(...args) }) };
+    },
+  });
+  const workspace = team(1);
+  await assert.rejects(server.fetch(), /Fixture fetch failed \(404\)/); // No inherited dispatch.
+  assert.equal(await server.armed(), false);
+  assert.equal(await workspace.state(), null);
+  await mf.unsafeEvictDurableObject('check', 'CheckWorkspace', { name: '1' });
+  assert.equal(await workspace.state(), null);
+  console.log('PASS: routing controls use no Node RPC methods and allow forced eviction');
 }
 
 async function pushOperations(call, team) {
@@ -1928,6 +1958,7 @@ async function inlineFiles(mf, server, call, team) {
   await show(copies[0].file.id, member); // avatar
   assert.equal(await team.inspectedBytes(), png.toString('hex'));
 
+  await team.inspectShows(false);
   await downloads(mf, server, team, call, await show(id), copies[0].file, png, original);
   for (const fault of ['get', 'missing reply']) {
     await server.faultAt(fault);
@@ -1950,6 +1981,8 @@ async function inlineFiles(mf, server, call, team) {
   await upload(input);
   const [replacement] = await keys();
   assert.notEqual(replacement, original);
+  // The download timeout can outlast the Workspace instance that held this probe.
+  await team.inspectShows(true);
   await show(id);
   assert.equal(await team.inspectedBytes(), png.toString('hex'));
   await team.inspectShows(false);
@@ -2301,9 +2334,10 @@ async function fileTransfers(run) {
       [400, 'The request broke off.'], [400, 'The request broke off.'], [200, 3]]);
     assert.ok(elapsed >= 29_000 && elapsed < 40_000);
     assert.equal(await server.fits(50 * 1024 * 1024), true);
+    // These two body deadlines outlast the one-minute creation guard.
+    await until(async () => await server.repairWake() > Date.now(), 'manual repair deadline left overdue');
     console.log('PASS: oversized Content-Length and chunked body, short body and raw idle deadline release buffers and allow same-key retry');
   });
-  await run(idleFileAddresses);
 }
 
 async function liveUploads(_, mf) {
@@ -2955,6 +2989,13 @@ export async function routing(run) {
   await run(liveUploads, 'live-uploads');
   await run(competingCleanup, 'competing-cleanup');
   await fileTransfers(check => run(check, 'transfers'));
+  // An inherited repair alarm can wake Server in the middle of the sleep check.
+  await run(async (_, mf) => {
+    const { server, create } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+  }, 'idle-files');
+  await run(idleFileAddresses, 'idle-files');
   await membershipExpiry(run);
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -4826,6 +4867,12 @@ async function cleanup(server, wake) {
   console.log('PASS: idle address expiry across eviction, bounded Server alarms, address and report clock corrections, earliest wake and stop');
 }
 
+// Let imminent bucket cleanups run before a forced repair can replace a queued alarm.
+function waitForCleanup(server) {
+  return until(async () => (await server.wakeAt() ?? Infinity) > Date.now() + 100,
+    'real cleanup did not finish before manual repair');
+}
+
 async function repairAlarm(server) {
   // A new expired row witnesses each real delivery, including a failed probe or a duplicate alarm.
   await server.seedExpiredAddress();
@@ -5021,6 +5068,7 @@ export async function admission(run) {
 
     assert.deepEqual(await call('server.list_actions', {}, serverManager), audit.history);
     assert.deepEqual(await call('harbour/workspace.list_actions', {}), audit.hidden);
+    await waitForCleanup(server);
     await server.faultAt('before Probe');
     assert.equal(await server.runRepair(), false);
     await create('repair', 409);
@@ -5034,6 +5082,7 @@ export async function admission(run) {
       }
       const before = await server.info(address);
       assert.deepEqual([before.ready, before.memberships, before.actions], [0, 0, 0]);
+      await waitForCleanup(server);
       assert.deepEqual(await Promise.all([server.runRepair(), server.runRepair()]), [true, true]);
       const after = await server.info(address);
       assert.deepEqual([after.id, after.ready, after.memberships, after.actions], [before.id, 1, 1, 1]);

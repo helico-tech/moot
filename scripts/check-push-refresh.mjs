@@ -714,11 +714,14 @@ export async function pushRefresh(run) {
   }
   console.log('PASS: interrupted cleanup keeps the short wake for a second due workspace and co-due delivery');
   await run(async (_, mf) => {
-    const { server, ws, create, state, refresh } = await open(mf, Date.now() - 61_000);
+    const { server, ws, create, state, refresh } = await open(mf, Date.now());
     await server.seed();
     await create('harbour');
+    // Deliver the repair ahead of time. Backdating its guard races a real alarm during setup.
+    const repair = await server.repairWake();
+    assert.ok(repair > Date.now());
+    await server.pushRun(repair);
     await server.setClock(Date.now());
-    await server.pushRun(Date.now());
     await refresh(phone, ana);
     await server.pushRun(Date.now()); // Early delivery must not copy cleanup into the heartbeat.
     await server.retire(1);
