@@ -1,4 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { cliLogin } from './check-cli-login.mjs';
 import { webhookAlarms } from './check-webhook-alarms.mjs';
 import { pushRefresh } from './check-push-refresh.mjs';
 import { pushQueue } from './check-push-queue.mjs';
@@ -280,9 +281,9 @@ async function wire(mf, real = false) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'moot-sql-'));
-async function run(check, path = dir) {
+async function run(check, path = dir, fixture = { config }) {
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: path, workers: [{ config }] });
+    resourcePersistencePath: path, workers: [fixture] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);
@@ -429,6 +430,7 @@ try {
   await incoming(check => run(check, join(dir, 'incoming')));
   await webhookAlarms(run);
   await routing(run);
+  await cliLogin(run, config, dir);
   await pushRefresh((check, name = 'push-refresh') => run(check, join(dir, name)));
   await pushQueue(check => run(check, join(dir, 'push-queue')));
 } finally { rmSync(dir, { recursive: true, force: true }); }

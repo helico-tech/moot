@@ -21,6 +21,7 @@ if [ -z "$version" ] || [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wa
   exit 1
 fi
 rm -f "$out/mcp.json" "$out/mcp-wire.json"
+cargo build --locked -p moot --bin moot
 cargo test --locked -p moot-server --test it -- --ignored --exact mcp::worker::tools mcp::wire::responses
 cargo clippy --locked -p moot-server -p moot-cloudflare --target "$target" --lib -- -D warnings
 cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks --target "$target" --lib -- -D warnings
@@ -28,7 +29,7 @@ cargo clippy --locked -p moot-server -p moot-cloudflare --features worker-checks
 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release --target-dir "$out/build" \
   --target "$target" -p moot-cloudflare --features worker-checks
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$out/build/$target/release/moot_cloudflare.wasm"
-cp scripts/check-worker.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
+cp scripts/check-worker.mjs scripts/check-cli-login.mjs scripts/check-incoming.mjs scripts/check-mcp.mjs scripts/check-webhook-alarms.mjs scripts/check-routing.mjs \
   scripts/check-push-queue.mjs scripts/check-push-refresh.mjs \
   crates/moot-cloudflare/push.mjs crates/moot-cloudflare/storage.mjs crates/moot-cloudflare/worker.mjs \
   crates/moot-server/src/store/check-storage.mjs crates/moot-server/src/store/check-routing-objects.mjs "$out/"
