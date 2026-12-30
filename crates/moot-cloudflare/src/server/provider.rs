@@ -1,5 +1,5 @@
 //! The Server keeps the provider credentials, attempt and verified answer. Only finish may write.
-use std::{collections::HashMap, io, pin::Pin, rc::Rc};
+use std::{collections::HashMap, io, pin::Pin};
 
 use js_sys::{
     Array, Function, Promise, Uint8Array,
@@ -14,6 +14,7 @@ use moot_server::{
     questions::{Question, State},
     secrets,
     session::{self, Opening},
+    settings::{InvalidBinding, Login},
     store::{self, Kind, Store, lifecycle},
 };
 use wasm_bindgen::prelude::*;
@@ -65,37 +66,18 @@ impl<'a> AsyncHttpClient<'a> for Http {
     }
 }
 
+impl Provider {
+    pub(crate) fn new(login: Login, http: Option<Function>) -> Result<Self, InvalidBinding> {
+        // No production transport yet. A configured provider without the private fixture
+        // must refuse startup rather than silently disable an operator's login method.
+        let http = http.filter(|_| cfg!(feature = "worker-checks")).ok_or(InvalidBinding)?;
+        let protocol = Protocol::new(login.issuer, &login.client_id, login.secret.expose(), Http(http));
+        Ok(Self { name: login.name, protocol })
+    }
+}
+
 #[wasm_bindgen]
 impl Database {
-    /// A private constructor binding. Only the local fixture supplies these settings at this checkpoint.
-    pub fn configure_provider(
-        &mut self,
-        issuer: &str,
-        id: &str,
-        secret: &str,
-        name: &str,
-        http: Function,
-    ) -> Result<(), JsError> {
-        let invalid = || JsError::new("Invalid login provider settings.");
-        let access = self.1.as_mut().and_then(Rc::get_mut).ok_or_else(invalid)?;
-        let issuer = oidc::issuer(issuer).map_err(|_| invalid())?;
-        let url = issuer.url();
-        if self.0.kind() != Kind::Server
-            || access.provider.is_some()
-            || url.scheme() != "https"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || [id, secret].iter().any(|s| s.trim().is_empty() || s.contains(char::is_control))
-        {
-            return Err(invalid());
-        }
-        let name = oidc::name(name).map_err(|_| invalid())?;
-        access.provider = Some(Provider { name, protocol: Protocol::new(issuer, id, secret, Http(http)) });
-        Ok(())
-    }
-
     pub fn provider_redirect(&self, message: &str, binding: Function) -> Promise {
         let server = Server::new(self, binding);
         let request = serde_json::from_str::<Request>(message);

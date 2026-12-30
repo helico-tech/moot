@@ -1,5 +1,5 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
-import { Server, Workspace, providerHttp } from './worker.mjs';
+import { Server, Workspace } from './worker.mjs';
 import { TestProvider } from './check-provider.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -15,11 +15,12 @@ export class CheckServer extends Server {
       sql.exec("INSERT INTO moot_schema VALUES (1, 'server', ?)", files.length);
       sql.exec('INSERT INTO link_limits VALUES (?, ?)', new Uint8Array(address).buffer, full);
     }
-    super(ctx, env);
-    if (env.TEST_PROVIDER) {
-      this.provider = new TestProvider(env.TEST_PROVIDER);
-      this.db.configure_provider('https://id.example', 'moot', 'not-a-real-secret', 'Harbour ID', providerHttp(this.provider.fetch));
+    const provider = env.TEST_PROVIDER ? new TestProvider(env.TEST_PROVIDER) : null;
+    if (env.TEST_PROVIDER === 'throwing-getter') {
+      env = Object.create(env, { MOOT_OIDC_CLIENT_SECRET: { get() { throw Error('not-a-real-secret'); } } });
     }
+    super(ctx, env, provider?.fetch);
+    this.provider = provider;
     const send = this.send;
     this.send = async (id, message) => {
       const [, command] = JSON.parse(message);
@@ -173,6 +174,9 @@ export class CheckServer extends Server {
     } finally { Date.now = now; }
   }
   earlier() { this.ctx.storage.sql.exec('UPDATE accounts SET created_at = created_at - ? WHERE id = 1', day); }
+  operatorKeyCounts() {
+    return this.ctx.storage.sql.exec('SELECT count(*) AS total, sum(active) AS active FROM access_keys').one();
+  }
   rescueActive() {
     return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM access_keys WHERE purpose = 'rescue' AND active").one().n;
   }

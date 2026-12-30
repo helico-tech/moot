@@ -113,6 +113,7 @@ export class TestProvider {
         if (this.fault === 'pause-discovery') await this.pause();
         if (this.fault === 'redirect') return redirect();
         if (this.fault === 'exception') throw Error('not-a-real-secret');
+        if (this.fault === 'headers') return { get headers() { throw Error('not-a-real-secret'); } };
         if (this.fault === 'timeout') return new Response(new ReadableStream({ start: c => {
           c.enqueue(text('{'));
           signal.addEventListener('abort', () => { this.aborted = true; c.error(Error('aborted')); });
@@ -121,6 +122,7 @@ export class TestProvider {
         const document = { issuer: this.fault === 'issuer' ? issuer + '/' : issuer,
           authorization_endpoint: endpoint('authorize') + '?tenant=1', token_endpoint: endpoint('token'), jwks_uri: endpoint('keys'),
           response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['ES256'] };
+        if (this.fault === 'length') return Response.json(document, { headers: { 'content-length': '1048577' } });
         // Both chunks together exceed the limit by one byte. The complete document would otherwise be valid.
         if (this.fault === 'oversized') return new Response(new ReadableStream({ start(c) {
           c.enqueue(text(JSON.stringify(document).padEnd(1024 * 1024))); c.enqueue(text(' ')); c.close();

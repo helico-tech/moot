@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
+import { providerBindings } from './check-provider-browser.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const original = 'https://moot.example', moved = 'https://chat.example';
@@ -1286,7 +1287,7 @@ export async function login(config, resourcePersistencePath) {
     site = address;
     const env = { ...config.env, MOOT_URL: text(site), MOOT_SETUP_KEY: text(key), MOOT_RESCUE_KEY: text(rescue),
       VERSION: { type: 'json', value: { id: version } } };
-    if (provider) env.TEST_PROVIDER = text('on');
+    if (provider) Object.assign(env, providerBindings());
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
       resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
     server = undefined;

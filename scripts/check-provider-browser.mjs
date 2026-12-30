@@ -9,6 +9,14 @@ const use = 'auth.use_provider', session = '__Host-moot_session=', tie = '__Host
 const ana = session + 'not-a-real-session-ana', ben = session + 'not-a-real-session-ben';
 const to = '/harbour/c/general?m=2';
 
+const text = value => ({ type: 'text', value });
+export function providerBindings(fault = 'on') {
+  return fault ? {
+    TEST_PROVIDER: text(fault), MOOT_OIDC_ISSUER: text('https://id.example'), MOOT_OIDC_CLIENT_ID: text('moot'),
+    MOOT_OIDC_CLIENT_SECRET: text('not-a-real-secret'), MOOT_OIDC_NAME: text('  Harbour ID  '),
+  } : {};
+}
+
 function cookie(response, prefix, age) {
   const value = response.headers.getSetCookie().find(s => s.startsWith(prefix));
   assert.ok(value?.endsWith(`; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}; Secure`), 'Missing secure cookie');
@@ -19,9 +27,9 @@ function cookie(response, prefix, age) {
 
 export async function providerBrowser(config, resourcePersistencePath) {
   let mf, server;
-  async function deploy(fault, storage = resourcePersistencePath) {
+  async function deploy(fault, storage = resourcePersistencePath, bindings = providerBindings(fault)) {
     await mf?.dispose();
-    const env = { ...config.env, TEST_PROVIDER: { type: 'text', value: fault } };
+    const env = { ...config.env, ...bindings };
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
       resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
     server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
@@ -61,6 +69,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal(await response.text(), '');
     const location = response.headers.get('location');
     if (expected) assert.ok(location === expected, `Unexpected redirect, expected ${expected}`);
+    assert.ok(!/not-a-real-secret|MOOT_OIDC/.test(JSON.stringify([...response.headers])));
     if (signed !== null) assert.equal(response.headers.has('set-cookie'), signed);
     assert.equal(response.headers.has('moot-deployment'), false);
     return { location, response };
@@ -594,7 +603,43 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await deploy('on');
     console.log('PASS: provider credentials survive interruptions before and after Join, alarm repair and retry without double use or secret disclosure');
   }
+  async function settings() {
+    // Use the real Server constructor, including the case with no private transport.
+    const storage = resourcePersistencePath + '-bindings';
+    const key = n => text(Buffer.alloc(32, n).toString('base64url'));
+    const previous = { MOOT_SETUP_KEY: key(1), MOOT_OIDC_CLIENT_SECRET_FILE: text('/not-a-real-file') };
+    await deploy('', storage, previous);
+    assert.equal((await (await post('server.info')).json()).provider, null);
+    assert.deepEqual({ ...await server.operatorKeyCounts() }, { total: 1, active: 1 });
+    const partial = providerBindings();
+    delete partial.MOOT_OIDC_CLIENT_SECRET;
+    partial.MOOT_OIDC_CLIENT_SECRET_FILE = text('/not-a-real-file');
+    const missingTransport = providerBindings();
+    delete missingTransport.TEST_PROVIDER;
+    for (const bindings of [partial, missingTransport, providerBindings('throwing-getter'),
+      { ...providerBindings(), MOOT_OIDC_CLIENT_ID: { type: 'json', value: 7 } },
+      { ...providerBindings(), MOOT_OIDC_CLIENT_SECRET: text('not-a-real-secret\nsecond') },
+      { ...providerBindings(), MOOT_OIDC_NAME: text(' ') },
+      { ...providerBindings(), MOOT_OIDC_CLIENT_SECRET: text('') },
+      ...['http://localhost', 'https://not-a-real-secret@id.example', 'https://id.example?query',
+        'https://@id.example', 'https:///id.example', 'https://id.example#fragment']
+        .map(issuer => ({ ...providerBindings(), MOOT_OIDC_ISSUER: text(issuer) })),
+    ]) {
+      await deploy('', storage, { ...bindings, MOOT_SETUP_KEY: key(2), MOOT_RESCUE_KEY: key(3) });
+      const response = await post('server.info', {}, '', 503);
+      assert.equal(response.headers.has('moot-deployment'), false);
+      assert.equal(response.headers.has('set-cookie'), false);
+      const result = await response.json();
+      assert.ok(result.error.code === 'unavailable' && result.error.message === 'That didn’t work. Try again.');
+      assert.ok(!/not-a-real|id\.example|MOOT_OIDC|Harbour ID/.test(JSON.stringify([result, [...response.headers]])));
+    }
+    // A refused deployment must neither retire the existing setup key nor record a replacement.
+    await deploy('', storage, previous);
+    assert.deepEqual({ ...await server.operatorKeyCounts() }, { total: 1, active: 1 });
+    console.log('PASS: constructor-only provider bindings, malformed values and getter failure leave operator keys intact; no files or production transport');
+  }
   try {
+    await settings();
     await deploy('');
     await server.seed();
     await server.connectProvider();
@@ -609,7 +654,10 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal(previous.headers.get('moot-deployment'), 'previous-deployment');
     assert.equal(previous.headers.has('set-cookie'), false);
     await deploy('on');
-    assert.equal((await (await post('server.info')).json()).provider, 'Harbour ID');
+    const configured = await post('server.info');
+    const info = await configured.json();
+    assert.equal(info.provider, 'Harbour ID');
+    assert.ok(!/not-a-real-secret|id\.example|MOOT_OIDC/.test(JSON.stringify([info, [...configured.headers]])));
     // An older ingress reads only the first four fields, exposing the fourth as a public header.
     const wire = JSON.parse(await server.request(JSON.stringify({ site, origin: site, op: use,
       content_type: 'application/json', body: '{}' })));
@@ -715,7 +763,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal((await get('/oidc/callback')).status, 404);
     console.log('PASS: interrupted provider callbacks leave the code URL without cookies; deployment receipts keep their prior slot');
     for (const [fault, calls] of [['issuer', 1], ['redirect', 1], ['redirect-keys', 2], ['http-keys', 1],
-      ['http-authorize', 2], ['http-token', 2], ['oversized', 1], ['exception', 1], ['timeout', 1]]) {
+      ['http-authorize', 2], ['http-token', 2], ['oversized', 1], ['length', 1], ['headers', 1], ['exception', 1], ['timeout', 1]]) {
       await deploy(fault);
       if (fault === 'http-token') {
         const { callback, browser } = await authorize();

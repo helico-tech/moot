@@ -2,13 +2,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import { MemoryLease } from './memory.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { access_settings, initSync } from './moot_cloudflare.js';
+import { address_setting, initSync, ServerSettings } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
 const minute = 60_000;
 const limit = 256 * 1024;
-const [address, setup, rescue] = access_settings();
+const address = address_setting();
 function sessionCookie(headers, session) {
   if (session == null) return;
   headers.append('set-cookie', `__Host-moot_session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${session ? 7776000 : 0}; Secure`);
@@ -49,7 +49,7 @@ function https(url) {
 }
 
 // A private Fetch adapter for the Server constructor. No binding is installed by default.
-export function providerHttp(send) {
+function providerHttp(send) {
   return async (method, url, headers, body) => {
     if (!https(url) || !(method === 'POST' || (method === 'GET' && !body.length))) throw Error('Invalid destination');
     const controller = new AbortController();
@@ -153,11 +153,12 @@ export class Server extends DurableObject {
   memory = new MemoryLease();
   #cold = true;
 
-  constructor(ctx, env) {
+  constructor(ctx, env, sendProvider) {
     super(ctx, env);
-    this.db = open(ctx.storage, 'server');
     this.deployment = env.VERSION?.id ?? '';
-    this.db.configure(env[address], env[setup] ?? '', env[rescue] ?? '', this.deployment);
+    const settings = new ServerSettings(env, sendProvider && providerHttp(sendProvider));
+    this.db = open(ctx.storage, 'server');
+    this.db.configure(settings, this.deployment);
   }
 
   send = (id, message) => this.env.WORKSPACES.getByName(id).receive(message);

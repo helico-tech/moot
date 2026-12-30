@@ -12,7 +12,7 @@ use moot_server::{
     Clock,
     passkeys::Attempts,
     questions::Questions,
-    settings,
+    settings::{self, InvalidBinding, Login},
     store::{Error, Kind, Store, access_keys::Keys},
 };
 use std::rc::Rc;
@@ -30,10 +30,39 @@ struct Access {
     provider: Option<server::provider::Provider>,
 }
 
-/// Only binding names cross this boundary, never their values.
+/// Only the public address binding name crosses this boundary.
 #[wasm_bindgen]
-pub fn access_settings() -> Vec<String> {
-    [settings::URL, settings::SETUP, settings::RESCUE].map(String::from).into()
+pub fn address_setting() -> String {
+    settings::URL.to_string()
+}
+
+/// Opaque to JS. Validate the bindings before even opening (and possibly migrating) storage.
+#[wasm_bindgen]
+pub struct ServerSettings {
+    site: String,
+    setup: String,
+    rescue: String,
+    provider: Option<server::provider::Provider>,
+}
+
+#[wasm_bindgen]
+impl ServerSettings {
+    #[wasm_bindgen(constructor)]
+    pub fn new(env: &JsValue, http: Option<Function>) -> Result<Self, JsError> {
+        let invalid = |_| JsError::new("Invalid Server settings.");
+        let get = |name: &str| {
+            let value = js_sys::Reflect::get(env, &name.into()).map_err(|_| InvalidBinding)?;
+            if value.is_undefined() { Ok(None) } else { value.as_string().map(Some).ok_or(InvalidBinding) }
+        };
+        let login = Login::read(get).map_err(invalid)?;
+        let provider = login.map(|login| server::provider::Provider::new(login, http)).transpose().map_err(invalid)?;
+        Ok(Self {
+            site: get(settings::URL).map_err(invalid)?.ok_or_else(|| invalid(InvalidBinding))?,
+            setup: get(settings::SETUP).map_err(invalid)?.unwrap_or_default(),
+            rescue: get(settings::RESCUE).map_err(invalid)?.unwrap_or_default(),
+            provider,
+        })
+    }
 }
 
 #[wasm_bindgen]
@@ -49,17 +78,17 @@ impl Database {
     }
 
     /// Run once with trusted bindings in the Server constructor, never from a request body.
-    pub fn configure(&mut self, site: &str, setup: &str, rescue: &str, version: &str) -> Result<(), JsError> {
+    pub fn configure(&mut self, settings: ServerSettings, version: &str) -> Result<(), JsError> {
+        if self.0.kind() != Kind::Server || self.1.is_some() {
+            return Err(JsError::new("Could not check access settings."));
+        }
+        let ServerSettings { site, setup, rescue, provider } = settings;
         let keys = self
             .0
-            .write(|tx, _| Keys::configure(tx, setup, rescue, version, site, Clock.now()), |_| {})
+            .write(|tx, _| Keys::configure(tx, &setup, &rescue, version, &site, Clock.now()), |_| {})
             .map_err(|_| JsError::new("Could not check access settings."))?;
-        self.1 = Some(Rc::new(Access {
-            attempts: Attempts::default(),
-            questions: Questions::default(),
-            keys,
-            provider: None,
-        }));
+        self.1 =
+            Some(Rc::new(Access { attempts: Attempts::default(), questions: Questions::default(), keys, provider }));
         Ok(())
     }
 
