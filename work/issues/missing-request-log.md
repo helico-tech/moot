@@ -7,5 +7,6 @@ Two runs of `just ci` with default concurrency failed in `numbers::each_request_
 but got `[]` instead of one log line for a request number. This test passed with `RUST_TEST_THREADS=8` and alone:
 `cargo test --locked -p moot-server --test it -- --exact numbers::each_request_has_its_own_number`.
 
-Check the shared test log under concurrent load. Distinguish an absent record from one the test did not observe.
-No production failure established. Keep the one-line assertion and verify the full suite, not just the focused case.
+**Fixed in M5.9-09**, `0bc1d5a5` on `lane/M5.9-all`. All four missing numbers in the reproduction were in the `http.slow` problem history. The tests share a log. The current slow threshold was 200 ms, not the one-second default. The logger counts repeated slow warnings together. Holding the writer for 1.2 seconds produced ten events, one numbered line and nine counted warnings. Flushing did not produce more numbered lines. No production loss was found.
+
+Run the ten concurrent sends in their own test process with slow reporting off. Hold the writer across the default threshold and require one line per number, each with its own event sequence. The shared log still tests slow reporting. `just ci` passed at default concurrency, including 738 native integration and 495 web tests.

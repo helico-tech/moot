@@ -1,4 +1,5 @@
 // Local fixtures only. No external requests or persistent test installation.
+import { isolated } from './check-outbound.mjs';
 import { producers } from './check-producers.mjs';
 import { reports } from './check-report.mjs';
 import { httpProblems } from './check-http-problems.mjs';
@@ -478,7 +479,7 @@ async function run(check, root = dir, assets, manual = false, deployment) {
   if (manual) env.MANUAL_REPAIR = { type: 'text', value: 'yes' };
   if (typeof assets === 'function') env.ASSETS = { type: 'fetcher', handler: assets };
   const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-    resourcePersistencePath: root, workers: [assets?.config ? assets : { config: { ...config, env } }] });
+    resourcePersistencePath: root, workers: [isolated(assets?.config ? assets : { config: { ...config, env } })] });
   try {
     const objects = await mf.getDurableObjectNamespace('OBJECTS');
     await check(name => objects.getByName(name), mf);

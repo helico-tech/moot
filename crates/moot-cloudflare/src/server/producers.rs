@@ -160,6 +160,18 @@ impl Database {
         }
     }
 
+    pub fn record_webhook(&self, report: &str, env: &JsValue, sink: Function) -> Option<bool> {
+        let report = serde_json::from_str(report).ok()?;
+        let settings = crate::config(env).ok()?;
+        let now = Clock.now();
+        let run = self.0.log_run(Some(deployment(env)?), now).ok()??;
+        let base = Policy { levels: settings.log, slow: settings.log_slow };
+        for line in self.0.record_webhook(&run, base, report, now).ok()? {
+            let _ = sink.call1(&JsValue::UNDEFINED, &line.into());
+        }
+        Some(true)
+    }
+
     /// Called only after Workspace confirms the event and cursor transaction.
     pub fn record_lost(&self, key: &str, rows: &str, env: &JsValue, sink: Function) -> Option<bool> {
         let key = serde_json::from_str(key).ok()?;

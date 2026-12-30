@@ -27,18 +27,7 @@ impl Preview {
         }
         match op.id {
             "push.subscribe" => Ok(Self::Subscribe(input::read(input)?)),
-            "webhook.create" => {
-                let hook: moot_api::CreateWebhook = input::read(input)?;
-                // No sender or verified destination policy. Never ask a person to approve it.
-                #[cfg(not(feature = "worker-checks"))]
-                if hook.kind == moot_api::WebhookKind::Outgoing {
-                    return Err(ApiError::new(
-                        ErrorCode::Unavailable,
-                        "Outgoing webhooks are not available on this host.",
-                    ));
-                }
-                Ok(Self::Webhook(hook))
-            }
+            "webhook.create" => Ok(Self::Webhook(input::read(input)?)),
             "invite.create" => Ok(Self::Invite(input::read(input)?)),
             "token.create" => Ok(Self::Token(input::read(input)?)),
             "user.set_role" => Ok(Self::Role(input::read(input)?)),
@@ -319,9 +308,6 @@ impl Server {
                         let (url, hash) = moot_server::webhooks::post_url(Some(&site.address()), &key.address)?;
                         (Delivery::Incoming { names: self.names()?, hash }, Some(url), None)
                     }
-                    #[cfg(not(feature = "worker-checks"))]
-                    WebhookKind::Outgoing => return Err(unavailable()),
-                    #[cfg(feature = "worker-checks")]
                     WebhookKind::Outgoing => {
                         let signing_key = moot_server::secrets::signing_key()?;
                         (Delivery::Outgoing { signing_key: signing_key.clone() }, None, Some(signing_key))

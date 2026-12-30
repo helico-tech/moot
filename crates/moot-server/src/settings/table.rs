@@ -185,7 +185,7 @@ macro_rules! settings {
 
         #[cfg(any(target_arch = "wasm32", test))]
         impl LoginBindings {
-            #[cfg(all(target_arch = "wasm32",feature = "worker-checks"))]
+            #[cfg(target_arch = "wasm32")]
             pub(super) fn sources() -> Vec<moot_api::SettingSource> {
                 vec![$($({
                     let _: Option<$login> = None;

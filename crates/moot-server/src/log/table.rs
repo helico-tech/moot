@@ -255,7 +255,7 @@ events! {
             tries: i64, again_seconds: i64
         }
         /// A webhook works again.
-        works_again: Info { workspace: i64, webhook: i64, tries: i64, waiting: i64 }
+        works_again: Info { workspace: i64, webhook: i64, tries: i64, waiting: Option<i64> }
         /// Very much goes through a webhook. Perhaps it hears itself.
         busy: Warn per workspace webhook { workspace: i64, webhook: i64, way: &'static str, deliveries: i64, minutes: i64 }
         /// Events are lost for a webhook. They were left out after 3 days, or are not stored any more.

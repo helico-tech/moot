@@ -295,7 +295,11 @@ async function finishCounts(call, team, now) {
   assert.deepEqual(await reader(call), { ...before, waiting: 0 });
   await team.setNow(now + 120 * minute);
   assert.equal((await reader(call)).last_hour, 0);
+  const totals = async () => JSON.parse(await team.hookTotals());
+  assert.deepEqual((await totals()).streaks[back.id], [2, 'Stopped']);
   await call('bikes/webhook.delete', { webhook_id: back.id, sure: true });
+  assert.equal((await totals()).streaks[back.id], undefined);
+  assert.equal((await totals()).counts[back.id], undefined);
   assert.equal(await team.savedCounts(), undefined);
   await team.seedReader(1);
   const replacement = await reader(call);

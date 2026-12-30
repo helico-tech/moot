@@ -62,7 +62,10 @@ impl Server {
             }
             Some(bytes) => Ok(String::from_utf8(bytes).unwrap_or_default()),
         };
-        match self.call(&key, Command::Incoming { hash, body: body.clone(), run: head.run }).await? {
+        match self
+            .call(&key, Command::Incoming { hash, body: body.clone(), run: head.run, number: Some(head.number) })
+            .await?
+        {
             Admission::Missing => {
                 self.charge_address(AddressLimit::WrongWebhook, super::peer(head.address.as_deref()), head.now)?;
                 Err(missing())
@@ -77,7 +80,11 @@ impl Server {
                         self.prepare_push(&before, &key).await.map_or(Notification::Failed, Notification::Armed)
                     }
                 };
-                self.call(&key, Command::Post { hash, id, body: body?, notification, run: head.run }).await
+                self.call(
+                    &key,
+                    Command::Post { hash, id, body: body?, notification, run: head.run, number: Some(head.number) },
+                )
+                .await
             }
         }
     }

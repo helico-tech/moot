@@ -329,6 +329,19 @@ fn backlog(tx: &Transaction, id: i64) -> Result<(i64, Option<i64>)> {
     Ok(tx.prepare_cached(&sql)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
+/// Only the live ids and their current failures. The account poll must not count queued events.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_warnings(tx: &Transaction) -> Result<Vec<(i64, bool)>> {
+    let mut statement = tx.prepare_cached("SELECT id, tries > 0 FROM webhooks LIMIT ?1")?;
+    let hooks = statement
+        .query_map([crate::webhooks::MOST + 1], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<QueryResult<Vec<_>>>()?;
+    if hooks.len() > crate::webhooks::MOST as usize {
+        return Err(Error::Value);
+    }
+    Ok(hooks)
+}
+
 pub struct WebhookQueue {
     pub id: i64,
     pub failing: bool,
@@ -367,10 +380,26 @@ pub fn webhook_failed(tx: &Transaction, id: i64, at: Time, reason: &'static str)
     Ok(())
 }
 
+pub fn webhook_tries(tx: &Transaction, id: i64) -> Result<Option<i64>> {
+    let mut before = tx.prepare_cached("SELECT tries FROM webhooks WHERE id = ?1 AND tries > 0")?;
+    Ok(before.query_row([id], |r| r.get(0)).optional()?)
+}
+
+/// Count only on confirmed recovery. Never let a backlog hold up or roll back the delivery.
+#[cfg(target_arch = "wasm32")]
+pub fn webhook_recovery(tx: &Transaction, seq: i64) -> Result<Option<i64>> {
+    // shortcut: omit waiting beyond one page, revisit with indexed audience counts.
+    let last = newest_seq(tx)?;
+    if last > seq.saturating_add(HEAD_PAGE) {
+        return Ok(None);
+    }
+    let sql = format!("SELECT count(*) FROM events e WHERE e.seq > ?1 AND e.seq <= ?2 AND {FOR_WEBHOOKS}");
+    Ok(Some(tx.query_row(&sql, [seq, last], |r| r.get(0))?))
+}
+
 /// A post came in or an event went out. Gives the length of a run of failures that ended, and how many still wait.
 pub fn delivered(tx: &Transaction, id: i64, at: Time, seq: Option<i64>) -> Result<Option<(i64, i64)>> {
-    let mut before = tx.prepare_cached("SELECT tries FROM webhooks WHERE id = ?1 AND tries > 0")?;
-    let tries = before.query_row([id], |r| r.get(0)).optional()?;
+    let tries = webhook_tries(tx, id)?;
     record_delivery(tx, id, at, seq)?;
     tries.map(|tries| Ok((tries, if seq.is_some() { waiting_for(tx, id)? } else { 0 }))).transpose()
 }

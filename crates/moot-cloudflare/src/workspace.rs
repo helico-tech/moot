@@ -173,11 +173,13 @@ pub enum Command {
     },
     Incoming {
         run: Option<i64>,
+        number: Option<moot_api::Number>,
         hash: [u8; 32],
         body: Result<String, ApiError>,
     },
     Post {
         run: Option<i64>,
+        number: Option<moot_api::Number>,
         hash: [u8; 32],
         id: i64,
         body: String,
@@ -203,7 +205,11 @@ pub enum Command {
         closed: bool,
         names: Names,
     },
-    Mine(Uid),
+    Mine {
+        uid: Uid,
+        warning: bool,
+    },
+    WebhookWarning,
     HandleOfBot {
         uid: Uid,
         handle: String,
@@ -495,9 +501,18 @@ impl Database {
         prearm: Function,
         measure: Option<Function>,
         waited_ms: Option<f64>,
+        hook_log: Function,
     ) -> Result<js_sys::Array, JsError> {
-        let mut turn =
-            Turn { signal: None, counts, arrivals, webhook_now: Time(webhook_now), prearm, measure, waited_ms };
+        let mut turn = Turn {
+            signal: None,
+            counts,
+            arrivals,
+            hook_log,
+            webhook_now: Time(webhook_now),
+            prearm,
+            measure,
+            waited_ms,
+        };
         let invalid = |_| JsError::new("Invalid workspace response");
         let reply = match serde_json::from_str::<(Key, Command)>(&message) {
             Ok((key, command)) if command.approval_turn() => {
@@ -517,6 +532,7 @@ struct Turn {
     signal: Option<Signal>,
     counts: Function,
     arrivals: Function,
+    hook_log: Function,
     webhook_now: Time,
     prearm: Function,
     measure: Option<Function>,
@@ -597,18 +613,20 @@ impl Database {
         let calls = calls::Calls { kv: &turn.counts, key: &key };
         let counts = &turn.arrivals;
         let webhook_now = turn.webhook_now;
-        let incoming = |_run| incoming::Incoming {
+        let incoming = |run, number| incoming::Incoming {
             db: self,
             key: &key,
             counts,
             now: webhook_now,
-            #[cfg(feature = "worker-checks")]
-            run: _run,
+            run,
+            number,
+            log: &turn.hook_log,
         };
         match command {
-            Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
-            Command::Post { hash, id, body, notification, run } => {
-                turn.pushes(incoming(run).post(hash, id, body, notification)?);
+            Command::Incoming { hash, body, run, number } => incoming(run, number).admit(hash, body, turn).await,
+            Command::Post { hash, id, body, notification, run, number } => {
+                let notes = incoming(run, number).post(hash, id, body, notification)?;
+                turn.pushes(notes);
                 Ok(Value::Null)
             }
             Command::Refresh { principal, site, fields, commit } => {
@@ -694,9 +712,14 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Mine(uid) => json(db.read(|tx| {
+            Command::Mine { uid, warning } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                membership::mine(tx, &uid, key.id, key.address)
+                let warning = if warning { crate::delivery::warning(tx, &key, counts, now).ok() } else { None };
+                Ok((membership::mine(tx, &uid, key.id, key.address)?, warning))
+            })?),
+            Command::WebhookWarning => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                crate::delivery::warning(tx, &key, counts, now)
             })?),
             Command::HandleOfBot { uid, handle } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
@@ -1074,6 +1097,7 @@ impl Database {
                 if result.answer.is_ok()
                     && let Some(id) = hook
                 {
+                    self.forget_hook(counts, &key, id);
                     arrivals(counts, incarnation(&key), |hooks| {
                         hooks.remove(&id);
                     });

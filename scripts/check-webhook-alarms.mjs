@@ -273,6 +273,22 @@ export async function webhookAlarms(run) {
   const now = Date.now() + day; // deterministic turns without firing the real alarm
   await run(async (_, mf) => {
     const team = await teamOf(mf);
+    const legacy = team(141);
+    await legacy.seedHooks(141, now);
+    let at = now;
+    for (const [url, delay] of [['http://hooks.example/', 5000], ['https://0x7f000001/', 30_000],
+      ['https://[::1]/', 120_000], ['https://sub.HOME.arpa./', 600_000], ['https://user@hooks.example/', 1_800_000]]) {
+      await legacy.storedHookDestination(url);
+      assert.deepEqual(await legacy.runHooks(at), []);
+      const { hooks: [hook], alarm } = await legacy.hookState();
+      assert.deepEqual([hook.reason, hook.retry_seq, hook.cursor_seq, alarm], ['not_allowed', 5, 1, at + delay]);
+      at += delay;
+    }
+    await legacy.storedHookDestination('https://Hooks.Example:8443/path?key=not-a-real-key');
+    const [postAgain] = await legacy.runHooks(at);
+    assert.equal(postAgain.url, 'https://hooks.example:8443/path?key=not-a-real-key');
+    assert.deepEqual(ids([postAgain]), ['2-5']);
+    console.log('PASS: stored destinations checked on every retry, even after a legacy or rejected address');
     const retry = team(42);
     await retry.seedHooks(42, now);
     const [post] = await retry.runHooks(now, 302);
@@ -669,11 +685,13 @@ async function eventExpiry(run) {
     assert.deepEqual((await rollback.eventState()).lost, [[82, 2, 1]]);
     const reports = JSON.parse(await server.takeReports()).filter(line => line.event === 'hook.lost' && line.workspace === 82);
     assert.deepEqual(reports.map(({ level, webhook, events }) => [level, webhook, events]), [['error', 2, 1]]);
-    assert.equal(JSON.parse(await server.reportState()).repeats, 0);
+    assert.equal(JSON.parse(await server.reportState()).keys, 0, 'unkeyed losses have no repeat window');
     console.log('PASS: hook.lost after commit only, once across interrupted scheduling and retry');
   });
   await run(async (_, mf) => {
     const team = await teamOf(mf);
+    const { server: observer } = await fixture(mf);
+    await observer.reportMode('info');
     const resumed = team(97);
     assert.equal((await resumed.hookState()).alarm, now + 60_100);
     await resumed.changeHook('forget hints');
@@ -690,6 +708,9 @@ async function eventExpiry(run) {
     assert.deepEqual([delivered.hooks[0].cursor_seq, delivered.hooks[0].missed, delivered.hooks[0].retry_seq,
       delivered.alarm], [513, 0, null, now + 5100]);
     const reads = (await resumed.eventState()).read;
+    const recovery = JSON.parse(await observer.takeReports()).filter(l => l.event === 'hook.works_again');
+    assert.deepEqual(recovery.map(l => [l.workspace, l.webhook, l.tries, 'waiting' in l]), [[97, 2, 1, false]]);
+    await observer.reportMode(null);
     assert.ok(reads > 0 && reads < 1000, `recovery did not count the remaining private history: ${reads} rows`);
     assert.deepEqual(await resumed.runHooks(now + 5100), []);
     console.log(`PASS: interrupted scan resumes after restart, retained retry delivered once, ${reads} recovery rows`);

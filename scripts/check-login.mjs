@@ -1,4 +1,5 @@
 // Chromium supplies real WebAuthn assertions. Only local workerd sees the synthetic credentials.
+import { isolated } from './check-outbound.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
@@ -1294,7 +1295,7 @@ export async function login(config, resourcePersistencePath) {
       VERSION: { type: 'json', value: { id: version } } };
     if (provider) Object.assign(env, providerBindings());
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-      resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
+      resourcePersistencePath: storage, workers: [isolated({ config: { ...config, env } })] });
     server = undefined;
     const receipt = await post('server.info', {}, { 'moot-deployment': 'not-the-deployment' });
     assert.equal(receipt.status, 200);

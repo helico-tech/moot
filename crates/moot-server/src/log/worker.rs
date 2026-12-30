@@ -6,6 +6,8 @@ mod line;
 mod policy;
 mod table;
 mod values;
+mod webhook;
+pub use webhook::{WebhookAnswer, WebhookEvent};
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -336,6 +338,7 @@ pub(crate) enum Saved {
     Address(AddressWarning),
     Provider(credential::ProviderFailure),
     Refusal(credential::Refusal),
+    Webhook(webhook::SavedWebhook),
     Lost { workspace: i64, webhook: i64, events: Option<i64> },
     Push { workspace: i64, service: String, reason: String, status: Option<i64> },
     Dropped { workspace: i64, pushes: i64 },
@@ -352,6 +355,7 @@ impl Saved {
             Self::Address(saved) => saved.record()?,
             Self::Provider(saved) => saved.record()?,
             Self::Refusal(saved) => saved.record()?,
+            Self::Webhook(saved) => saved.record()?,
             Self::Lost { workspace, webhook, events } => lost(workspace, webhook, events)?,
             Self::Push { workspace, service, reason, status } => push(workspace, &service, &reason, status)?,
             Self::Dropped { workspace, pushes } => dropped(workspace, pushes)?,
@@ -467,6 +471,9 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::push::dropped::ROW,
     &event::push::service_down::ROW,
     &event::hook::lost::ROW,
+    &event::hook::failed::ROW,
+    &event::hook::busy::ROW,
+    &event::hook::stopped::ROW,
 ];
 
 pub(crate) fn diagnostic(name: &str) -> Option<&'static Row> {
@@ -482,6 +489,11 @@ pub(crate) fn repeat(name: &str) -> Option<&'static Row> {
     }
     if name == event::auth::bad_key::ROW.event {
         return Some(&event::auth::bad_key::ROW);
+    }
+    for row in [&event::hook::refused::ROW, &event::hook::works_again::ROW] {
+        if name == row.event {
+            return Some(row);
+        }
     }
     diagnostic(name)
 }

@@ -1,4 +1,5 @@
 // A private Server in local workerd. Run the real alarm under an isolated clock.
+import { isolated } from './check-outbound.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ export async function accessExpiry(config, dir, files) {
   const run = async (name, check, extra = {}) => {
     const env = { ...config.env, ...extra };
     const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-      resourcePersistencePath: join(dir, name), workers: [{ config: { ...config, env } }] });
+      resourcePersistencePath: join(dir, name), workers: [isolated({ config: { ...config, env } })] });
     try { await check((await mf.getDurableObjectNamespace('SERVER')).getByName('server'), mf); }
     finally { await mf.dispose(); }
   };

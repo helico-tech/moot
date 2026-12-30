@@ -221,7 +221,6 @@ impl CheckLog {
 
 mod check;
 mod producers;
-#[cfg(feature = "worker-checks")]
 mod provider_log;
 
 enum Admitted {
@@ -243,7 +242,6 @@ struct Server {
     log: Option<CheckLog>,
     file_result: Option<Rc<FileResult>>,
     transport: OnceCell<producers::Transport>,
-    #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
     defer_upload_cookie: Option<Function>,
 }
@@ -276,7 +274,6 @@ impl Server {
             log: None,
             file_result: None,
             transport: Default::default(),
-            #[cfg(feature = "worker-checks")]
             visit: Default::default(),
         })
     }
@@ -606,8 +603,17 @@ impl Server {
                 keys,
             ))
         })?;
-        for key in keys {
-            shown.workspaces.extend(self.call::<Option<MyWorkspace>>(&key, Command::Mine(me.uid)).await?);
+        let mut warning = if me.server_admin && shown.account.server_admin { self.account_warning() } else { None };
+        for key in &keys {
+            let command = Command::Mine { uid: me.uid, warning: warning.as_ref().is_some_and(check::Warning::needed) };
+            let (mine, wrong): (Option<MyWorkspace>, Option<bool>) = self.call(key, command).await?;
+            shown.workspaces.extend(mine);
+            if let Some(warning) = &mut warning {
+                warning.add(wrong);
+            }
+        }
+        if let Some(warning) = warning {
+            shown.server_wrong = self.finish_warning(me, &keys, warning).await;
         }
         shown.workspaces = directory::by_name(shown.workspaces, |one| (&one.name, one.id)).items;
         Ok(shown)
@@ -1790,7 +1796,6 @@ impl Database {
         {
             let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
             let context = run.as_ref().filter(|_| http).map(store::LogRun::http_context);
-            #[cfg(feature = "worker-checks")]
             if measure.is_some() && server.access.provider.is_some() {
                 sources.extend(moot_server::settings::Login::sources());
             }

@@ -98,6 +98,56 @@ export async function serverCheck(run) {
   }, 'check-empty');
   console.log('PASS: private server.check, shared report, direct settings sources, log and run lifetime, access and storage failures');
 
+  await run(async mf => {
+    const { server, call, check, create, team } = await installation(mf, true);
+    await server.healthMode();
+    await create('private-team');
+    const ws = team(1);
+    await ws.changeHook('disable');
+    await ws.seedReader(1);
+    const poll = who => call('account.show', {}, who);
+    const outside = session('cal');
+    for (const [tries, arrivals, what] of [[0, 200], [1, 0, 'webhook_fails'], [0, 201, 'webhook_busy'], [0, 0]]) {
+      await ws.webhookWarning(tries, arrivals);
+      assert.deepEqual((await check()).wrong.map(one => one.what), what ? [what] : []);
+      const before = await state(server);
+      assert.equal((await poll(admin)).server_wrong, !!what);
+      assert.equal(await server.lastLookup(), '1:Mine');
+      const other = await poll(outside);
+      assert.equal(other.server_wrong, !!what);
+      assert.deepEqual(other.workspaces, []);
+      assert.doesNotMatch(JSON.stringify(other), /private-team|hooks\.example|webhook|not-a-real/);
+      assert.equal(await server.lastLookup(), '1:WebhookWarning');
+      assert.ok(!Object.hasOwn(await poll(member), 'server_wrong'));
+      assert.equal(await server.lastLookup(), undefined);
+      assert.deepEqual(await state(server), before); // No R2 listing or database measurements.
+    }
+    await server.faultAt('before WebhookWarning');
+    assert.ok(!Object.hasOwn(await poll(outside), 'server_wrong'));
+    await server.faultAt(null);
+    await ws.webhookWarning(0, null);
+    assert.ok(!Object.hasOwn(await poll(admin), 'server_wrong'));
+    assert.ok(!Object.hasOwn(await poll(outside), 'server_wrong'));
+    await ws.webhookWarning(1, null);
+    assert.equal((await poll(admin)).server_wrong, true); // A known failure survives a missing count.
+    await server.serverVersion(null);
+    assert.ok(!Object.hasOwn(await poll(outside), 'server_wrong'));
+    assert.equal(await server.lastLookup(), undefined);
+  }, 'account-warning');
+  await run(async mf => {
+    const { server, call, team } = await installation(mf);
+    await server.healthMode();
+    const ws = team(1);
+    await ws.watchAlarms(true);
+    assert.equal((await call('account.show', {}, session('cal'))).server_wrong, true);
+    await server.staleMembership();
+    const stale = await call('account.show', {}, member);
+    assert.deepEqual(stale.workspaces, []);
+    assert.ok(!Object.hasOwn(stale, 'server_wrong'));
+    assert.equal(await ws.writes(), 0); // Neither a private read nor a stale Mine admits a reader after eviction.
+  }, 'account-warning');
+  console.log('PASS: admin account warnings match live hooks inside and outside memberships; no details or false health');
+
   const ids = count => Array.from({ length: count }, (_, i) => i + 1);
   async function sample({ server, check, team }, count) {
     const reply = await check();

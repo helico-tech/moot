@@ -9,6 +9,17 @@ const MINUTE: i64 = 60_000;
 const MAX: i64 = (1 << 53) - 1;
 const BATCH: i64 = 32;
 
+/// One postcommit observation, never a body, a URL or an arbitrary log field.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookReport {
+    pub key: super::lifecycle::Key,
+    pub run: i64,
+    pub number: Option<Number>,
+    pub webhook: i64,
+    pub events: Vec<log::WebhookEvent>,
+}
+
 impl Store {
     /// A separate transaction after admission. The host drops a failed observation, never retries the caller.
     pub fn record_report(&self, mut report: Report, number: Number, now: Time) -> Result<Report> {
@@ -168,6 +179,39 @@ impl Store {
                 let (saved, row, key, line) = warning.observation(now, levels).ok_or(Error::Value)?;
                 let item = Observation { row, key: &key, saved: &saved, number: None, enabled: line.is_some() };
                 Ok(if note(tx, item, now)? { line } else { None })
+            },
+            |_| {},
+        )
+    }
+
+    pub fn record_webhook(
+        &self,
+        run: &super::LogRun,
+        base: log::Policy,
+        report: WebhookReport,
+        now: Time,
+    ) -> Result<Vec<String>> {
+        if self.kind() != Kind::Server || report.events.len() > 3 || report.run != run.http_context().generation {
+            return Err(Error::Value);
+        }
+        self.write(
+            |tx, _| {
+                if super::lifecycle::delivery_active(tx, &report.key)? != Some(true) {
+                    return Err(Error::Value);
+                }
+                let levels = run.observed_levels(tx, base, now)?;
+                let mut lines = Vec::new();
+                for event in report.events {
+                    let (saved, row, key, line) = event
+                        .observation(report.key.id, report.webhook, report.number, now, levels)
+                        .ok_or(Error::Value)?;
+                    let item =
+                        Observation { row, key: &key, saved: &saved, number: report.number, enabled: line.is_some() };
+                    if row.level == log::Level::Debug || note(tx, item, now)? {
+                        lines.extend(line);
+                    }
+                }
+                Ok(lines)
             },
             |_| {},
         )
@@ -345,7 +389,7 @@ fn reserve(tx: &Transaction, row: &log::Row, elapsed: i64) -> Result<bool> {
 
 fn hold(tx: &Transaction, row: &log::Row, digest: &[u8; 32], fields: &str, now: Time) -> Result<bool> {
     let elapsed = advance(tx, now)?;
-    let full = if row.each {
+    let full = if !row.holds() {
         false
     } else {
         // An alarm may be late. A quiet key whose deadline has passed cannot hide a new first line.
@@ -376,7 +420,7 @@ fn hold(tx: &Transaction, row: &log::Row, digest: &[u8; 32], fields: &str, now: 
         )?;
         return Ok(false);
     }
-    if !row.each {
+    if row.holds() {
         tx.execute(
             "INSERT INTO diagnostic_repeats VALUES (?1, ?2, ?3, ?4, ?5, 0, NULL)",
             params![row.event, digest, now.0, MINUTE, elapsed + MINUTE],
@@ -437,6 +481,11 @@ fn due(tx: &Transaction, now: Time, assets: &[&'static str]) -> Result<(Vec<Stri
             continue;
         }
         lines.push(line);
+        // Drain an older build's unkeyed hold once, without starting another window.
+        if !others && !event.holds() {
+            tx.execute("DELETE FROM diagnostic_repeats WHERE rowid = ?1", [id])?;
+            continue;
+        }
         let wait = (row.get::<_, i64>(4)? * 10).min(60 * MINUTE);
         tx.execute(
             "UPDATE diagnostic_repeats SET since = ?1, wait_ms = ?2, due = ?3, repeats = 0, fields = NULL

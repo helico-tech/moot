@@ -95,7 +95,8 @@ export class CheckServer extends Server {
     if (env.TEST_PROVIDER === 'throwing-getter') {
       env = Object.create(env, { MOOT_OIDC_CLIENT_SECRET: { get() { throw Error('not-a-real-secret'); } } });
     }
-    super(ctx, env, provider?.fetch, null); // keyMode installs the isolated transport sink.
+    // A missing fixture must never fall back to global Fetch. keyMode installs the isolated transport sink.
+    super(ctx, env, provider?.fetch ?? null, null);
     this.provider = provider;
     const before = this.beforeSend;
     this.beforeSend = async address => {
@@ -406,6 +407,12 @@ export class CheckServer extends Server {
     this.ctx.storage.sql.exec(`UPDATE diagnostic_budgets SET lines = 60,
       ends = (SELECT elapsed + 60000 FROM diagnostic_clock)`);
     this.ctx.storage.sql.exec('UPDATE diagnostic_repeats SET due = (SELECT elapsed FROM diagnostic_clock)');
+  }
+  legacyLostHold() {
+    // Prior builds also grouped unkeyed rows, including hook.lost.
+    this.ctx.storage.sql.exec(`INSERT INTO diagnostic_repeats
+      SELECT 'hook.lost', zeroblob(32), seen, 60000, elapsed, 2, ? FROM diagnostic_clock`,
+      JSON.stringify({ workspace: 4, webhook: 2, events: 1 }));
   }
   corruptRepeats() {
     const sql = this.ctx.storage.sql;
@@ -985,13 +992,6 @@ export class CheckServer extends Server {
     if (value === undefined) return this.ctx.storage.kv.get('providerCounts');
     this.ctx.storage.kv.put('providerCounts', value);
   };
-  async providerObservation() {
-    if (!this.provider || !this.producers && !this.health) return;
-    return this.ctx.blockConcurrencyWhile(async () => {
-      try { return this.db.check_provider(this.logEnv(), this.inspect, this.providerCounts); }
-      catch { /* An observation is never needed for sign-in. */ }
-    });
-  }
   async redirect(message) {
     if (this.fault === 'before redirect') throw Error('Interrupted');
     const reply = await super.redirect(message);
@@ -1023,7 +1023,7 @@ export class CheckServer extends Server {
     const result = await gated(async () => {
       const admitted = this.clock?.[1] ?? Date.now();
       return this.requestTurn(message, (send, active, withdraw, arm) => {
-        let measure;
+        let measure = JSON.parse(message).op === 'account.show' ? this.providerCounts : undefined;
         if (health) {
           this.health = health;
           measure = what => {
@@ -1478,8 +1478,7 @@ export class CheckServer extends Server {
     this.checks++;
     if (this.fault === 'failed check') throw Error('private directory failure');
     if (this.fault === 'delay check') await new Promise(resolve => { this.releaseCheck = resolve; });
-    const active = super.webhookActive(key);
-    return active === true ? { active, run: this.deliveryRun() } : active;
+    return super.webhookActive(key);
   }
   checking() { return !!this.releaseCheck; }
   resumeCheck() { this.releaseCheck(); this.releaseCheck = undefined; }
@@ -1821,7 +1820,7 @@ export class CheckWorkspace extends Workspace {
     this.ctx.storage.sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
       VALUES (2, ?, 'member', 'manage', ?, 2, ?)`, await hash('moot_not-a-real-member'), now + day, now);
   }
-  // Only this local subclass can post. The receiver never opens a connection.
+  // Replace Fetch with an in-process receiver for the alarm and fault checks.
   posts = [];
   sendWebhook = async (post, signal) => {
     this.posts.push(post);
@@ -2101,7 +2100,26 @@ export class CheckWorkspace extends Workspace {
       VALUES ('outgoing', 'Reader', 'https://hooks.example:8443/not-a-real-path?key=not-a-real-query',
         'whsec_not/a/real/key/not/a/real/key/not/a/real/00=', ?, ?, ?)`, cursor, creator, Date.now());
   }
+  async webhookWarning(tries, arrivals) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('UPDATE webhooks SET tries = ? WHERE id = 1', tries);
+    if (arrivals == null) return this.webhookCounts('not-a-real-count');
+    const owner = [...new Uint8Array(await hash(sql.exec('SELECT incarnation FROM workspace').one().incarnation))];
+    const newest = Math.floor(Date.now() / 60_000), each = Array(60).fill(0);
+    each[newest % 60] = arrivals;
+    this.webhookCounts(JSON.stringify({ owner, hooks: { 1: { newest, each } } }));
+  }
   savedCounts() { return this.ctx.storage.kv.get('webhook-counts'); }
+  hookTotals() { return this.ctx.storage.kv.get('webhook-totals'); }
+  holdHookReport() { this.reportWebhook = report => { this.heldReport = report; }; }
+  heldHookReport() { return this.heldReport; }
+  primeHookArrivals(id, total) {
+    const saved = JSON.parse(this.savedCounts());
+    const bin = saved.hooks[id];
+    bin.each.fill(0);
+    bin.each[bin.newest % 60] = total;
+    this.webhookCounts(JSON.stringify(saved));
+  }
   staleCounts(preserve = false) {
     // Missed removals filled the allotted space. None belongs to the current reader.
     const { owner, hooks } = JSON.parse(this.savedCounts());
@@ -2151,6 +2169,9 @@ export class CheckWorkspace extends Workspace {
       ORDER BY seq LIMIT 1) + ? AS expiry`, 30 * day).one();
     return { hooks, expiry, alarm: await this.transferWake(), hints: storage.kv.get('webhooks'), deadlines: storage.kv.get('deadlines'),
       posted: this.posts.length, aborted: this.aborted };
+  }
+  storedHookDestination(url) {
+    this.ctx.storage.sql.exec('UPDATE webhooks SET url = ? WHERE id = 2', url);
   }
   changeHook(change) {
     const sql = this.ctx.storage.sql;

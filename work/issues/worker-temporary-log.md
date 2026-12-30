@@ -1,6 +1,6 @@
 # Logging more when the Server cannot write
 
-M5.9-09. [ADR 0020](../../docs/adr/0020-worker-host-differences.md) settles the policy. Verify both cases before enabling `server.set_log`. Native behavior stays unchanged.
+**Fixed in M5.9-09** on `lane/M5.9-all` at `bf05f36b`. The default Worker implements [ADR 0020](../../docs/adr/0020-worker-host-differences.md). Local checks covered failed allowance, override and audit writes, early errors and lost replies. No hosted quota was exhausted. Native behavior stays unchanged.
 
 ## A full disk
 

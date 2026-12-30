@@ -106,7 +106,7 @@ pub struct Login {
 }
 
 impl Login {
-    #[cfg(all(target_arch = "wasm32", feature = "worker-checks"))]
+    #[cfg(target_arch = "wasm32")]
     pub fn sources() -> Vec<moot_api::SettingSource> {
         table::LoginBindings::sources()
     }

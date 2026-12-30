@@ -406,7 +406,7 @@ impl Log {
         if row.all {
             return true;
         }
-        let holds = row.per.is_some() && !row.each;
+        let holds = row.holds();
         if holds && let Some(one) = same.get_mut(&key) {
             one.count += 1;
             one.last = row.shared(fields, self.json);

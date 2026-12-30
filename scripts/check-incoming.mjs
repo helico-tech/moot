@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { openSocket } from './check-hibernation.mjs';
 import { fixture } from './check-routing.mjs';
+import { alarm, counts as summaries } from './check-report.mjs';
 import { seed } from './check-push-queue.mjs';
 
 const site = 'https://moot.example';
@@ -548,6 +549,116 @@ async function pushBudget(_, mf) {
   console.log('PASS: bounded message diagnostics leave delivery eligibility intact');
 }
 
+async function webhookReports(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  await server.seed();
+  await create('boats');
+  await server.producerMode('debug');
+  const now = Date.now() + 86_400_000;
+  const take = async () => {
+    const rows = JSON.parse(await server.takeReports()).filter(row => row.event.startsWith('hook.'));
+    assert.doesNotMatch(JSON.stringify(rows), /not-a-real|hooks\.example|whsec|signature|private|reader2|ci\.example/);
+    return rows;
+  };
+  const problems = async () => (await call('server.list_problems', {})).items.filter(row => row.event.startsWith('hook.'));
+  const boats = team(1), post = sender(mf);
+  await seed(boats);
+  await boats.seedIncoming(now);
+  await boats.changePush('rollback');
+  await post(key, built, 500);
+  await boats.changePush('allow');
+  assert.deepEqual(await take(), [], 'server errors have no hook.refused');
+  await post(key, built);
+  await boats.runHooks(now, 204);
+  assert.deepEqual((await take()).map(l => l.event), ['hook.works_again', 'hook.sent']);
+  await boats.primeHookArrivals(1, 199);
+  await boats.primeHookArrivals(2, 199);
+  await post(key, { text: 'one more' });
+  await boats.runHooks(now + 100, 204);
+  assert.deepEqual((await take()).map(l => l.event), ['hook.sent']);
+  await post(key, { text: 'another' });
+  await boats.runHooks(now + 200, 204);
+  const busy = (await take()).filter(l => l.event === 'hook.busy');
+  assert.deepEqual(busy.map(l => [l.workspace, l.webhook, l.way, l.deliveries, l.minutes]),
+    [[1, 1, 'incoming', 201, 10], [1, 2, 'outgoing', 201, 10]]);
+  assert.match(busy[0].request, /^[0-9a-hjkmnp-tv-z]{8}$/);
+  assert.deepEqual((await problems()).map(p => p.requests), [[], [busy[0].request]]);
+  console.log('PASS: incoming server errors, confirmed recovery and busy only after 200 successes in either direction');
+
+  const retry = team(2);
+  await retry.seedHooks(2, now);
+  let at = now;
+  for (const delay of [5, 30, 120, 600, 1800, 1800, 1800]) {
+    assert.equal((await retry.runHooks(at, 503)).length, 1);
+    at += delay * 1000;
+  }
+  assert.deepEqual((await take()).map(l => [l.event, l.seq, l.tries, l.again_seconds]), [['hook.failed', 5, 1, 5]]);
+  const [failed] = await problems();
+  assert.equal(failed.count, 7);
+  assert.match(failed.line, /tries=7 again_seconds=1800/);
+  await retry.runHooks(at, 204);
+  assert.deepEqual((await take()).map(l => [l.event, l.tries, l.waiting]),
+    [['hook.sent', undefined, undefined], ['hook.works_again', 7, 1]]);
+  await server.legacyLostHold();
+  await alarm(server, 60_000);
+  const counts = await summaries(server);
+  assert.deepEqual(counts.filter(l => l.event === 'hook.failed').map(l => [l.count, l.workspace, l.webhook, l.tries]), [[6, 2, 2, 7]]);
+  assert.deepEqual(counts.filter(l => l.event === 'hook.lost').map(l => l.count), [2]);
+  assert.equal(JSON.parse(await server.reportState()).keys, 1, 'only failed has a repeat key');
+  console.log('PASS: per-event retries beyond the delay cap, grouped failure, exact recovery backlog and one legacy loss drain');
+
+  const stopped = team(3);
+  await stopped.seedHooks(3, now);
+  await stopped.changeHook('demote');
+  await stopped.changeHook('refuse pass-over');
+  assert.equal(await stopped.runHooks(now), false);
+  assert.deepEqual(await take(), []);
+  await stopped.changeHook('allow write');
+  await stopped.runHooks(now + 30_000);
+  await stopped.changeHook('append');
+  await stopped.runHooks(now + 30_100);
+  assert.deepEqual((await take()).map(l => [l.event, l.webhook, l.reason]), [['hook.stopped', 2, 'not_admin']]);
+  const expired = team(4);
+  await expired.seedHooks(4, now - 4 * 86_400_000, 2);
+  await expired.runHooks(now, 500);
+  const losses = await take();
+  assert.deepEqual(losses.map(l => [l.event, l.webhook, l.events]).sort(), [['hook.lost', 2, 1], ['hook.lost', 3, 1]]);
+  const broken = team(5);
+  await broken.seedHooks(5, now);
+  await server.rejectLogWrite('problem');
+  await broken.runHooks(now, 502);
+  assert.deepEqual(await take(), []);
+  await server.rejectLogWrite(null);
+  await server.faultAt('individual sink');
+  await broken.runHooks(now + 5000, 204);
+  assert.deepEqual(await take(), []);
+  await server.faultAt(null);
+  await broken.runHooks(now + 5100, 204);
+  assert.deepEqual((await take()).map(l => [l.event, l.seq]), [['hook.sent', 6]]);
+  assert.doesNotMatch(await server.reportFields(), /not-a-real|hooks\.example|whsec|signature|private|reader2|ci\.example/);
+  console.log('PASS: maker loss only after commit, distinct skipped losses without retry warnings, no replay after broken observations');
+
+  const delayed = team(6);
+  await delayed.seedHooks(6, now);
+  await delayed.holdHookReport();
+  await delayed.runHooks(now, 503);
+  const report = await delayed.heldHookReport();
+  assert.doesNotMatch(report, /not-a-real|hooks\.example|whsec|signature|private/);
+  await server.hookDirectory(6, 'test', 1);
+  await server.recordWebhook(report, false);
+  assert.deepEqual(await take(), [], 'old workspace generation');
+  await server.hookDirectory(6);
+  await server.serverVersion('00000000-0000-4000-8000-000000000006');
+  await server.recordWebhook(report, false);
+  assert.deepEqual(await take(), [], 'old log run');
+  assert.deepEqual(await problems(), []);
+  await delayed.runHooks(now + 5000, 503);
+  await server.recordWebhook(await delayed.heldHookReport(), false);
+  assert.deepEqual((await take()).map(l => [l.event, l.tries, l.again_seconds]), [['hook.failed', 2, 30]]);
+  assert.equal((await problems())[0].count, 1);
+  console.log('PASS: stale workspace and log generations rejected without hiding the next retry');
+}
+
 export async function incoming(run) {
   await run(pushLate, 'push-late');
   await pushCensus(run);
@@ -557,6 +668,7 @@ export async function incoming(run) {
   await pushOutage(run);
   await run(pushOverflow, 'push-overflow');
   await run(withoutSender, 'no-sender');
+  await run(webhookReports, 'webhook-reports');
   await deliveryHealth(run);
   const now = Date.now() + 86_400_000;
   await run(async (_, mf) => {

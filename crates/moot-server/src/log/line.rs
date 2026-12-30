@@ -145,6 +145,11 @@ const WHERE: [&str; 11] =
     ["op", "workspace", "webhook", "user", "account", "token", "file", "seq", "ip", "page", "answer_request"];
 
 impl Row {
+    /// A line without `per` shares the volume budget, not a repeat key.
+    pub(crate) fn holds(&self) -> bool {
+        self.per.is_some() && !self.each
+    }
+
     pub(super) fn key(&self, fields: &[Field]) -> String {
         let mut key = self.event.to_string();
         for by in self.per.unwrap_or_default() {
