@@ -22,7 +22,7 @@ type Env = Record<string, string>;
 // The optional runtime lives in target/check-worker, never in the UI dependency tree.
 interface BrowserWorker {
   readonly url: string;
-  readonly setupLink: string;
+  readonly setupKey: string;
   webhookPort?: number;
   cliUrl?: string;
   cli(): Promise<string>;
@@ -116,8 +116,11 @@ export class Server {
   /** The link to set it up with, on a server that is not. One for each start: a second one would end the first. */
   get setupLink() { return this.#link ??= this.#setup(); }
 
+  /** A Worker operator key is never part of a URL, even while preparing data without a browser. */
+  async setupToken() { return this.#worker?.setupKey ?? new URL(await this.setupLink).hash.slice(1); }
+
   async #setup() {
-    if (this.#worker) return this.#worker.setupLink;
+    if (this.#worker) throw new Error("Use the setup key field on the Worker.");
     const { code, stdout, stderr } = await this.#run(["setup-link", "--data", this.dir, "--url", this.url]);
     if (code !== 0) throw new Error(stderr);
     return stdout.trim();

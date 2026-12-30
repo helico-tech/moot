@@ -166,7 +166,7 @@ export class BrowserWorker {
   }
   constructor(dir) { this.#dir = dir; }
   get url() { return `https://localhost:${this.#port}`; }
-  get setupLink() { return `${this.url}/setup#${this.#key}`; }
+  get setupKey() { return this.#key; }
   async start(settings, log) {
     if (this.#mf) throw Error('Worker already running');
     const provider = settings.MOOT_OIDC_ISSUER;
@@ -219,7 +219,7 @@ if (import.meta.main) {
     if (process.argv[2] === 'pin') console.log(pin);
     else {
       const path = join(dir, 'setup-key');
-      writeFileSync(path, new URL(worker.setupLink).hash.slice(1), { mode: 0o600 });
+      writeFileSync(path, worker.setupKey, { mode: 0o600 });
       console.log(`Open ${worker.url}/setup (local test certificate). Choose “Use a setup key”.\nKey file: ${path}\nTemporary data. Press Ctrl+C to stop.`);
       await new Promise(done => { process.once('SIGINT', done); process.once('SIGTERM', done); });
     }
