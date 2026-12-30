@@ -7,10 +7,10 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use moot_api::{ApiError, Done, ErrorCode, Time, ToProvider};
+use moot_api::{ApiError, Done, Time, ToProvider};
 use reqwest::redirect::Policy;
 
-use crate::auth::{self, FRESH, Opening, Way, still_there};
+use crate::auth::{self, FRESH, Opening, still_there};
 use crate::log::{self, event};
 use crate::oidc::{self, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why};
 pub use crate::oidc::{Aim, issuer, name, path};
@@ -166,17 +166,6 @@ pub fn of(server: &Shared) -> Result<&Provider, ApiError> {
 
 pub use crate::identity::ProviderIdentity as Identity;
 
-impl Aim {
-    /// The page that they came from.
-    fn from(&self) -> String {
-        match self {
-            Self::SignIn { .. } => "/login".into(),
-            Self::Join { workspace, .. } => format!("/{workspace}/invite"),
-            Self::Connect { to, .. } | Self::Again { to, .. } => to.clone(),
-        }
-    }
-}
-
 /// moot itself does not let them in. When it broke, that has a line already.
 impl From<ApiError> for Why {
     fn from(e: ApiError) -> Self {
@@ -218,7 +207,7 @@ fn take<'a>(server: &Shared, cx: &'a Cx, key: Option<&String>) -> Option<(&'a Si
 pub async fn go(server: &Server, cx: &Cx, said: &HashMap<String, String>) -> String {
     match take(server, cx, said.get("attempt")) {
         Some((site, What::ToProvider { aim, browser })) => {
-            let page = format!("{}{}", site.address(), aim.from());
+            let page = format!("{}{}", site.address(), aim.page());
             ask(server, cx, site, aim, browser).await.unwrap_or_else(|why| back(&page, why))
         }
         _ => back("/login", Why::Late),
@@ -240,7 +229,7 @@ async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: Browser) 
 pub async fn come_back(server: &Server, cx: &Cx, mut said: HashMap<String, String>) -> String {
     match take(server, cx, said.get("state")) {
         Some((site, What::AtProvider { aim, nonce, verifier, .. })) => {
-            let page = aim.from();
+            let page = aim.page();
             let to = async {
                 let provider = of(server)?;
                 provider.counts().returned += 1;
@@ -266,18 +255,16 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
             true => Ok(to),
             false => Err(Why::Unknown),
         },
-        Aim::Join { workspace, token, handle, name } => {
-            let page = format!("/{workspace}");
-            // Who has an account already does not get a second one: the page of the invite then offers to join with that.
-            if sign_in(server, cx, who.clone(), asked_at).await? {
-                return Ok(format!("{page}/invite"));
-            }
-            match let_in(&server.at(&workspace), cx, token, (auth::uid()?, handle, name), Way::Provider(who)).await {
-                Ok(_) => Ok(format!("{page}/c/general")),
-                // It has ended meanwhile: the page says how.
-                Err(e) if [ErrorCode::Gone, ErrorCode::NotFound].contains(&e.code) => Ok(format!("{page}/invite")),
-                Err(e) => Err(e.into()),
-            }
+        Aim::Join { workspace, id, invited } => {
+            let connected = sign_in(server, cx, who.clone(), asked_at).await?;
+            Ok(oidc::join(&workspace, connected, who, async |uid, way| {
+                let app = server.at(&workspace);
+                if app.id != id {
+                    return Err(auth::no_workspace());
+                }
+                let_in(&app, cx, invited.token, (uid, invited.handle, invited.name), way).await
+            })
+            .await?)
         }
         Aim::Connect { session, to, question } => {
             let (me, now) = (

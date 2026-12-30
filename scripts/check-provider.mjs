@@ -83,13 +83,13 @@ export class TestProvider {
   aborted = false;
   constructor(fault) { this.fault = fault; }
 
-  authorize(url, test) {
+  authorize(url, test, subject) {
     const p = Object.fromEntries(new URL(url).searchParams);
     if (!url.startsWith(`${issuer}/authorize?tenant=1&`) || p.client_id !== 'moot' || p.scope !== 'openid'
       || p.response_type !== 'code' || p.redirect_uri !== back || p.code_challenge_method !== 'S256'
       || ![p.state, p.nonce, p.code_challenge].every(valid) || p.prompt || p.max_age || p.claims) throw Error('authorization');
     const code = crypto.randomUUID();
-    this.codes.set(code, { ...p, test });
+    this.codes.set(code, { ...p, test, subject });
     return '/oidc/callback?' + new URLSearchParams({ state: p.state, code, iss: issuer });
   }
 
@@ -129,14 +129,14 @@ export class TestProvider {
     const p = Object.fromEntries(new URLSearchParams(await request.text()));
     const asked = this.codes.get(p.code);
     this.codes.delete(p.code);
-    if (!asked || p.client_secret || p.grant_type !== 'authorization_code' || p.redirect_uri !== back || !valid(p.code_verifier)
+    if (!asked || Object.keys(p).sort().join() !== 'code,code_verifier,grant_type,redirect_uri' || p.grant_type !== 'authorization_code' || p.redirect_uri !== back || !valid(p.code_verifier)
       || base64(await crypto.subtle.digest('SHA-256', text(p.code_verifier))) !== asked.code_challenge) {
       return Response.json({ error: 'invalid_grant' }, { status: 400 });
     }
     if (asked.test === 'redirect') return redirect();
     if (asked.test === 'pause') await new Promise(resolve => { this.resume = () => { this.resume = null; resolve(); }; });
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: issuer, sub: asked.test === 'unknown' ? '8' : '7', aud: 'moot', iat: now, exp: now + 60,
+    const claims = { iss: issuer, sub: asked.subject ?? (asked.test === 'unknown' ? '8' : '7'), aud: 'moot', iat: now, exp: now + 60,
       nonce: asked.nonce, auth_time: asked.test === 'missing' ? undefined : now };
     const id_token = await sign(this.pair, claims, asked.test === 'signature');
     return Response.json({ access_token: 'nothing', token_type: 'Bearer', id_token });

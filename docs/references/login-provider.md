@@ -116,7 +116,9 @@ to 1 MiB and 10 seconds, including the body. The browser's two attempts are boun
 While the provider answers, the Server can handle other calls. Before opening a session it checks the original session secret again
 and looks up the issuer and subject in the same transaction. The test signs out during an exchange to check that sign-out wins.
 
-This covers accounts already connected to the provider. There is no deployment setting or live provider in this check.
+With an invite, a connected person signs in and chooses whether to join. A new person registers through the same checks as with a
+passkey. The test interrupts the handoff on either side of the workspace write, restarts the Server and signs in again. It checks
+that a retry uses the invitation only once. There is no deployment setting or live provider in this check.
 
 ## Not checked
 

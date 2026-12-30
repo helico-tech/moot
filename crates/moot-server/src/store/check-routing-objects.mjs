@@ -17,6 +17,9 @@ export class CheckServer extends Server {
       const [, command] = JSON.parse(message);
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
+      if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
+        throw Error('Private provider data in workspace RPC');
+      }
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
@@ -64,7 +67,7 @@ export class CheckServer extends Server {
     this.ctx.storage.sql.exec(`INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
       VALUES (11, X'01', '{}', 'moot.example', 'Test', 1, 1)`);
   }
-  authorize(url, test) { return this.provider.authorize(url, test); }
+  authorize(url, test, subject) { return this.provider.authorize(url, test, subject); }
   providerState() {
     return JSON.stringify({ calls: this.provider.calls, paused: !!this.provider.resume, aborted: this.provider.aborted });
   }
@@ -139,6 +142,10 @@ export class CheckServer extends Server {
       try { await this.db.repair(this.send); return true; } catch { return false; }
     });
   }
+  async arm() {
+    if (this.fault === 'before arm') throw Error('Interrupted');
+    await super.arm();
+  }
   async armNow() { await this.ctx.storage.setAlarm(Date.now()); }
   async armed() { return await this.ctx.storage.getAlarm() !== null; }
   async disarm() { await this.ctx.storage.deleteAlarm(); }
@@ -163,6 +170,9 @@ export class CheckWorkspace extends Workspace {
   async invitation(token) {
     this.ctx.storage.sql.exec('INSERT INTO invites (hash, created_by, created_at, expires_at) VALUES (?, 1, ?, ?)',
       await hash(token), Date.now(), Date.now() + day);
+  }
+  async expireInvitation(token) {
+    this.ctx.storage.sql.exec('UPDATE invites SET expires_at = ? WHERE hash = ?', Date.now(), await hash(token));
   }
   bot(handle) {
     this.ctx.storage.sql.exec(`INSERT INTO users (kind, name, handle, created_at) VALUES ('bot', 'Robot', ?, ?)`, handle, Date.now());

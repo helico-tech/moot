@@ -6,7 +6,7 @@ use std::io::{self, ErrorKind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
-use moot_api::{ApiError, Time, ToProvider};
+use moot_api::{Account, ApiError, ErrorCode, Time, ToProvider};
 use openidconnect::core::{
     CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreProviderMetadata,
 };
@@ -21,6 +21,8 @@ use crate::identity::{ProviderIdentity, SignedIn};
 use crate::input::invalid;
 use crate::passkeys::{Attempts, Site, What, Whose};
 use crate::questions::Question;
+use crate::session::{Invited, Way};
+use crate::store::Uid;
 use crate::{Clock, secrets};
 
 /// How long its addresses and keys are kept.
@@ -70,9 +72,8 @@ pub enum Aim {
     /// Somebody new, with an invite. `workspace`: its address.
     Join {
         workspace: Arc<str>,
-        token: [u8; 32],
-        handle: String,
-        name: String,
+        id: i64,
+        invited: Invited,
     },
     /// The account of this session is theirs from now on.
     Connect {
@@ -88,6 +89,35 @@ pub enum Aim {
         /// The hash of the link, when it is the proof for one question.
         question: Option<[u8; 32]>,
     },
+}
+
+impl Aim {
+    /// The page that they came from.
+    pub fn page(&self) -> String {
+        match self {
+            Self::SignIn { .. } => "/login".into(),
+            Self::Join { workspace, .. } => format!("/{workspace}/invite"),
+            Self::Connect { to, .. } | Self::Again { to, .. } => to.clone(),
+        }
+    }
+}
+
+/// An existing account must choose whether to join. Only a new identity registers and joins in one go.
+/// If the invite ended while the browser was away, its own page explains what happened.
+pub async fn join(
+    workspace: &str,
+    connected: bool,
+    who: ProviderIdentity,
+    register: impl AsyncFnOnce(Uid, Way) -> Result<Account, ApiError>,
+) -> Result<String, ApiError> {
+    if !connected {
+        match register(secrets::uid()?, Way::Provider(who)).await {
+            Ok(_) => return Ok(format!("/{workspace}/c/general")),
+            Err(e) if matches!(e.code, ErrorCode::Gone | ErrorCode::NotFound) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(format!("/{workspace}/invite"))
 }
 
 /// Why it did not work, in a word that the page knows: contract.md has the list.

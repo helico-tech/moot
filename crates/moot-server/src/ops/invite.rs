@@ -145,8 +145,8 @@ pub async fn finish(app: &App, cx: &Cx, input: FinishPasskey) -> Result<Account,
 
 pub async fn use_provider(app: &App, cx: &Cx, input: StartInvite) -> Result<ToProvider, ApiError> {
     provider::of(app)?;
-    let Invited { token, handle, name } = may_come(app, &input).await?;
-    provider::begin(app, cx, Aim::Join { workspace: app.address.clone(), token, handle, name })
+    let invited = may_come(app, &input).await?;
+    provider::begin(app, cx, Aim::Join { workspace: app.address.clone(), id: app.id, invited })
 }
 
 /// Makes an account for somebody with an invite, and puts them in the workspace.

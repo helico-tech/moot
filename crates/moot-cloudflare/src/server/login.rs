@@ -1,8 +1,8 @@
 //! Browser effects stay in this Server turn. Neither the cookie nor the key crosses into a workspace.
 use super::{Command, Request, Result, Server, json, unavailable};
 use moot_api::{
-    DeletePasskey, Done, Finish, FinishPasskey, KeepPasskey, MakeSignInLink, MyWorkspace, Nothing, RevokeSession,
-    ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseProvider, UseSignInLink,
+    Account, DeletePasskey, Done, Finish, FinishPasskey, KeepPasskey, MakeSignInLink, MyWorkspace, Nothing,
+    RevokeSession, ServerInfo, SetupDone, Start, StartSetup, Time, UpdatePasskey, UseProvider, UseSignInLink,
 };
 use moot_server::{
     Clock, VERSION, credentials,
@@ -13,12 +13,18 @@ use moot_server::{
     secrets,
     session::{self, Invited, Opening, Wanted, Way},
     store::{
-        self, Uid,
+        self, Transaction, Uid,
         lifecycle::{self, Key},
     },
     text,
 };
 use serde_json::Value;
+
+/// Fetch ran without the Server lock. A logout, revocation or rotation must win.
+pub(super) fn same_session(tx: &Transaction, me: Option<&SignedIn>, now: Time) -> store::Result<bool> {
+    let Some(me) = me else { return Ok(true) };
+    Ok(store::session_hash(tx, me.session()?.id, now)? == Some(me.hash))
+}
 
 impl Request {
     pub(super) fn agent(&self) -> String {
@@ -44,6 +50,13 @@ impl Server {
         let issuer = provider.map(|p| p.protocol.issuer());
         let shows = self.db.read(|tx| credentials::shows(tx, me.id, sites, issuer.as_deref()))?;
         credentials::prove(session, shows, provider.map(|p| p.name.as_str()))
+    }
+
+    fn begin_provider(&self, asks: &Asks, request: &Request, site: &Site, aim: oidc::Aim) -> Result<Value> {
+        let (start, tie) =
+            oidc::begin(&self.access.attempts, request.whose(asks), site, aim, asks.account.as_ref(), Clock.now())?;
+        let _ = self.tie.set(tie);
+        json(start)
     }
 
     pub(super) async fn login(
@@ -109,10 +122,7 @@ impl Server {
                 let UseProvider { to } = input::read(input)?;
                 self.access.provider.as_ref().ok_or_else(credentials::no_provider)?;
                 let aim = oidc::Aim::SignIn { to: oidc::path(to)? };
-                let (start, tie) =
-                    oidc::begin(&self.access.attempts, request.whose(asks), &site, aim, asks.account.as_ref(), now)?;
-                let _ = self.tie.set(tie);
-                json(start)
+                self.begin_provider(asks, request, &site, aim)
             }
             "auth.use_link" => {
                 let UseSignInLink { token } = input::read(input)?;
@@ -238,18 +248,25 @@ impl Server {
     ) -> Result<Value> {
         let site = passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable)?;
         match op.id {
-            "invite.start" => {
+            "invite.start" | "invite.use_provider" => {
+                let provider = op.id == "invite.use_provider";
+                if provider {
+                    self.access.provider.as_ref().ok_or_else(credentials::no_provider)?;
+                }
                 let invited = Invited::of(&input::read(input)?)?;
                 self.may_join(key, &invited).await?;
                 self.db.read(|tx| session::free_handle(tx, &invited.handle, Clock.now()))?;
+                if provider {
+                    let aim = oidc::Aim::Join { workspace: key.address.as_str().into(), id: key.id, invited };
+                    return self.begin_provider(asks, request, &site, aim);
+                }
                 json(invited.start(&self.access.attempts, request.whose(asks), key.id, &site, Clock.now())?)
             }
             "invite.finish" => {
                 let (invited, uid, way) =
                     Invited::finish(&self.access.attempts, key.id, &site, input::read(input)?, Clock.now())?;
-                self.register(key, invited, uid, way, request.opening(asks)?).await
+                json(self.register(key, invited, uid, way, request.opening(asks)?, None).await?)
             }
-            "invite.use_provider" => Err(credentials::no_provider()),
             _ => Err(unavailable()),
         }
     }
@@ -258,31 +275,36 @@ impl Server {
         self.call(key, Command::MayJoin { hash: invited.token, handle: invited.handle.clone() }).await
     }
 
-    async fn register(
+    pub(super) async fn register(
         &self,
         key: &Key,
         invited: Invited,
         uid: Uid,
         way: Way,
         (secret, opening): (String, Opening),
-    ) -> Result<Value> {
+        bound: Option<&SignedIn>,
+    ) -> Result<Account> {
         // The Server turn excludes competing joins, bot changes and cancellations while the
         // workspace rechecks the invitation and we commit the account. No remote I/O in SQLite.
         self.may_join(key, &invited).await?;
         let Invited { token, handle, name } = invited;
         let account = self.db.write(
             |tx, out| {
-                session::free_handle(tx, &handle, Clock.now())?;
+                let now = Clock.now();
+                if !same_session(tx, bound, now)? {
+                    return Err(moot_server::identity::sign_in_first().into());
+                }
+                session::free_handle(tx, &handle, now)?;
                 lifecycle::mark(tx, key, true)?;
                 session::add_person(tx, out, (uid, &handle, &name), false, &way, &opening)
             },
             |_| {},
         )?;
-        // If interrupted, the passkey still works. A lost Join reply leaves the projection dirty;
+        // If interrupted, the new credential still works. A lost Join reply leaves the projection dirty;
         // if Join never committed, the person may sign in and open the invitation again.
         self.join(key, token, moot_server::membership::Person::of(&account, uid)).await?;
         let _ = self.cookie.set(secret);
-        json(account)
+        Ok(account)
     }
 
     async fn setup(&self, asks: &Asks, request: &Request, site: &Site, input: FinishPasskey) -> Result<Value> {

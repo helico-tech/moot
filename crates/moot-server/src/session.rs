@@ -104,6 +104,7 @@ impl Wanted {
 }
 
 /// The server keeps this person's name and the invite hash, not the invite link.
+#[derive(Clone)]
 pub struct Invited {
     pub token: [u8; 32],
     pub handle: String,

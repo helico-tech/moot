@@ -170,13 +170,18 @@ export class Server extends DurableObject {
     const { op } = this.#check(message);
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
-    const redirect = await this.db.provider_redirect(message);
+    const redirect = await this.db.provider_redirect(message, this.send);
     if (redirect === null) return null;
-    return turn(this.ctx, () => {
-      const reply = redirect.finish();
+    return turn(this.ctx, async () => {
+      if (redirect.joining()) {
+        // finish consumes the Wasm continuation. Drop it here too if we cannot guarantee repair.
+        try { await this.arm(); } catch (error) { redirect.free(); throw error; }
+      }
+      const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
+      const reply = await redirect.finish();
       const [to] = JSON.parse(reply);
       if (op === '/oidc/start' && !https(new URL(to, this.env[address]))) {
-        return JSON.stringify([`${this.env[address]}/login?provider=unreachable`, null]);
+        return JSON.stringify([unreachable, null]);
       }
       return reply;
     });

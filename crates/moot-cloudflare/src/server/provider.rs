@@ -8,16 +8,16 @@ use js_sys::{
 use moot_api::Time;
 use moot_server::{
     Clock,
-    identity::{Asks, ProviderIdentity},
+    identity::{self, Asks, ProviderIdentity},
     oidc::{self, Aim, AsyncHttpClient, Browser, Error, HttpRequest, HttpResponse, Protocol, Why},
     passkeys::{self, Site, What},
     secrets,
     session::Opening,
-    store::{self, Kind, Store},
+    store::{self, Kind, Store, lifecycle},
 };
 use wasm_bindgen::prelude::*;
 
-use super::Request;
+use super::{Request, Server, login::same_session};
 use crate::{Access, Database};
 
 pub(crate) struct Provider {
@@ -95,16 +95,17 @@ impl Database {
         Ok(())
     }
 
-    pub fn provider_redirect(&self, message: &str) -> Promise {
-        let (db, access) = (self.0.clone(), self.1.clone());
+    pub fn provider_redirect(&self, message: &str, binding: Function) -> Promise {
+        let server = Server::new(self, binding);
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
-            let Some(access) = access.filter(|_| db.kind() == Kind::Server) else { return Err(JsValue::UNDEFINED) };
-            let Some(provider) = &access.provider else { return Ok(JsValue::NULL) };
+            let server = server.filter(|s| s.db.kind() == Kind::Server).ok_or(JsValue::UNDEFINED)?;
+            let Some(provider) = &server.access.provider else { return Ok(JsValue::NULL) };
             let request = request.map_err(|_| JsValue::UNDEFINED)?;
             let site = passkeys::sites(Some(&request.site), None).pop().ok_or(JsValue::UNDEFINED)?;
-            let next = provider.visit(&db, &access, &site, request).await;
-            Ok(ProviderRedirect { db, site, next }.into())
+            let mut page = "/login".to_string();
+            let next = provider.visit(&server.db, &server.access, &site, request, &mut page).await;
+            Ok(ProviderRedirect { server, site, page, next }.into())
         })
     }
 }
@@ -118,7 +119,14 @@ fn failure(error: Error) -> Why {
 }
 
 impl Provider {
-    async fn visit(&self, db: &Store, access: &Access, site: &Site, request: Request) -> Result<Next, Why> {
+    async fn visit(
+        &self,
+        db: &Store,
+        access: &Access,
+        site: &Site,
+        request: Request,
+        page: &mut String,
+    ) -> Result<Next, Why> {
         let now = Clock.now();
         let account = match request.cookie("__Host-moot_session=") {
             Some(secret) => db.read(|tx| store::session(tx, &secrets::hash(secret), now)).map_err(|_| Why::Failed)?,
@@ -130,9 +138,12 @@ impl Provider {
         let take = |field: &str| oidc::take(&access.attempts, said.get(field), site, browser, now);
         match request.op.as_str() {
             "/oidc/start" => {
-                let Some(What::ToProvider { aim: aim @ Aim::SignIn { .. }, browser }) = take("attempt") else {
+                let Some(What::ToProvider { aim: aim @ (Aim::SignIn { .. } | Aim::Join { .. }), browser }) =
+                    take("attempt")
+                else {
                     return Err(Why::Late);
                 };
+                *page = aim.page();
                 let url = self
                     .protocol
                     .authorize(site, aim, browser, &access.attempts, request.whose(&asks), &Clock)
@@ -141,13 +152,17 @@ impl Provider {
                 Ok(Next::Authorize(url))
             }
             "/oidc/callback" => {
-                let Some(What::AtProvider { aim: Aim::SignIn { to }, nonce, verifier, .. }) = take("state") else {
+                let Some(What::AtProvider {
+                    aim: aim @ (Aim::SignIn { .. } | Aim::Join { .. }), nonce, verifier, ..
+                }) = take("state")
+                else {
                     return Err(Why::Late);
                 };
+                *page = aim.page();
                 let (who, asked_at) =
                     self.protocol.check(site, &mut said, &nonce, verifier, || Clock.now()).await.map_err(failure)?;
                 let agent = request.agent();
-                Ok(Next::SignIn(Box::new(SignIn { to, asks, agent, who, asked_at })))
+                Ok(Next::SignIn(Box::new(SignIn { aim, asks, agent, who, asked_at })))
             }
             _ => Err(Why::Late),
         }
@@ -160,7 +175,7 @@ enum Next {
 }
 
 struct SignIn {
-    to: String,
+    aim: Aim,
     asks: Asks,
     agent: String,
     who: ProviderIdentity,
@@ -168,47 +183,79 @@ struct SignIn {
 }
 
 impl SignIn {
-    fn open(self, db: &Store, site: &Site) -> Result<(String, Option<String>), Why> {
+    async fn open(self, server: &Server, site: &Site) -> Result<String, Why> {
         let now = Clock.now();
         let (cookie, opening) = Opening::prepare(&self.asks, self.agent, now).map_err(|_| Why::Failed)?;
-        db.write(
-            |tx, out| {
-                // Fetch ran without the Server lock. A logout, revocation or rotation must win.
-                if let Some(me) = &self.asks.account
-                    && store::session_hash(tx, me.session()?.id, now)? != Some(me.hash)
-                {
-                    return Ok(Err(Why::Late));
-                }
-                if opening.open_connected(tx, out, &self.who, std::slice::from_ref(site), self.asked_at)?.is_none() {
-                    return Ok(Err(Why::Unknown));
-                }
-                Ok(Ok((format!("{}{}", site.address(), self.to), Some(cookie))))
-            },
-            |_| {},
-        )
-        .map_err(|_| Why::Failed)?
+        let bound = self.asks.account.as_ref();
+        let connected = server
+            .db
+            .write(
+                |tx, out| {
+                    if !same_session(tx, bound, now)? {
+                        return Ok(Err(Why::Late));
+                    }
+                    Ok(Ok(opening
+                        .open_connected(tx, out, &self.who, std::slice::from_ref(site), self.asked_at)?
+                        .is_some()))
+                },
+                |_| {},
+            )
+            .map_err(|_| Why::Failed)??;
+        if connected {
+            let _ = server.cookie.set(cookie.clone());
+        }
+        let to = match self.aim {
+            Aim::SignIn { to } if connected => to,
+            Aim::SignIn { .. } => return Err(Why::Unknown),
+            Aim::Join { workspace, id, invited } => oidc::join(&workspace, connected, self.who, async |uid, way| {
+                let key = server
+                    .db
+                    .read(|tx| lifecycle::route(tx, &workspace))?
+                    .filter(|key| key.id == id)
+                    .ok_or_else(identity::no_workspace)?;
+                server.register(&key, invited, uid, way, (cookie, opening), bound).await
+            })
+            .await
+            .map_err(|_| Why::Failed)?,
+            _ => return Err(Why::Late),
+        };
+        Ok(format!("{}{}", site.address(), to))
     }
 }
 
 /// A one-shot local continuation, never an RPC value or a browser input.
 #[wasm_bindgen]
 pub struct ProviderRedirect {
-    db: Rc<Store>,
+    server: Server,
     site: Site,
+    page: String,
     next: Result<Next, Why>,
 }
 
 #[wasm_bindgen]
 impl ProviderRedirect {
-    pub fn finish(self) -> Result<String, JsError> {
-        let result = self.next.and_then(|next| match next {
-            Next::Authorize(url) => Ok((url, None)),
-            Next::SignIn(sign_in) => sign_in.open(&self.db, &self.site),
-        });
-        let reply = result.unwrap_or_else(|why| {
-            let page = if why == Why::Late { "/login".into() } else { format!("{}/login", self.site.address()) };
-            (why.back(&page), None)
-        });
-        serde_json::to_string(&reply).map_err(|_| JsError::new("Could not finish sign-in."))
+    /// The Worker also rejects unsafe authorization destinations, before redirecting the browser.
+    pub fn unreachable(&self) -> String {
+        Why::Unreachable.back(&format!("{}{}", self.site.address(), self.page))
+    }
+
+    pub fn joining(&self) -> bool {
+        matches!(&self.next, Ok(Next::SignIn(answer)) if matches!(answer.aim, Aim::Join { .. }))
+    }
+
+    pub fn finish(self) -> Promise {
+        future_to_promise(async move {
+            let result = match self.next {
+                Ok(Next::Authorize(url)) => Ok(url),
+                Ok(Next::SignIn(sign_in)) => sign_in.open(&self.server, &self.site).await,
+                Err(why) => Err(why),
+            };
+            let reply = match result {
+                Ok(url) => (url, self.server.cookie.into_inner()),
+                Err(Why::Late) => (Why::Late.back("/login"), None),
+                Err(why) => (why.back(&format!("{}{}", self.site.address(), self.page)), None),
+            };
+            serde_json::to_string(&reply).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+        })
     }
 }
