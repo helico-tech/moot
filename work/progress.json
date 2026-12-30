@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T04:53:31.805Z",
+  "updated": "2026-12-30T05:44:34.812Z",
   "phase": "build",
   "now": "M5.9-01–04 and 07 integrated on lane/M5.9-all. Local implementation, review and integration continue for 05, 06, 08 and 09.",
   "milestones": [
@@ -944,14 +944,14 @@
           "id": "M5.9-05",
           "title": "Passkeys, sessions, setup and recovery",
           "status": "doing",
-          "note": "lane/M5.9-05 through 7b1c3fab: reviewed access expiry, batch retirement and trusted provider settings. All 64 Worker checks including Chromium passed. Provider transport not active. Combined approvals, grants, limits and alarms still need testing.",
+          "note": "lane/M5.9-05 reviewed through f8deb30d. Login error parity and 65 Worker groups passed, including Chromium. Provider transport stays off. Combine with live revocation, grants, limits and alarms before sign-off.",
           "ui": true
         },
         {
           "id": "M5.9-06",
           "title": "Hibernating WebSockets, presence and live events",
           "status": "doing",
-          "note": "lane/M5.9-06: native CI and 494 UI tests at 18ab2ae6. Reviewed stream close reasons and 66 readers across two workspaces at af4d79ec, 29 Worker checks passed. Fix repair rotation when only part of the deadline remains. Protocol Ping decision pending.",
+          "note": "lane/M5.9-06 through 5a75e965 includes integrated uploads. Native CI, 430 PostgreSQL cases, 91 Worker checks and eight browser proof checks passed. Review found stalled handoffs, raw token counts and competing alarm issues. Fix before integration. Protocol Ping decision pending.",
           "ui": true
         },
         {
@@ -965,14 +965,14 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "lane/M5.9-08: private browser refresh and session cleanup at 705201ac passed 61 Worker groups and 58 PostgreSQL cases. Fix replacement before cleanup and recovery of a second due workspace. Delivery off pending outbound guarantees.",
+          "note": "lane/M5.9-08 through 74604b5e: CLI server login on loopback, private browser refresh and session cleanup. 64 Worker groups and 423 PostgreSQL cases passed. Review found interrupted closure, missed expiry, cursor reset and final purge issues. Production delivery off.",
           "ui": false
         },
         {
           "id": "M5.9-09",
           "title": "Configuration, logging and server diagnostics",
           "status": "doing",
-          "note": "lane/M5.9-09: private R2 measurement and deadline fixes reviewed through c2636a53. 42 Worker groups and 158 focused tests passed. Resolve the routing fixture race and add diagnostic producers. Temporary logging decision pending. Combined schema check passed 20 Server and 24 Workspace steps, not a merged build.",
+          "note": "lane/M5.9-09 through f73634be: reviewed private action and credential logging, repair clock and routing fixture fixes. 46 Worker groups and 421 PostgreSQL cases passed. Temporary logging and counted address decisions pending. SQL-only check across lanes passed 20 Server and 25 Workspace steps including upgrades from 04 and 07.",
           "ui": true
         },
         {
@@ -1081,6 +1081,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T05:44:34.811Z",
+      "text": "M5.9-09 doing: lane/M5.9-09 through f73634be: reviewed private action and credential logging, repair clock and routing fixture fixes. 46 Worker groups and 421 PostgreSQL cases passed. Temporary logging and counted address decisions pending. SQL-only check across lanes passed 20 Server and 25 Workspace steps including upgrades from 04 and 07."
+    },
+    {
+      "at": "2026-12-30T05:44:34.789Z",
+      "text": "M5.9-08 doing: lane/M5.9-08 through 74604b5e: CLI server login on loopback, private browser refresh and session cleanup. 64 Worker groups and 423 PostgreSQL cases passed. Review found interrupted closure, missed expiry, cursor reset and final purge issues. Production delivery off."
+    },
+    {
+      "at": "2026-12-30T05:44:34.763Z",
+      "text": "M5.9-06 doing: lane/M5.9-06 through 5a75e965 includes integrated uploads. Native CI, 430 PostgreSQL cases, 91 Worker checks and eight browser proof checks passed. Review found stalled handoffs, raw token counts and competing alarm issues. Fix before integration. Protocol Ping decision pending."
+    },
+    {
+      "at": "2026-12-30T05:44:34.735Z",
+      "text": "M5.9-05 doing: lane/M5.9-05 reviewed through f8deb30d. Login error parity and 65 Worker groups passed, including Chromium. Provider transport stays off. Combine with live revocation, grants, limits and alarms before sign-off."
+    },
+    {
       "at": "2026-12-30T04:53:31.778Z",
       "text": "M5.9-09 doing: lane/M5.9-09: private R2 measurement and deadline fixes reviewed through c2636a53. 42 Worker groups and 158 focused tests passed. Resolve the routing fixture race and add diagnostic producers. Temporary logging decision pending. Combined schema check passed 20 Server and 24 Workspace steps, not a merged build."
     },
@@ -1183,22 +1199,6 @@
     {
       "at": "2026-12-30T01:38:40.049Z",
       "text": "M5.9-08 doing: lane/M5.9-08 through bb1c2e9f: reviewed private stateless MCP transport and six fixes. 510 native HTTP samples matched in workerd. One older-protocol error status needs a probe. Admission, live operation dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees."
-    },
-    {
-      "at": "2026-12-30T01:38:40.022Z",
-      "text": "M5.9-07 doing: lane/M5.9-07 through da999b52: reviewed staging intents, bounded cleanup, last-reference removal and correct link expiry during multipart uploads. 30 Worker groups and seven isolated R2 groups passed. Prefix removal outside gates, file deletion, avatars and admission integration remain."
-    },
-    {
-      "at": "2026-12-30T01:32:33.190Z",
-      "text": "M5.9-09 doing: lane/M5.9-09 through fded01aa: reviewed private browser reports using the same public UI paths as native. 19 workerd groups and four PostgreSQL report tests passed. Retained expired-session fixture, durable problems, temporary levels, diagnostics and public activation pending."
-    },
-    {
-      "at": "2026-12-30T01:32:33.166Z",
-      "text": "M5.9-08 doing: lane/M5.9-08 through e8965e9d: reviewed shared MCP catalogue and results at both scopes. Wire checks at 81a2f4d6 need negotiation and malformed-input fixes. Real dispatch, incoming hooks and registration remain. Production senders off pending transport guarantees."
-    },
-    {
-      "at": "2026-12-30T01:32:33.142Z",
-      "text": "M5.9-06 doing: lane/M5.9-06 through fb039dea: reviewed token revocation, stable previews, late touches and withdrawal of the right presence after hibernation and lost replies. Workerd, 21 PostgreSQL token tests and the local proof passed on the revocation checkpoint. Protocol Ping decision, remaining operations, reconnect and load checks pending."
     }
   ]
 }
