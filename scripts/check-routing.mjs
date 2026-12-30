@@ -222,7 +222,7 @@ async function cleanup(server, wake) {
   const start = await server.seedCleanup();
   const backlog = await cleanupAlarm(server, [66, 2, 2, 2]);
   assert.equal(backlog.future, 1);
-  assert.ok(backlog.wake > start && backlog.wake <= Date.now() + 60_000);
+  assert.ok(backlog.wake >= start + 1000 && backlog.wake <= Date.now() + 1000, 'pending address correction');
   const live = await cleanupAlarm(server, [65, 1, 1, 1]);
   assert.deepEqual([live.future, live.leastDebt, live.mostDebt], [0, 10_000, 10_000]);
   assert.ok(live.firstCharge >= start && live.firstCharge <= Date.now());
@@ -605,9 +605,13 @@ async function coldRetry(call, harbour, first) {
   assert.equal(await harbour.wake(), null);
   await harbour.watchAlarms(false);
   // The reader passed admission even when the channel lookup itself fails.
+  const before = Date.now();
   await call('harbour/channel.show', { channel: 'missing' }, admin, 404);
-  assert.equal(await harbour.wake(), first + 600_000);
+  const wake = await harbour.wake();
+  assert.ok(wake >= before + 1000 && wake <= Date.now() + 1000, 'discover the future maker charge');
   assert.equal(await harbour.writes(), writes + 3);
+  assert.equal((await workspaceAlarm(harbour)).wake, first + 600_000);
+  assert.equal(await harbour.debt('makes', 101), 1_200_000);
 }
 
 async function syntheticDebt(call, harbour) {

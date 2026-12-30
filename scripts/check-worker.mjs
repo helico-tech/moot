@@ -168,15 +168,27 @@ try {
     for (const kind of ['server', 'workspace']) {
       const upgrade = object(`upgrade-${kind}`);
       const debt = await upgrade.seedDebt(kind);
+      assert.equal(await upgrade.migrate(kind, 'commit'), failed);
+      assert.deepEqual(await upgrade.debt(), debt);
       assert.equal(await upgrade.migrate(kind), version(kind));
       assert.deepEqual(await upgrade.debt(), debt);
       assert.equal(await upgrade.refill(kind), true);
+      const legacy = [null, 54000, 1], first = [100, 15099, 64], second = [1100, 16099, 64], last = [2100, 17099, 1];
+      assert.deepEqual(JSON.parse(await object(`rate-clock-${kind}`).rateClock(kind)), [
+        [1100, legacy, first, [120000, 134999, 65]],
+        [2100, legacy, first, second, [120000, 134999, 1]],
+        [kind === 'server' ? 15099 : 62100, legacy, first, second, last],
+        [kind === 'server' ? 122100 : 63100, legacy, second, last],
+        [kind === 'server' ? 182100 : 64100, legacy, last],
+        [null],
+      ], kind);
       const db = object(kind);
       assert.equal(await db.migrate(kind), version(kind));
       assert.equal((await state(db)).version, version(kind));
       assert.equal(await db.migrate(kind), version(kind));
     }
     console.log('PASS: both populated bucket upgrades preserve clocks, legacy debt, expiry index and exact refill');
+    console.log('PASS: idle clock correction, exact refill and repeated bounded alarm batches on Server and Workspace');
     const previous = object('log-run-upgrade');
     const active = await previous.seedLogRun();
     assert.equal(await previous.migrate('server', 'commit'), failed);

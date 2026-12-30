@@ -39,6 +39,8 @@ impl Kind {
                 include_str!("../../migrations/worker/server/0012_log_run.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/server/0014_timings.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/server/0016_rate_clock.sql"),
             ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
@@ -61,6 +63,8 @@ impl Kind {
                 include_str!("../../migrations/worker/workspace/0003_bucket_clock.sql"),
                 #[cfg(target_arch = "wasm32")]
                 include_str!("../../migrations/worker/workspace/0005_special_limits.sql"),
+                #[cfg(target_arch = "wasm32")]
+                include_str!("../../migrations/worker/workspace/0011_rate_clock.sql"),
             ],
         }
     }

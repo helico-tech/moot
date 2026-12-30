@@ -138,7 +138,7 @@ pub fn next_wake(tx: &Transaction, now: Time, floor: Time) -> Result<Option<Time
         retained.then_some(Time(now.0 + identity::HOUR))
     };
     // Don't spin on an overdue batch or push a nearer deadline out to the next retry.
-    let limits = store::worker_limits::next_expiries(tx)?;
+    let limits = store::worker_limits::next_expiries(tx, now)?;
     let next = limits.into_iter().chain([directory, store::actions::next_expiry(tx)?]);
     Ok(next.flatten().map(|at| if at <= now { soon } else { at }).min())
 }

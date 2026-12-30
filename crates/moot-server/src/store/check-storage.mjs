@@ -96,6 +96,27 @@ export class Fixture extends DurableObject {
     try { return db.upgraded_limits(); } finally { db.free(); }
   }
 
+  async rateClock(kind) {
+    const storage = this.ctx.storage, sql = storage.sql, db = open(storage, kind);
+    const original = Date.now, passes = [];
+    try {
+      // More than two full correction batches. The partial token debt must stay exact.
+      sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 129)
+        INSERT INTO rate_buckets SELECT 'token', i, 134999, 120000 FROM n`);
+      sql.exec(`INSERT INTO rate_buckets VALUES ('token', 130, 54000, NULL)`);
+      const retry = kind === 'server' ? 60_000 : 1000;
+      for (const at of [100, 1100, 2100, 62100, 62100 + retry, 62100 + 2 * retry]) {
+        Date.now = () => at;
+        const wake = kind === 'server' ? await db.repair(() => { throw Error('Unexpected handoff'); })
+          : db.workspace_expiry(true);
+        const groups = sql.exec(`SELECT charged_at, full_at, count(*) FROM rate_buckets
+          INDEXED BY rate_buckets_charged GROUP BY charged_at, full_at ORDER BY charged_at`).raw();
+        passes.push([wake ?? null, ...groups]);
+      }
+      return JSON.stringify(passes);
+    } finally { Date.now = original; db.free(); }
+  }
+
   migrate(kind, fault) {
     const storage = this.ctx.storage;
     try {

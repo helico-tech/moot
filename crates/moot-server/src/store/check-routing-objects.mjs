@@ -579,7 +579,7 @@ export class CheckWorkspace extends Workspace {
     sql.exec('DELETE FROM rate_buckets');
     sql.exec('DELETE FROM actions');
     sql.exec(`INSERT INTO rate_buckets VALUES ('token', 100, ?, NULL), ('makes', 101, ?, ?)`,
-      now + 600_000, now + day + 1000, now + day);
+      now + 600_000, now + day + 1_200_000, now + day);
     sql.exec(`INSERT INTO actions (time, key, op, "on") VALUES (?, 'session', 'channel.archive', 'channel')`, now);
     if (backlog) {
       const rows = 'WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 65) ';

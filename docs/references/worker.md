@@ -37,7 +37,9 @@ Keep one alarm per workspace. `workspaceWake` selects the earliest pending deadl
 
 For a call that can leave a bucket or action, check the generation and caller before arming a retry. End the read transaction first. After the wait, recheck the caller and any time limits before charging once. Opening the database is not proof that cleanup was scheduled. Discover old rows on the first successful lookup and retry discovery if both alarm writes failed.
 
-Bucket refill uses the exact stored time. Only collection of a bucket that is not full yet may wait up to one extra minute. Keep any earlier alarm, including the exact action deadline. Drain at most 64 rows from each index per wake. Check again in one second for an overdue batch and stop when no work remains.
+Bucket refill uses the exact stored time. When an alarm sees a backwards clock jump, both Server and Workspace restart refill from the observed time with the exact debt at the last charge. Do not spend a unit or change a legacy deadline without a charge time. Check again in one second if any future charges remain, including address charges.
+
+Drain at most 64 rows from each index per wake. For an overdue cleanup batch the Server checks again in a minute and the Workspace in one second. Only collection of a Workspace bucket that is not full yet may wait up to one extra minute. Keep any earlier alarm, including the exact action deadline, and stop when no work remains.
 
 ## Private logging checks
 

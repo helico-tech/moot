@@ -167,6 +167,18 @@ const DROP_ADDRESSES: &str = "DELETE FROM address_buckets WHERE rowid IN
 const DROP_BUCKETS: &str = "DELETE FROM rate_buckets WHERE rowid IN
     (SELECT rowid FROM rate_buckets WHERE full_at <= ?1 ORDER BY full_at LIMIT ?2)";
 
+/// A timestamped bucket already holds its exact debt at the last charge. Start its refill
+/// at the observed clock without taking a unit. Legacy rows have only their original deadline.
+fn clean_buckets(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
+    tx.execute(DROP_BUCKETS, [now.0, batch])?;
+    tx.execute(
+        "UPDATE rate_buckets SET full_at = ?1 + max(0, full_at - charged_at), charged_at = ?1
+         WHERE rowid IN (SELECT rowid FROM rate_buckets WHERE charged_at > ?1 ORDER BY charged_at LIMIT ?2)",
+        [now.0, batch],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// A closed workspace keeps both tables until final removal. The alarm handles one batch per index.
     pub fn workspace_expiry(&self, now: Time, cleanup: bool) -> Result<Option<Time>> {
@@ -174,11 +186,15 @@ impl Store {
             return Err(Error::WrongSchema);
         }
         let next = |tx: &Transaction| -> Result<Option<Time>> {
-            let full = tx.query_row("SELECT min(full_at) FROM rate_buckets", [], |r| r.get::<_, Option<i64>>(0))?;
+            let (full, future): (Option<i64>, bool) = tx.query_row(
+                "SELECT min(full_at), EXISTS(SELECT 1 FROM rate_buckets WHERE charged_at > ?1) FROM rate_buckets",
+                [now.0],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
             // Only garbage collection waits. Admission still uses the exact refill time. The
             // selector keeps any earlier alarm, so traffic cannot keep pushing the batch out.
             let buckets = full.map(|at| Time(if at > now.0 { at.max(now.0 + 60_000) } else { at }));
-            let deadlines = [buckets, super::actions::next_expiry(tx)?];
+            let deadlines = [buckets, super::actions::next_expiry(tx)?, future.then_some(now)];
             // A backlog must make progress without spinning or postponing the other index's wake.
             Ok(deadlines.into_iter().flatten().map(|at| if at <= now { Time(now.0 + 1000) } else { at }).min())
         };
@@ -188,7 +204,7 @@ impl Store {
         const BATCH: i64 = 64;
         self.write(
             |tx, _| {
-                tx.execute(DROP_BUCKETS, [now.0, BATCH])?;
+                clean_buckets(tx, now, BATCH)?;
                 super::actions::remove_old_actions(tx, now, BATCH)?;
                 next(tx)
             },
@@ -200,15 +216,14 @@ impl Store {
 /// The alarm shares admission's clocks and never needs to scan all keys after a clock change.
 pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<()> {
     tx.execute(DROP_ADDRESSES, [now.0, batch])?;
-    // Only on wake can we notice a backwards jump. Keep the debt at the last charge,
-    // without taking another token. The rebased deadlines also wake us for the next batch.
+    // A backwards jump cannot cost an address another token either.
     let capacity = (Limit::Others.every() * Limit::Others.size()).as_millis() as i64;
     tx.execute(
         "UPDATE address_buckets SET full_at = ?1 + min(?3, max(0, full_at - charged_at)), charged_at = ?1
          WHERE rowid IN (SELECT rowid FROM address_buckets WHERE charged_at > ?1 ORDER BY charged_at LIMIT ?2)",
         [now.0, batch, capacity],
     )?;
-    tx.execute(DROP_BUCKETS, [now.0, batch])?;
+    clean_buckets(tx, now, batch)?;
     if tx.prepare_cached("SELECT 1 FROM report_windows LIMIT 1")?.exists([])? {
         let elapsed = report_time(tx, now)?;
         tx.execute(
@@ -222,12 +237,15 @@ pub(super) fn remove_expired(tx: &Transaction, now: Time, batch: i64) -> Result<
 }
 
 /// Each minimum uses its own expiry index. Report deadlines are elapsed, not Unix time.
-pub(super) fn next_expiries(tx: &Transaction) -> Result<[Option<Time>; 3]> {
+pub(super) fn next_expiries(tx: &Transaction, now: Time) -> Result<[Option<Time>; 4]> {
     let sql = "SELECT (SELECT min(full_at) FROM address_buckets), (SELECT min(full_at) FROM rate_buckets),
-        (SELECT seen + ((SELECT min(last_end) FROM report_windows) - elapsed) FROM report_clock)";
-    Ok(tx.query_row(sql, [], |r| {
+        (SELECT seen + ((SELECT min(last_end) FROM report_windows) - elapsed) FROM report_clock),
+        EXISTS(SELECT 1 FROM rate_buckets WHERE charged_at > ?1) OR
+        EXISTS(SELECT 1 FROM address_buckets WHERE charged_at > ?1)";
+    Ok(tx.query_row(sql, [now.0], |r| {
         let at = |i| r.get::<_, Option<i64>>(i).map(|t| t.map(Time));
-        Ok([at(0)?, at(1)?, at(2)?])
+        let correction = r.get::<_, bool>(3)?.then_some(Time(now.0 + 1000));
+        Ok([at(0)?, at(1)?, at(2)?, correction])
     })?)
 }
 
@@ -327,19 +345,34 @@ fn charge(tx: &Transaction, kind: &str, owner: i64, limit: Limit, now: Time) -> 
 impl Store {
     /// Both token rows were empty at 100 ms. One predates charged_at.
     pub fn upgraded_limits(&self) -> Result<()> {
-        for id in [1, 2] {
-            let key = Key::Ordinary(match self.kind() {
+        let token = |id| {
+            Key::Ordinary(match self.kind() {
                 Kind::Server => Credential::AccountToken(id),
                 Kind::Workspace => Credential::Token(1, id),
-            });
-            let refused = |at| {
-                matches!(self.take(key, Time(at)), Err(Error::Api(e))
+            })
+        };
+        let refused = |id, at| {
+            matches!(self.take(token(id), Time(at)), Err(Error::Api(e))
                 if e.code == moot_api::ErrorCode::RateLimited && e.retry_after == Some(1))
-            };
-            if !refused(149) || self.take(key, Time(150)).is_err() || !refused(150) {
+        };
+        for id in [1, 2] {
+            if !refused(id, 149) || self.take(token(id), Time(150)).is_err() || !refused(id, 150) {
                 return Err(Error::Value);
             }
         }
+        // Both buckets were exhausted at 150. Only the alarm sees the reversal to zero.
+        // Waiting one refill interval from that observation must be enough on the first call.
+        match self.kind() {
+            Kind::Server => self.write(|tx, _| super::lifecycle::cleanup(tx, Time(0)), |_| {})?,
+            Kind::Workspace => {
+                self.workspace_expiry(Time(0), true)?;
+            }
+        }
+        self.take(token(1), Time(50))?;
+        if !refused(1, 50) || !refused(2, 49) {
+            return Err(Error::Value);
+        }
+        self.take(token(2), Time(50))?;
         Ok(())
     }
 }
