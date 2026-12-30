@@ -210,6 +210,20 @@ async function downloads(mf, server, team, call, file, avatar, png, object) {
   await team.deactivate();
   await ended(shared.download_url);
   await team.reactivate();
+  await ended(shared.download_url);
+  // No use of the second address while its owner is out: the transition itself ends it.
+  const untouched = await issue(avatar.id, false, member);
+  await team.deactivate();
+  await team.reactivate();
+  await ended(untouched.download_url);
+  const current = await issue(avatar.id, false, member);
+  assert.deepEqual(await bytes(await get(current.download_url)), png);
+  await held(server, 'hold get', () => get(current.download_url, {}, 410), async () => {
+    await team.deactivate();
+    await team.reactivate();
+  });
+  assert.deepEqual(await bytes(await get(url)), png); // a different user's grant is unaffected
+  console.log('PASS: reactivation never revives a grant, even unused or in flight');
   await team.privateMember(false);
   await get(url, { 'if-none-match': tag }, 404);
   await get(path, { ...direct, range: 'bytes=999-' }, 404);
@@ -320,12 +334,13 @@ async function inlineFiles(mf, server, call, team) {
     assert.ok(!JSON.stringify(failed).includes('private'));
   }
   await server.faultAt(null);
-  for (const broken of [Buffer.alloc(1), Buffer.alloc(png.length)]) {
+  // Even identical bytes without the single-put checksum cannot be downloaded or shared.
+  for (const broken of [Buffer.alloc(1), Buffer.alloc(png.length), png]) {
     await bucket.put(original, broken);
     await upload(input, admin, 503);
     assert.deepEqual(await keys(), [original]);
+    assert.deepEqual(await counts(), { files: 3, objects: 1 });
   }
-  assert.deepEqual(await counts(), { files: 3, objects: 1 });
   await bucket.delete(original);
   await server.faultAt('put');
   await upload(input, admin, 503);
@@ -403,6 +418,12 @@ async function inlineFiles(mf, server, call, team) {
   });
   await held(server, 'hold put', () => upload(fresh, member, 404), () => team.deactivate());
   await team.reactivate();
+  await held(server, 'hold put', () => upload(fresh, member, 404), async () => {
+    await team.deactivate();
+    await team.reactivate();
+  });
+  assert.deepEqual(await counts(), start);
+  assert.deepEqual(await keys(), initial);
   const old = (await download(retry.id)).download_url;
   await held(server, 'hold put', () => upload(fresh, admin, 404), async () => {
     assert.equal((await server.remove('harbour'))[0], 200);

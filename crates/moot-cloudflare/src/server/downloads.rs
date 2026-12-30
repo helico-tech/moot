@@ -7,7 +7,7 @@ use moot_server::{
     Clock,
     addresses::{self, Addresses},
     attachments, download, secrets,
-    store::lifecycle::Key,
+    store::lifecycle::{Key, Membership},
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,7 +17,7 @@ use wasm_bindgen::prelude::*;
 #[derive(Clone)]
 pub(crate) struct Grant {
     pub(super) key: Key,
-    pub(super) user: i64,
+    pub(super) membership: Membership,
     pub(super) login: Login,
 }
 
@@ -73,7 +73,7 @@ impl Server {
                     &source.file,
                     &source.digest,
                     b.range.as_deref(),
-                    b.if_range.as_deref(),
+                    b.if_range.as_deref().map(str::as_bytes),
                     b.if_none_match.as_deref().into_iter(),
                 )
             });
@@ -94,8 +94,8 @@ impl Server {
             None
         };
         let here = format!("{site}/{}", source.key.address);
-        let owner = (source.key.id, source.user);
-        let grant = Grant { key: source.key, user: source.user, login: login.ok_or_else(unavailable)? };
+        let owner = (source.key.id, source.membership.user);
+        let grant = Grant { key: source.key, membership: source.membership, login: login.ok_or_else(unavailable)? };
         let address = addresses.for_download(owner, &grant, source.file.id, Clock.now())?;
         json(download::answer(&here, source.file, address, content))
     }

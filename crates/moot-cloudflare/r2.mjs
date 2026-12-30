@@ -147,8 +147,18 @@ export async function present(bucket, { key, name, file, digest }) {
   return true;
 }
 
+// Timing out a GET does not stop R2. If the body arrives later there is no reader left.
+async function acquire(bucket, workspace, name, size, digest, start, count) {
+  const pending = read(bucket, workspace, name, size, start, count, digest);
+  try { return await bounded(pending); }
+  catch (error) {
+    pending.then(body => body?.cancel()).catch(() => {});
+    throw error;
+  }
+}
+
 export function downloadStream(bucket, { key, name, file, digest }, start, count) {
-  return bounded(read(bucket, key, name, file.size, start, count, digest));
+  return acquire(bucket, key, name, file.size, digest, start, count);
 }
 
 // Rust has already checked the inline size. Never materialize more than that many bytes,
@@ -196,7 +206,7 @@ export function stageInline(bucket, workspace, checked, content, digest) {
 // Only an absent object (not a failed or short read) permits a new generation.
 async function stageBytes(bucket, workspace, checked, bytes, digest) {
   if (checked !== null) {
-    const body = await bounded(read(bucket, workspace, checked, bytes.length));
+    const body = await acquire(bucket, workspace, checked, bytes.length, digest);
     if (body !== null) {
       const reader = body.getReader();
       try {

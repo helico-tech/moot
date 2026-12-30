@@ -8,7 +8,7 @@ const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
 const part = 5 * 1024 * 1024;
 const worker = `
-  import { discardInline, read, stageInline, upload, withUploadBuffers } from './r2.mjs';
+  import { discardInline, downloadStream, read, stageInline, upload, withUploadBuffers } from './r2.mjs';
   const workspace = ${JSON.stringify(workspace)};
 
   // Stall nine unknown lengths and two half parts in one isolate. Bound bytes, not people or requests.
@@ -40,18 +40,20 @@ const worker = `
   async function inlinePressure() {
     const budget = 50 * 1024 * 1024, size = 180000, name = 'a'.repeat(64);
     const content = new Uint8Array(size).toBase64();
+    const sha256 = await crypto.subtle.digest('SHA-256', new Uint8Array(size));
+    const digest = new Uint8Array(sha256).toHex();
     const outcome = promise => promise.then(() => 'ok', error => error.message);
     const results = [];
     await withUploadBuffers(budget - 2 * size, async () => {
       for (const fail of [true, false]) {
         const ready = Promise.withResolvers();
         const body = new ReadableStream({ pull: controller => ready.resolve(controller) }, { highWaterMark: 0 });
-        const get = () => ({ size, range: { offset: 0, length: size }, body });
-        const waiting = outcome(stageInline({ get }, workspace, name, content, 'unused'));
+        const get = () => ({ size, checksums: { sha256 }, range: { offset: 0, length: size }, body });
+        const waiting = outcome(stageInline({ get }, workspace, name, content, digest));
         const reader = await Promise.race([ready.promise, waiting]);
         if (typeof reader === 'string') throw new Error('one comparison should fit');
         const unexpected = () => { throw new Error('should not reach R2'); };
-        results.push(await outcome(stageInline({ get: unexpected }, workspace, name, '!', 'unused')));
+        results.push(await outcome(stageInline({ get: unexpected }, workspace, name, '!', digest)));
         results.push(await outcome(withUploadBuffers(1, () => true)));
         if (fail) reader.error(new Error('interrupted'));
         else { reader.enqueue(new Uint8Array(size)); reader.close(); }
@@ -59,7 +61,7 @@ const worker = `
       }
       let puts = 0;
       const put = () => { puts++; };
-      results.push(await outcome(stageInline({ put }, workspace, null, content, 'unused')), puts);
+      results.push(await outcome(stageInline({ put }, workspace, null, content, digest)), puts);
     });
     results.push(await outcome(withUploadBuffers(budget, () => true)));
     return Response.json(results);
@@ -71,14 +73,24 @@ const worker = `
       if (request.headers.has('pressure')) return pressure(FILES);
       if (request.headers.has('inline-stall')) {
         const name = 'a'.repeat(64), stall = () => new Promise(() => {});
-        let cancelled = false;
+        const sha256 = await crypto.subtle.digest('SHA-256', Uint8Array.of(1));
+        const digest = new Uint8Array(sha256).toHex();
+        const object = body => ({ size: 1, checksums: { sha256 }, range: { offset: 0, length: 1 }, body });
+        let cancelled = false, lateCancelled = false;
         const body = new ReadableStream({ pull: stall, cancel() { cancelled = true; } });
-        const get = () => ({ size: 1, range: { offset: 0, length: 1 }, body });
-        const stage = (bucket, key) => stageInline(bucket, workspace, key, 'AQ==', 'unused')
+        const get = () => object(body);
+        const stage = (bucket, key) => stageInline(bucket, workspace, key, 'AQ==', digest)
+          .then(() => 'unexpected success', error => error.message);
+        const held = Promise.withResolvers();
+        const source = { key: workspace, name, file: { size: 1 }, digest };
+        const late = downloadStream({ get: () => held.promise }, source, 0, 1)
           .then(() => 'unexpected success', error => error.message);
         const results = await Promise.all([stage({ get: stall }, name), stage({ get }, name), stage({ put: stall }, null),
-          discardInline({ delete: stall }, workspace, name)]);
-        return Response.json({ results, cancelled });
+          discardInline({ delete: stall }, workspace, name), late]);
+        // Complete the GET only after the acquisition deadline. No caller can consume it now.
+        held.resolve(object(new ReadableStream({ cancel() { lateCancelled = true; } })));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return Response.json({ results, cancelled, lateCancelled });
       }
       if (request.headers.has('read')) {
         try {
@@ -246,9 +258,11 @@ try {
   await Promise.all(['stall', 'empty-chunks', 'inline'].map(async fault => {
     if (fault === 'inline') {
       const reply = await send(null, { 'inline-stall': 'yes' }, 40_000);
-      assert.deepEqual(await reply.json(), { results: ['unavailable', 'unavailable', 'unavailable', null], cancelled: true });
+      assert.deepEqual(await reply.json(), {
+        results: ['unavailable', 'unavailable', 'unavailable', null, 'unavailable'], cancelled: true, lateCancelled: true,
+      });
       assert.ok(performance.now() - start >= 29_000);
-      console.log('PASS: bounded inline get, body comparison, put and refused-object removal');
+      console.log('PASS: bounded inline get, body comparison, put and refused-object removal, late GET body cancelled');
       return;
     }
     const reply = await send(null, { fault, declared: part + 1 }, 40_000);

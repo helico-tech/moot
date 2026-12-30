@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use axum::http::Method;
+use axum::http::{HeaderValue, Method};
 use moot_server::events::Times;
 use moot_server::uploads::Uploads;
 use reqwest::Response;
@@ -157,6 +157,12 @@ async fn bytes_go_in_and_come_out() {
     assert_eq!(refused(res).await, (416, "This file has no such part.".into()));
     let res = get(&ben, url, &[("range", "bytes=2-"), ("if-range", "\"x\"")]).await;
     assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG), "of another file");
+
+    // A non-ASCII opaque tag is present but cannot match the ASCII digest.
+    let opaque = HeaderValue::from_bytes(b"\"\x80\"").unwrap();
+    let request = ben.request(Method::GET, url).header("range", "bytes=2-").header("if-range", opaque);
+    let res = ben.raw(request).await;
+    assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG));
 
     let head = ben.raw(ben.request(Method::HEAD, url)).await;
     assert_eq!((head.status().as_u16(), header(&head, "content-length")), (200, "17"));

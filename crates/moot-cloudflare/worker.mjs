@@ -124,7 +124,7 @@ async function turn(ctx, work) {
 
 // Only Server's verified workspace and user select a slot. Keep it through publication
 // and cleanup, including when a cancelled transfer or a failed binding rejects.
-async function withUploadSlot(active, { key, user }, work) {
+async function withUploadSlot(active, { key, membership: { user } }, work) {
   const owner = `${key.id}/${key.stamp}/${user}`;
   const count = active.get(owner) ?? 0;
   const refused = upload_refusal(count);
@@ -140,7 +140,7 @@ async function withUploadSlot(active, { key, user }, work) {
 
 // A page may need more files than can travel at once. Hand each released place to
 // the oldest waiter. A timed-out waiter owns nothing and cannot consume a release.
-async function downloadSlot(active, { key, user }) {
+async function downloadSlot(active, { key, membership: { user } }) {
   const owner = `${key.id}/${key.stamp}/${user}`;
   const slots = active.get(owner) ?? { count: 0, waiting: new Set() };
   const refused = download_refusal(slots.count);

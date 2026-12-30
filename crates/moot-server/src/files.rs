@@ -689,12 +689,11 @@ async fn give(
     let id = id.ok_or_else(gone)?;
     let (file, sha256) = find(&app, me, id).await?;
 
-    let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
     let delivery = download::delivery(
         &file,
         &sha256,
-        value(header::RANGE),
-        value(header::IF_RANGE),
+        headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
+        headers.get(header::IF_RANGE).map(HeaderValue::as_bytes),
         headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok()),
     );
     let mut res = match delivery.status {

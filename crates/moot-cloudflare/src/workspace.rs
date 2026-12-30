@@ -5,7 +5,7 @@ use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
 use moot_server::store::{
     self, Handles, Kind, Store, Uid,
-    lifecycle::{self, Key},
+    lifecycle::{self, Key, Membership},
     uploads,
 };
 use moot_server::{Clock, access, addresses, attachments, download, input, row, upload};
@@ -45,7 +45,7 @@ impl From<Names> for Handles {
 #[derive(Serialize, Deserialize)]
 struct UploadPlan {
     key: Key,
-    user: i64,
+    membership: Membership,
     digest: String,
     checked: Option<String>,
 }
@@ -65,13 +65,13 @@ impl Staged {
 #[derive(Serialize, Deserialize)]
 pub struct ByteAccess {
     pub id: Option<i64>,
-    pub granted_user: Option<i64>,
+    pub granted: Option<Membership>,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
 pub struct Source {
     pub key: Key,
-    pub user: i64,
+    pub membership: Membership,
     pub file: File,
     pub digest: String,
     pub name: String,
@@ -198,7 +198,7 @@ impl Database {
                 if row.scope != Scope::Workspace {
                     return Err(row::elsewhere(&row));
                 }
-                let granted = bytes.as_ref().and_then(|b| b.granted_user);
+                let granted = bytes.as_ref().and_then(|b| b.granted);
                 let caller = db.read(|tx| {
                     lifecycle::gate(tx, &key, false)?;
                     match principal {
@@ -218,9 +218,6 @@ impl Database {
                         }
                     }
                 })?;
-                if granted.is_some_and(|id| id != caller.id) {
-                    return Err(addresses::ended());
-                }
                 let asks = Asks { account: None, caller: Some(caller) };
                 access::admit(&asks, row.who)?;
                 let input = match bytes {
@@ -243,7 +240,7 @@ impl Database {
                         let id = file_id(file.file_id)?;
                         json(db.read(|tx| attachments::find(tx, caller.id, id))?.0)
                     }
-                    "file.download" => source(db, key, caller.id, input::read(fields)?),
+                    "file.download" => source(db, key, caller.id, granted, input::read(fields)?),
                     "file.upload" => inline_upload(db, key, caller.id, input::read(fields)?, staged.map(|s| *s)),
                     _ => Err(unavailable()),
                 })();
@@ -270,9 +267,19 @@ fn file_id(id: i64) -> Result<i64, ApiError> {
     if id.unsigned_abs() > js_sys::Number::MAX_SAFE_INTEGER as u64 { Err(attachments::gone()) } else { Ok(id) }
 }
 
-fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value, ApiError> {
+fn source(
+    db: &Store,
+    key: Key,
+    user: i64,
+    granted: Option<Membership>,
+    input: DownloadFile,
+) -> Result<Value, ApiError> {
     let id = file_id(input.file_id)?;
-    let (file, digest, name) = db.read(|tx| {
+    let (membership, file, digest, name) = db.read(|tx| {
+        let membership = lifecycle::active_membership(tx, user)?;
+        if granted.is_some_and(|original| original != membership) {
+            return Err(addresses::ended().into());
+        }
         let (file, digest) = attachments::find(tx, user, id)?;
         if !download::valid_digest(&digest) {
             return Err(attachments::gone().into());
@@ -281,12 +288,12 @@ fn source(db: &Store, key: Key, user: i64, input: DownloadFile) -> Result<Value,
             download::check_inline(&file)?;
         }
         let name = uploads::key(tx, &digest)?.filter(|s| download::valid_digest(s)).ok_or_else(attachments::gone)?;
-        Ok((file, digest, name))
+        Ok((membership, file, digest, name))
     })?;
     if file.size == 0 || file.size > js_sys::Number::MAX_SAFE_INTEGER as u64 {
         return Err(unavailable());
     }
-    json(Source { key, user, file, digest, name, inline: input.inline })
+    json(Source { key, membership, file, digest, name, inline: input.inline })
 }
 
 fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Option<Staged>) -> Result<Value, ApiError> {
@@ -294,16 +301,16 @@ fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Optio
     let bytes = upload::decoded(&content.ok_or_else(unavailable)?)?;
     let file = coming.inline(&bytes);
     let Some(Staged { plan, name }) = staged else {
-        let checked = db.read(|tx| {
+        let (membership, checked) = db.read(|tx| {
             store::check_upload_size(tx, me, file.size)?;
-            uploads::key(tx, &file.sha256)
+            Ok((lifecycle::active_membership(tx, me)?, uploads::key(tx, &file.sha256)?))
         })?;
-        let plan = UploadPlan { key, user: me, digest: file.sha256, checked };
+        let plan = UploadPlan { key, membership, digest: file.sha256, checked };
         // Canonical base64 transports only bytes accepted by the shared Rust decoder.
         let content = String::from(Uint8Array::from(bytes.as_slice()).to_base64());
         return json((plan, content));
     };
-    if key != plan.key || me != plan.user {
+    if key != plan.key || me != plan.membership.user {
         return Err(identity::no_workspace());
     }
     if file.sha256 != plan.digest {
@@ -317,6 +324,9 @@ fn inline_upload(db: &Store, key: Key, me: i64, input: UploadFile, staged: Optio
     let kept = db.write(
         |tx, _| {
             lifecycle::gate(tx, &plan.key, false)?;
+            if lifecycle::active_membership(tx, me)? != plan.membership {
+                return Err(identity::no_workspace().into());
+            }
             uploads::record(tx, me, &file, &object, Clock.now())
         },
         |_| {},

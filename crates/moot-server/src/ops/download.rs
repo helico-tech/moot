@@ -67,14 +67,14 @@ pub fn delivery<'a>(
     file: &File,
     digest: &str,
     asked: Option<&str>,
-    if_range: Option<&str>,
+    if_range: Option<&[u8]>,
     mut cached: impl Iterator<Item = &'a str>,
 ) -> Delivery {
     let tag = format!("\"{digest}\"");
     let has =
         |given: &str| given.trim() == "*" || given.split(',').any(|one| one.trim().trim_start_matches("W/") == tag);
     let part = asked
-        .filter(|_| if_range.is_none_or(|value| value == tag))
+        .filter(|_| if_range.is_none_or(|value| value == tag.as_bytes()))
         .map_or(Range::Whole, |asked| range(asked, file.size));
     let (status, start, count) = if cached.any(has) {
         (304, 0, 0)

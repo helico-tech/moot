@@ -348,7 +348,7 @@ impl Server {
                 body: request.body,
                 bytes: request.bytes.map(|bytes| crate::workspace::ByteAccess {
                     id: bytes.id.parse().ok(),
-                    granted_user: grant.as_ref().map(|g| g.user),
+                    granted: grant.as_ref().map(|g| g.membership),
                 }),
                 staged,
             };
