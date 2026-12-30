@@ -501,7 +501,11 @@ export class CheckServer extends Server {
   producerMode(level) {
     this.producers = true;
     this.reportMode(level, 'off');
-    this.db.check_keys(() => this.logEnv(), this.inspect);
+    this.keyMode();
+  }
+  // Observe only transport admission, leaving ordinary HTTP dispatch and its clocks alone.
+  keyMode(level) {
+    this.db.check_keys(() => ({ ...this.logEnv(), MOOT_LOG: level ?? this.reportLevel }), this.inspect);
   }
   inspect = record => {
     if (this.fault === 'individual sink') throw Error('not-a-real-secret');

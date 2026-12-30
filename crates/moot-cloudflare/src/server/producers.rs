@@ -51,12 +51,6 @@ impl Server {
         let _ = self.transport.set(Transport { run, base, inspect: inspect.clone(), call });
     }
 
-    pub(super) fn tool_keys(&mut self, op: &'static str) {
-        if let Some(log) = self.transport.get_mut() {
-            log.call.op = op;
-        }
-    }
-
     fn observe_key(
         &self,
         record: impl FnOnce(&store::LogRun, Policy, Option<&CredentialCall>) -> store::Result<Option<String>>,

@@ -88,8 +88,7 @@ struct Request {
     fetch_site: Option<String>,
     content_type: Option<String>,
     #[cfg(feature = "worker-checks")]
-    #[serde(default)]
-    mcp: bool,
+    mcp_number: Option<moot_api::Number>,
     address: Option<String>,
     max_upload: Option<u64>,
     user_agent: Option<String>,
@@ -140,7 +139,7 @@ impl Request {
 
     fn how(&self) -> moot_api::AskedHow {
         #[cfg(feature = "worker-checks")]
-        if self.mcp {
+        if self.mcp_number.is_some() {
             return moot_api::AskedHow::Mcp;
         }
         approval::how(self.bearer().is_some(), self.user_agent.as_deref())
@@ -976,7 +975,12 @@ impl Server {
         }
         if direct {
             #[cfg(feature = "worker-checks")]
-            self.begin_producers(op.id, bearer, now);
+            if let Some(number) = request.mcp_number {
+                // A resolved Workspace tool re-enters dispatch with a fresh Server.
+                self.transport_keys(op.id, moot_api::AskedHow::Mcp, Some(number));
+            } else {
+                self.begin_producers(op.id, bearer, now);
+            }
             if op.who != Who::Anyone && asks.account.is_none() {
                 if bearer && request.workspace.is_none() {
                     // A finished answer can survive its own grant. An exact match is not a bad key.
