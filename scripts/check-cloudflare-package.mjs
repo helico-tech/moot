@@ -22,7 +22,7 @@ function checkConfig(bytes) {
     preview_urls: false, keep_vars: true }), 'Unexpected Worker settings');
 }
 
-const assignment = /(?:MOOT_(?:SETUP_KEY|RESCUE_KEY|OIDC_CLIENT_SECRET)|CLOUDFLARE_(?:API_TOKEN|API_KEY))['"]?\s*[:=]/i;
+const assignment = /(?:MOOT_(?:SETUP_KEY|RESCUE_KEY|OIDC_CLIENT_SECRET)|(?:CLOUDFLARE|CF)_API_(?:TOKEN|KEY)|CLOUDFLARE_ACCESS_CLIENT_SECRET|WRANGLER_CF_AUTHORIZATION_TOKEN)['"]?\s*[:=]/i;
 function checkSecrets(bytes) {
   const text = bytes.toString('latin1');
   assert.ok(!assignment.test(text) && !/-----BEGIN (?:\w+ )?PRIVATE KEY-----/.test(text), 'Possible secret in package');
@@ -94,8 +94,11 @@ export function negativeChecks(files) {
   broken.delete('assets/sw.js.gz');
   assert.throws(() => verifyPackage(broken, files), /asset encoding/);
   broken.set('assets/sw.js.gz', files.get('assets/sw.js.gz'));
-  broken.set('README.md', Buffer.from('MOOT_RESCUE_KEY=not-a-real-secret'));
-  assert.throws(() => verifyPackage(broken, files), /Possible secret/);
+  for (const name of ['MOOT_RESCUE_KEY', 'MOOT_OIDC_CLIENT_SECRET', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY',
+    'CF_API_TOKEN', 'CF_API_KEY', 'CLOUDFLARE_ACCESS_CLIENT_SECRET', 'WRANGLER_CF_AUTHORIZATION_TOKEN']) {
+    broken.set('README.md', Buffer.from(`${name}=not-a-real-secret`));
+    assert.throws(() => verifyPackage(broken, files), { message: 'Possible secret in package' });
+  }
   broken.set('README.md', files.get('README.md'));
   broken.set('.dev.vars.example', Buffer.from('MOOT_URL=\nMOOT_SETUP_KEY=not-a-real-secret\n'));
   assert.throws(() => verifyPackage(broken, files), /empty deployment prompts/);

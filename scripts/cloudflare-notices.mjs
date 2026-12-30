@@ -17,6 +17,10 @@ export function addNotices(files, crates, ui) {
     const path = `third_party/worker/${name}`;
     files.set(path, readFileSync(path));
   }
+  // Keep the README's clock decision local without linking to the source-only experiment.
+  const clock = 'docs/adr/0018-worker-passkey-clock.md';
+  files.set(clock, Buffer.from(readFileSync(clock, 'utf8').replace('[The proof](0016-worker-proof.md)',
+    'The proof (ADR 0016 in the moot source repository)')));
   const lock = readFileSync('Cargo.lock', 'utf8').split('[[package]]');
   for (const { name, version, manifest_path, license, source, authors, repository } of crates) {
     const directory = dirname(manifest_path);

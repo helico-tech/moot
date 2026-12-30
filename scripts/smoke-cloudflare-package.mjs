@@ -50,6 +50,20 @@ export async function smokePackage(directory, files) {
       const server = await response.json();
       assert.ok(server.needs_setup && server.version === JSON.parse(files.get('package.json')).version);
       assert.equal((await info('https://other.example')).status, 404);
+
+      const get = async (path, type, expected) => {
+        const reply = await mf.dispatchFetch(site + path, { headers: { 'accept-encoding': 'gzip' } });
+        assert.equal(reply.status, 200);
+        assert.ok(reply.headers.has('x-request-id'), 'Asset bypassed the Worker');
+        assert.equal(reply.headers.get('content-type')?.split(';')[0], type);
+        const body = Buffer.from(await reply.arrayBuffer());
+        assert.ok(body.equals(expected), 'Served bytes differ from package');
+        return body;
+      };
+      const page = await get('/setup', 'text/html', files.get('assets/index.html'));
+      const script = page.toString().match(/<script\b[^>]*\bsrc="(\/assets\/[\w-]+\.js)"/i)?.[1];
+      assert.ok(script, 'Setup page has no app script');
+      await get(script, 'text/javascript', files.get(`assets${script}`));
     } finally {
       await mf.dispose();
     }
