@@ -10328,7 +10328,7 @@
           "right": null,
           "limit": null
         },
-        "description": "For monitoring, not for deciding when to restart. The server checks once a minute.",
+        "description": "For monitoring, not for deciding when to restart. The binary checks once a minute. The Cloudflare Worker checks on demand and keeps the result for up to a minute.",
         "responses": {
           "200": {
             "description": "It can",

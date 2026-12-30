@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
 import { Miniflare } from 'miniflare';
 import { authenticator } from './check-authenticator.mjs';
 import { isolated } from './check-outbound.mjs';
@@ -42,6 +43,7 @@ async function install(mf) {
   const challenge = await call('setup.start', { token: setup, workspace_name: 'Local', workspace_address: 'local', name: 'Owner', handle: 'owner' });
   await call('setup.finish', authenticator(site)(challenge));
   await call('workspace.create', { name: 'Other', address: 'other' });
+  return call;
 }
 
 const ids = new Set(['00000000']);
@@ -53,6 +55,8 @@ async function probe(mf, path, status, method = 'GET') {
   assert.equal(response.status, status, `${method} ${path}`);
   assert.equal(await response.text(), method === 'HEAD' ? '' : status === 200 ? 'ok' : 'not well');
   assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('referrer-policy'), 'same-origin');
   assert.equal(response.headers.get('content-type').split(';')[0], 'text/plain');
   assert.ok(!response.headers.has('set-cookie') && !response.headers.has('moot-deployment'));
   const id = response.headers.get('x-request-id');
@@ -81,14 +85,15 @@ try {
   console.log('PASS: default Worker health GET/HEAD, origin, request numbers and no R2');
 } finally { await app.dispose(); }
 
+const control = (namespace, name) => async action => {
+  const reply = await namespace.getByName(name).fetch(`http://127.0.0.1/${action}`);
+  assert.equal(reply.status, 200, action);
+  return reply.json();
+};
+
 const mf = start('fixture');
 try {
   await install(mf);
-  const control = (namespace, name) => async action => {
-    const reply = await namespace.getByName(name).fetch(`http://127.0.0.1/${action}`);
-    assert.equal(reply.status, 200, action);
-    return reply.json();
-  };
   const server = control(await mf.getDurableObjectNamespace('SERVER'), 'server');
   const rooms = await mf.getDurableObjectNamespace('WORKSPACES');
   const one = control(rooms, '1'), two = control(rooms, '2');
@@ -102,8 +107,9 @@ try {
   await Promise.all(['GET', 'HEAD', 'GET'].map(method => probe(mf, full, 200, method)));
   await writes(1, 1, 1);
   await server('refuse');
+  await server('near');
   await probe(mf, full, 200);
-  await server('advance');
+  await server('back'); // Still only 40 seconds past the sample. Do not reuse the earlier success.
   await probe(mf, full, 503);
   await server('allow');
   await probe(mf, full, 503, 'HEAD');
@@ -122,28 +128,45 @@ try {
   await probe(mf, full, 200);
   await writes(4, 4, 3);
   console.log('PASS: committed schema writes, cached success and both SQL failures, recovery, no alarm, fence, action or event changes');
-  await server('slow');
   await server('advance');
-  await probe(mf, full, 503);
-  await server('fast');
+  await server('reverse');
   await probe(mf, full, 503);
   await writes(5, 5, 4);
+  await probe(mf, full, 200);
+  await writes(6, 6, 5);
   await one('wrong-kind');
   await server('advance');
   await probe(mf, full, 503);
   await one('restore');
-  await writes(6, 5, 4);
-  console.log('PASS: one deadline across both workspaces, cached timeout and refused zero-row update');
+  await writes(7, 6, 5);
+  console.log('PASS: clock rollback invalidates a cached result and a running probe; zero-row write refused');
   await two('replace');
   await server('advance');
   await probe(mf, full, 503);
   await server('closed');
   await server('advance');
   await probe(mf, full, 200);
-  await writes(8, 7, 4);
+  await writes(9, 8, 5);
   await server('opening');
   await server('advance');
   await probe(mf, full, 503);
   console.log('PASS: mismatched generation and incomplete directory fail closed; retained closed workspace skipped');
 } finally { await mf.dispose(); }
+
+const paused = start('fixture');
+try {
+  const call = await install(paused);
+  await call('workspace.create', { name: 'Third', address: 'third' });
+  const server = control(await paused.getDurableObjectNamespace('SERVER'), 'server');
+  const rooms = await paused.getDurableObjectNamespace('WORKSPACES');
+  const all = action => Promise.all([server, ...['1', '2', '3'].map(id => control(rooms, id))].map(run => run(action)));
+  await all('watch');
+  await server('pause');
+  await probe(paused, full, 503);
+  await call('server.info', {}); // The gate is available for unrelated work.
+  await wait(1200); // Let even the delayed second reply arrive. It cannot start a third write.
+  await probe(paused, full, 503);
+  assert.deepEqual((await all('state')).map(state => state.n), [1, 1, 1, 0]);
+  console.log('PASS: a paused clock cannot renew the Server watchdog; cached timeout and unrelated Server work');
+} finally { await paused.dispose(); }
 assert.ok(!logs.some(line => line.includes('private storage fault') || [...ids].some(id => line.includes(`request: '${id}'`))));

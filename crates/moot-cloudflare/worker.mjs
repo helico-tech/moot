@@ -528,7 +528,7 @@ async function health(env, number, full, head) {
     catch { /* No verified sample. */ }
   }
   return new Response(head ? null : ok ? 'ok' : 'not well', { status: ok ? 200 : 503, headers: {
-    'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-request-id': number,
+    ...pageHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-request-id': number,
   } });
 }
 
@@ -689,17 +689,38 @@ export class Server extends DurableObject {
   health(deadline) {
     return turn(this.ctx, async () => {
       const at = Date.now();
-      if (this.#health && at >= this.#health.at && at - this.#health.at < minute) return this.#health.ok;
-      handoffTime(deadline);
+      const cached = this.#health;
+      if (cached && at >= cached.last && at - cached.at < minute) {
+        cached.last = at;
+        return cached.ok;
+      }
+      this.#health = undefined;
+      const left = deadline - at;
+      if (!Number.isSafeInteger(left) || left <= 0 || left > handoffBudget) return false;
+
+      // One watchdog for this whole turn, even if the clock stops. Race only the raw
+      // RPC: Rust must finish under the gate, including on a timeout or clock reversal.
+      let last = at, reversed = false, expired = false, timer;
+      const timeout = new Promise(resolve => {
+        timer = setTimeout(() => { expired = true; resolve(null); }, left);
+      });
+      const inTime = () => {
+        const now = Date.now();
+        reversed ||= !Number.isSafeInteger(now) || now < last;
+        last = now;
+        return !expired && !reversed && now < deadline;
+      };
       let ok = false;
       try {
-        // Use the bare RPC: even a lost reply can't change a reader or settle a repair.
-        const writable = await this.db.probe_health(async (id, message) =>
-          (await handoffReply(deadline, () => this.handoff(id, message, deadline))).reply);
-        handoffTime(deadline);
-        ok = writable === true;
+        const writable = await this.db.probe_health(async (id, message) => {
+          if (!inTime()) return;
+          const result = await Promise.race([this.handoff(id, message, deadline), timeout]);
+          if (inTime()) return result?.reply;
+        });
+        ok = inTime() && writable === true;
       } catch { /* Cache a failed sample too, including a lost reply. */ }
-      this.#health = { at, ok };
+      finally { clearTimeout(timer); }
+      if (!reversed) this.#health = { at, last, ok };
       return ok;
     });
   }
