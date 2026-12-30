@@ -373,6 +373,28 @@ async function checkStreams(config, resourcePersistencePath, check) {
     assert.deepEqual(await revoke(writer), {});
     await hibernateServer(mf, 'CheckServer');
     assert.equal(await fixture('looking'), '[]');
+    // The person's only socket belongs to a token. The last word can come from
+    // their browser instead. Retiring that socket starts grace only for the latter.
+    for (const mode of ['warm', 'cold', 'token only']) {
+      await fixture('member writer');
+      const sole = await openSocket(mf, url, writer);
+      await caughtUp(sole, 8);
+      await say(writer, 'active');
+      for (const stream of [one, program, sole]) await presence(stream, [2]);
+      const newer = mode !== 'token only';
+      if (newer) await say(member, 'active');
+      if (mode !== 'warm') await hibernateServer(mf, 'CheckServer');
+      await revoke(writer);
+      assert.deepEqual((await boot(owner)).active_user_ids, newer ? [2] : [], mode);
+      await hibernateServer(mf, 'CheckServer');
+      assert.equal(await fixture('looking'), newer ? '[2]' : '[]');
+      if (newer) {
+        assert.deepEqual(JSON.parse(await fixture('grace')), [[2], []]);
+        assert.equal(await fixture('looking'), '[2]'); // grace ended, but the push check is separate
+        await say(member, 'away');
+      }
+      for (const stream of [one, program]) await presence(stream, []);
+    }
     assert.deepEqual(await say(member, 'active'), {});
     await assert.rejects(one.next(30), /timed out/); // no stream for this person yet
     await hibernateServer(mf, 'CheckServer'); // the person has spoken but has no socket yet

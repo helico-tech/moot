@@ -16,7 +16,7 @@ export class Presence {
     let users = this.rooms.get(id);
     if (!active) { users?.delete(user); return; }
     if (!users) this.rooms.set(id, users = new Map());
-    users.set(user, { at, session, token, left: left ?? users.get(user)?.left });
+    users.set(user, { at, session, token, left: left === undefined ? users.get(user)?.left : left });
   }
 
   ended({ key, user, login }, reason) {
@@ -36,7 +36,8 @@ export class Presence {
         this.say({ key, user, session, token, active: true }, at, left || undefined);
       }
     }
-    if (said) this.say({ key, user, ...said, active: true }, said.at);
+    // A direct word had an open socket. If it is retiring on this wake, start grace now.
+    if (said) this.say({ key, user, ...said, active: true }, said.at, null);
   }
 
   // A push is suppressed by the last word, even if its client has no stream. This is

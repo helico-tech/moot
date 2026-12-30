@@ -134,6 +134,14 @@ export class CheckServer extends Server {
       await this.streams.flush();
     }
     if (step === 'bot') await team.presenceBot();
+    if (step === 'grace') {
+      const readers = this.streams.readers();
+      const { key } = readers[0].state.next;
+      const spare = readers.flatMap(({ state }) => JSON.parse(state.spare ?? '[]'));
+      const left = spare.find(word => word[0] === 2)[4];
+      return JSON.stringify([9999, 10000].map(elapsed =>
+        this.streams.presence.snapshot(readers, null, left + elapsed, false).active(key)));
+    }
     if (step === 'age presence') {
       for (const room of this.streams.presence.rooms.values()) {
         for (const word of room.values()) word.at -= 600_000;
