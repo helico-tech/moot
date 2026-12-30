@@ -9,7 +9,7 @@ use moot_server::{
     identity::{Asks, FRESH, SignedIn, With},
     input, oidc,
     passkeys::{self, Person, Site, What, Whose},
-    row::{self, Row},
+    row::Row,
     secrets,
     session::{self, Invited, Opening, Wanted, Way},
     store::{
@@ -100,7 +100,6 @@ impl Server {
                 json(Start { attempt, options })
             }
             "setup.finish" => self.setup(asks, request, &site, input::read(input)?).await,
-            "auth.demo" => Err(row::no_operation(op.id)),
             "auth.start" => {
                 input::read::<Nothing>(input)?;
                 let (options, state) = passkeys::ask_for_one(&site)?;

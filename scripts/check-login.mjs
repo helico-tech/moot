@@ -1622,7 +1622,12 @@ export async function login(config, resourcePersistencePath) {
     const admin = { origin: site, cookie: `${name}=not-a-real-session-ana` };
     await check(200, 'workspace.create', { name: 'One', address: 'one' }, admin);
     await check(200, 'workspace.create', { name: 'Two', address: 'two' }, admin);
-    assert.equal((await call('auth.demo', { handle: 'ana' }, 404)).error.code, 'no_operation');
+    const demo = { handle: 'ana' };
+    const missing = await check(404, 'auth.nothing', demo, {});
+    assert.equal(missing.error.code, 'no_operation');
+    missing.error.message = missing.error.message.replace('auth.nothing', 'auth.demo');
+    assert.deepEqual(await check(404, 'auth.demo', demo, {}), missing);
+    assert.deepEqual(await call('auth.demo', demo, 404), missing);
     const team = async () => (await mf.getDurableObjectNamespace('WORKSPACES')).getByName('1');
     const step = async (op, body, expected = 200, address = '/one', headers) => {
       const response = await post(`invite.${op}`, body, headers, address);
@@ -1654,6 +1659,17 @@ export async function login(config, resourcePersistencePath) {
     const wrongWorkspace = await create(await step('start', request));
     await step('finish', wrongWorkspace, 400, '/two');
     await step('finish', wrongWorkspace, 400);
+    // Chromium has the passkey, but the failed registration never attached it to an account.
+    const unknown = await post('auth.finish', await sign());
+    assert.equal(unknown.status, 401);
+    assert.equal(unknown.headers.has('set-cookie'), false);
+    assert.deepEqual(await unknown.json(), { error: {
+      code: 'unauthorized', message: 'moot does not know this passkey. It may have been removed, or made at another address.',
+      field: null, retry_after: null, open_url: null, question: null, expires_at: null, prove: null, about: null,
+      request: unknown.headers.get('x-request-id'),
+    } });
+    assert.equal((await check(401, 'account.show', {}, {})).error.open_url, `${site}/account/tokens`);
+    console.log('PASS: non-demo lookup matches an unknown operation; only missing tokens get a recovery URL');
     const taken = await create(await step('start', { ...request, handle: 'helper' }));
     await (await team()).bot('helper');
     assert.equal((await step('finish', taken, 409)).error.field, 'handle');
@@ -1696,7 +1712,7 @@ export async function login(config, resourcePersistencePath) {
     }
     assert.equal(JSON.parse(await (await team()).state()).used, 3);
     assert.equal((await server.info('one')).memberships, 4);
-    console.log('PASS: non-demo refusal, invite registration, eviction, origin, workspace binding, bot conflict, one-use race and recovery on either side of Join');
+    console.log('PASS: invite registration, eviction, origin, workspace binding, bot conflict, one-use race and recovery on either side of Join');
 
     pages = true;
     for (const width of [1280, 390]) {

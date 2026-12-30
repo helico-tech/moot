@@ -11,7 +11,7 @@ use js_sys::{
 };
 use moot_api::{
     Account, AccountShown, ApiError, CreateWorkspace, DID_NOT_WORK, ErrorBody, ErrorCode, InviteLink, MyWorkspace,
-    Nothing, RestoreWorkspace, RevokeAccountToken, Scope, ServerWorkspace, Time, UpdateAccount,
+    Nothing, RestoreWorkspace, RevokeAccountToken, Scope, ServerWorkspace, Time, UpdateAccount, Who,
 };
 use moot_server::identity::{self, Asks, SignedIn, With};
 use moot_server::store::{
@@ -400,13 +400,20 @@ impl Server {
         committed
     }
 
-    async fn request(&self, request: Request, first_use: Function) -> Result<Value> {
-        let (site, workspace) = (request.site.clone(), request.workspace.clone());
-        self.admit(request, first_use).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
+    async fn request(&self, mut request: Request, first_use: Function) -> Result<Value> {
+        // A Worker never runs the demo. Treat its step as unknown before browser admission.
+        let op =
+            row::find(&request.op).filter(|op| op.id != "auth.demo").ok_or_else(|| row::no_operation(&request.op))?;
+        match self.admit(op, &mut request, first_use).await {
+            // An unknown passkey is not a missing token.
+            Err(e) if op.who != Who::Anyone => {
+                Err(identity::way_in(e, Some(request.site), request.workspace.as_deref()))
+            }
+            answer => answer,
+        }
     }
 
-    async fn admit(&self, mut request: Request, first_use: Function) -> Result<Value> {
-        let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
+    async fn admit(&self, op: row::Row, request: &mut Request, first_use: Function) -> Result<Value> {
         if (op.scope == Scope::Workspace) != request.workspace.is_some() {
             return Err(row::elsewhere(&op));
         }
@@ -425,7 +432,7 @@ impl Server {
             // non-browser may omit both headers. A bearer always takes precedence over cookies.
             request.check_origin()?;
         }
-        let asks = self.identify(&request, now)?;
+        let asks = self.identify(request, now)?;
         if let Some(address) = &request.workspace
             && !registration
         {
@@ -437,7 +444,7 @@ impl Server {
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
             if crate::workspace::Preview::handles(op.id) {
-                return self.ask_workspace(&asks, op, &request, key, principal).await;
+                return self.ask_workspace(&asks, op, request, key, principal).await;
             }
             let command = Command::Call {
                 principal,
@@ -447,12 +454,12 @@ impl Server {
                 body: std::mem::take(&mut request.body),
             };
             let answer = self.call::<Result<Value>>(&key, command).await?;
-            self.touch(&asks, &request);
+            self.touch(&asks, request);
             return answer;
         }
         let body = input::json(request.content_type.as_deref(), request.body.as_bytes());
         if op.needs_a_person()
-            && let Some(answer) = self.requester(&asks, &request).answered(&op, body.as_ref().ok())
+            && let Some(answer) = self.requester(&asks, request).answered(&op, body.as_ref().ok())
         {
             return answer;
         }
@@ -493,9 +500,9 @@ impl Server {
                 };
                 self.call::<()>(&key, check).await?;
             }
-            self.registration(&asks, op, fields?, &request, &key).await
+            self.registration(&asks, op, fields?, request, &key).await
         } else {
-            self.handle(&asks, op, fields?, &request).await
+            self.handle(&asks, op, fields?, request).await
         };
         // Prearm before recording a first use, which can move expiry earlier. Touch is
         // best effort: a failure here must not lose the reply to a committed operation.
@@ -507,7 +514,7 @@ impl Server {
                 return answer;
             }
         }
-        self.touch(&asks, &request);
+        self.touch(&asks, request);
         answer
     }
 

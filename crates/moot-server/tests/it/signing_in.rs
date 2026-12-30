@@ -1836,11 +1836,18 @@ async fn the_answers_do_not_say_who_there_is() {
     let ada = s.member("ada").await;
     let start = ada.call("passkey.start", nothing()).await;
     let (mut key, _) = Passkey::make(&start, &origin(&ada));
-    let known = s.nobody().fails("auth.finish", show(&s.nobody(), &key).await).await;
-    key.user = vec![7; 16];
-    let unknown = s.nobody().fails("auth.finish", show(&s.nobody(), &key).await).await;
-    assert_eq!(known, unknown);
-    is(known, 401, UNKNOWN);
+    let browser = s.nobody();
+    for user in [key.user.clone(), vec![7; 16]] {
+        key.user = user;
+        let input = show(&browser, &key).await;
+        let response = browser.raw(browser.request(Method::POST, "/api/v1/auth.finish").json(&input)).await;
+        assert_eq!(response.status(), 401);
+        assert!(!response.headers().contains_key("set-cookie"));
+        let number = response.headers()["x-request-id"].to_str().unwrap().to_string();
+        let mut body = response.json::<Value>().await.unwrap();
+        assert_eq!(body["error"]["request"].take(), number);
+        assert_eq!(body, json!({"error": moot_api::ApiError::new(moot_api::ErrorCode::Unauthorized, UNKNOWN)}));
+    }
 }
 
 /// testing.md, section 9.5: a browser sends all its cookies of `localhost` to every port there.
