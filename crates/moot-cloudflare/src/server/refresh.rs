@@ -27,39 +27,42 @@ impl Server {
             })
         };
         // Authenticate in Workspace before any alarm write can disclose its existence.
-        let (user, off): (i64, Option<push_expiry::Off>) = self.call(&key, command(None)?).await?;
-        let me = asks.account()?;
-        let session = me.session()?.id;
-        // The alarm may not have reached this browser yet. A different sign-in
-        // is not enough: only an ended session releases its own opt-out.
-        if let Some(old) = &off
-            && self.db.read(|tx| store::still_signed_in(tx, old.session, Clock.now()))?
-        {
-            return Err(store::pushes_off());
+        let checked: Result<(i64, Option<push_expiry::Off>)> = self.call(&key, command(None)?).await?;
+        let result = async {
+            let (user, off) = checked?;
+            let me = asks.account()?;
+            let session = me.session()?.id;
+            // The alarm may not have reached this browser yet. A different sign-in
+            // is not enough: only an ended session releases its own opt-out.
+            if let Some(old) = &off
+                && self.db.read(|tx| store::still_signed_in(tx, old.session, Clock.now()))?
+            {
+                return Err(store::pushes_off());
+            }
+            let guard =
+                arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
+            JsFuture::from(guard).await.map_err(|_| unavailable())?;
+            let now = Clock.now();
+            let expires = self.db.write(
+                |tx, _| {
+                    if !store::session(tx, &me.hash, now)?
+                        .is_some_and(|s| s.uid == me.uid && s.session_id() == Some(session))
+                    {
+                        return Err(identity::sign_in_first().into());
+                    }
+                    if let Some(old) = &off
+                        && store::still_signed_in(tx, old.session, now)?
+                    {
+                        return Err(store::pushes_off().into());
+                    }
+                    push_expiry::watch(tx, &key, session, now)
+                },
+                |_| {},
+            )?;
+            self.call::<Result<Value>>(&key, command(Some(Refresh { user, expires, ended: off }))?).await?
         }
-        let guard = arm.call0(&JsValue::UNDEFINED).and_then(JsCast::dyn_into::<Promise>).map_err(|_| unavailable())?;
-        JsFuture::from(guard).await.map_err(|_| unavailable())?;
-        let now = Clock.now();
-        let expires = self.db.write(
-            |tx, _| {
-                if !store::session(tx, &me.hash, now)?
-                    .is_some_and(|s| s.uid == me.uid && s.session_id() == Some(session))
-                {
-                    return Err(identity::sign_in_first().into());
-                }
-                if let Some(old) = &off
-                    && store::still_signed_in(tx, old.session, now)?
-                {
-                    return Err(store::pushes_off().into());
-                }
-                push_expiry::watch(tx, &key, session, now)
-            },
-            |_| {},
-        )?;
-        let result = self.call(&key, command(Some(Refresh { user, expires, ended: off }))?).await;
-        if Clock.now().0 < expires.0 {
-            self.touch(&asks);
-        }
+        .await;
+        self.touch(&asks);
         result
     }
 }

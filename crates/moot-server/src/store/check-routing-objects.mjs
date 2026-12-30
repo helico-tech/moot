@@ -29,6 +29,10 @@ export class CheckServer extends Server {
         await this.env.WORKSPACES.getByName(id).changeHook('revoke token');
       }
       if (command.Push?.Expire && this.fault === 'lost expiry') throw Error('Lost expiry');
+      if (command.Refresh && this.fault === 'expire refresh') {
+        this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE id = ?', Date.now() - 90 * day,
+          command.Refresh.principal.Session.id);
+      }
       if (command.Refresh?.commit && this.fault === 'lost refresh') throw Error('Lost refresh');
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
       if (this.fault === `after ${op}`) throw new Error('Lost reply');
@@ -120,6 +124,9 @@ export class CheckServer extends Server {
     return JSON.stringify({ alarm: await storage.getAlarm(), checked: this.checked, next: Number(this.db.push_expiry() ?? -1n),
       work: storage.sql.exec('SELECT * FROM push_cleanup ORDER BY workspace').toArray(),
       watches: storage.sql.exec('SELECT count(*) AS n FROM push_watch').one().n });
+  }
+  usedSession(id) {
+    return this.ctx.storage.sql.exec('SELECT last_used_at FROM sessions WHERE id = ?', id).one().last_used_at;
   }
   async renew(session, name, used) {
     this.ctx.storage.sql.exec('UPDATE sessions SET hash = ?, last_used_at = ? WHERE id = ?',

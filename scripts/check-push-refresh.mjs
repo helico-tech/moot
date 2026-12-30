@@ -93,9 +93,34 @@ export async function pushRefresh(run) {
     await call('harbour/push.unsubscribe', {}, ana);
     await server.pushRun(now += 60_000);
     const other = session('other');
-    const replacement = await server.signIn(11, 'other', now);
+    const old = Date.now() - day;
+    await server.renew(1, 'ana', old);
+    const replacement = await server.signIn(11, 'other', old);
     await server.faultAt('refresh alarm');
+    const before = await state();
+    await refresh(phone, other, 404, 'missing');
+    await refresh({ ...phone, session_id: 1 }, other, 400);
+    await refresh(phone, { cookie: other.cookie }, 403);
+    assert.equal(await server.usedSession(replacement), old, 'no touch before admission');
     assert.equal((await refresh(phone, other, 410)).code, 'gone', 'the original session is still live');
+    assert.ok(await server.usedSession(replacement) > old, 'touch the requesting session on a live opt-out');
+    assert.equal(await server.usedSession(1), old, 'do not touch the opt-out owner');
+    for (const [invalid, status] of [[{ auth: 'bad' }, 400], [{ secret: 'not-a-real-question' }, 503]]) {
+      await server.renew(replacement, 'other', old);
+      await refresh({ ...phone, ...invalid }, other, status);
+      assert.ok(await server.usedSession(replacement) > old, 'touch on admitted validation errors');
+    }
+    const recent = Date.now() - 60_000;
+    await server.renew(replacement, 'other', recent);
+    await refresh(phone, other, 410);
+    assert.equal(await server.usedSession(replacement), recent, 'at most once an hour');
+    assert.deepEqual(await state(), before, 'no alarm or watch for refusals');
+    await server.renew(replacement, 'other', old);
+    await server.faultAt('expire refresh');
+    await refresh(phone, other, 410);
+    assert.ok(await server.usedSession(replacement) <= Date.now() - 90 * day, 'do not revive an expired session');
+    await refresh(phone, other, 401);
+    await server.renew(replacement, 'other', now);
     await server.faultAt(null);
     const off = [[1, 1, 1, phone.endpoint], [1, 1, 1, desk.endpoint]];
     assert.deepEqual(await ws.subscriptions(), off);

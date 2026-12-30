@@ -207,18 +207,22 @@ impl Database {
                     return Err(identity::browsers_only());
                 };
                 let user_id = asks.caller()?.id;
-                let moot_api::KeepPush { endpoint, p256dh, auth, secret } = input::read(fields)?;
-                if secret.is_some() {
-                    return Err(unavailable());
-                }
-                let new = store::Subscription { user_id, session_id, endpoint, p256dh, auth };
-                let Some(commit) = commit else {
-                    push_protocol::check(&new)?;
-                    let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
-                    return json((user_id, off));
-                };
-                crate::push::keep(db, &key, &uid, &new, commit)?;
-                json(Done {})
+                // As for Call, return handler errors separately from refusals before admission.
+                let answer = (|| {
+                    let moot_api::KeepPush { endpoint, p256dh, auth, secret } = input::read(fields)?;
+                    if secret.is_some() {
+                        return Err(unavailable());
+                    }
+                    let new = store::Subscription { user_id, session_id, endpoint, p256dh, auth };
+                    let Some(commit) = commit else {
+                        push_protocol::check(&new)?;
+                        let off = db.read(|tx| store::push_expiry::Off::matching(tx, &new))?;
+                        return json((user_id, off));
+                    };
+                    crate::push::keep(db, &key, &uid, &new, commit)?;
+                    json(Done {})
+                })();
+                json(answer)
             }
             Command::Push(push) => crate::push::workspace(db, &key, push),
             #[cfg(feature = "worker-checks")]
