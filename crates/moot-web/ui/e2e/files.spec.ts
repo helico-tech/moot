@@ -370,7 +370,7 @@ test("a picture that did not come is asked for once more when the connection is 
   await expect(page.getByText("Can’t show this file")).toHaveCount(0);
 });
 
-test("a sound that plays goes on while one scrolls away from it", async ({ server }) => {
+test("a sound that plays goes on while one scrolls away from it @webkit", async ({ server }) => {
   const mia = await server.setup();
   const files = [];
   for (const name of ["bell.wav", "horn.wav"]) files.push((await mia.upload(name, "audio/wav", silence(60))).id);

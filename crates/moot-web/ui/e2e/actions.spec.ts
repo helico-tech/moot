@@ -9,7 +9,7 @@ test("Who did what: both lists, by page and by person, and links in your own acc
     await mia.api("account.set_admin", { account: "ben", server_admin: i % 2 === 0 });
   }
   await mia.api("account.sign_in_link", { account: "ben" });
-  await server.link("ben");
+  if (!server.worker) await server.link("ben");
   await ben.api("account.sign_in_link", {});
   await ben.api("invite.create", {});
   for (const scope of ["workspace", "server"]) {
@@ -18,9 +18,9 @@ test("Who did what: both lists, by page and by person, and links in your own acc
     await expect(page.getByText(/kept for one year/)).toBeVisible();
     const rows = page.getByRole("list", { name: "Actions" }).getByRole("listitem");
     await expect(rows).toHaveCount(20);
-    await expect(rows.first()).toContainText(scope === "server" ? "command line" : "Ben Okafor");
+    await expect(rows.first()).toContainText(scope === "server" ? (server.worker ? "made a sign-in link for" : "command line") : "Ben Okafor");
     await page.getByRole("button", { name: "Show older actions" }).click();
-    await expect(rows.last()).toContainText(scope === "server" ? "made a setup link" : "created invite 1.");
+    await expect(rows.last()).toContainText(scope === "server" ? (server.worker ? "set up this server" : "made a setup link") : "created invite 1.");
     const filter = page.getByRole("textbox", { name: "Handle or ID" });
     await filter.fill("ben");
     await filter.press("Enter");
@@ -31,6 +31,8 @@ test("Who did what: both lists, by page and by person, and links in your own acc
   }
   await member.goto("/settings/account");
   await expect(member.getByText("Made by Mia Larsen")).toBeVisible();
-  await expect(member.getByText("Made on the server’s command line")).toBeVisible();
+  const command = member.getByText("Made on the server’s command line");
+  if (server.worker) await expect(command).toHaveCount(0);
+  else await expect(command).toBeVisible();
   await expect(member.getByText("Made by Ben Okafor")).toHaveCount(0);
 });

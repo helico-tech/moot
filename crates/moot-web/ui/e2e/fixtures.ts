@@ -5,6 +5,7 @@ import { Passkey } from "./passkey";
 import { atHome, cookieOf, likeSafari, Person } from "./person";
 import { Server, type Serve } from "./server";
 import { Watch } from "./watch";
+import { harbourBikes } from "./worker-team";
 
 export type TestServer = Server & {
   /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
@@ -16,7 +17,7 @@ export type TestServer = Server & {
 type Fixtures = {
   /** Which server the test gets: `test.use({ serve: { env: { MOOT_TEST_NOW: "1773325800000" } } })`. */
   serve: Serve;
-  /** A `moot serve` of the test's own. */
+  /** A server of the test's own. */
   server: TestServer;
   watch: Watch;
   /** Allows the faults that match, in a test of failure. */
@@ -47,32 +48,38 @@ export const test = base.extend<Fixtures, object>({
 
   server: async ({ serve, browser }, use, info) => {
     const server = await Server.start(serve), people: Person[] = [];
-    /** Makes an account with the token of this link and a passkey, and keeps the session that comes with it. */
-    const enter = async (noun: "setup" | "invite", link: string, you: { handle: string; name: string }, more: object = {}, workspace = server.workspace) => {
+    /** Makes an account with a setup or invite token and a passkey, and keeps the session that comes with it. */
+    const enter = async (noun: "setup" | "invite", token: string, you: { handle: string; name: string }, more: object = {}, workspace = server.workspace) => {
       const post = async (op: Op, input: object) => {
-        const answer = await fetch(server.url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+        const answer = await fetch(server.url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(input) });
         if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
         return answer;
       };
-      const start = await post(`${noun}.start`, { token: new URL(link).hash.slice(1), ...you, ...more });
+      const start = await post(`${noun}.start`, { token, ...you, ...more });
       const { key: passkey, input } = Passkey.make((await start.json()) as Output<"passkey.start">, server.url);
       const person = new Person(browser, server, { handle: you.handle, passkey }, cookieOf(await post(`${noun}.finish`, input)));
+      if (serve.kind === "team") server.teamKeys.set(you.handle, passkey);
       people.push(person);
       return person;
     };
-    const setup = async () => enter("setup", await server.setupLink, { handle: "mia", name: "Mia Larsen" }, { workspace_name: "Test", workspace_address: "test" });
+    const setup = async () => enter("setup", await server.setupToken(), { handle: "mia", name: "Mia Larsen" },
+      { workspace_name: serve.kind === "team" ? "Harbour Bikes" : "Test", workspace_address: server.workspace.slice(1) });
     const join = async (handle: string, name: string, workspace = server.workspace) => {
       const [mia] = people;
       if (!mia) throw new Error("join: nobody has set it up");
-      return enter("invite", (await mia.in(workspace)("invite.create", { max_uses: 1 })).url, { handle, name }, {}, workspace);
+      const { url } = await mia.in(workspace)("invite.create", { max_uses: 1 });
+      return enter("invite", new URL(url).hash.slice(1), { handle, name }, {}, workspace);
     };
+    if (server.worker) server.link = async (account) => (await people[0]!.api("account.sign_in_link", { account })).url;
     let well = false;
     try {
-      await use(Object.assign(server, { setup, join }));
+      const host = Object.assign(server, { setup, join });
+      if (server.worker && serve.kind === "team") await harbourBikes(host, serve.env?.MOOT_TEST_NOW);
+      await use(host);
       for (const { handle, watch } of people) expect(watch.take(), `what went wrong in the browser of ${handle}`).toEqual([]);
       well = info.status === info.expectedStatus;
     } finally {
-      if (!well) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
+      if (!server.worker && !well) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
       for (const person of people) await person.close();
       await server.remove();
     }

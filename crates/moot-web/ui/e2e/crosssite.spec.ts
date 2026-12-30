@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "./fixtures";
 import { signIn } from "./person";
+import { httpsPage } from "./server";
 
 // What another site can do in the name of somebody who is signed in here: nothing (docs/design/testing.md, section 9.4).
 
@@ -50,8 +51,11 @@ for (const [host, cookie] of [["localhost", true], ["127.0.0.1", false]] as cons
 
     const site = createServer((_, answer) => answer.setHeader("content-type", "text/html").end(attack(server.url, `/test${url}`)));
     await new Promise<void>((listening) => { site.listen(0, "127.0.0.1", listening); });
+    const port = (site.address() as AddressInfo).port;
+    // Same-site cookies require the same scheme.
+    const secure = await httpsPage(port, "/", host);
     try {
-      await page.goto(`http://${host}:${(site.address() as AddressInfo).port}/`);
+      await page.goto(secure?.url ?? `http://${host}:${port}/`);
       const tries = await page.evaluate(() => (window as unknown as { tries: () => Promise<Record<string, string>> }).tries());
       const blocked = "TypeError: Failed to fetch";
       expect(tries).toEqual({ text: blocked, blind: "opaque ", json: blocked, read: blocked, picture: "nothing", stream: cookie ? "closed 1006" : "closed 4401" });
@@ -60,6 +64,7 @@ for (const [host, cookie] of [["localhost", true], ["127.0.0.1", false]] as cons
       expect(moot!.url()).not.toContain(server.url);
       await expect(answer!.locator("body")).toContainText(cookie ? '"code":"forbidden"' : '"code":"unauthorized"');
     } finally {
+      await secure?.close();
       await new Promise((closed) => { site.close(closed); site.closeAllConnections(); });
     }
 

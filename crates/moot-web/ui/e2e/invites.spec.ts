@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, toStart } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
+import { openSetup } from "./operator-key";
 import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
 
 // How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4).
@@ -220,6 +221,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
 });
 
 test("a link shows the address that people open, and says when it is only here", async ({ server }) => {
+  test.skip(!!server.worker, "The Worker does not serve a second origin besides its configured address.");
   const mia = await server.setup();
   await server.restart({ MOOT_URL: "https://chat.example.com" });
   const page = await mia.open("/");
@@ -336,7 +338,7 @@ test("on a low screen no button of a form lies over a field", async ({ browser, 
       expect(covers, `${name}, ${width}×${height}`).toBe(0);
     }
   };
-  await page.goto(await server.setupLink);
+  await openSetup(page, server);
   await holds(MAKE);
   // Where it stays in view nothing shows below it.
   expect(await button(page, MAKE).evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(600);

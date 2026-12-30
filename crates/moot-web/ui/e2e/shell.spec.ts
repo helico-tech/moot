@@ -139,7 +139,8 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   await expect(broken).toBeVisible();
   await expect(main.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
   expect(opened, "one reload, in case the server has a newer app").toBe(2);
-  await expect.poll(() => server.log()).toContain("kind=asset page=/settings/profile");
+  if (server.worker) await expect.poll(() => server.log()).toMatch(/kind: 'asset'[^}]*page: '\/settings\/profile'/);
+  else await expect.poll(() => server.log()).toContain("kind=asset page=/settings/profile");
   await button(page, "Try again").click();
   await expect(main).toBeFocused();
   await expect(broken).toBeVisible();
@@ -408,9 +409,11 @@ test("what breaks says so in its own place, and the rest goes on @webkit", async
   await page.route(LIST, (route) => route.fulfill({ json: { messages: "none" } }));
   await page.goto("/c/1");
   await expect(main.getByRole("heading", { name: "Something broke here", level: 2 })).toBeVisible();
-  const failures = () => server.log().split("\n").filter((line) => line.includes(" app.failed "));
+  const failures = () => server.worker ? server.log().match(/event: 'app\.failed'[^}]*/g) ?? []
+    : server.log().split("\n").filter((line) => line.includes(" app.failed "));
   await expect.poll(failures).toHaveLength(1);
-  expect(failures()[0]).toContain("kind=crash page=/c/:channel error=TypeError");
+  if (server.worker) expect(failures()[0]).toMatch(/kind: 'crash'[^}]*page: '\/c\/:channel'[^}]*error: 'TypeError'/);
+  else expect(failures()[0]).toContain("kind=crash page=/c/:channel error=TypeError");
   const response = await report, request = response.request();
   expect(response.status()).toBe(200);
   expect(await request.headerValue("referer")).toBeNull();
@@ -838,6 +841,7 @@ test.describe("with the demo team", () => {
     await page.goto("/");
     const form = page.getByRole("dialog", { name: "New message" });
     await page.getByRole("button", { name: "New message" }).click();
+    await expect(form.getByRole("combobox", { name: "To" })).toBeFocused();
     await page.keyboard.type("tom");
     await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
     await page.keyboard.press("Enter");

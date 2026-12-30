@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+import type { Passkey } from "./passkey";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
 export const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/moot");
@@ -16,6 +18,31 @@ const WITHOUT_UI = path.join(root, "target/debug/moot-no-ui");
 const TEMP = process.env.CI && process.platform === "linux" ? "/dev/shm" : tmpdir();
 
 type Env = Record<string, string>;
+
+// The optional runtime lives in target/check-worker, never in the UI dependency tree.
+interface BrowserWorker {
+  readonly url: string;
+  readonly setupKey: string;
+  webhookPort?: number;
+  cliUrl?: string;
+  cli(): Promise<string>;
+  start(settings: Env, log: (line: string) => void): Promise<void>;
+  post(url: string, init: RequestInit): Promise<Response>;
+  pause(): void;
+  resume(): void;
+  stop(): Promise<void>;
+}
+
+type PageSite = { url: string; close(): Promise<void> };
+const runtime = () => import(pathToFileURL(path.join(root, "target/check-worker/browser-worker.mjs")).href) as Promise<{
+  BrowserWorker: new (dir: string) => BrowserWorker;
+  httpsPage(port: number, path: string, host: string): Promise<PageSite>;
+}>;
+
+export async function httpsPage(port: number, path: string, host: string) {
+  if (process.env.MOOT_E2E_WORKER) return (await runtime()).httpsPage(port, path, host);
+}
+
 export type Serve = {
   /** `team`: the demo team, in memory. `empty`: a folder with nothing in it. `no-ui`: a binary built without the web app. */
   kind?: "team" | "empty" | "no-ui";
@@ -23,7 +50,7 @@ export type Serve = {
   env?: Env;
 };
 
-/** One `moot serve` with a folder and a port of its own. */
+/** One native server or local Worker with a folder and a port of its own. */
 export class Server {
   /** Its data folder. */
   readonly dir: string;
@@ -32,6 +59,9 @@ export class Server {
   #demo: boolean;
   #env: Env;
   #port = "0";
+  #worker?: BrowserWorker;
+  readonly teamKeys = new Map<string, Passkey>();
+  #bindings: Env;
   /** Where its workspace is, once there is one: `/test`, or `/harbour-bikes` of the demo team. */
   readonly workspace: string;
   #child?: ChildProcess;
@@ -42,6 +72,7 @@ export class Server {
 
   private constructor(home: string, { kind = "empty", env = {} }: Serve) {
     this.#home = home;
+    this.#bindings = { MOOT_TEST_LIMITS: "off", ...env };
     this.dir = path.join(home, "data");
     this.#binary = kind === "no-ui" ? WITHOUT_UI : BINARY;
     this.#demo = kind === "team";
@@ -54,11 +85,23 @@ export class Server {
   static async start(serve: Serve = {}) {
     const server = new Server(await mkdtemp(path.join(TEMP, "moot-")), serve);
     await mkdir(server.dir, { mode: 0o700 });
-    await server.start();
-    return server;
+    try {
+      if (process.env.MOOT_E2E_WORKER) {
+        const { BrowserWorker } = await runtime();
+        server.#worker = new BrowserWorker(server.dir);
+        server.#env = { HOME: server.#home, XDG_CONFIG_HOME: server.#home, TMPDIR: server.#home };
+      }
+      await server.start();
+      return server;
+    } catch (error) {
+      await server.remove();
+      throw error;
+    }
   }
 
-  get url() { return `http://localhost:${this.#port}`; }
+  get worker() { return this.#worker; }
+  get cliUrl() { return this.#worker?.cliUrl ?? this.url; }
+  get url() { return this.#worker?.url ?? `http://localhost:${this.#port}`; }
 
   /** The whole address of a page, in the workspace unless it is one of the server's own: `/c/1` is `http://localhost:<port>/test/c/1`. What is whole already stays. */
   at(path: string) {
@@ -73,7 +116,11 @@ export class Server {
   /** The link to set it up with, on a server that is not. One for each start: a second one would end the first. */
   get setupLink() { return this.#link ??= this.#setup(); }
 
+  /** A Worker operator key is never part of a URL, even while preparing data without a browser. */
+  async setupToken() { return this.#worker?.setupKey ?? new URL(await this.setupLink).hash.slice(1); }
+
   async #setup() {
+    if (this.#worker) throw new Error("Use the setup key field on the Worker.");
     const { code, stdout, stderr } = await this.#run(["setup-link", "--data", this.dir, "--url", this.url]);
     if (code !== 0) throw new Error(stderr);
     return stdout.trim();
@@ -91,6 +138,7 @@ export class Server {
 
   /** The first time on a free port, after that on the same one. */
   async start(env: Env = {}) {
+    if (this.#worker) return this.#worker.start({ ...this.#bindings, ...env }, (line) => { this.#log += `${line}\n`; });
     if (this.#child) throw new Error("the server is running");
     const where = this.#demo ? ["--demo"] : ["--data", this.dir];
     const child = spawn(this.#binary, ["serve", "--addr", `127.0.0.1:${this.#port}`, ...where], {
@@ -116,11 +164,12 @@ export class Server {
   }
 
   /** It answers nobody until `resume`: a slow server, for a step where `page.route` would change what the browser does. */
-  pause() { this.#child?.kill("SIGSTOP"); }
-  resume() { this.#child?.kill("SIGCONT"); }
+  pause() { this.#worker?.pause(); this.#child?.kill("SIGSTOP"); }
+  resume() { this.#worker?.resume(); this.#child?.kill("SIGCONT"); }
 
   /** It ends at once, as when the power goes: every connection breaks where it is. */
   async crash() {
+    if (this.#worker) return this.stop();
     const child = this.#child;
     this.#child = undefined;
     child?.kill("SIGKILL");
@@ -129,6 +178,7 @@ export class Server {
 
   /** As a service manager stops it. Fails when the process did not end well, or had ended before. */
   async stop() {
+    if (this.#worker) return this.#worker.stop();
     const child = this.#child;
     if (!child) return;
     this.#child = undefined;
@@ -151,11 +201,14 @@ export class Server {
   }
 
   /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. With this on stdin. */
-  cli(args: string[], stdin = "", target = this.url + this.workspace) { return this.#run(["--server", target, ...args], stdin); }
+  async cli(args: string[], stdin = "", target = this.url + this.workspace) {
+    if (this.#worker) target = target.replace(this.url, await this.#worker.cli());
+    return this.#run(["--server", target, ...args], stdin);
+  }
 
   /** The same for a command that goes on, `watch`: its lines on stdout and stderr so far, and its exit code when it ends. */
   follow(args: string[]) {
-    const child = spawn(this.#binary, ["--server", this.url + this.workspace, ...args], { env: this.#env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(this.#binary, ["--server", this.cliUrl + this.workspace, ...args], { env: this.#env, stdio: ["ignore", "pipe", "pipe"] });
     this.#follow.push(child);
     const [out, err]: [string[], string[]] = [[], []];
     createInterface({ input: child.stdout }).on("line", (line) => out.push(line));

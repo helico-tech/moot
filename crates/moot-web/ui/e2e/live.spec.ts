@@ -141,7 +141,10 @@ test("a message whose answer is lost arrives once, however often one tries", asy
   await send(page, "Is anybody there?");
   await expect(message(page, "Is anybody there?")).toContainText("Not sent.");
   await expect(texts(his)).toHaveText(["Is anybody there?"]);
+  // The old notice can still be visible while the second request is on its way.
+  const lost = page.waitForEvent("requestfailed", request => request.url().endsWith("/message.send"));
   await button(page, "Try again").click();
+  await lost;
   await expect(message(page, "Is anybody there?")).toContainText("Not sent.");
   await page.unroute(SEND);
   await button(page, "Try again").click();
@@ -587,6 +590,8 @@ test("sending goes to the newest message, also when the server has it before the
   // Among old ones, with others missing between them and the newest.
   await page.goto(`/c/1?m=${ids[9]}`);
   await expect(message(page, "number 10")).toBeInViewport();
+  // Let the initial fetches finish before holding new timers. A pending render can otherwise show the send.
+  await page.waitForLoadState("networkidle");
   await sends("from long ago", "number 120");
 
   // And above the newest, with nothing missing.
@@ -870,19 +875,25 @@ test("E1-15 silent connection", async ({ server }) => {
       from.on("again", () => from.pipe(to));
     }
   });
-  await new Promise<void>((done) => relay.listen(0, "127.0.0.1", done));
+  if (!server.worker) await new Promise<void>((done) => relay.listen(0, "127.0.0.1", done));
   try {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
-    const address = relay.address() as { port: number };
-    // The port is in the name of the cookie, so that two moots on one machine stay apart.
-    const [cookie] = await page.context().cookies(server.url);
-    await page.context().addCookies([{ ...cookie!, name: `moot_session_${address.port}` }]);
     await page.clock.install();
-    await page.goto(`http://localhost:${address.port}/test`);
+    if (server.worker) {
+      // Its HTTPS listener already relays the bytes, with the original Host, Origin and cookie.
+      await page.goto("/");
+    } else {
+      const address = relay.address() as { port: number };
+      // The port is in the name of the cookie, so that two moots on one machine stay apart.
+      const [cookie] = await page.context().cookies(server.url);
+      await page.context().addCookies([{ ...cookie!, name: `moot_session_${address.port}` }]);
+      await page.goto(`http://localhost:${address.port}/test`);
+    }
     await mia.api("message.send", { channel: 1, text: "before" });
     await expect(message(page, "before")).toBeVisible();
     await page.waitForLoadState("networkidle");
 
+    server.worker?.pause();
     deaf = true;
     for (const end of ends) end.unpipe().pause();
     await mia.api("message.send", { channel: 1, text: "into the silence" });
@@ -894,6 +905,7 @@ test("E1-15 silent connection", async ({ server }) => {
     await expect(bar(page)).toHaveText("Reconnecting…");
     await expect(message(page, "into the silence")).toHaveCount(0);
 
+    server.worker?.resume();
     deaf = false;
     for (const end of ends) end.emit("again");
     await expect(async () => {

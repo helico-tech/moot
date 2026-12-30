@@ -273,6 +273,7 @@ test.describe("in the demo", () => {
   test.use({ serve: { kind: "team" } });
 
   test("nobody needs a passkey to say yes", async ({ page, server, expectErrors }) => {
+    test.skip(!!server.worker, "Only --demo waives passkey approval.");
     const program = await programOf(server, callerOf(server, MIA)), asked = await program.asks("invite.create", { days: 1 });
     await page.addInitScript(() => Object.defineProperty(window, "PublicKeyCredential", { value: undefined }));
     expectErrors(/401/);

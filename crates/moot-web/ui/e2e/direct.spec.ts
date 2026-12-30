@@ -63,24 +63,30 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await server.join("cara", "Cara Lind");
   const page = await mia.open("/c/1"), keys = page.keyboard, find = page.getByRole("combobox", { name: "Jump to or search" });
+  // Shell ignores shortcuts until even the closing dialog has left the DOM.
+  const closed = () => expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(0);
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
   await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
   await keys.press("Escape");
+  await closed();
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
+  await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
   await keys.type("ben");
   await expect(page.getByRole("option")).toBeVisible(); // Enter picks nobody who is not in sight
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(field(page, "Ben Okafor")).toBeFocused();
+  await closed();
   // Again the same one: the focus is in the box, and nothing else has happened.
   await keys.press("ControlOrMeta+Shift+K");
+  await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
   await keys.type("ben");
   await expect(page.getByRole("option")).toBeVisible();
   await keys.press("Enter");
   await keys.press("Enter");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await closed();
   await expect(field(page, "Ben Okafor")).toBeFocused();
 
   await keys.press("ControlOrMeta+K");
@@ -88,6 +94,7 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await expect(page.getByRole("option")).toHaveText([/Cara Lind.*@cara/, "Search messages for “@ca”"]);
   await keys.press("Enter");
   await expect(field(page, "Cara Lind")).toBeFocused();
+  await closed();
   await expect(rows(page)).toHaveText([/Cara Lind/, /Ben Okafor/]);
 
   // What is unread stands first in the empty palette.
@@ -99,7 +106,7 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await find.fill("#");
   await expect(page.getByRole("option")).toHaveText(["general", "Search messages for “#”"]);
   await keys.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0); // it holds the keys until it is gone
+  await closed();
   // Up and down goes through all of the sidebar.
   await keys.press("Alt+Shift+ArrowDown");
   await expect(field(page, "Ben Okafor")).toBeFocused();

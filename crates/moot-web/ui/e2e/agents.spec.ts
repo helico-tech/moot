@@ -53,7 +53,7 @@ test("a token that is revoked ends what watches with it", async ({ server }) => 
   await page.getByRole("button", { name: /^Revoke laptop/ }).click();
   await page.getByRole("alertdialog", { name: "Revoke “laptop”?" }).getByRole("button", { name: "Revoke" }).click();
   expect(await watch.ended).toBe(3);
-  expect(watch.err[1]).toBe(`Your token does not work any more. Sign in again: moot login ${server.url}/test`);
+  expect(watch.err[1]).toBe(`Your token does not work any more. Sign in again: moot login ${server.cliUrl}/test`);
 });
 
 // What an MCP client may expect: crates/moot-server/tests/it/mcp.rs.
@@ -484,7 +484,9 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
   });
   await new Promise<void>((ready) => receiver.listen(0, "127.0.0.1", ready));
   try {
-    const url = `http://localhost:${(receiver.address() as AddressInfo).port}/moot`; // a name, so that the server looks it up
+    const port = (receiver.address() as AddressInfo).port;
+    if (server.worker) server.worker.webhookPort = port;
+    const url = server.worker ? "https://hooks.example/receive" : `http://localhost:${port}/moot`; // a name, so that the server looks it up
     const mia = await server.setup(), page = await mia.open("/settings/webhooks"), chat = await mia.open("/");
     mia.expectErrors(/400/);
     await newWebhook(page, "Outgoing");
@@ -496,6 +498,12 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await field.fill("status.example");
     await page.keyboard.press("Enter");
     await expect(field).toHaveAccessibleDescription("Enter an address that starts with https:// or http://.");
+    if (server.worker) {
+      // Even the server admin cannot send to a local destination on the Worker.
+      await field.fill("https://localhost/receive");
+      await page.keyboard.press("Enter");
+      await expect(field).toHaveAccessibleDescription("Use a public HTTPS address without a username or password.");
+    }
     await field.fill(url);
     await page.keyboard.press("Enter");
     await expect(shown(page, "Signing secret")).toHaveText(/^whsec_[\w+/]{43}=$/);
@@ -503,7 +511,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await expect(page.getByRole("link", { name: "What Standard Webhooks is" })).toHaveAttribute("href", "https://www.standardwebhooks.com");
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();
-    await expect(rows(page, "Outgoing")).toHaveText([/^localhostMade by you, \d+\s\w+, .*Delete$/]); // and not the whole address: that is often a secret
+    await expect(rows(page, "Outgoing")).toHaveText([new RegExp(`^${new URL(url).hostname.replaceAll(".", "\\.")}Made by you, \\d+\\s\\w+, .*Delete$`)]); // and not the whole address: that is often a secret
 
     await send(chat, "The build is done.");
     await expect.poll(texts).toContain("The build is done.");
@@ -538,19 +546,21 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
 
 test("two outgoing webhooks to one host are told apart, also when one is deleted", async ({ server }) => {
   const mia = await server.setup();
-  const make = (name?: string) => mia.api("webhook.create", { kind: "outgoing", url: "http://127.0.0.1:9/a", name });
+  const url = server.worker ? "https://hooks.example/receive" : "http://127.0.0.1:9/a";
+  const host = new URL(url).hostname, pattern = host.replaceAll(".", "\\.");
+  const make = (name?: string) => mia.api("webhook.create", { kind: "outgoing", url, name });
   await make("Build board");
   await make("Status page");
   await make();
   const page = await mia.open("/settings/webhooks"), when = /\d+\s\w+, \d+:\d\d/.source;
   await expect(rows(page, "Outgoing")).toHaveText([
-    new RegExp(`^Build board127\\.0\\.0\\.1 · Made by you, ${when}`), new RegExp(`^Status page127\\.0\\.0\\.1 · Made by you, ${when}`), new RegExp(`^127\\.0\\.0\\.1Made by you, ${when}`),
+    new RegExp(`^Build board${pattern} · Made by you, ${when}`), new RegExp(`^Status page${pattern} · Made by you, ${when}`), new RegExp(`^${pattern}Made by you, ${when}`),
   ]);
-  await rows(page, "Outgoing").getByRole("button", { name: "Delete Status page, 127.0.0.1 · Made by you" }).click();
+  await rows(page, "Outgoing").getByRole("button", { name: `Delete Status page, ${host} · Made by you` }).click();
   const asks = page.getByRole("alertdialog", { name: "Delete “Status page”?" });
-  await expect(asks).toHaveAccessibleDescription(new RegExp(`^Made by you, ${when}.*\\. Events are no longer sent to 127\\.0\\.0\\.1\\.$`));
+  await expect(asks).toHaveAccessibleDescription(new RegExp(`^Made by you, ${when}.*\\. Events are no longer sent to ${pattern}\\.$`));
   await asks.getByRole("button", { name: "Delete" }).click();
-  await expect(rows(page, "Outgoing")).toHaveText([/^Build board/, /^127/]);
+  await expect(rows(page, "Outgoing")).toHaveText([/^Build board/, new RegExp(`^${pattern}`)]);
 });
 
 test("a long host stands there to its end, with who made it", async ({ server }) => {
@@ -568,15 +578,16 @@ test.describe("the webhooks of the demo", () => {
   const HOST = "status.harbour-bikes.example";
 
   test("an admin who does not run the server cannot send into its network", async ({ browser, server }) => {
+    const publicOnly = "Use a public HTTPS address without a username or password.";
     const tom = new Person(browser, server, TOM), page = await tom.open("/settings/webhooks"), field = page.getByRole("textbox", { name: "Address" });
     tom.expectErrors(/400/);
     await newWebhook(page, "Outgoing");
     await field.fill("http://127.0.0.1:9/a");
     await page.keyboard.press("Enter");
-    await expect(field).toHaveAccessibleDescription("Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.");
+    await expect(field).toHaveAccessibleDescription(server.worker ? publicOnly : "Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.");
     await field.fill("http://169.254.169.254/a");
     await page.keyboard.press("Enter");
-    await expect(field).toHaveAccessibleDescription("moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
+    await expect(field).toHaveAccessibleDescription(server.worker ? publicOnly : "moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
     await button(page, "Cancel").click();
     await expect(rows(page, "Outgoing")).toHaveCount(1);
     await tom.close();
@@ -688,7 +699,7 @@ test("E7-18 a token of the server", async ({ server }) => {
   await button(page, "Done").click();
 
   const login = await server.cli(["login"], `${token}\n`, server.url);
-  expect(login.stderr).toContain(`Signed in to the server ${server.url} as @ben.`);
+  expect(login.stderr).toContain(`Signed in to the server ${server.cliUrl} as @ben.`);
   const renamed = await server.cli(["account", "update", "--handle", "benny"]);
   expect(renamed.code, renamed.stderr).toBe(0);
   await expect(hers.getByRole("main")).toContainText("@benny"); // live
@@ -701,6 +712,6 @@ test("E7-18 a token of the server", async ({ server }) => {
   await button(page, "Revoke laptop, Write · Last used today").click();
   await page.getByRole("alertdialog", { name: "Revoke “laptop”?" }).getByRole("button", { name: "Revoke" }).click();
   await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
-  const ended = `Your token does not work any more. Sign in again: moot login ${server.url}\n`;
+  const ended = `Your token does not work any more. Sign in again: moot login ${server.cliUrl}\n`;
   expect(await server.cli(["account", "show"])).toEqual({ code: 3, stdout: "", stderr: ended });
 });

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
 import { picture } from "./given";
+import { enterSetupKey, openSetup, pasteKey, privateAt } from "./operator-key";
 import { stranger } from "./passkey";
 import { signIn, SIZES } from "./person";
 
@@ -20,8 +21,7 @@ const signOut = async (page: Page) => {
 };
 test("E0-01 first start", async ({ page, server, expectErrors }) => {
   await passkeys(page);
-  const link = await server.setupLink;
-  await page.goto(link);
+  const link = await openSetup(page, server);
   await expect(heading(page, "Set up moot")).toBeVisible();
   await expect(page).toHaveURL(`${server.url}/setup`); // without the token
   await expect(field(page, "Workspace name")).toBeFocused();
@@ -36,6 +36,7 @@ test("E0-01 first start", async ({ page, server, expectErrors }) => {
   await expect(field(page, "Handle")).toHaveValue("lucia");
   await expect(field(page, "Handle")).toHaveAccessibleDescription("People use it to mention you: @lucia");
   await page.reload(); // as a phone does by itself, when one comes back from another app
+  if (server.worker) await enterSetupKey(page, server.worker.setupKey);
   await expect(field(page, "Workspace name")).toHaveValue("Harbour Bikes");
   await expect(field(page, "Address")).toHaveValue("harbour-bikes");
   await expect(field(page, "Your name")).toHaveValue("Lucía");
@@ -51,6 +52,7 @@ test("E0-01 first start", async ({ page, server, expectErrors }) => {
     await expect(main.getByText("This is the start of #general.")).toBeVisible();
     await expect(page).toHaveTitle("#general · Harbour Bikes");
     await expect(page).toHaveURL(`${server.url}/harbour-bikes/c/1`);
+    if (server.worker) await privateAt(page, "/harbour-bikes/c/1", server.worker.setupKey);
     await expect(box(page)).toBeFocused();
   }
 
@@ -83,8 +85,13 @@ test("E0-02 setup needs the link", async ({ page, server, expectErrors }) => {
   await expect(page.getByRole("main")).toContainText("Run moot setup-link on the server for a new one.");
   await expect(page.getByRole("textbox")).toHaveCount(0);
 
-  // The right one, in the same tab: the browser does not load the page again for it.
-  await page.evaluate((link) => { location.href = link; }, await server.setupLink);
+  if (server.worker) {
+    await page.reload();
+    await enterSetupKey(page, server.worker.setupKey);
+  } else {
+    // The right one, in the same tab: the browser does not load the page again for it.
+    await page.evaluate((link) => { location.href = link; }, await server.setupLink);
+  }
   await expect(field(page, "Workspace name")).toBeFocused();
 });
 
@@ -121,6 +128,7 @@ test("E0-03 sign in and out", async ({ page, context, server, expectErrors }) =>
   await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
   expect(await page.evaluate(() => document.cookie)).toBe("");
 
+  if (server.worker) return; // A Worker never accepts a second origin.
   // It gets a name and HTTPS. On the machine itself one opens it as before, with the passkey from there.
   await page.goto("about:blank");
   await server.restart({ MOOT_URL: "https://chat.example.com" });
@@ -175,7 +183,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
   const press = (...keys: string[]) => keys.reduce((before, key) => before.then(() => page.keyboard.press(key)), Promise.resolve());
   const type = (text: string) => page.keyboard.type(text);
   await passkeys(page);
-  await page.goto(await server.setupLink);
+  await openSetup(page, server);
   await expect(field(page, "Workspace name")).toBeFocused();
   await type("Harbour Bikes");
   await press("Tab");
@@ -192,6 +200,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
   await expect(field(page, "Handle")).toHaveAccessibleDescription("Enter a handle.");
   await expect(field(page, "Handle")).toBeFocused();
   await type("mia");
+  if (server.worker) await pasteKey(page.getByLabel("Setup key"), server.worker.setupKey);
   await press("Tab", "Enter");
   await expect(box(page)).toBeFocused();
 
@@ -216,7 +225,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`
       await expect(button).toBeInViewport({ ratio: 1 });
     };
     await passkeys(page);
-    await page.goto(await server.setupLink);
+    await openSetup(page, server);
     for (const [name, text] of [["Workspace name", "Harbour Bikes"], ["Your name", "Mia Larsen"]] as const) {
       await field(page, name).tap();
       await page.keyboard.type(text);
@@ -257,13 +266,14 @@ test.describe("with the limits on", () => {
 
     // The bucket gets one back each second, so somebody has to go on asking.
     let on = true;
-    const ask = async () => { while (on) await page.request.post(`${server.url}/api/v1/auth.start`, { data: {} }); };
+    const request = () => page.request.post(`${server.url}/api/v1/auth.start`, { data: {}, headers: { origin: server.url } });
+    const ask = async () => { while (on) await request(); };
     const flood = [ask(), ask()];
-    await expect.poll(async () => (await page.request.post(`${server.url}/api/v1/auth.start`, { data: {} })).status()).toBe(429);
-    await enter(page).click();
-    await expect(notice(page)).toHaveText(/^Too many tries\. Wait \d seconds? and try again\.$/);
-    on = false;
-    await Promise.all(flood);
+    try {
+      await expect.poll(async () => (await request()).status()).toBe(429);
+      await enter(page).click();
+      await expect(notice(page)).toHaveText(/^Too many tries\. Wait \d seconds? and try again\.$/);
+    } finally { on = false; await Promise.all(flood); }
     await expect(enter(page)).toBeDisabled();
     let sent = 0;
     page.on("request", () => { sent++; });
@@ -360,7 +370,7 @@ test("a sign-out that does not get through says so, and nothing is lost", async 
 });
 
 test("setup says what is wrong at the field, and keeps the rest", async ({ page, server, expectErrors }) => {
-  await page.goto(await server.setupLink);
+  await openSetup(page, server);
   await start(page).click();
   const wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
   await expect(wrong).toHaveText([/Enter a name for the workspace\.$/, /Enter an address\.$/, /Enter a name\.$/, /Enter a handle\.$/]);
@@ -370,6 +380,7 @@ test("setup says what is wrong at the field, and keeps the rest", async ({ page,
   await field(page, "Your name").fill("Mia");
   await field(page, "Handle").fill("all");
   await expect(wrong).toHaveCount(0); // each at the first letter
+  if (server.worker) await pasteKey(page.getByLabel("Setup key"), server.worker.setupKey);
   expectErrors(/400/);
   await page.keyboard.press("Enter");
   await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken.");
@@ -382,7 +393,7 @@ test("a double click sets up once, and a late answer says nothing about what was
   const held = new Promise<void>((then) => { answer = then; });
   await page.route("**/api/v1/setup.start", async (route) => { sent++; await held; await route.continue(); });
   await passkeys(page);
-  await page.goto(await server.setupLink);
+  await openSetup(page, server);
   await field(page, "Workspace name").fill("Harbour Bikes");
   await field(page, "Your name").fill("Mia");
   await field(page, "Handle").fill("all");
@@ -394,6 +405,7 @@ test("a double click sets up once, and a late answer says nothing about what was
   await expect(start(page)).not.toHaveAttribute("aria-busy");
   await expect(page.locator("[data-invalid]")).toHaveCount(0);
   expect(sent).toBe(1);
+  if (server.worker) await pasteKey(page.getByLabel("Setup key"), server.worker.setupKey);
   await start(page).click();
   await expect(page.getByRole("main", { name: "#general" })).toBeVisible();
   expect(sent).toBe(2);

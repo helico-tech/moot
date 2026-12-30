@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [features]
+browser-checks = ["moot-server/browser-checks"]
 worker-checks = ["moot-server/worker-checks"]
 
 [lib]

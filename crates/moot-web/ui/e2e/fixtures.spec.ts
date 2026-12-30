@@ -21,6 +21,7 @@ test("a person has tabs of one browser, and a phone is another one", async ({ se
 
 test("a server stops and comes back on the same folder and port", async ({ page, server, expectErrors }) => {
   const { url } = server;
+  const owner = server.worker ? await server.setup() : undefined;
   await page.goto("/kit/lists", { waitUntil: "networkidle" }); // a request that is cut off in the middle is a fault
   await server.stop();
   await expect(page.request.get("/healthz")).rejects.toThrow("ECONNREFUSED");
@@ -30,10 +31,11 @@ test("a server stops and comes back on the same folder and port", async ({ page,
   await server.start();
   await server.restart();
   expect(server.url).toBe(url);
-  expect(existsSync(`${server.dir}/server.db`)).toBe(true);
+  if (owner) expect((await owner.api("client.boot", {})).me.user.name).toBe("Mia Larsen");
+  else expect(existsSync(`${server.dir}/server.db`)).toBe(true);
   await page.goto("/kit/lists");
   await expect(page.getByRole("heading", { name: "Lists" })).toBeVisible();
-  expect(server.log().match(/Listening on/g)).toHaveLength(3);
+  if (!server.worker) expect(server.log().match(/Listening on/g)).toHaveLength(3);
 });
 
 test("the same binary is a client of the server", async ({ server }) => {
@@ -44,6 +46,7 @@ test("the same binary is a client of the server", async ({ server }) => {
 });
 
 test("a server that does not start says why", async ({ server }) => {
+  test.skip(!!server.worker, "Only moot serve parses native startup flags.");
   await server.stop();
   await expect(server.start({ MOOT_ADDR: "", MOOT_URL: "nonsense" })).rejects.toThrow(/did not start: it ended with exit 2[^]*https:\/\/chat\.example\.com/);
 });

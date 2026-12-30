@@ -182,7 +182,7 @@ test("what somebody else had on goes on a page of the server too", async ({ serv
 
 test("what somebody else had on goes on the next page when the first one was left before it was done", async ({ server }) => {
   const { mia, page } = await leftOn(server), holds = await page.context().newPage();
-  await holds.goto(`${server.url}/healthz`);
+  await holds.goto(server.worker ? `${server.url}/api/v1/openapi.json` : `${server.url}/healthz`);
   await holds.evaluate(() => new Promise<void>((held) => { void navigator.locks.request("moot.push", () => { held(); return new Promise(() => {}); }); }));
   await page.goto("about:blank");
   await signIn(page.context(), server, mia);

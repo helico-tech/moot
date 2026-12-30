@@ -237,6 +237,12 @@ impl Database {
     }
 }
 
+#[cfg(feature = "browser-checks")]
+#[wasm_bindgen]
+pub fn browser_fixture() {
+    Store::browser_fixture();
+}
+
 #[cfg(feature = "worker-checks")]
 #[wasm_bindgen]
 impl Database {

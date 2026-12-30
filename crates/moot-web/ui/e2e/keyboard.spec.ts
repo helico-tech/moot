@@ -255,6 +255,7 @@ test.describe("with the demo team", () => {
     await page.goto("/c/general");
     const latest = page.getByRole("button", { name: "Jump to latest" });
     await expect(box(page)).toBeFocused();
+    await expect(page.getByRole("log").getByRole("article").last()).toBeInViewport();
     await page.getByRole("log").evaluate((el) => { el.scrollTop = el.scrollHeight / 2; });
     await expect(latest).toBeVisible();
     await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();

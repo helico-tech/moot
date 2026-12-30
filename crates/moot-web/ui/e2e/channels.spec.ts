@@ -811,6 +811,8 @@ for (const size of ["desktop", "phone"] as const) test(`the list of channels doe
   await page.route("**/assets/later-parts*", async (route) => { await held; await route.continue(); });
   await page.route("**/api/v1/channel.list", () => {});
   await page.goto("/channels");
+  // The initial workspace skeleton can still be on screen until client.boot answers.
+  await expect(page.getByRole("main").getByRole("button", { name: "New channel" })).toBeVisible();
   await expect(skeletons.last()).toBeVisible();
   const before = await last();
   code();

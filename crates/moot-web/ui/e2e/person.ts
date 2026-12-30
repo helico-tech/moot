@@ -48,6 +48,7 @@ export function atHome(context: BrowserContext, server: Server) {
 
 /** Signs somebody in with these calls to the server: with their passkey, or as one of the demo team. */
 async function letIn<A>({ handle, passkey }: Who, server: Server, post: (op: Op, input: unknown) => Promise<A>, read: (answer: A) => Promise<unknown>) {
+  passkey ??= server.teamKeys.get(handle);
   if (!passkey) return post("auth.demo", { handle });
   return post("auth.finish", passkey.show((await read(await post("auth.start", {}))) as Output<"auth.start">, server.url));
 }
@@ -72,7 +73,9 @@ const ASKS: Record<Asks, true> = {
 export function callerOf(server: Server, who: Who, cookie?: string, workspace = server.workspace) {
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
-    const answer = await fetch(url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    const address = url + pathOf(op, workspace);
+    const init = { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) };
+    const answer = await (server.worker ? server.worker.post(address, init) : fetch(address, init));
     if (!answer.ok) throw Object.assign(new Error(), { answer: await answer.text(), op });
     return answer;
   };
