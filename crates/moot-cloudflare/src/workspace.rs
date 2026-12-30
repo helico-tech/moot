@@ -206,7 +206,11 @@ pub enum Command {
         closed: bool,
         names: Names,
     },
-    Mine(Uid),
+    Mine {
+        uid: Uid,
+        warning: bool,
+    },
+    WebhookWarning,
     HandleOfBot {
         uid: Uid,
         handle: String,
@@ -683,9 +687,14 @@ impl Database {
                 },
                 |_| {},
             )?),
-            Command::Mine(uid) => json(db.read(|tx| {
+            Command::Mine { uid, warning } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;
-                membership::mine(tx, &uid, key.id, key.address)
+                let warning = if warning { crate::delivery::warning(tx, &key, counts, now).ok() } else { None };
+                Ok((membership::mine(tx, &uid, key.id, key.address)?, warning))
+            })?),
+            Command::WebhookWarning => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                crate::delivery::warning(tx, &key, counts, now)
             })?),
             Command::HandleOfBot { uid, handle } => json(db.read(|tx| {
                 lifecycle::gate(tx, &key, false)?;

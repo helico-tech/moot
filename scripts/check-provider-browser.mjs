@@ -122,6 +122,13 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const history = await (await post('server.list_problems', {}, ana)).json();
     assert.deepEqual(history.items.map(p => [p.event, p.count, p.requests]), [['auth.provider_failed', 3, []]]);
     assert.match(history.items[0].line, /discovery/);
+    await post('workspace.create', { name: 'Team', address: 'team' }, ana);
+    const outside = async () => (await (await post('account.show', {}, session + 'not-a-real-session-cal')).json()).server_wrong;
+    assert.equal(await outside(), true);
+    assert.equal(await server.lastLookup(), undefined); // A known provider warning needs no non-member calls.
+    await server.serverVersion('00000000-0000-4000-8000-000000000002');
+    assert.equal(await outside(), false);
+    assert.equal(await server.lastLookup(), '1:WebhookWarning');
     assert.doesNotMatch(JSON.stringify(history), /id\.example|http:|not-a-real|authorize\?/);
     console.log('PASS: rejected provider destinations count as redacted discovery failures, not successful starts');
   }
@@ -140,7 +147,9 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const problems = async () => (await (await post('server.list_problems', {}, ana)).json()).items;
     const take = async () => JSON.parse(await server.takeReports());
     const privateText = /not-a-real|__Host|private-subject|id\.example|Harbour ID|moot\.example|MOOT_RESCUE|MOOT_SETUP|test browser/;
+    const shown = async (browser = ana) => (await post('account.show', {}, browser)).json();
     const initial = await check();
+    assert.equal((await shown()).server_wrong, false);
     assert.equal((await post('server.info')).headers.get('moot-deployment'), deployment);
     assert.deepEqual(initial.provider, { begun: 0, returned: 0, done: 0, failed: 0, last_done_at: null });
     assert.deepEqual(initial.settings.settings.filter(s => s.name.startsWith('oidc_')),
@@ -161,6 +170,8 @@ export async function providerBrowser(config, resourcePersistencePath) {
       await follow(attempt.callback, attempt.browser, late);
     }
     const down = await check();
+    assert.equal((await shown()).server_wrong, true);
+    assert.ok(!Object.hasOwn(await shown(ben), 'server_wrong'));
     assert.deepEqual(down.provider, { begun: 3, returned: 3, done: 0, failed: 3, last_done_at: null });
     assert.deepEqual(down.wrong.map(w => w.what), ['provider_fails']);
     assert.match(down.report, /Login provider: 3 begun, 3 returned, 0 signed in, 3 failed/);
@@ -173,7 +184,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const good = await authorize();
     assert.ok(await server.memoryUntil() > Date.now());
     const browser = await finish(good);
-    await post('account.show', {}, browser);
+    assert.equal((await shown(browser)).server_wrong, false);
     const up = await check();
     assert.deepEqual(up.wrong, []);
     assert.ok(up.provider.last_done_at > 0);
@@ -187,6 +198,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
       assert.ok(!saved.includes(secret), 'Private sign-in data reached diagnostics');
     }
     await server.diagnosticFault('provider counts');
+    assert.ok(!Object.hasOwn(await shown(), 'server_wrong'));
     await finish(await authorize());
     await post('server.check', {}, ana, 503);
     await server.diagnosticFault(null);
@@ -847,7 +859,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     console.log('PASS: provider credentials survive interruptions before and after Join, alarm repair and retry without double use or secret disclosure');
   }
   async function settings() {
-    // Use the real Server constructor, including the case with no private transport.
+    // CheckServer must explicitly omit transport rather than falling back to global Fetch.
     const storage = resourcePersistencePath + '-bindings';
     const key = n => text(Buffer.alloc(32, n).toString('base64url'));
     const previous = { MOOT_SETUP_KEY: key(1), MOOT_OIDC_CLIENT_SECRET_FILE: text('/not-a-real-file') };
@@ -879,7 +891,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     // A refused deployment must neither retire the existing setup key nor record a replacement.
     await deploy('', storage, previous);
     assert.deepEqual({ ...await server.operatorKeyCounts() }, { total: 1, active: 1 });
-    console.log('PASS: constructor-only provider bindings, malformed values and getter failure leave operator keys intact; no files or production transport');
+    console.log('PASS: constructor-only provider bindings, missing fixture transport and malformed values leave operator keys intact; no fallback');
   }
   try {
     await rejectedDestination();
@@ -1009,7 +1021,8 @@ export async function providerBrowser(config, resourcePersistencePath) {
     console.log('PASS: interrupted provider callbacks leave the code URL without cookies; deployment receipts keep their prior slot');
     for (const [fault, calls] of [['issuer', 1], ['redirect', 1], ['redirect-keys', 2], ['http-keys', 1],
       ['http-authorize', 2], ['http-token', 2], ['oversized', 1], ['length', 1], ['headers', 1], ['exception', 1], ['timeout', 1]]) {
-      await deploy(fault);
+      await deploy(fault, resourcePersistencePath + '-transport-' + fault);
+      await server.healthMode();
       if (fault === 'http-token') {
         const { callback, browser } = await authorize();
         await follow(callback, browser, unreachable);
@@ -1020,6 +1033,12 @@ export async function providerBrowser(config, resourcePersistencePath) {
       const state = await providerState();
       assert.equal(state.calls.length, calls, fault);
       if (fault === 'timeout') assert.ok(state.aborted);
+      const reason = { timeout: 'timeout', oversized: 'too_large', length: 'too_large', headers: 'other', exception: 'other' }[fault];
+      if (reason) {
+        const lines = JSON.parse(await server.takeReports());
+        assert.deepEqual(lines.filter(line => line.event === 'auth.provider_failed').map(line => line.reason), [reason]);
+        assert.doesNotMatch(JSON.stringify(lines), /not-a-real|id\.example|__Host/);
+      }
     }
     console.log('PASS: private provider transport, HTTPS destinations, manual redirects, bounded bodies, deadline through body reads and sanitized failures');
     await duringDiscovery();

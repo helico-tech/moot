@@ -112,14 +112,27 @@ pub(crate) fn sample(
         result.failing |= hook.failing;
         result.hooks.push(WebhookCheck { workspace_id: key.id, id: hook.id, sent, failed, waiting: hook.waiting });
     }
-    let mut counts = recent(kv, incarnation(key))?;
-    for hook in &result.hooks {
-        if let Some(minutes) = counts.get_mut(&hook.id) {
-            minutes.last_hour(now);
-            result.busy |= minutes.in_the_last(10) > 200;
-        }
-    }
+    result.busy = busy(kv, key, now, result.hooks.iter().map(|hook| hook.id))?;
     Ok(result)
+}
+
+fn busy(kv: &Function, key: &Key, now: Time, mut ids: impl Iterator<Item = i64>) -> store::Result<bool> {
+    let mut counts = recent(kv, incarnation(key))?;
+    Ok(ids.any(|id| {
+        counts.get_mut(&id).is_some_and(|minutes| {
+            minutes.last_hour(now);
+            minutes.in_the_last(10) > 200
+        })
+    }))
+}
+
+/// Neither warning depends on per-run delivery totals, browser subscriptions or the backlog.
+pub(crate) fn warning(tx: &Transaction, key: &Key, kv: &Function, now: Time) -> store::Result<bool> {
+    let hooks = store::webhook_warnings(tx)?;
+    if hooks.iter().any(|(_, failing)| *failing) {
+        return Ok(true);
+    }
+    busy(kv, key, now, hooks.into_iter().map(|(id, _)| id))
 }
 
 #[derive(Default)]

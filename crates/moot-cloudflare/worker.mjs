@@ -209,10 +209,12 @@ function https(url) {
   return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.hash;
 }
 
-// A private Fetch adapter for the Server constructor. No binding is installed by default.
+// Only Server gets this adapter. Use global Fetch with global_fetch_strictly_public, never a host override.
 function providerHttp(send) {
+  const timeout = Symbol(), tooLarge = Symbol();
   return async (method, url, headers, body) => {
     if (!https(url) || !(method === 'POST' || (method === 'GET' && !body.length))) throw Error('Invalid destination');
+    if (headers.some(([name]) => !['accept', 'content-type', 'authorization'].includes(name))) throw Error('Invalid header');
     const controller = new AbortController();
     const read = async () => {
       const request = new Request(url, { method, headers, body: method === 'POST' ? body : undefined,
@@ -220,14 +222,14 @@ function providerHttp(send) {
       const response = await send(request);
       if (response.redirected || (response.status >= 300 && response.status < 400)) throw Error('Redirect');
       const max = 1024 * 1024;
-      if (Number(response.headers.get('content-length')) > max) throw Error('Too large');
+      if (Number(response.headers.get('content-length')) > max) throw tooLarge;
       let size = 0;
       // Bound the buffer even if the answer arrives one byte at a time.
       let bytes = new Uint8Array(4096);
       if (response.body) {
         for await (const chunk of response.body) {
           const end = size + chunk.byteLength;
-          if (end > max) throw Error('Too large');
+          if (end > max) throw tooLarge;
           if (end > bytes.length) {
             const grown = new Uint8Array(Math.min(max, Math.max(end, bytes.length * 2)));
             grown.set(bytes);
@@ -241,10 +243,13 @@ function providerHttp(send) {
     };
     let timer;
     try {
-      const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Timeout')), 10_000); });
+      const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(timeout), 10_000); });
       return await Promise.race([read(), deadline]);
-    } catch {
+    } catch (error) {
       controller.abort();
+      // Only local limits carry a reason across the bridge, never a Fetch exception.
+      if (error === timeout) return 'timeout';
+      if (error === tooLarge) return 'too_large';
       throw Error('Provider unavailable');
     } finally { clearTimeout(timer); }
   };
@@ -573,7 +578,7 @@ export class Server extends DurableObject {
 
   #cold = true;
 
-  constructor(ctx, env, sendProvider, keySink = [() => env, publish]) {
+  constructor(ctx, env, sendProvider = request => fetch(request), keySink = [() => env, publish]) {
     super(ctx, env);
     this.deployment = env.VERSION?.id ?? '';
     this.site = settings(env).site;
@@ -631,9 +636,10 @@ export class Server extends DurableObject {
   sequence = (deadline = Date.now() + handoffBudget) => (id, message) => this.send(id, message, deadline);
 
   send = async (id, message, deadline) => {
+    const command = JSON.parse(message)[1];
     try {
       const result = await workspaceReply(deadline, () => {
-        const order = id !== '0' && ordered(JSON.parse(message)[1]) ? nextOrder(this.ctx.storage.kv) : undefined;
+        const order = id !== '0' && ordered(command) ? nextOrder(this.ctx.storage.kv) : undefined;
         return this.handoff(id, message, deadline, order);
       });
       if (result.recheck) this.streams.changed.add(id);
@@ -645,8 +651,8 @@ export class Server extends DurableObject {
       }
       return result.reply;
     } catch (error) {
-      // A transport failure may have happened after commit.
-      this.streams.changed.add(id);
+      // A transport failure may have happened after commit, except on the private warning read.
+      if (command !== 'WebhookWarning') this.streams.changed.add(id);
       throw error;
     }
   };
@@ -718,12 +724,27 @@ export class Server extends DurableObject {
     return request;
   }
 
+  providerCounts = (_, value) => {
+    if (value === undefined) return this.ctx.storage.kv.get('providerCounts');
+    this.ctx.storage.kv.put('providerCounts', value);
+  };
+
+  // Take the run under the gate, not after a deployment may have changed it during Fetch.
+  async #providerObservation() {
+    try {
+      return await turn(this.ctx, () => {
+        const bindings = this.diagnosticBindings();
+        if (bindings) return this.db.provider_snapshot(bindings.env, bindings.sink, this.providerCounts);
+      });
+    } catch { /* An observation is never needed for sign-in. */ }
+  }
+
   async redirect(message) {
     const { op } = this.#check(message);
     if (op !== '/oidc/start' && op !== '/oidc/callback') throw Error('Wrong route');
     // Take the state once, then let other calls run during discovery and code exchange.
     let send;
-    const observation = this.providerObservation && await this.providerObservation();
+    const observation = await this.#providerObservation();
     const redirect = await this.#remember(this.db.provider_redirect(message, (...args) => send(...args)));
     if (redirect === null && !this.#cold) return null;
     return turn(this.ctx, async () => {
@@ -734,7 +755,10 @@ export class Server extends DurableObject {
       }
       let wake;
       if (this.#cold || op === '/oidc/callback') {
-        try { wake = await this.arm(true); } catch { return JSON.stringify([redirect.failed(), null]); }
+        try { wake = await this.arm(true); } catch {
+          observation?.free();
+          return JSON.stringify([redirect.failed(), null]);
+        }
       }
       if (observation) {
         // Discovery may have outlasted the earlier wake. No diagnostic failure can cancel the redirect.
@@ -880,12 +904,12 @@ export class Server extends DurableObject {
         const defer = cookie => { uploadCookie = cookie; };
         const bindings = number && this.diagnosticBindings();
         if (!bindings) return this.db.request(message, send, active, before, withdraw, arm, defer);
-        let measure;
+        let measure = op === 'account.show' ? this.providerCounts : undefined;
         if (op === 'server.check') {
           measure = what => {
             if (what === 'connected') return this.streams.readers().length;
             if (what === 'pushes') return this.ctx.storage.kv.get('push-totals');
-            if (what === 'provider') return this.ctx.storage.kv.get('providerCounts');
+            if (what === 'provider') return this.providerCounts(what);
             return this.ctx.storage.sql.databaseSize;
           };
           // A read may outlive the gate. Only the raw RPC, never a stream or repair update, can outlive it.
@@ -1485,6 +1509,8 @@ export class Workspace extends DurableObject {
       const measure = command.CheckDatabase ? () => storage.sql.databaseSize : undefined;
       try { [reply, signal] = await this.db.receive(message, this.tokenCalls, this.webhookCounts, BigInt(this.now()), prearm, measure, wait); }
       finally { [count, check] = this.db.take_changes(); }
+      // A non-member warning read never schedules work, even after eviction.
+      if (command === 'WebhookWarning') return { reply };
       const recheck = check || Object.hasOwn(command, 'Advance');
       const result = JSON.parse(reply);
       if (command === 'Probe' && result.Ok === false) this.#reservation = { key: JSON.stringify(key), order };
@@ -1507,7 +1533,7 @@ export class Workspace extends DurableObject {
         }
       }
       const admitted = ok && result.Ok !== null && result.Ok !== false && (result.Ok?.answer ?? result.Ok)?.Ok !== 'NoMembership' &&
-        (!command.Listen || result.Ok.some(answer => answer?.Admitted));
+        (!command.Mine || result.Ok[0] !== null) && (!command.Listen || result.Ok.some(answer => answer?.Admitted));
       const attached = command.Call?.op === 'message.send' && result.Ok?.answer?.Ok?.Answer?.files?.length;
       if (ok && bootstrap) await schedule(this);
       else if (!changing && !attached && this.planned && (writing || armed)) {

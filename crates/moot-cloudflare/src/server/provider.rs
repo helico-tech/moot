@@ -53,7 +53,16 @@ impl<'a> AsyncHttpClient<'a> for Http {
                 )
                 .and_then(JsCast::dyn_into::<Promise>)
                 .map_err(|_| bad)?;
-            let reply = JsFuture::from(result).await.and_then(JsCast::dyn_into::<Array>).map_err(|_| bad)?;
+            let reply = JsFuture::from(result).await.map_err(|_| bad)?;
+            if let Some(reason) = reply.as_string() {
+                return Err(match reason.as_str() {
+                    "timeout" => io::ErrorKind::TimedOut,
+                    "too_large" => io::ErrorKind::FileTooLarge,
+                    _ => bad,
+                }
+                .into());
+            }
+            let reply = reply.dyn_into::<Array>().map_err(|_| bad)?;
             let status = reply.get(0).as_f64().ok_or(bad)? as u16;
             let bytes = reply.get(2).dyn_into::<Uint8Array>().map_err(|_| bad)?;
             let mut answer = HttpResponse::new(bytes.to_vec());
@@ -68,9 +77,8 @@ impl<'a> AsyncHttpClient<'a> for Http {
 
 impl Provider {
     pub(crate) fn new(login: Login, http: Option<Function>) -> Result<Self, InvalidBinding> {
-        // No production transport yet. A configured provider without the private fixture
-        // must refuse startup rather than silently disable an operator's login method.
-        let http = http.filter(|_| cfg!(feature = "worker-checks")).ok_or(InvalidBinding)?;
+        // A missing transport must not silently disable an operator's login method.
+        let http = http.ok_or(InvalidBinding)?;
         let protocol = Protocol::new(login.issuer, &login.client_id, login.secret.expose(), Http(http));
         Ok(Self { name: login.name, protocol })
     }
@@ -95,7 +103,6 @@ impl Database {
 
 impl Server {
     fn provider_failure(&self, error: Error) -> Why {
-        #[cfg(feature = "worker-checks")]
         if let Error::Unreachable(step, reason, _) | Error::Failed(step, reason) = &error {
             let status = if let Error::Unreachable(_, _, status) = error { status } else { None };
             let _ = self.visit.failure.set(moot_server::log::event::auth::provider_failed {
@@ -141,14 +148,12 @@ impl Provider {
                     return Err(Why::Late);
                 };
                 *page = aim.page();
-                #[cfg(feature = "worker-checks")]
                 server.visit.returned.set(true);
                 let (who, asked_at) = self
                     .protocol
                     .check(site, &mut said, &nonce, verifier, || Clock.now())
                     .await
                     .map_err(|error| server.provider_failure(error))?;
-                #[cfg(feature = "worker-checks")]
                 server.visit.verified.set(Some(Clock.now()));
                 let agent = request.agent();
                 Ok(Next::Verified(Box::new(Verified { aim, asks, agent, who, asked_at })))
@@ -282,7 +287,6 @@ impl Verified {
         if let Some(link) = link {
             server.access.questions.change(&link, now, |one| one.proved = Some(session));
         }
-        #[cfg(feature = "worker-checks")]
         server.visit.signed_in.set(Some(me.id));
         let _ = server.cookie.set(cookie);
         Ok(())
@@ -315,7 +319,6 @@ impl Verified {
                 |_| None,
             )
             .map_err(|_| Why::Failed)??;
-        #[cfg(feature = "worker-checks")]
         server.visit.signed_in.set(connected);
         let connected = connected.is_some();
         if connected {
@@ -331,7 +334,6 @@ impl Verified {
                     .filter(|key| key.id == id)
                     .ok_or_else(identity::no_workspace)?;
                 let account = server.register(&key, invited, uid, way, (cookie, opening), bound).await?;
-                #[cfg(feature = "worker-checks")]
                 server.visit.signed_in.set(Some(account.id));
                 Ok(account)
             })
@@ -362,7 +364,6 @@ impl ProviderRedirect {
     pub fn finish(mut self, arm: Function, allowed: Function) -> Promise {
         self.server.arm = Some(arm);
         future_to_promise(async move {
-            #[cfg(feature = "worker-checks")]
             let start = matches!(self.next, Ok(Next::Authorize(_)));
             let result = match self.next {
                 Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await.and_then(|url| {
@@ -376,7 +377,6 @@ impl ProviderRedirect {
                 Ok(Next::Verified(answer)) => answer.finish(&self.server, &self.site).await,
                 Err(why) => Err(why),
             };
-            #[cfg(feature = "worker-checks")]
             self.server.visit.finish(&self.server.db, start && result.is_ok(), result.as_ref().err().copied());
             let reply = match result {
                 Ok(url) => (url, self.server.cookie.into_inner()),
@@ -385,11 +385,7 @@ impl ProviderRedirect {
             serde_json::to_string(&reply).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
         })
     }
-}
 
-#[cfg(feature = "worker-checks")]
-#[wasm_bindgen]
-impl ProviderRedirect {
     pub fn observe(&mut self, snapshot: super::provider_log::Snapshot) {
         self.server.visit.snapshot = Some(snapshot);
     }
