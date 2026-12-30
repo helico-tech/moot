@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-30T10:04:01.439Z",
+  "updated": "2026-12-30T10:12:18.701Z",
   "phase": "build",
-  "now": "M5.9: combining default MCP and incoming hooks with 6a4ad4e1 and testing default diagnostics. Configured provider and senders remain off. Verify HTTPS identity and outgoing webhook restrictions separately.",
+  "now": "M5.9: default MCP and incoming hooks integrated on lane/M5.9-all. Testing default diagnostics and the Worker Web Push deadline. HTTPS identity and outgoing webhook destination checks remain open.",
   "milestones": [
     {
       "id": "M0",
@@ -965,7 +965,7 @@
           "id": "M5.9-08",
           "title": "Alarms, push notifications, webhooks and MCP",
           "status": "doing",
-          "note": "Integrated private delivery in 99ee01a6. ADR 0021 accepts Cloudflare isolation, proxying, connection reuse and ten seconds total for push. Verify the default MCP and incoming paths, then push. Arbitrary outgoing webhook destinations still need evidence.",
+          "note": "Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off.",
           "ui": false
         },
         {
@@ -1081,6 +1081,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-30T10:12:18.668Z",
+      "text": "M5.9-08 doing: Integrated 1d4fd751 at 4c973c16. Both Wasm builds matched 530 native MCP probes each. Default incoming hooks, approval, files, rate-limited token use and 85 focused checks passed. Testing the push deadline locally. Both production senders remain off."
+    },
+    {
       "at": "2026-12-30T10:04:01.415Z",
       "text": "M5.9-09 doing: Integrated 97368862 at 6a4ad4e1. Server schema 22, Workspace 26. Full 297 Worker groups at 05d4b82b, then 37 focused groups after preserving the Workspace MCP observation context. Activating trusted diagnostics in the default build."
     },
@@ -1195,10 +1199,6 @@
     {
       "at": "2026-12-30T04:53:31.676Z",
       "text": "M5.9-07 done: Reviewed and integrated from ad10e75d at 3ee0dc3a on lane/M5.9-all. Native CI, 426 PostgreSQL cases, 21 Chromium tests, 64 local Worker checks, eight isolated R2 checks and eight browser proof checks passed. Quota covers all backends. Verify combined sessions, attachments, delivery and alarms again in M5.9-10."
-    },
-    {
-      "at": "2026-12-30T04:26:59.395Z",
-      "text": "M5.9-09 doing: lane/M5.9-09: reviewed deployment and clock fixes, private database and timing measurements through 3af471a3. 39 Worker groups passed three times, 158 focused native and CLI cases passed. R2 measurement and other producers remain. Temporary logging needs a decision. Combined SQL smoke test passed 19 Server and 24 Workspace steps, not a merged build."
     }
   ]
 }
