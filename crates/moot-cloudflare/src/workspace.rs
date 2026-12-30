@@ -554,8 +554,9 @@ impl Database {
                     let caller = asks.caller()?;
                     db.charge(&asks, Limit::Others, now)?;
                     calls.record(db, caller.id, caller.token().ok_or_else(unavailable)?, now);
+                    return Ok(Value::Bool(true));
                 }
-                Ok(Value::Null)
+                Ok(Value::Bool(false))
             }
             Command::PrepareApproval { principal, op, site, valid } => {
                 let page = matches!(principal, Principal::Bearer(_))

@@ -2385,7 +2385,7 @@ async function accounts(server, call, team) {
   console.log('PASS: account pages, roles, token grants, handle conflicts and retention, armed repair before and after a lost copy');
 }
 
-async function renew(mf, who, link) {
+export async function renew(mf, who, link) {
   const response = await mf.dispatchFetch(`${site}/api/v1/auth.use_link`, { method: 'POST',
     headers: { ...who, 'content-type': 'application/json' },
     body: JSON.stringify({ token: new URL(link.url).hash.slice(1) }) });

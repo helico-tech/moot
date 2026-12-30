@@ -1,11 +1,12 @@
 //! The private check releases both object gates while it lists remote bytes. The continuation
-//! never crosses an RPC boundary and owns the original identity, not the request body or cookie.
+//! never crosses an RPC boundary and owns the original identity, not the request body.
 use moot_api::WorkspaceCheck;
 
 use super::*;
 
 pub(super) struct Plan {
     me: SignedIn,
+    cookie: Option<String>,
     site: String,
     keys: Vec<(Key, bool)>,
 }
@@ -30,7 +31,7 @@ fn recheck(tx: &store::Transaction, me: &SignedIn) -> store::Result<()> {
 }
 
 impl Server {
-    pub(super) async fn check(&self, me: &SignedIn, site: String) -> Result<Admitted> {
+    pub(super) async fn check(&self, me: &SignedIn, request: &Request) -> Result<Admitted> {
         let check = self.log.as_ref().ok_or_else(unavailable)?;
         check.run.as_ref().ok_or_else(unavailable)?;
         let measure = check.measure.as_ref().ok_or_else(unavailable)?;
@@ -48,7 +49,9 @@ impl Server {
         for (key, closed) in &keys {
             self.check_database(me, key, *closed).await?;
         }
-        Ok(Admitted::Files(Box::new(Plan { me: me.clone(), site, keys })))
+        // Keep only the authenticated session cookie in this private, one-shot continuation.
+        let cookie = if me.session_id().is_some() { request.session()?.map(str::to_owned) } else { None };
+        Ok(Admitted::Files(Box::new(Plan { me: me.clone(), cookie, site: request.site.clone(), keys })))
     }
 
     async fn check_database(&self, me: &SignedIn, key: &Key, closed: bool) -> Result<u64> {
@@ -186,7 +189,8 @@ impl CheckFiles {
             // A failed measurement still used the credential. Only success guarantees we
             // rechecked it after the last await; a failure can itself be a lost credential.
             if result.is_ok() || self.server.db.read(|tx| recheck(tx, &self.plan.me)).is_ok() {
-                self.server.note_use(&Asks { account: Some(self.plan.me), caller: None }, None);
+                let asks = Asks { account: Some(self.plan.me), caller: None };
+                self.server.note_use(&asks, "server.check", self.plan.cookie.as_deref());
             }
             self.server.reply(result)
         })

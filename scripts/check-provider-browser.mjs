@@ -95,6 +95,34 @@ export async function providerBrowser(config, resourcePersistencePath) {
     for (let i = 0; i < 100 && !(await providerState()).paused; ++i) await wait(10);
     assert.ok((await providerState()).paused);
   }
+  // A completed answer survives grant loss. The retry now belongs to the address, not a bad-key bucket.
+  async function collectRevoked(poll, expected) {
+    const from = { 'cf-connecting-ip': '192.0.2.9' };
+    await post('server.info', {}, '', 200, from);
+    assert.equal(await server.addressBucket('anonymous', from['cf-connecting-ip']), 1);
+    const limited = await poll(429, from);
+    const { error } = await limited.json();
+    assert.equal(error.code, 'rate_limited');
+    assert.equal(limited.headers.get('retry-after'), String(error.retry_after));
+    assert.ok(JSON.stringify(await (await poll(200, {})).json()) === JSON.stringify(expected), 'Lost the completed answer');
+  }
+  async function rejectedDestination() {
+    await deploy('http-authorize', resourcePersistencePath + '-refused-destination');
+    await server.seed();
+    await server.healthMode();
+    for (let i = 0; i < 3; i++) {
+      const { start, browser } = await begin();
+      await follow(start, browser, unreachable);
+    }
+    const check = await (await post('server.check', {}, ana)).json();
+    assert.deepEqual(check.provider, { begun: 0, returned: 0, done: 0, failed: 3, last_done_at: null });
+    assert.deepEqual(check.wrong.map(w => w.what), ['provider_fails']);
+    const history = await (await post('server.list_problems', {}, ana)).json();
+    assert.deepEqual(history.items.map(p => [p.event, p.count, p.requests]), [['auth.provider_failed', 3, []]]);
+    assert.match(history.items[0].line, /discovery/);
+    assert.doesNotMatch(JSON.stringify(history), /id\.example|http:|not-a-real|authorize\?/);
+    console.log('PASS: rejected provider destinations count as redacted discovery failures, not successful starts');
+  }
   async function diagnostics() {
     const storage = resourcePersistencePath + '-diagnostics';
     const deployment = '00000000-0000-4000-8000-000000000001';
@@ -290,10 +318,10 @@ export async function providerBrowser(config, resourcePersistencePath) {
       const token = 'moot_not-a-real-' + label;
       const id = await team.token(token, 'manage');
       const program = { authorization: 'Bearer ' + token };
-      const create = (input, status) => post(op, input, '', status, program, '/team');
+      const create = (input, status, from) => post(op, input, '', status, { ...program, ...from }, '/team');
       const { error } = await (await create(input, 403)).json();
       const page = { secret: new URL(error.open_url).hash.slice(1) };
-      return { id, page, poll: status => create({ ...input, question: error.question }, status) };
+      return { id, page, poll: (status, from) => create({ ...input, question: error.question }, status, from) };
     };
     const step = async (q, current, test) => {
       const path = '/account/allow';
@@ -316,6 +344,8 @@ export async function providerBrowser(config, resourcePersistencePath) {
     assert.equal((await yes(one, current, 200)).outcome, 'done');
     const result = await (await one.poll(200)).json();
     assert.ok(result.url.startsWith(site + '/team/invite#'));
+    await team.changeGrant(one.id, 'revoke');
+    await collectRevoked(one.poll, result);
     const revoked = step(two, current, 'pause');
     await waitForExchange();
     await team.changeGrant(two.id, 'revoke');
@@ -372,7 +402,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await deploy('on', resourcePersistencePath + '-invite-approval');
     await promote.poll(410);
     await issue.poll(410);
-    await one.poll(410);
+    await one.poll(401); // No grant and, after eviction, no completed answer.
     await third.poll(410);
     console.log('PASS: provider Workspace approval binds proof to the question and browser, rechecks revoked grant and logout after Fetch, loses questions and answers on restart');
   }
@@ -509,6 +539,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await back(waitingProof, late);
     assert.equal((await providerState()).calls.length, beforeReplay);
     await post('allow.show', { secret: second.secret }, approved, 410);
+    await collectRevoked((status, from) => post(link, { question: first.question }, '', status, { ...program, ...from }), made);
     console.log('PASS: provider Allow proof is for one question and session, requires a new preview and fails closed on requester revocation');
 
     await post(disconnect, {}, approved, 409);
@@ -736,6 +767,7 @@ export async function providerBrowser(config, resourcePersistencePath) {
     console.log('PASS: constructor-only provider bindings, malformed values and getter failure leave operator keys intact; no files or production transport');
   }
   try {
+    await rejectedDestination();
     await diagnostics();
     await settings();
     await deploy('');

@@ -1,7 +1,7 @@
 // A real server.check, enabled only by the local private fixture. No HTTP request supplies a size.
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { fixture } from './check-routing.mjs';
+import { fixture, renew } from './check-routing.mjs';
 import { openSocket } from './check-hibernation.mjs';
 
 const session = name => ({ cookie: `__Host-moot_session=not-a-real-session-${name}`, origin: 'https://moot.example' });
@@ -215,17 +215,43 @@ export async function serverCheck(run) {
     await one.server.healthMode();
     await one.create('harbour');
     await one.create('bikes');
+    const browser = await renew(mf, admin, await one.call('account.sign_in_link', {}));
     const used = await one.server.almostExpired();
     await one.server.faultAt('unused'); // The 90-day boundary is reached during a real Workspace await.
     await refuse(one, 401, 1, manager);
-    await refuse(one, 401, 1, admin);
+    await refuse(one, 401, 1, browser);
     assert.deepEqual(await one.server.credentialsUsed(), [used, null], 'neither expired credential was refreshed');
     await one.server.faultAt(null); // The original clock and valid credentials still allow a refresh.
-    await sample(one, 2);
+    const renewed = await mf.dispatchFetch(`${browser.origin}/api/v1/server.check`, { method: 'POST',
+      headers: { ...browser, 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(renewed.status, 200);
+    assert.ok(renewed.headers.get('set-cookie') === `${browser.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000; Secure`, 'Missing check refresh');
+    await sample({ ...one, check: () => renewed.json() }, 2);
     await one.check(200, manager);
     const [sessionAt, tokenAt] = await one.server.credentialsUsed();
     assert.ok(sessionAt > used && tokenAt > used);
   }, 'check-unused');
+  await run(async mf => {
+    const { server, call, create } = await installation(mf, true);
+    await create('harbour');
+    const browser = await renew(mf, admin, await call('account.sign_in_link', {}));
+    await server.healthMode();
+    await server.producerMode('info');
+    const transfer = async (op, input) => {
+      await server.providerSession(browser.cookie, true);
+      const response = await mf.dispatchFetch(`${browser.origin}/harbour/api/v1/file.${op}`, { method: 'POST',
+        headers: { ...browser, 'content-type': 'application/json' }, body: JSON.stringify(input) });
+      assert.equal(response.status, 200, op);
+      assert.ok(response.headers.get('set-cookie')?.startsWith(`${browser.cookie};`), `Missing ${op} refresh`);
+      assert.ok(response.headers.get('x-request-id'));
+      return response.json();
+    };
+    const { file } = await transfer('upload', { name: 'inline.txt', content: 'aGk=' });
+    const downloaded = await transfer('download', { file_id: file.id, inline: true });
+    assert.equal(downloaded.content, 'hi');
+    assert.ok(await server.fits(50 * 1024 * 1024));
+    console.log('PASS: diagnostic inline upload and download use transfer reservations and renew the session');
+  }, 'check-inline');
   for (const [fault, status] of [['demote', 403], ['revoke', 401]]) {
     await run(async mf => {
       const one = await installation(mf, true);

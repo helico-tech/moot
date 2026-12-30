@@ -63,7 +63,10 @@ impl Server {
         // A completed answer outlives the grant, not the workspace incarnation that issued it.
         if key.id != 0 && requester.answered(&op, body.as_ref().ok()).is_some() {
             let hash = requester.bearer.ok_or_else(unavailable)?;
-            self.call::<()>(&key, Command::CheckScope { hash }).await?;
+            let charged = self.call::<bool>(&key, Command::CheckScope { hash }).await?;
+            if !charged {
+                self.db.charge_address(super::AddressLimit::Anonymous, request.address(), Clock.now())?;
+            }
             requester.now = Clock.now();
             return requester.answered(&op, body.as_ref().ok()).ok_or_else(questions::over)?;
         }

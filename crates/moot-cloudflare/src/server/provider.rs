@@ -354,23 +354,25 @@ pub struct ProviderRedirect {
 
 #[wasm_bindgen]
 impl ProviderRedirect {
-    /// The Worker also rejects unsafe authorization destinations, before redirecting the browser.
-    pub fn unreachable(&self) -> String {
-        Why::Unreachable.back(&format!("{}{}", self.site.address(), self.page))
-    }
-
     /// Consume the verified answer without opening a session when repair cannot be armed.
     pub fn failed(self) -> String {
         Why::Failed.back(&format!("{}{}", self.site.address(), self.page))
     }
 
-    pub fn finish(mut self, arm: Function) -> Promise {
+    pub fn finish(mut self, arm: Function, allowed: Function) -> Promise {
         self.server.arm = Some(arm);
         future_to_promise(async move {
             #[cfg(feature = "worker-checks")]
             let start = matches!(self.next, Ok(Next::Authorize(_)));
             let result = match self.next {
-                Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await,
+                Ok(Next::Authorize(ready)) => ready.authorize(&self.server).await.and_then(|url| {
+                    // Validate the final destination before observing a successful start.
+                    if allowed.call1(&JsValue::UNDEFINED, &JsValue::from_str(&url)).is_ok_and(|v| v.is_truthy()) {
+                        Ok(url)
+                    } else {
+                        Err(self.server.provider_failure(Error::Unreachable("discovery", "no_answer_of_one", None)))
+                    }
+                }),
                 Ok(Next::Verified(answer)) => answer.finish(&self.server, &self.site).await,
                 Err(why) => Err(why),
             };

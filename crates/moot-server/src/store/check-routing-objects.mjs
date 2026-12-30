@@ -917,6 +917,7 @@ export class CheckServer extends Server {
         this.hopClock = null;
       }
     });
+    let uploadCookie;
     const result = await gated(async () => {
       const admitted = this.clock?.[1] ?? Date.now();
       return this.requestTurn(message, (send, active, withdraw, arm) => {
@@ -937,9 +938,10 @@ export class CheckServer extends Server {
           ? [received, admitted] : undefined;
         const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission, producers: !!this.producers });
         return this.db.check_report(message, send, metadata, this.logEnv(), this.inspect,
-          [measure, arm, active, withdraw]);
+          [measure, arm, active, withdraw, cookie => { uploadCookie = cookie; }]);
       });
     });
+    if (!health) return this.finishRequest(message, undefined, result, uploadCookie);
     if (typeof result === 'string') return result;
     let sizes;
     try {

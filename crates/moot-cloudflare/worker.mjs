@@ -630,20 +630,13 @@ export class Server extends DurableObject {
         try { await this.armCleanup(); redirect.observe(observation); }
         catch { observation.free(); }
       }
-      const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
-      let reply;
       send = this.sequence(); // The handoff budget starts after the provider wait.
-      try { reply = await redirect.finish(() => this.arm()); }
+      try { return await redirect.finish(() => this.arm(), https); }
       finally {
         this.memory.holdUntil(this.db.memory_until());
         if (wake) await this.#plan(wake);
         await this.streams.flush();
       }
-      const [to] = JSON.parse(reply);
-      if (op === '/oidc/start' && !https(new URL(to, this.site))) {
-        return JSON.stringify([unreachable, null]);
-      }
-      return reply;
     });
   }
 
@@ -706,6 +699,10 @@ export class Server extends DurableObject {
     let uploadCookie;
     const first = await turn(this.ctx, () => this.requestTurn(message, (send, active, withdraw, arm) =>
       this.db.request(message, send, active, withdraw, arm, cookie => { uploadCookie = cookie; })));
+    return this.finishRequest(message, body, first, uploadCookie);
+  }
+
+  finishRequest = async (message, body, first, uploadCookie) => {
     const reply = typeof first === 'string' ? first : await this.#transfer(message, body, first);
     if (!uploadCookie) return reply;
     const wire = JSON.parse(reply);
@@ -716,7 +713,7 @@ export class Server extends DurableObject {
     if (!current) return reply;
     wire[2] = uploadCookie;
     return JSON.stringify(wire);
-  }
+  };
 
   async #transfer(message, body, first) {
     if (first[0] === 'stream') {

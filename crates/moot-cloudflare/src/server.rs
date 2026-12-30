@@ -322,26 +322,25 @@ impl Server {
     }
 
     fn touch(&self, asks: &Asks, request: &Request) {
-        self.note_use(asks, Some(request));
+        self.note_use(asks, &request.op, request.session().ok().flatten());
     }
 
-    fn note_use(&self, asks: &Asks, request: Option<&Request>) {
+    fn note_use(&self, asks: &Asks, op: &str, cookie: Option<&str>) {
         let now = Clock.now();
         if let Some(me) = &asks.account {
             let before = Time(now.0 - identity::HOUR);
             if me.used_at.is_none_or(|at| at.0 <= before.0) {
-                let cookie =
-                    || request.and_then(|r| r.session().ok()).flatten().filter(|value| secrets::is_secret(value));
+                let cookie = cookie.filter(|value| secrets::is_secret(value));
                 // A download can finish in this turn. An upload may still need R2 cleanup.
                 // Keep only a candidate until we know the final answer succeeded.
-                if request.is_some_and(|r| r.op == "file.download") {
-                    if let Some(value) = cookie() {
+                if op == "file.download" {
+                    if let Some(value) = cookie {
                         let _ = self.cookie.set(value.into());
                     }
                     return;
                 }
-                if request.is_some_and(|r| r.op == "file.upload") {
-                    if let (Some(defer), Some(value)) = (&self.defer_upload_cookie, cookie()) {
+                if op == "file.upload" {
+                    if let (Some(defer), Some(value)) = (&self.defer_upload_cookie, cookie) {
                         let _ = defer.call1(&JsValue::UNDEFINED, &value.into());
                     }
                     return;
@@ -361,7 +360,7 @@ impl Server {
                     });
                 }
                 if matches!(used, Ok(true))
-                    && let Some(value) = cookie()
+                    && let Some(value) = cookie
                 {
                     let _ = self.cookie.set(value.into());
                 }
@@ -924,6 +923,7 @@ impl Server {
                         && let Ok(body) = request.input()
                         && let Some(answer) = self.requester(&asks, request).answered(&op, Some(&body))
                     {
+                        self.db.charge_address(AddressLimit::Anonymous, from, now)?;
                         return answer.map(Admitted::Done);
                     }
                     self.wrong_key(AddressLimit::WrongToken, from, now)?;
@@ -1084,7 +1084,7 @@ impl Server {
         #[cfg(feature = "worker-checks")]
         if op.id == "server.check" {
             fields?;
-            let answer = self.check(asks.account()?, request.site.clone()).await;
+            let answer = self.check(asks.account()?, request).await;
             if !matches!(answer, Ok(Admitted::Files(_))) {
                 self.touch(&asks, request);
             }
@@ -1515,6 +1515,7 @@ impl Database {
         server.arm = callback(1);
         server.active = callback(2);
         server.withdraw = callback(3);
+        server.defer_upload_cookie = callback(4);
         let version = deployment(env);
         let run = self.0.log_run(version, Clock.now()).ok().flatten();
         let mut sources = Vec::new();
