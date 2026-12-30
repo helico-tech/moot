@@ -1,0 +1,19 @@
+# Which operations and events carry the message lifecycle?
+
+```text
+Type: grilling
+Label: wayfinder:grilling
+Status: open
+Blocked by: 07, 08, 13, 14, 15, 16
+```
+
+- [How should writers update one live message?](07-live-writes.md)
+- [How does an answer reach the right integration?](08-delivery.md)
+- [How do authors discover a compatible document format?](13-discovery.md)
+- [How can people author and preview documents without slowing down chat?](14-composer.md)
+- [What text represents a structured message outside the conversation?](15-text.md)
+- [What limits keep documents safe and chat responsive?](16-limits.md)
+
+## Question
+
+Which existing operations and events can grow compatibly and which need new rows? Set inputs, outputs, errors, repeat behaviour, rights, author and channel checks and event audiences. Walk the same send, update, read, submit and delete examples through web, HTTP, CLI and MCP. Decide what existing incoming and outgoing webhooks support and what remains unchanged.

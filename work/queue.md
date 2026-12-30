@@ -55,6 +55,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
+| Design only, not scheduled | [Live, interactive messages in moot](../.scratch/openui/map.md) |
 | Fixed in M5.7 | [A quick Back during Forward could leave moot](issues/quick-back.md) |
 | M6-02 | [Chromium once did not show just the background on Back](issues/restored-background.md) |
 | when notification delivery is revisited | [A test push](issues/test-push.md), recovered with the 0.8.0 logging plan |

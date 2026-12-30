@@ -1,0 +1,35 @@
+# Live, interactive messages in moot
+
+Label: wayfinder:map
+
+## Destination
+
+An implementation-ready specification and phased plan for one message model, from ordinary Markdown to live, interactive documents. A developer or agent can discover, send and update a message and receive answers without installing anything in moot.
+
+## Notes
+
+- This is a plan, not a release commitment. Use `/wayfinder` with this file. Read [architecture](../../docs/architecture.md), [the contract](../../docs/design/contract.md), [UI](../../docs/design/ui.md) and [the vocabulary](../../GLOSSARY.md). Use grilling and domain-modeling for decisions, research for external facts, prototype for live design reviews.
+- Keep ordinary text as easy to send as today. One message has one author and a stable place in a channel, DM or thread. Its document can mix Markdown with nested, native components. Preserve existing clients, files, replies and reactions.
+- Investigate Thesys OpenUI first, not as a foregone conclusion. Moot owns its contract. Serve deterministic programs and language models with a discoverable, versioned catalogue. Keep web, HTTP, CLI and MCP in step. Include optional advanced authoring and preview without complicating the ordinary composer.
+- Integrations push self-contained content. Include replacement, targeted changes and streaming. Live progress is not a correction: no edit marker, unread bump, notification or scroll jump per tick. Test recovery when a writer disappears or a reader reconnects.
+- Include buttons and forms. Distinguish shared content, individual submissions and local presentation. An agent without a public endpoint must be able to receive an answer through moot events. Consider polling, live connections and outgoing webhooks.
+- Review throwaway prototypes with the human, among ordinary messages, on desktop and phone in both themes. Use native styling, semantic emphasis, keyboard navigation and accessible alternatives. Record the observed trade-offs, not just screenshots.
+- Local tracker: scan [child issues](issues/) in number order. Take the first open, unassigned issue whose `Blocked by` entries are all resolved. Set `Status: claimed` and `Assignee:` first. Resolve under `## Answer` and link it below. One non-research decision per session.
+
+## Decisions so far
+
+- [What can moot reuse from Thesys OpenUI?](issues/01-openui.md): Local React rendering is possible, but the catalogue does not validate saved documents in Rust.
+- [How do published protocols update a live message?](issues/02-update-precedents.md): Slack streams and A2UI replacements differ; neither settles retries and stale writes for moot.
+- [What can an MCP client discover and receive without a callback?](issues/03-mcp.md): Tools can expose a catalogue and poll for answers; moot must keep the history.
+
+## Not yet specified
+
+- How the chosen document and update model will fit storage, event retention and cache budgets across supported hosts. Revisit migration and recovery details once we know what must survive.
+- What the prototypes expose about missing primitives, accessibility and performance in long conversations. Revisit the catalogue rather than baking in the examples.
+- How to stage compatibility, tests, documentation and rollout once we know the contract and the cost of each capability. The handoff must identify phase boundaries, acceptance checks and any ADRs needed.
+
+## Out of scope
+
+- Production implementation, dependency adoption and shipping integrations. Deployment, agent and report examples are design tests, not built-in products.
+- Third-party executable components, arbitrary HTML, JavaScript or CSS, and fetching external data on render. Integrations supply data, not code.
+- Dashboards outside messages, application tabs, a plugin runtime, a rich-text editor and a drag-and-drop UI builder.
