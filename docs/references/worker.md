@@ -234,7 +234,7 @@ cp scripts/measure-polling.mjs target/check-worker/
 
 In one 61-second run after startup (Chromium 161, Worker `1a7c07d3`), both tabs were in Harbour. The visible tab made one `account.show` request and the hidden one made none. Server received it once. Each Workspace received one `Mine` call. Separately, Server ran ten alarms. Eight produced a JSON heartbeat, with eight `Listen` calls to Harbour. One Workspace alarm ran. The fixture counted four new Server instances and five new Workspace instances during the same minute. These are local constructor and method calls, not billed wakes. Alarms can share work and their timing varies.
 
-Outside that minute, each menu opening and each return to a tab fetched `account.show` once. The unread mark and one mention for Other agreed with fresh `account.show` and Other’s `client.boot`. Reading there cleared both. Returning to the hidden tab also picked up a new unread message and later its read mark.
+Outside that minute, opening the menu and returning to a tab both refreshed `account.show`. The unread mark and one mention for Other agreed with fresh `account.show` and Other’s `client.boot`. Reading there cleared both. Returning to the hidden tab also picked up a new unread message and later its read mark.
 
 ### Hibernating WebSockets
 
