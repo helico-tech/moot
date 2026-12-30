@@ -192,6 +192,63 @@ export class CheckWorkspace extends Workspace {
                 SELECT kind, name, url, secret, cursor_seq, created_by, created_at FROM webhooks WHERE id = 2`);
     }
   }
+  lost = [];
+  eventsLost = rows => this.lost.push(...rows);
+  async eventState() {
+    const storage = this.ctx.storage;
+    const { first, last, count } = storage.sql.exec('SELECT min(seq) AS first, max(seq) AS last, count(*) AS count FROM events').one();
+    return { first, last, count, lost: this.lost, alarm: await storage.getAlarm(), read: this.read };
+  }
+  expiryCase(change, at, size = 300) {
+    const storage = this.ctx.storage, sql = storage.sql;
+    switch (change) {
+      case 'backlog':
+        // Every fourth event is public. The others are private, direct or for one user.
+        sql.exec(`WITH RECURSIVE n(i) AS (VALUES(8) UNION ALL SELECT i+1 FROM n WHERE i < ?)
+          INSERT INTO events (seq, at, type, channel_id, user_id, payload)
+          SELECT i, e.at, e.type, e.channel_id, e.user_id, e.payload FROM n JOIN events e ON e.seq = 5 - i % 4`, size);
+        sql.exec(`UPDATE webhooks SET cursor_seq = CASE id WHEN 2 THEN 1 WHEN 3 THEN 5 WHEN 4 THEN 128 ELSE 299 END
+          WHERE kind = 'outgoing'`);
+        sql.exec(`UPDATE webhooks SET tries = 2, retry_stage = 2, retry_seq = CASE id WHEN 2 THEN 5 ELSE 132 END,
+          failed_at = ? WHERE id IN (2,4)`, at);
+        break;
+      case 'measure': {
+        this.db?.free();
+        const exec = (...args) => {
+          const cursor = sql.exec(...args);
+          const rows = Array.from(cursor.raw());
+          this.read += cursor.rowsRead;
+          return { raw: () => rows };
+        };
+        this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
+        this.read = 0;
+        break;
+      }
+      case 'younger': return void sql.exec('UPDATE events SET at = ? WHERE seq = 5', at);
+      case 'gap': return void sql.exec('DELETE FROM events WHERE seq < 5');
+      case 'no hooks': return void sql.exec('DELETE FROM webhooks');
+      case 'rollback': return void sql.exec(`CREATE TRIGGER refuse BEFORE DELETE ON events
+        WHEN OLD.seq = 4 BEGIN SELECT RAISE(ABORT, 'interrupted expiry'); END`);
+      case 'interrupt': {
+        const expiry = this.db.event_expiry.bind(this.db);
+        this.db.event_expiry = () => {
+          if (at-- > 0) return expiry();
+          this.db.event_expiry = expiry;
+          throw Error('interrupted scheduling');
+        };
+        break;
+      }
+      case 'old key': {
+        const key = { id: at, address: 'team', generation: 0, stamp: 'test' };
+        try { this.db.expire_events(JSON.stringify(key), BigInt(this.now)); } catch { return false; }
+        return true;
+      }
+      case 'reset': {
+        try { this.db.replay(at); } catch (error) { return error.message === 'Reset'; }
+        return false;
+      }
+    }
+  }
   browsers({ users, count, host, p256dh, auth }) {
     const sql = this.ctx.storage.sql;
     const workspace = sql.exec('SELECT server_id FROM workspace').one().server_id;
@@ -262,7 +319,7 @@ export class CheckWorkspace extends Workspace {
     this.now = now;
     const sql = this.ctx.storage.sql;
     const at = Date.now();
-    for (const name of ['temporary', 'manage']) {
+    for (const name of ['temporary', 'manage', 'unused']) {
       sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
                 VALUES (1, ?, ?, 'manage', ?, 1, ?)`, await hash(`moot_not-a-real-${name}`), name, at + day, at);
     }
@@ -325,7 +382,9 @@ export class CheckWorkspace extends Workspace {
     const storage = this.ctx.storage;
     const hooks = storage.sql.exec(`SELECT id, cursor_seq, tries, failed_at, arrived_at, reason, missed, retry_seq, retry_stage
       FROM webhooks WHERE kind = 'outgoing' ORDER BY id`).toArray();
-    return { hooks, alarm: await storage.getAlarm(), hints: storage.kv.get('webhooks'),
+    const { expiry } = storage.sql.exec(`SELECT (SELECT at FROM events WHERE seq < (SELECT max(seq) FROM events)
+      ORDER BY seq LIMIT 1) + ? AS expiry`, 30 * day).one();
+    return { hooks, expiry, alarm: await storage.getAlarm(), hints: storage.kv.get('webhooks'),
       posted: this.posts.length, aborted: this.aborted };
   }
   changeHook(change) {
@@ -353,6 +412,23 @@ export class CheckWorkspace extends Workspace {
       case 'disable': this.sendWebhook = undefined; break;
     }
   }
+  alarmFault(change) {
+    const storage = this.ctx.storage;
+    if (!this.setAlarm) this.setAlarm = storage.setAlarm.bind(storage);
+    this.alarmWrites = 0;
+    if (!change) {
+      storage.setAlarm = this.setAlarm;
+      return;
+    }
+    storage.setAlarm = async at => {
+      this.alarmWrites++;
+      if (change === 'fail') throw Error('private alarm failure');
+      await this.setAlarm(at);
+      if (change === 'expire') this.changeHook('expire token');
+      if (change === 'unused') storage.sql.exec("UPDATE tokens SET created_at = 1 WHERE name = 'unused'");
+    };
+  }
+  alarmWriteCount() { return this.alarmWrites; }
   holdFirst() { this.answer = 'hold'; }
   setNow(now) { this.now = now; }
   repeatAlarm() { return this.alarm(); }

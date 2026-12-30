@@ -115,11 +115,11 @@ async function wake(storage, state, at, now) {
   if (current === null && state.other <= now) state.other = null;
   state.at = at;
   const next = at === null ? state.other ?? null : Math.min(at, state.other ?? Infinity);
-  storage.kv.put(hooks, state);
   if (current !== next) {
     if (next === null) await storage.deleteAlarm();
     else await storage.setAlarm(next);
   }
+  storage.kv.put(hooks, state);
 }
 
 // Arm before the write. A lost reply or an interrupted alarm cannot strand a committed event.
@@ -132,25 +132,48 @@ async function guard(workspace, consuming) {
   await wake(storage, state, Math.min(at ?? Infinity, now + minute), now);
 }
 
+function owns(workspace, id) {
+  return workspace.ctx.id.toString() === workspace.env.WORKSPACES.idFromName(String(id)).toString();
+}
+
+// Only an alarm removes events. Re-read the oldest row after one committed batch, not after each delete.
+function eventWake(workspace, consuming, now) {
+  const db = workspace.db;
+  const [key, at] = JSON.parse(db.event_expiry() ?? '[]');
+  if (!key || !owns(workspace, key.id)) return null;
+  if (!consuming || at > now) return at;
+  const lost = JSON.parse(db.expire_events(JSON.stringify(key), BigInt(now)));
+  if (lost.length) workspace.eventsLost?.(lost);
+  return JSON.parse(db.event_expiry() ?? '[]')[1] ?? null;
+}
+
 async function schedule(workspace, claim) {
   const storage = workspace.ctx.storage;
   const state = storage.kv.get(hooks) ?? {};
   const now = workspace.webhookNow();
-  const active = JSON.stringify([...workspace.sending.keys()]);
-  const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active));
-  if (plan.workspace !== null && workspace.ctx.id.toString() !==
-      workspace.env.WORKSPACES.idFromName(String(plan.workspace)).toString()) {
-    await wake(storage, state, null, now);
-    return [];
+  let next = eventWake(workspace, claim, now);
+  let claims = [];
+  // While another prefix is due, do not claim a delivery from it or search through
+  // the rest of the expired backlog for a public event.
+  const catchingUp = claim && next !== null && next <= now;
+  if (workspace.sendWebhook && !catchingUp) {
+    const active = JSON.stringify([...workspace.sending.keys()]);
+    const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active));
+    if (plan.workspace !== null && !owns(workspace, plan.workspace)) {
+      await wake(storage, state, null, now);
+      return [];
+    }
+    for (const id of plan.cancel) workspace.sending.get(id)?.abort();
+    state.schedule = JSON.stringify(plan.schedule);
+    if (plan.wake !== null) next = Math.min(next ?? Infinity, plan.wake);
+    claims = plan.claims;
   }
-  for (const id of plan.cancel) workspace.sending.get(id)?.abort();
-  state.schedule = JSON.stringify(plan.schedule);
   // Pace a backlog, but never postpone an earlier wake with each new commit.
-  const next = plan.wake === now ? Math.min(state.at ?? Infinity, now + 100) : plan.wake;
+  if (next !== null && next <= now) next = Math.min(state.at ?? Infinity, now + 100);
   await wake(storage, state, next, now);
   // No attempt leaves before the cursor, lease and recovery alarm are durable.
   await storage.sync();
-  return plan.claims;
+  return claims;
 }
 
 // The trusted binding receives only one post and a cancellation signal. Only the status comes back.
@@ -212,13 +235,6 @@ export class Workspace extends DurableObject {
   };
 
   async alarm() {
-    // No production transport until destination and redirect checks are in place.
-    if (!this.sendWebhook) {
-      const storage = this.ctx.storage;
-      const state = storage.kv.get(hooks);
-      if (state?.at != null) await wake(storage, state, null, this.webhookNow());
-      return;
-    }
     const claims = await turn(this.ctx, async () => {
       if (!this.db && isEmpty(this.ctx.storage)) return [];
       this.db ??= open(this.ctx.storage, 'workspace');
@@ -249,15 +265,23 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const watch = this.sendWebhook && key.id > 0 && (command.Call?.op === 'webhook.delete' || command.Push?.Message ||
-        ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)));
-      if (watch) await guard(this, false);
-      const reply = this.db.receive(message, this.webhookCounts, BigInt(this.webhookNow()));
+      let armed = false;
+      const arm = async () => {
+        await guard(this, false);
+        armed = true;
+      };
+      // For a Call only Rust knows when the identity and operation have passed admission.
+      if (key.id > 0 && (creating || command.Push?.Message ||
+          ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)))) await arm();
+      const reply = await this.db.receive(message, this.webhookCounts, BigInt(this.webhookNow()), arm);
       const ok = Object.hasOwn(JSON.parse(reply), 'Ok');
       if (ok && command.Advance?.closed) {
         for (const controller of this.sending.values()) controller.abort();
       }
-      if (watch) await schedule(this, false);
+      if (armed) {
+        // Recovery is already armed. A failed replan must not invite a second mutation.
+        try { await schedule(this, false); } catch { /* the alarm replans from committed rows */ }
+      }
       if (!ok) return reply;
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.

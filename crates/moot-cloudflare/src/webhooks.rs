@@ -113,12 +113,13 @@ fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -
         }
         let id = pending.id;
         let mut due = ready_at(&pending, now);
-        if let Some(lease) = previous.leases.remove(&id)
-            && lease.pending == pending
+        if let Some(mut lease) = previous.leases.remove(&id)
+            && lease.pending.same_head(&pending)
             && lease.until > now
             && lease.until <= recovery
         {
             due = due.max(lease.until);
+            lease.pending = pending;
             plan.schedule.leases.insert(id, lease);
         } else if active.contains(&id) || active.len() + plan.claims.len() >= BATCH {
             // Live sends outlast missing hints. Each completion replans as it frees a slot.
@@ -145,7 +146,7 @@ fn current(tx: &Transaction, schedule: &Schedule, claim: &Claim, now: Time) -> s
     Ok((owner(&key)? == schedule.owner
         && lease.token == claim.token
         && lease.until > now
-        && store::pending_hooks(tx, Some(claim.id))?.first() == Some(&lease.pending))
+        && store::pending_hooks(tx, Some(claim.id))?.first().is_some_and(|head| lease.pending.same_head(head)))
     .then_some(key))
 }
 
@@ -241,6 +242,35 @@ fn failed(_: store::Error) -> JsError {
 
 #[wasm_bindgen]
 impl Database {
+    pub fn event_expiry(&self) -> Result<Option<String>, JsError> {
+        if self.0.kind() != Kind::Workspace {
+            return Err(failed(store::Error::WrongSchema));
+        }
+        self.0
+            .read(|tx| {
+                let Some(key) = lifecycle::active_key(tx)? else { return Ok(None) };
+                let Some(at) = store::event_expiry(tx)? else { return Ok(None) };
+                Ok(Some(serde_json::to_string(&(key, at))?))
+            })
+            .map_err(failed)
+    }
+
+    pub fn expire_events(&self, key: &str, now: i64) -> Result<String, JsError> {
+        if self.0.kind() != Kind::Workspace {
+            return Err(failed(store::Error::WrongSchema));
+        }
+        self.0
+            .write(
+                |tx, out| {
+                    let key = serde_json::from_str(key)?;
+                    lifecycle::gate(tx, &key, false)?;
+                    Ok(serde_json::to_string(&store::expire_events(tx, out, Time(now))?)?)
+                },
+                |_| {},
+            )
+            .map_err(failed)
+    }
+
     pub fn webhook_plan(&self, saved: &str, now: i64, claim: bool, active: &str) -> Result<String, JsError> {
         if self.0.kind() != Kind::Workspace {
             return Err(failed(store::Error::WrongSchema));

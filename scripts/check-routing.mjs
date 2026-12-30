@@ -76,6 +76,40 @@ async function webhookOperations(call, team) {
   const now = Date.now() + 86_400_000;
   await team.seedWebhookOperations(now);
   const before = await team.webhookEffects();
+  const schedule = async () => {
+    const { hints, alarm } = await team.hookState();
+    return [hints, alarm];
+  };
+  const scheduled = await schedule();
+  await team.alarmFault('fail');
+  for (const address of ['harbour', 'missing']) {
+    await call(`${address}/webhook.delete`, yes, { authorization: 'Bearer moot_not-a-real-bad-token' }, 401);
+    await call(`${address}/webhook.delete`, yes, session('cal'), 404);
+  }
+  await call(remove, yes, member, 403);
+  await call(remove, yes, workspaceToken, 403);
+  await call(remove, incoming, manage, 400);
+  await call(remove, { ...yes, sure: 1 }, manage, 400);
+  assert.equal(await team.alarmWriteCount(), 0);
+  assert.deepEqual(await schedule(), scheduled);
+  assert.equal((await call(remove, yes, manage, 503)).error.code, 'unavailable');
+  assert.equal(await team.alarmWriteCount(), 1);
+  assert.equal(await team.webhookEffects(), before);
+  assert.deepEqual(await schedule(), scheduled);
+  await preview(temporary, incoming, '“Alerts”, into #plans');
+  await team.alarmFault('expire');
+  await call(remove, yes, temporary, 403);
+  assert.ok(await team.alarmWriteCount());
+  // Make the next guard earlier than the pending delivery so it must also await setAlarm.
+  await team.setNow(now - 60_000);
+  await team.alarmFault('unused');
+  await call(remove, yes, { authorization: 'Bearer moot_not-a-real-unused' }, 401);
+  assert.ok(await team.alarmWriteCount());
+  assert.equal(await team.usedToken('unused'), null, 'do not revive an expired token');
+  assert.equal(await team.webhookEffects(), before);
+  await team.alarmFault(null);
+  await team.setNow(now);
+  console.log('PASS: no speculative Workspace alarm on refusal, failed prearm prevents deletion, token and manage expiry during the wait');
   for (const [path, body] of [[list, {}], [remove, yes]]) {
     await call(path, body, {}, 401);
     await call(path, body, session('cal'), 404); // server admin, not a member
@@ -113,9 +147,6 @@ async function webhookOperations(call, team) {
     assert.deepEqual(error.about, { action: 'Delete a webhook', workspace: 'Team harbour',
       lines: [line], input: { webhook_id: input.webhook_id } });
   }
-  await preview(temporary, incoming, '“Alerts”, into #plans');
-  await team.changeHook('expire token');
-  await call(remove, yes, temporary, 403);
   await call(list, {}, temporary, 403);
   await team.changeHook('revoke token');
   await call(remove, yes, { ...admin, ...temporary }, 401);
@@ -141,7 +172,9 @@ async function webhookOperations(call, team) {
   assert.equal(await team.webhookEffects(), before);
   assert.ok(!(await team.hookState()).aborted);
   await team.changeHook('allow write');
+  await team.expiryCase('interrupt', 0);
   assert.deepEqual(await call(remove, yes, manage), {});
+  assert.equal((await team.hookState()).alarm, now + 30_000);
   assert.equal((await call(list, {})).items[0].waiting, 2);
   assert.ok(!(await team.hookState()).aborted);
   await call(remove, yes, manage, 404);
@@ -150,7 +183,8 @@ async function webhookOperations(call, team) {
   await team.resumeHook(now + 1, 204);
   await held;
   assert.deepEqual(await call(list, {}), empty);
-  assert.equal((await team.hookState()).alarm, null);
+  const { expiry, alarm } = await team.hookState();
+  assert.equal(alarm, expiry);
   const { actions, bot, channels, events } = JSON.parse(await team.webhookEffects());
   assert.deepEqual(actions, [
     { by_id: 1, key: 'token', token_id: 3, asked_by: null, on: 'webhook', target_id: 1, channel_id: 2 },

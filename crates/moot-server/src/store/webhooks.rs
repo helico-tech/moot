@@ -149,7 +149,7 @@ pub struct Delivery {
 
 /// Which events an outgoing webhook gets: those of a public channel, and those for everyone.
 const FOR_WEBHOOKS: &str = "((e.channel_id IS NULL AND e.user_id IS NULL)
-     OR e.channel_id IN (SELECT id FROM channels WHERE kind = 'public'))";
+     OR EXISTS (SELECT 1 FROM channels WHERE id = e.channel_id AND kind = 'public'))";
 
 /// Lightweight alarm scan. Only selected hooks need to load the payload and signing material.
 #[cfg(target_arch = "wasm32")]
@@ -163,6 +163,18 @@ pub struct PendingHook {
     pub creator: i64,
     pub seq: Option<i64>,
     pub reset: bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl PendingHook {
+    /// Clean-up may advance across private events without changing the event in flight.
+    pub fn same_head(&self, next: &Self) -> bool {
+        self == next
+            || (!self.reset
+                && self.cursor < next.cursor
+                && self.seq.is_some()
+                && (Self { cursor: next.cursor, ..*self }) == *next)
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -319,8 +331,13 @@ pub fn passed_over(tx: &Transaction, id: i64, seq: i64, reset: bool) -> Result<b
 }
 
 /// The events before this one go. Count each webhook's share before removing them, in the same transaction.
-#[cfg(any(not(target_arch = "wasm32"), feature = "worker-checks"))]
 pub(super) fn leave_behind(tx: &Transaction, out: &mut super::Out, first: i64) -> Result<()> {
+    // Never truncate the set of affected hooks. The Worker can bound each count by the
+    // removal prefix and all counts together by the workspace's webhook limit.
+    #[cfg(target_arch = "wasm32")]
+    if tx.prepare_cached("SELECT 1 FROM webhooks LIMIT 1 OFFSET ?1")?.exists([i64::from(crate::webhooks::MOST)])? {
+        return Err(Error::Value);
+    }
     let sql = format!(
         "SELECT id, cursor_seq < (SELECT min(seq) - 1 FROM events),
            (SELECT count(*) FROM events e WHERE e.seq > w.cursor_seq AND e.seq < ?1 AND {FOR_WEBHOOKS})

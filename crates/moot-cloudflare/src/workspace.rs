@@ -1,5 +1,8 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
-use js_sys::Function;
+use js_sys::{
+    Function, Promise,
+    futures::{JsFuture, future_to_promise},
+};
 use moot_api::{ApiError, DeleteWebhook, Done, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -85,16 +88,28 @@ pub enum Command {
 #[wasm_bindgen]
 impl Database {
     /// A typed reply or a redacted error. Never let a driver exception cross the binding.
-    pub fn receive(&self, message: &str, counts: &Function, webhook_now: i64) -> Result<String, JsError> {
-        let result = serde_json::from_str(message)
-            .map_err(|_| unavailable())
-            .and_then(|(key, command)| self.apply(key, command, counts, Time(webhook_now)));
-        serde_json::to_string(&result).map_err(|_| JsError::new("Invalid workspace response"))
+    pub fn receive(&self, message: &str, counts: Function, webhook_now: i64, arm: Function) -> Promise {
+        let db = Self(self.0.clone());
+        let request = serde_json::from_str(message);
+        future_to_promise(async move {
+            let result = match request {
+                Ok((key, command)) => db.apply(key, command, &counts, Time(webhook_now), &arm).await,
+                Err(_) => Err(unavailable()),
+            };
+            serde_json::to_string(&result).map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
+        })
     }
 }
 
 impl Database {
-    fn apply(&self, key: Key, command: Command, counts: &Function, webhook_now: Time) -> Result<Value, ApiError> {
+    async fn apply(
+        &self,
+        key: Key,
+        command: Command,
+        counts: &Function,
+        webhook_now: Time,
+        arm: &Function,
+    ) -> Result<Value, ApiError> {
         let db = &self.0;
         if db.kind() != Kind::Workspace {
             return Err(unavailable());
@@ -201,6 +216,23 @@ impl Database {
                 access::key_opens(&asks, &row, input.as_ref().ok())?;
                 let fields = Value::Object(input::fields(&row, input?)?);
                 let caller = asks.caller()?;
+                // Never distinguish a missing workspace by attempting to arm before authentication.
+                // The object turn spans the await, but the token and its manage grant can expire.
+                let mut now = now;
+                if row.id == "webhook.delete" && fields["sure"] == true {
+                    let pending = arm
+                        .call0(&JsValue::UNDEFINED)
+                        .and_then(JsCast::dyn_into::<Promise>)
+                        .map_err(|_| unavailable())?;
+                    JsFuture::from(pending).await.map_err(|_| unavailable())?;
+                    now = Clock.now();
+                    if let Some(id) = caller.token()
+                        && !db.read(|tx| store::still_has_token(tx, id, now))?
+                    {
+                        return Err(identity::sign_in_first());
+                    }
+                    // webhooks::delete checks the current rights in the write at this new time.
+                }
                 // The inner result distinguishes a handler failure from refusal before admission.
                 let answer = (|| match row.id {
                     "channel.show" => {

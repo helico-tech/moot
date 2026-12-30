@@ -45,7 +45,8 @@ export async function pushQueue(run) {
     assert.deepEqual(await queue(boats), { ...empty, messages: 1, events: 1 });
     await boats.seedReader(1, JSON.parse(await boats.state()).events);
     assert.deepEqual(await boats.runHooks(now, 204), []);
-    assert.equal((await boats.hookState()).alarm, null);
+    const { expiry, alarm } = await boats.hookState();
+    assert.equal(alarm, expiry);
     await server.sayPush('boats', 2, now - 120_000);
     await server.faultAt('after Push');
     assert.equal(await server.pushMessage('boats', 'first'), false);
@@ -61,7 +62,7 @@ export async function pushQueue(run) {
     const event = JSON.parse(posts[0].body);
     assert.equal(event.type, 'message.created');
     assert.equal(event.data.message.id, queued.rows[0].message_id);
-    assert.equal((await boats.hookState()).alarm, null);
+    assert.equal((await boats.hookState()).alarm, expiry);
     console.log('PASS: one committed message wakes both the idle outgoing webhook and push queue, even after a lost reply');
   });
   await run(async (_, mf) => {

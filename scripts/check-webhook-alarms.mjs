@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const day = 86_400_000;
+const retention = 30 * day;
 const ids = posts => posts.map(post => Object.fromEntries(post.headers)['webhook-id']);
 const teamOf = async mf => {
   const teams = await mf.getDurableObjectNamespace('WORKSPACES');
@@ -20,6 +21,7 @@ async function until(team, test) {
 }
 
 export async function webhookAlarms(run) {
+  await eventExpiry(run);
   const now = Date.now() + day; // deterministic turns without firing the real alarm
   await run(async (_, mf) => {
     const team = await teamOf(mf);
@@ -75,7 +77,7 @@ export async function webhookAlarms(run) {
     assert.deepEqual([recovered.arrived_at, recovered.tries, recovered.cursor_seq], [at, 0, 5]);
     assert.deepEqual(ids(await retry.runHooks(at + 100)), ['2-6']);
     assert.deepEqual(await retry.runHooks(at + 200), []);
-    assert.equal((await retry.hookState()).alarm, null);
+    assert.equal((await retry.hookState()).alarm, now + retention);
     const interrupted = team(43);
     assert.deepEqual(await interrupted.runHooks(now + 29_999), []);
     assert.deepEqual(ids(await interrupted.runHooks(now + 30_000)), ['2-5']);
@@ -197,7 +199,7 @@ export async function webhookAlarms(run) {
       const { hooks, alarm } = await workspace.hookState();
       if (change === 'delete') {
         assert.deepEqual(hooks, []);
-        assert.equal(alarm, null);
+        assert.equal(alarm, now + retention);
         continue;
       }
       assert.deepEqual([hooks[0].arrived_at, hooks[0].failed_at, hooks[0].cursor_seq],
@@ -219,7 +221,7 @@ export async function webhookAlarms(run) {
       await stopped.seedHooks(id, now);
       await stopped.changeHook(change);
       assert.deepEqual(await stopped.runHooks(now), []);
-      assert.equal((await stopped.hookState()).alarm, null);
+      assert.equal((await stopped.hookState()).alarm, change === 'disable' ? now + retention : null);
     }
     for (const [index, delay] of [1000, 120_000].entries()) {
       const id = 62 + index, shared = team(id);
@@ -248,15 +250,184 @@ export async function webhookAlarms(run) {
     assert.equal(fast.hooks[0].cursor_seq, 1);
     assert.equal(fast.posted, 3);
     await parallel.resumeHook(undefined, 204);
-    await until(parallel, s => s.hooks[0].cursor_seq === 6 && s.alarm === null);
+    await until(parallel, s => s.hooks[0].cursor_seq === 6 && s.alarm === s.expiry);
     const live = team(64);
     await live.seedHooks(64, Date.now());
     // The normal Workspace handoff must arrange the first wake without an explicit alarm call.
     const key = { id: 64, address: 'team', stamp: 'test', generation: 1 };
     const reply = await live.receive(JSON.stringify([key, { Advance: { closed: false } }]));
     assert.ok('Ok' in JSON.parse(reply));
-    const done = await until(live, s => s.hooks[0].cursor_seq === 6 && s.alarm === null);
+    const done = await until(live, s => s.hooks[0].cursor_seq === 6 && s.alarm === s.expiry);
     assert.equal(done.posted, 2);
     console.log('PASS: independent real alarms, overdue and unrelated deadlines preserved, no idle, purging or disabled polling');
+  });
+}
+
+async function eventExpiry(run) {
+  const now = Date.now() + day, old = now - retention;
+  const advance = (object, id, generation, closed) => object.receive(JSON.stringify([
+    { id, address: 'team', stamp: 'test', generation }, { Advance: { closed } },
+  ]));
+  await run(async (_, mf) => {
+    const team = await teamOf(mf);
+    const backlog = team(81);
+    await backlog.seedHooks(81, old, 4);
+    await backlog.changeHook('disable');
+    await backlog.expiryCase('backlog', now);
+    await backlog.runHooks(now - 1);
+    assert.equal((await backlog.eventState()).alarm, now);
+    await backlog.expiryCase('measure');
+    assert.deepEqual(await backlog.runHooks(now), []);
+    const { first, last, count, lost, alarm, read } = await backlog.eventState();
+    assert.deepEqual([first, last, count, alarm], [129, 300, 172, now + 100]);
+    assert.deepEqual(lost, [[81, 2, 33], [81, 3, 32]]);
+    assert.ok(read > 0 && read < 1600, `one prefix, two affected hooks: ${read} rows read`);
+    const longer = team(92);
+    await longer.seedHooks(92, old, 4);
+    await longer.expiryCase('backlog', now, 4096);
+    await longer.expiryCase('measure');
+    assert.deepEqual(await longer.runHooks(now), [], 'do not post events queued for the next removal');
+    const large = await longer.eventState();
+    assert.deepEqual([large.first, large.count, large.alarm], [129, 4096 - 128, now + 100]);
+    assert.ok(large.read <= read + 10, `bounded reads for a longer backlog: ${large.read} versus ${read}`);
+    const { hooks } = await backlog.hookState();
+    assert.deepEqual(hooks.map(h => [h.cursor_seq, h.missed, h.retry_seq, h.retry_stage, h.tries]),
+      [[128, 1, null, 0, 2], [128, 1, null, 0, 0], [128, 0, 132, 2, 2], [299, 0, null, 0, 0]]);
+    assert.equal(await backlog.expiryCase('reset', 127), true);
+    assert.equal(await backlog.expiryCase('reset', 128), false);
+    // Fail an actual delete after the cursor and retry changes. No loss is published on rollback.
+    const rollback = team(82);
+    await rollback.seedHooks(82, old, 1, now);
+    await rollback.changeHook('disable');
+    await rollback.expiryCase('rollback');
+    const before = (await rollback.hookState()).hooks;
+    assert.equal(await rollback.runHooks(now), false);
+    assert.deepEqual((await rollback.hookState()).hooks, before);
+    const failed = await rollback.eventState();
+    assert.deepEqual([failed.count, failed.lost, failed.alarm], [7, [], now + 60_000]);
+    await rollback.changeHook('allow write');
+    await rollback.expiryCase('interrupt', 1); // expiry committed, next deadline read interrupted
+    assert.equal(await rollback.runHooks(now + 60_000), false);
+    const committed = await rollback.eventState();
+    assert.deepEqual([committed.first, committed.lost, committed.alarm], [6, [[82, 2, 1]], now + 120_000]);
+    await rollback.runHooks(now + 120_000);
+    assert.deepEqual((await rollback.eventState()).lost, [[82, 2, 1]]);
+  });
+  await run(async (_, mf) => {
+    const team = await teamOf(mf);
+    const backlog = team(81);
+    await backlog.changeHook('disable');
+    assert.equal((await backlog.eventState()).alarm, now + 100);
+    await backlog.runHooks(now + 100);
+    const second = await backlog.eventState();
+    assert.deepEqual([second.first, second.count, second.alarm, second.lost],
+      [257, 44, now + 200, [[81, 2, 32], [81, 3, 32], [81, 4, 32]]]);
+    const after = (await backlog.hookState()).hooks[2];
+    assert.deepEqual([after.cursor_seq, after.retry_seq, after.retry_stage], [256, null, 0]);
+    await backlog.runHooks(now + 200);
+    await backlog.runHooks(now + 300);
+    const done = await backlog.eventState();
+    assert.deepEqual([done.first, done.last, done.count, done.alarm], [300, 300, 1, null]);
+    assert.deepEqual(done.lost, [...second.lost, [81, 2, 10], [81, 3, 10], [81, 4, 10]]);
+    assert.equal((await backlog.hookState()).hooks[3].missed, 0);
+    const rollback = team(82);
+    await rollback.changeHook('disable');
+    await rollback.runHooks(now + 180_000);
+    assert.deepEqual((await rollback.eventState()).lost, []);
+    assert.equal((await rollback.eventState()).alarm, now + retention);
+    console.log('PASS: bounded event prefixes without transport, committed private-aware hook loss, retry fences, rollback and restart');
+
+    const retry = team(83);
+    await retry.seedHooks(83, old);
+    await retry.expiryCase('younger', now); // 5 is young, but 6 and 7 are old
+    await retry.runHooks(now - 1, 500);
+    assert.equal((await retry.eventState()).alarm, now);
+    assert.deepEqual(await retry.runHooks(now), []);
+    const privateOnly = await retry.eventState();
+    assert.deepEqual([privateOnly.first, privateOnly.count, privateOnly.alarm, privateOnly.lost], [5, 3, now + 4999, []]);
+    const [head] = (await retry.hookState()).hooks;
+    assert.deepEqual([head.cursor_seq, head.missed, head.retry_seq, head.retry_stage], [4, 0, 5, 1]);
+    const [again] = await retry.runHooks(now + 4999);
+    assert.deepEqual(ids([again]), ['2-5']);
+    assert.equal(JSON.parse(again.body).missed, false);
+    await retry.changeHook('disable');
+    await retry.runHooks(now + 5000);
+    assert.equal((await retry.eventState()).alarm, now + retention);
+    await retry.runHooks(now + retention);
+    assert.deepEqual((await retry.eventState()).lost, [[83, 2, 1]]);
+    assert.equal((await retry.eventState()).alarm, null);
+    const gap = team(84);
+    await gap.seedHooks(84, old);
+    await gap.changeHook('disable');
+    await gap.expiryCase('gap');
+    await gap.runHooks(now);
+    assert.deepEqual((await gap.eventState()).lost, [[84, 2, null]]);
+
+    for (const [id, status, kept] of [[85, 204, false], [86, 500, false], [87, 204, true]]) {
+      const object = team(id);
+      await object.seedHooks(id, old, 1, now);
+      if (kept) await object.expiryCase('younger', now);
+      const held = object.runHooks(now - 1, 'hold');
+      await until(object, state => state.posted === 1);
+      await object.setNow(now);
+      await object.repeatAlarm();
+      await object.resumeHook(now + 10, status);
+      await held;
+      const [hook] = (await object.hookState()).hooks;
+      assert.deepEqual([hook.cursor_seq, hook.tries, hook.missed, hook.arrived_at, hook.failed_at],
+        [5, 0, kept ? 0 : 1, kept ? now + 10 : null, null]);
+      const [post] = await object.runHooks(now + 110);
+      assert.deepEqual(ids([post]), ['2-6']);
+      assert.equal(JSON.parse(post.body).missed, !kept);
+      assert.equal((await object.hookState()).hooks[0].missed, 0);
+    }
+    console.log('PASS: clock disorder, reset counts, private-only prefix, live retained delivery and stale success or failure after expiry');
+
+    const closed = team(88);
+    await closed.seedHooks(88, old);
+    await closed.changeHook('disable');
+    await closed.expiryCase('no hooks');
+    await closed.setNow(now);
+    await advance(closed, 88, 1, true);
+    await closed.runHooks(now);
+    assert.equal((await closed.eventState()).alarm, null);
+    assert.equal((await closed.eventState()).count, 7);
+    await closed.expiryCase('interrupt', 0);
+    assert.ok('Ok' in JSON.parse(await advance(closed, 88, 2, false))); // keep the committed reply
+    assert.equal((await closed.eventState()).alarm, now + 60_000);
+    assert.equal(await closed.expiryCase('old key', 88), false);
+    await closed.runHooks(now + 60_000);
+    assert.equal((await closed.eventState()).count, 1);
+    assert.equal((await closed.eventState()).alarm, null);
+    // The single survivor needs no alarm until another event arrives. Interrupt the
+    // scheduler after that append and ensure the prearmed turn can still remove it.
+    await closed.expiryCase('interrupt', 0);
+    const restored = { id: 88, address: 'team', generation: 2, stamp: 'test' };
+    const append = { Push: { Message: { nonce: 'another', looking: [] } } };
+    assert.ok('Ok' in JSON.parse(await closed.receive(JSON.stringify([restored, append]))));
+    const appended = await closed.eventState();
+    assert.deepEqual([appended.first, appended.last, appended.alarm], [7, 8, now + 120_000]);
+    assert.deepEqual(await closed.runHooks(now + 120_000), []);
+    const single = await closed.eventState();
+    assert.deepEqual([single.first, single.last, single.alarm], [8, 8, null]);
+    const purge = team(89);
+    await purge.seedHooks(89, old);
+    await purge.changeHook('purge');
+    await purge.runHooks(now);
+    assert.equal((await purge.eventState()).count, 7);
+    assert.equal((await purge.eventState()).alarm, null);
+    const wrong = team(90);
+    await wrong.seedHooks(91, old);
+    await wrong.runHooks(now);
+    assert.equal((await wrong.eventState()).count, 7);
+    assert.equal((await wrong.eventState()).alarm, null);
+    const live = team(93);
+    await live.seedHooks(93, Date.now() - retention);
+    await live.changeHook('disable');
+    await advance(live, 93, 1, false);
+    const finished = await until(live, state => state.alarm === null);
+    assert.equal(finished.posted, 0);
+    assert.equal((await live.eventState()).count, 1);
+    console.log('PASS: expiry stops on close and purge, fences object and generation, and recovers interrupted reopen without hooks');
   });
 }
