@@ -123,6 +123,26 @@ export async function checkTimings(run) {
     }, 'timing-file-' + op);
   }
   console.log('PASS: lost file receipts leave no timing; confirmed transfers include R2 and the terminal wait once');
+  await run(async mf => {
+    const { server, call } = await installation(mf);
+    const upload = status => call('harbour/file.upload', { name: 'same.txt', content: 'aGk=' }, undefined, status);
+    const received = Date.now();
+    await server.timingClock(received, received, received + 2, received + 2);
+    let cleanup;
+    await held(server, 'hold put', () => upload(503), async () => {
+      await upload(200); // The other publication wins. The stale receipt requires a discard.
+      await held(server, 'hold discard', () => server.release(), async () => {
+        cleanup = Date.now();
+        await wait(30);
+        await call('server.set_log', { log: 'http=debug' });
+      });
+    });
+    const { writes, slots } = await state(server);
+    assert.equal(writes, 2);
+    assert.ok(slots.every(row => row.slowest_ms <= cleanup - received), 'discard is not part of Workspace time');
+    assert.ok(JSON.parse(await server.logState()).levels, 'the earlier receipt must not turn back the override clock');
+  }, 'timing-file-discard');
+  console.log('PASS: stale publication ends Workspace timing before discard but reconciles the override after cleanup');
   const peak = high('channel.show', 21, 14);
   await run(async mf => {
     const { server, call, measure, sample } = await installation(mf);
