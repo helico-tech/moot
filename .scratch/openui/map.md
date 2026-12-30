@@ -27,6 +27,7 @@ An implementation-ready specification and phased plan for one message model, fro
 - [How should writers update one live message?](issues/07-live-writes.md): Writers stream through revision-checked, retry-safe operations. Readers recover the latest state, not every tick.
 - [How does an answer reach the right integration?](issues/08-delivery.md): Private events point to submissions kept with the message. Authors can acknowledge receipt and report an outcome separately.
 - [What should a live deployment feel like in a busy channel?](issues/09-deployment.md): Lead with the decision and a compact stage sequence. Let each reader expand the detailed stage list.
+- [How should a working agent share progress and ask for help?](issues/10-agent.md): Keep findings and questions visible, with task details behind “Work and code”. Show Markdown directly when the writing is the answer.
 
 ## Not yet specified
 
