@@ -5,19 +5,6 @@ use std::{env, fs};
 
 mod assets;
 
-fn content_type(file: &Path) -> &'static str {
-    match file.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("woff2") => "font/woff2",
-        Some("webmanifest") => "application/manifest+json",
-        _ => "application/octet-stream",
-    }
-}
-
 #[allow(clippy::disallowed_macros)] // So a build script speaks to Cargo.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dist = Path::new(&env::var_os("CARGO_MANIFEST_DIR").ok_or("Missing CARGO_MANIFEST_DIR")?).join("ui/dist");
@@ -37,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `npm run build` writes app.js.gz next to app.js. Only the small one goes in.
         let packed = PathBuf::from(format!("{}.gz", file.display()));
         let gzip = files.contains(&packed);
-        let (kind, from) = (content_type(file), if gzip { &packed } else { file });
+        let (kind, from) = (assets::content_type(file), if gzip { &packed } else { file });
         list +=
             &format!("Asset {{ path: {path:?}, kind: {kind:?}, gzip: {gzip}, bytes: include_bytes!({from:?}) }},\n");
     }

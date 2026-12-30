@@ -2105,7 +2105,7 @@ export async function filePages(run, policy) {
   let calls = 0, clean = true, asset = () => new Response(html, { headers });
   const fetch = request => {
     calls++;
-    clean &&= request.method === 'GET' && request.url === site + '/' && !request.body &&
+    clean &&= request.method === 'GET' && request.url === site + '/index.html' && !request.body &&
       [...request.headers.keys()].every(name => name === 'host');
     return asset();
   };
@@ -2214,7 +2214,7 @@ export async function filePages(run, policy) {
       else assert.equal(await api.text(), '');
       for (const url of [site + '/files/1/a', site + '/harbour/%66iles/1/a', site + '/harbour/files/1', site + '/harbour/files/1/a/b',
         site + '/worker.mjs', site + '/moot_cloudflare_bg.wasm',
-        site + '/assets/worker.mjs', site + '/index.html', 'https://other.example/harbour/files/1/a']) {
+        site + '/assets/worker.mjs', site + '/assets/missing.js', 'https://other.example/harbour/files/1/a']) {
         const response = await get(url, opened[0], method);
         assert.equal(response.status, 404);
         assert.equal(await response.text(), '');
