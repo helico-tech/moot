@@ -27,12 +27,11 @@ async function installation(mf, seed = true) {
   }
   async function sample(at, missing = false) {
     await server.timingClock(at, at, at);
-    const reply = await call('server.check', {}, undefined, 503);
-    assert.deepEqual(Object.keys(reply), ['error']);
-    const { sample } = JSON.parse(await server.healthState());
-    if (missing) return assert.equal(sample, undefined);
-    assert.doesNotMatch(JSON.stringify(sample), secret);
-    return sample[1].map(([, , timing]) => timing);
+    const reply = await call('server.check', {}, undefined, missing ? 503 : 200);
+    if (missing) return assert.deepEqual(Object.keys(reply), ['error']);
+    assert.doesNotMatch(JSON.stringify(reply.workspaces), secret);
+    return reply.workspaces.map(({ slowest_op, slowest_ms, longest_wait_ms }) =>
+      slowest_op === null ? null : high(slowest_op, slowest_ms, longest_wait_ms));
   }
   return { server, call, create, team, harbour, sample, measure };
 }

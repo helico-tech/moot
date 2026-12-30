@@ -1,0 +1,171 @@
+//! The private check releases both object gates while it lists remote bytes. The continuation
+//! never crosses an RPC boundary and owns the original identity, not the request body or cookie.
+use moot_api::WorkspaceCheck;
+
+use super::*;
+
+pub(super) struct Plan {
+    me: SignedIn,
+    site: String,
+    keys: Vec<(Key, bool)>,
+}
+
+fn recheck(tx: &store::Transaction, me: &SignedIn) -> store::Result<()> {
+    let now = Clock.now();
+    directory::still_admin(tx, me, now)?;
+    // The session could have rotated, or a restored account could now have the old id.
+    let current = match &me.with {
+        With::Session(_) => store::session(tx, &me.hash, now)?,
+        With::Token(_) => store::account_of_token(tx, None, &me.hash, now)?,
+    };
+    if !current.is_some_and(|one| {
+        one.id == me.id
+            && one.uid == me.uid
+            && one.session_id() == me.session_id()
+            && one.token().map(|t| t.id) == me.token().map(|t| t.id)
+    }) {
+        return Err(identity::sign_in_first().into());
+    }
+    Ok(())
+}
+
+impl Server {
+    pub(super) async fn check(&self, me: &SignedIn, site: String) -> Result<Admitted> {
+        let check = self.log.as_ref().ok_or_else(unavailable)?;
+        check.run.as_ref().ok_or_else(unavailable)?;
+        let measure = check.measure.as_ref().ok_or_else(unavailable)?;
+        let keys = self
+            .db
+            .read(|tx| {
+                directory::still_admin(tx, me, Clock.now())?;
+                lifecycle::check_keys(tx)
+            })
+            .map_err(check_error)?;
+        let server = crate::database_size(measure)?;
+        if keys.is_empty() {
+            return self.report(server, Vec::new()).map(Admitted::Done);
+        }
+        for (key, closed) in &keys {
+            self.check_database(me, key, *closed).await?;
+        }
+        Ok(Admitted::Files(Box::new(Plan { me: me.clone(), site, keys })))
+    }
+
+    async fn check_database(&self, me: &SignedIn, key: &Key, closed: bool) -> Result<u64> {
+        let size = self.call::<u64>(key, Command::CheckDatabase { closed }).await;
+        self.db
+            .read(|tx| {
+                recheck(tx, me)?;
+                lifecycle::check_current(tx, key, closed)
+            })
+            .map_err(check_error)?;
+        let bytes = size.map_err(|_| unavailable())?;
+        if !(1..=9_007_199_254_740_991).contains(&bytes) {
+            return Err(unavailable());
+        }
+        Ok(bytes)
+    }
+
+    fn report(&self, server: u64, workspaces: Vec<WorkspaceCheck>) -> Result<Value> {
+        let check = self.log.as_ref().ok_or_else(unavailable)?;
+        let run = check.run.as_ref().ok_or_else(unavailable)?;
+        // This fixture has no stream, delivery or provider services. Never use these empty
+        // values for a deployment with those producers: public dispatch stays disabled.
+        let mut result = moot_api::ServerCheck {
+            report: String::new(),
+            version: moot_server::VERSION.into(),
+            started_at: run.started_at,
+            connected: 0,
+            disk: moot_api::DiskCheck { free: None, server, log: 0, copies: 0, before: 0, backups: 0 },
+            workspaces,
+            pushes: Vec::new(),
+            webhooks: Vec::new(),
+            provider: None,
+            settings: moot_api::ServerSettings { file: None, settings: check.sources.clone() },
+            wrong: Vec::new(),
+            log: run.show(check.base, Clock.now()),
+        };
+        result.report = moot_server::check_text(&result);
+        json(result)
+    }
+}
+
+#[wasm_bindgen]
+pub struct CheckFiles {
+    server: Server,
+    plan: Plan,
+}
+
+impl CheckFiles {
+    pub(super) fn new(server: Server, plan: Plan) -> Self {
+        Self { server, plan }
+    }
+
+    async fn complete(&mut self, sizes: &str, version: Option<[u8; 32]>) -> Result<Value> {
+        let Self { server, plan } = self;
+        let check = server.log.as_mut().ok_or_else(unavailable)?;
+        let run = check.run.as_mut().ok_or_else(unavailable)?;
+        if run.refresh(&server.db, version, Clock.now()).is_err() {
+            server.log = None; // Do not forward wishes or an observation from a stale run.
+            return Err(unavailable());
+        }
+        server
+            .db
+            .read(|tx| {
+                recheck(tx, &plan.me)?;
+                if lifecycle::check_keys(tx)? != plan.keys {
+                    return Err(store::Error::Value);
+                }
+                Ok(())
+            })
+            .map_err(check_error)?;
+        let sizes: Vec<u64> = serde_json::from_str(sizes).map_err(|_| unavailable())?;
+        if sizes.len() != plan.keys.len() || sizes.iter().any(|&n| n > 9_007_199_254_740_991) {
+            return Err(unavailable());
+        }
+        let measure = check.measure.as_ref().ok_or_else(unavailable)?;
+        let bytes = crate::database_size(measure)?;
+        let sampled = Clock.now();
+        let mut workspaces = Vec::new();
+        for ((key, closed), files) in plan.keys.iter().zip(sizes) {
+            let database = server.check_database(&plan.me, key, *closed).await?;
+            let run = server.log.as_ref().and_then(|check| check.run.as_ref()).ok_or_else(unavailable)?;
+            let highs = server.db.read(|tx| run.timings(tx, key.id, sampled)).map_err(check_error)?;
+            workspaces.push(WorkspaceCheck {
+                id: key.id,
+                database,
+                wal: 0, // No separate WAL file on this host.
+                files,
+                slowest_op: highs.as_ref().map(|one| one.slowest_op.into()),
+                slowest_ms: highs.as_ref().map_or(0, |one| one.slowest_ms),
+                longest_wait_ms: highs.map_or(0, |one| one.longest_wait_ms),
+            });
+        }
+        server.report(bytes, workspaces)
+    }
+}
+
+#[wasm_bindgen]
+impl CheckFiles {
+    pub fn prefixes(&self) -> std::result::Result<String, JsValue> {
+        #[derive(Serialize)]
+        struct Prefix<'a> {
+            id: i64,
+            stamp: &'a str,
+        }
+        let prefixes: Vec<_> = self.plan.keys.iter().map(|(key, _)| Prefix { id: key.id, stamp: &key.stamp }).collect();
+        serde_json::to_string(&prefixes).map_err(|_| JsValue::UNDEFINED)
+    }
+
+    pub fn finish(mut self, sizes: String, env: &JsValue) -> Promise {
+        let version = deployment(env);
+        future_to_promise(async move {
+            let result =
+                self.complete(&sizes, version).await.map_err(|e| identity::way_in(e, Some(self.plan.site), None));
+            if result.is_ok() {
+                self.server.touch(&Asks { account: Some(self.plan.me), caller: None });
+            }
+            self.server.reply(result)
+        })
+    }
+}

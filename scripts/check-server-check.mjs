@@ -1,5 +1,6 @@
 // A real server.check, enabled only by the local private fixture. No HTTP request supplies a size.
 import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fixture } from './check-routing.mjs';
 
 const session = name => ({ cookie: `__Host-moot_session=not-a-real-session-${name}`, origin: 'https://moot.example' });
@@ -98,27 +99,27 @@ export async function serverCheck(run) {
 
   const ids = count => Array.from({ length: count }, (_, i) => i + 1);
   async function sample({ server, check, team }, count) {
-    const reply = await check(503);
-    assert.doesNotMatch(JSON.stringify(reply), secret);
-    assert.equal(reply.error.code, 'unavailable');
-    const { measured, visited, sample } = await state(server);
-    assert.equal(measured, 1);
-    assert.deepEqual(visited, ids(count));
+    const reply = await check();
+    const { measured, visited, pages } = await state(server);
+    assert.equal(measured, 2);
+    assert.deepEqual(visited, [...ids(count), ...ids(count)]);
+    assert.equal(pages, count);
     const expected = [];
-    for (const id of visited) {
-      const bytes = await team(id).databaseSize();
-      assert.ok(Number.isSafeInteger(bytes) && bytes > 0);
-      expected.push([id, bytes, null]);
+    for (const id of ids(count)) {
+      const database = await team(id).databaseSize();
+      assert.ok(Number.isSafeInteger(database) && database > 0);
+      expected.push({ id, database, files: 0, wal: 0, slowest_op: null, slowest_ms: 0, longest_wait_ms: 0 });
     }
-    assert.deepEqual(sample, [await server.databaseSize(), expected]);
+    assert.equal(reply.disk.server, await server.databaseSize());
+    assert.deepEqual(reply.workspaces, expected);
   }
   async function refuse({ server, check }, status, visits, who = admin) {
     const reply = await check(status, who);
     if (status === 503) assert.doesNotMatch(JSON.stringify(reply), secret);
-    const { measured, visited, sample } = await state(server);
+    const { measured, visited, pages } = await state(server);
     assert.equal(measured, visits ? 1 : 0);
     assert.deepEqual(visited, ids(visits));
-    assert.equal(sample, undefined);
+    assert.equal(pages, 0);
   }
   async function retain({ server, create }, from, to) {
     for (let id = from; id <= to; id++) {
@@ -134,7 +135,7 @@ export async function serverCheck(run) {
     await retain(one, 1, 12); // Eleven retained closed workspaces and one active.
     await refuse(one, 403, 0, member);
     await refuse(one, 403, 0, reader);
-    await one.server.bucket('session', 1, 15_000);
+    await one.server.exhaustSession();
     await refuse(one, 429, 0);
     await one.server.bucket('session', 1, 0);
     await sample(one, 12);
@@ -172,6 +173,8 @@ export async function serverCheck(run) {
     await sample(one, 1);
   }, 'check-closure');
   console.log('PASS: an interrupted closure blocks database samples before and after the Workspace await until repair');
+
+  await fileSizes(run);
 
   await run(async mf => {
     const one = await installation(mf, true);
@@ -218,7 +221,7 @@ export async function serverCheck(run) {
     assert.deepEqual(await one.server.credentialsUsed(), [used, null], 'neither expired credential was refreshed');
     await one.server.faultAt(null); // The original clock and valid credentials still allow a refresh.
     await sample(one, 2);
-    await one.check(503, manager);
+    await one.check(200, manager);
     const [sessionAt, tokenAt] = await one.server.credentialsUsed();
     assert.ok(sessionAt > used && tokenAt > used);
   }, 'check-unused');
@@ -233,4 +236,113 @@ export async function serverCheck(run) {
     }, `check-${fault}`);
   }
   console.log('PASS: no partial sample after a failed, timed-out or stale Workspace, missing storage or loss of admin authority');
+}
+
+async function fileSizes(run) {
+  await run(async mf => {
+    const { server, check, create, call } = await installation(mf, true);
+    const bucket = await mf.getR2Bucket('FILES');
+    const prefix = async address => {
+      const { id, incarnation } = await server.info(address);
+      return `workspaces/${id}/${incarnation}/`;
+    };
+    await create('harbour');
+    await create('bikes');
+    const a = await prefix('harbour'), b = await prefix('bikes');
+    const other = `workspaces/1/${'x'.repeat(43)}/`;
+    for (const [key, bytes] of [[a + 'not-a-real-name', 7], [a + 'old/orphan', 4], [b + 'other', 13],
+      [a + 'empty', 0], [other + 'another-incarnation', 200], ['elsewhere', 100]]) {
+      await bucket.put(key, Buffer.alloc(bytes));
+    }
+    for (let i = 0; i < 500; i += 25) {
+      await Promise.all(Array.from({ length: 25 }, (_, n) => bucket.put(a + (i + n).toString(16).padStart(64, '0'), 'x')));
+    }
+    assert.equal((await server.remove('bikes'))[0], 200);
+    await server.healthMode();
+    await call('account.show', {});
+    await server.runRepair();
+    assert.equal((await state(server)).pages, undefined);
+    await check(400, admin, { prefix: other });
+    assert.equal((await state(server)).pages, 0);
+    await server.bucket('session', 1, 0);
+    const result = await check(200, { ...admin, 'x-files': '42', 'x-prefix': other });
+    assert.equal(await server.debt('session', 1), 50, 'one admission, not one per phase');
+    assert.deepEqual(result.workspaces.map(w => w.files), [511, 13]);
+    assert.equal((await state(server)).pages, 3);
+    assert.match(result.report, /Workspace 1: .* files 511 bytes\./);
+    assert.match(result.report, /Workspace 2: .* files 13 bytes\./);
+    const details = JSON.stringify([result, await state(server)]);
+    for (const word of [a.split('/')[2], b.split('/')[2], 'harbour', 'bikes', 'orphan', 'not-a-real', 'workspaces/']) {
+      assert.ok(!details.includes(word));
+    }
+    assert.equal((await bucket.head(a + 'old/orphan')).size, 4);
+    await bucket.delete(a + 'old/orphan');
+    assert.deepEqual((await check(200, manager)).workspaces.map(w => w.files), [507, 13]);
+  }, 'check-files');
+  console.log('PASS: scoped paginated R2 bytes include unswept and retained objects, not another incarnation; no names or extra admission');
+
+  await run(async mf => {
+    const { server, check, create } = await installation(mf, true);
+    await create('harbour');
+    await create('bikes');
+    await server.healthMode();
+    for (const [fault, pages = 1] of [['list failure'], ['second page', 2], ['missing cursor'], ['same cursor', 2],
+      ['invalid page'], ['empty page'], ['oversized page'], ['duplicate key', 2], ['wrong prefix'], ['unsafe bytes'],
+      ['fractional bytes'], ['negative bytes'], ['sum overflow'], ['page budget', 40], ['late list'], ['stall recheck', 2]]) {
+      await server.faultAt(fault);
+      const reply = await check(503);
+      assert.doesNotMatch(JSON.stringify(reply), secret);
+      if (fault === 'late list') await wait(250);
+      const after = await state(server);
+      assert.equal(after.pages, pages, fault);
+      assert.deepEqual(after.visited, fault === 'stall recheck' ? [1, 2, 1] : [1, 2], fault);
+    }
+    await server.faultAt(null);
+    assert.deepEqual((await check()).workspaces.map(w => w.files), [0, 0]);
+  }, 'check-file-faults');
+  console.log('PASS: R2 page, byte and clock limits, malformed or lost results and late reads fail closed without continued scanning');
+
+  await run(async mf => {
+    const { server, team, create, check, call } = await installation(mf, true);
+    await create('harbour');
+    await server.healthMode();
+    async function during(read, status, who = admin) {
+      await server.healthMode();
+      await server.faultAt('pause list');
+      const checking = check(status, who);
+      try {
+        for (let i = 0; i < 100 && !(await state(server)).pages; i++) await wait(5);
+        assert.equal((await state(server)).pages, 1);
+        await read();
+      } finally { await server.releaseFiles(); }
+      const result = await checking;
+      await server.faultAt(null);
+      return result;
+    }
+    let changed;
+    const fresh = await during(async () => {
+      await call('harbour/channel.show', { channel: 'general' }); // Needs both gates.
+      changed = await call('server.set_log', { log: 'http=debug' });
+    }, 200);
+    assert.deepEqual(fresh.log, changed);
+    assert.equal(fresh.workspaces[0].slowest_op, 'channel.show');
+    await during(() => create('bikes'), 503);
+    assert.deepEqual((await state(server)).visited, [1]); // The extra workspace invalidates the entire set.
+    const { incarnation } = await server.info('bikes');
+    await during(() => team(2).replaceStamp('not-a-real-secret'), 503);
+    assert.deepEqual((await state(server)).visited, [1, 2, 1, 2]);
+    await team(2).replaceStamp(incarnation);
+    await during(() => server.remove('bikes'), 503);
+    await during(async () => {
+      for (const last of [2, 1]) {
+        await server.serverVersion(`00000000-0000-4000-8000-00000000000${last}`);
+        await call('account.show', {});
+      }
+    }, 503);
+    await during(() => server.rotate(), 401);
+    await during(() => server.expireManager(), 403, manager);
+    assert.deepEqual((await state(server)).visited, [1, 2]);
+    await check(403, manager);
+  }, 'check-file-revalidation');
+  console.log('PASS: R2 releases both gates; recheck current credentials, run, workspace set and identity and sample fresh log and timings');
 }

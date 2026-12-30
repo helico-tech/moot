@@ -56,11 +56,17 @@ Only the entry prints the individual HTTP line. It uses `waitUntil` to ask the S
 
 ## Private server check
 
-Only the local fixture enables `server.check`. With no workspaces it uses the shared report text, the Server’s recorded start time, its effective log levels and the names of supplied bindings, never their values. The Worker has no local log, backups or upgrade copies. Free space is unknown. This fixture has no login provider or connection and delivery services. It does not probe writes.
+Only the local fixture enables `server.check`. Use the shared report text, the Server’s recorded start time, its effective log levels and the names of supplied bindings, never their values. The Worker has no local log, backups, upgrade copies or separate write-ahead log. Free space is unknown. This fixture has no login provider or connection and delivery services. It does not probe writes. Before public activation, connect the actual live stream counts, delivery and provider totals and their current problems. Do not use the empty fixture values for those services.
 
-Read `storage.sql.databaseSize` on the owning object, after authorization. Local workerd reports a positive integer in bytes; reject missing, fractional or unsafe values. Read the directory eight rows at a time in id order, including retained closed workspaces. Refuse an incomplete transition or more than 32 entries before contacting any workspace. Allow five seconds for all Workspace reads together. Check the key and closed state at the Workspace and check the directory and admin again after each reply. A failed read cannot leave a partial sample.
+Read `storage.sql.databaseSize` on the owning object, after authorization. Local workerd reports a positive integer in bytes; reject missing, fractional or unsafe values. This is not a storage quota. Read the directory eight rows at a time in id order, including retained closed workspaces. Refuse an incomplete transition or more than 32 entries before contacting any workspace. Check the key and closed state at the Workspace and check the directory and admin again after each reply.
 
-With workspaces, keep the measured database sizes and timings in the fixture and return `unavailable`. Before activation, measure uploaded bytes without listing an unbounded R2 prefix. Connect live stream counts, delivery and provider totals and their current problems. The local database size is not a measurement of a separate write-ahead log or a storage quota.
+### Uploaded bytes
+
+Only an explicit, admitted check lists R2. After each Workspace has verified its identity, release both object gates. The private continuation keeps the credential and directory in Wasm and gives JavaScript just the verified ids and stamps. List the current objects under each `workspaces/<id>/<stamp>/` prefix. Count completed objects once, not file references. This includes bytes awaiting cleanup, but not incomplete multipart uploads. As with the native folder walk, this is a point-in-time scan, not an atomic snapshot. Concurrent uploads and deletions can change the contents between pages. No names, cursors, stamps or provider errors go into a report or log.
+
+Use at most 40 pages of 500 objects across **all** workspaces. Check strict key order across page boundaries. Share a five-second deadline across the first Workspace pass, [R2 lists](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#list) and second Workspace pass. A timer from a previous serialized turn cannot interrupt the next turn in local workerd. Race each read against the time left. A timed-out read may finish, but starts no further calls. A missing page, invalid size, overflow or timeout means `unavailable`, never a partial total.
+
+Re-enter the Server gate and recheck the run, original credential, administrator rights and whole directory, including additions. Verify each Workspace again and take fresh database sizes and timings. There is only one operation admission. No alarm lists uploads for this check.
 
 ### Last-hour timings
 

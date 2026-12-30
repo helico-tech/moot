@@ -111,6 +111,15 @@ struct CheckLog {
     admission: Option<[Time; 2]>,
 }
 
+#[cfg(feature = "worker-checks")]
+mod check;
+
+enum Admitted {
+    Done(Value),
+    #[cfg(feature = "worker-checks")]
+    Files(Box<check::Plan>),
+}
+
 struct Server {
     db: Rc<Store>,
     binding: Function,
@@ -332,12 +341,12 @@ impl Server {
         json(one)
     }
 
-    async fn request(&mut self, request: Request, approved: bool) -> Result<Value> {
+    async fn request(&mut self, request: Request, approved: bool) -> Result<Admitted> {
         let (site, workspace) = (request.site.clone(), request.workspace.clone());
         self.admit(request, approved).await.map_err(|e| identity::way_in(e, Some(site), workspace.as_deref()))
     }
 
-    async fn admit(&mut self, request: Request, approved: bool) -> Result<Value> {
+    async fn admit(&mut self, request: Request, approved: bool) -> Result<Admitted> {
         let op = row::find(&request.op).ok_or_else(|| row::no_operation(&request.op))?;
         let now = Clock.now();
         let (asks, wrong) = self.identify(&request, now)?;
@@ -406,7 +415,7 @@ impl Server {
             }
             let answer = answer?;
             self.touch(&asks);
-            return answer;
+            return answer.map(Admitted::Done);
         }
         #[cfg(feature = "worker-checks")]
         if let Some(context) = self.log.as_mut().and_then(|check| check.context.as_mut()) {
@@ -426,65 +435,17 @@ impl Server {
         })?;
         access::key_opens(&asks, &op, body.as_ref().ok())?;
         let input = Value::Object(input::fields(&op, body?)?);
+        #[cfg(feature = "worker-checks")]
+        if op.id == "server.check" {
+            let answer = self.check(asks.account()?, request.site).await;
+            if !matches!(answer, Ok(Admitted::Files(_))) {
+                self.touch(&asks);
+            }
+            return answer;
+        }
         let answer = self.handle(&asks, op, input, &request.site, approved).await;
         self.touch(&asks);
-        answer
-    }
-
-    #[cfg(feature = "worker-checks")]
-    async fn check(&self, me: &SignedIn) -> Result<Value> {
-        let check = self.log.as_ref().ok_or_else(unavailable)?;
-        let run = check.run.as_ref().ok_or_else(unavailable)?;
-        let measure = check.measure.as_ref().ok_or_else(unavailable)?;
-        let keys = self
-            .db
-            .read(|tx| {
-                directory::still_admin(tx, me, Clock.now())?;
-                lifecycle::check_keys(tx)
-            })
-            .map_err(check_error)?;
-        let server = crate::database_size(measure)?;
-        let sampled = Clock.now();
-        let mut databases = Vec::new();
-        for (key, closed) in keys {
-            let size = self.call::<u64>(&key, Command::CheckDatabase { closed }).await;
-            let timings = self
-                .db
-                .read(|tx| {
-                    directory::still_admin(tx, me, Clock.now())?;
-                    lifecycle::check_current(tx, &key, closed)?;
-                    run.timings(tx, key.id, sampled)
-                })
-                .map_err(check_error)?;
-            let database = size.map_err(|_| unavailable())?;
-            if !(1..=9_007_199_254_740_991).contains(&database) {
-                return Err(unavailable());
-            }
-            databases.push((key.id, database, timings));
-        }
-        if !databases.is_empty() {
-            // File usage is not available yet. Keep the measurements in the private
-            // fixture, never return an incomplete report.
-            let sample = serde_json::to_string(&(server, databases)).map_err(|_| unavailable())?;
-            let _ = check.inspect.call1(&JsValue::UNDEFINED, &sample.into());
-            return Err(unavailable());
-        }
-        let mut result = moot_api::ServerCheck {
-            report: String::new(),
-            version: moot_server::VERSION.into(),
-            started_at: run.started_at,
-            connected: 0,
-            disk: moot_api::DiskCheck { free: None, server, log: 0, copies: 0, before: 0, backups: 0 },
-            workspaces: Vec::new(),
-            pushes: Vec::new(),
-            webhooks: Vec::new(),
-            provider: None,
-            settings: moot_api::ServerSettings { file: None, settings: check.sources.clone() },
-            wrong: Vec::new(),
-            log: run.show(check.base, Clock.now()),
-        };
-        result.report = moot_server::check_text(&result);
-        json(result)
+        answer.map(Admitted::Done)
     }
 
     async fn handle(&mut self, asks: &Asks, op: row::Row, input: Value, site: &str, approved: bool) -> Result<Value> {
@@ -496,8 +457,6 @@ impl Server {
         let actor = || asks.actor(op.id, op.noting().ok_or_else(unavailable)?, None);
         match op.id {
             // These are private until all problem producers feed the same history.
-            #[cfg(feature = "worker-checks")]
-            "server.check" => self.check(asks.account()?).await,
             #[cfg(feature = "worker-checks")]
             "server.set_log" => {
                 let check = self.log.as_mut().ok_or_else(unavailable)?;
@@ -619,21 +578,30 @@ impl Server {
         }
     }
 
+    fn reply(self, result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
+        #[cfg(feature = "worker-checks")]
+        let (extra, context) = self.log.map_or((None, None), |check| {
+            let extra = check.run.and_then(|run| run.extra(&self.db, Clock.now()));
+            (extra, check.context.and_then(|context| serde_json::to_string(&context).ok()))
+        });
+        #[cfg(not(feature = "worker-checks"))]
+        let (extra, context) = (None, None);
+        response(result, extra, context)
+    }
+
     fn dispatch(mut self, message: &str, approved_delete: bool) -> Promise {
         let request = serde_json::from_str::<Request>(message);
         future_to_promise(async move {
             match request {
                 Ok(request) if self.db.kind() == Kind::Server => {
                     let approved = approved_delete && request.op == "workspace.delete";
-                    let result = self.request(request, approved).await;
-                    #[cfg(feature = "worker-checks")]
-                    let (extra, context) = self.log.map_or((None, None), |check| {
-                        let extra = check.run.and_then(|run| run.extra(&self.db, Clock.now()));
-                        (extra, check.context.and_then(|context| serde_json::to_string(&context).ok()))
-                    });
-                    #[cfg(not(feature = "worker-checks"))]
-                    let (extra, context) = (None, None);
-                    response(result, extra, context)
+                    let result = match self.request(request, approved).await {
+                        Ok(Admitted::Done(value)) => Ok(value),
+                        #[cfg(feature = "worker-checks")]
+                        Ok(Admitted::Files(plan)) => return Ok(check::CheckFiles::new(self, *plan).into()),
+                        Err(error) => Err(error),
+                    };
+                    self.reply(result)
                 }
                 _ => response(Err(unavailable()), None, None),
             }

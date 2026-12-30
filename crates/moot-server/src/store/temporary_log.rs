@@ -30,6 +30,22 @@ impl LogRun {
         }
     }
 
+    /// A check released the Server gate to list uploads. Never establish a new run on its return.
+    #[cfg(feature = "worker-checks")]
+    pub fn refresh(&mut self, db: &Store, version: Option<[u8; 32]>, now: Time) -> Result<()> {
+        if version != Some(self.version) {
+            return Err(Error::Value);
+        }
+        self.active = db.write(
+            |tx, _| {
+                current(tx, self.version, self.generation)?;
+                resume(tx, now)
+            },
+            |_| {},
+        )?;
+        Ok(())
+    }
+
     pub fn expires(&self) -> Option<Time> {
         self.active.as_ref().map(|one| one.expires)
     }

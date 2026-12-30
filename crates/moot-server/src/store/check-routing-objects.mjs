@@ -1,6 +1,7 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace, serverAlarm } from './worker.mjs';
 import { open } from './storage.mjs';
+import { uploadSizes, checkReads } from './r2.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -193,11 +194,58 @@ export class CheckServer extends Server {
   }
   corruptTiming(op) { this.ctx.storage.sql.exec('UPDATE workspace_timings SET op = ?', op); }
   healthMode(upload) { this.health = { upload }; }
+  exhaustSession() {
+    // The full bucket can have been collected while the other sessions were admitted.
+    const sql = this.ctx.storage.sql;
+    sql.exec("INSERT OR IGNORE INTO rate_buckets (kind, owner, full_at) VALUES ('session', 1, 0)");
+    bucket(sql, 'session', 1, 15_000);
+  }
   healthState() { return JSON.stringify(this.health); }
   databaseSize() { return this.ctx.storage.sql.databaseSize; }
-  async checkDatabase(id, message) {
-    this.health.visited.push(Number(id));
-    if (this.fault === 'stall') return new Promise(() => {});
+  releaseFiles() {
+    this.resumeList();
+    this.resumeList = null;
+  }
+  expireManager() {
+    this.ctx.storage.sql.exec("UPDATE tokens SET manage_until = ? WHERE may = 'manage'", Date.now() - 1);
+  }
+  rotate() { this.ctx.storage.sql.exec('UPDATE sessions SET hash = zeroblob(32) WHERE account_id = 11'); }
+  async checkList(health, options) {
+    const { prefix } = options;
+    const page = ++health.pages;
+    const object = { key: prefix + 'not-a-real-name', size: 5 };
+    const more = { objects: [object], truncated: true, cursor: 'not-a-real-cursor' };
+    switch (this.fault) {
+      case 'pause list':
+        if (page === 1) await new Promise(resolve => { this.resumeList = resolve; });
+        break;
+      case 'late list':
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return more;
+      case 'list failure': throw Error('not-a-real-secret');
+      case 'second page':
+        if (page === 1) return more;
+        throw Error('not-a-real-secret');
+      case 'page budget': return { objects: [{ ...object, key: prefix + String(page).padStart(2, '0') }],
+        truncated: page !== 40, cursor: String(page) };
+      case 'missing cursor': return { ...more, cursor: undefined };
+      case 'same cursor': return { ...more, objects: [{ ...object, key: prefix + String(page) }] };
+      case 'empty page': return { ...more, objects: [] };
+      case 'oversized page': return { ...more, objects: Array(501).fill(object) };
+      case 'invalid page': return { ...more, truncated: null };
+      case 'duplicate key': return { ...more, truncated: page === 1 };
+      case 'wrong prefix': return { truncated: false, objects: [{ ...object, key: 'not-a-real-secret' }] };
+      case 'unsafe bytes': return { truncated: false, objects: [{ ...object, size: Number.MAX_SAFE_INTEGER + 1 }] };
+      case 'fractional bytes': return { truncated: false, objects: [{ ...object, size: 0.5 }] };
+      case 'negative bytes': return { truncated: false, objects: [{ ...object, size: -1 }] };
+      case 'sum overflow': return { truncated: false, objects: [object,
+        { key: object.key + '2', size: Number.MAX_SAFE_INTEGER }] };
+    }
+    return this.env.FILES.list(options);
+  }
+  async checkDatabase(health, id, message) {
+    health.visited.push(Number(id));
+    if (this.fault === 'stall' || (this.fault === 'stall recheck' && health.pages)) return new Promise(() => {});
     const reply = await this.send(id, message);
     const sql = this.ctx.storage.sql;
     if (this.fault === 'unused') {
@@ -205,7 +253,7 @@ export class CheckServer extends Server {
       Date.now = () => this.expiresAt;
     }
     if (this.fault === 'demote') sql.exec('UPDATE accounts SET server_admin = 0 WHERE id = 11');
-    if (this.fault === 'expire') sql.exec("UPDATE tokens SET manage_until = ? WHERE may = 'manage'", Date.now() - 1);
+    if (this.fault === 'expire') this.expireManager();
     if (this.fault === 'revoke') this.forget(11);
     if (this.fault === 'pending closure') sql.exec('UPDATE workspaces SET dirty = 1 WHERE id = ?', Number(id));
     if (this.fault === 'transition') sql.exec('UPDATE workspaces SET generation = generation + 1 WHERE id = ?', Number(id));
@@ -250,50 +298,52 @@ export class CheckServer extends Server {
     return this.ctx.storage.sql.exec('SELECT last_used_at FROM sessions WHERE account_id = 12 AND hash = ?',
       await hash('not-a-real-session-expired')).one().last_used_at;
   }
-  request(message, number, cli) {
+  async request(message, number, cli) {
     if (!this.reportLevel && !this.health) return super.request(message);
     const received = this.clock?.[0] ?? Date.now();
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const admitted = this.clock?.[1] ?? Date.now();
-      await this.arm();
+    const health = this.health && JSON.parse(message).op === 'server.check'
+      ? { upload: this.health.upload, visited: [], measured: 0, pages: 0 } : null;
+    const at = health ? this.clock?.[1] : undefined;
+    const read = health && checkReads(['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined);
+    const gated = work => this.ctx.blockConcurrencyWhile(async () => {
       const original = Date.now;
-      let timer;
-      try {
-        let send = this.send, measure;
-        if (this.clock && JSON.parse(message).op === 'server.check') Date.now = () => admitted;
-        if (this.health && JSON.parse(message).op === 'server.check') {
-          this.health = { upload: this.health.upload, visited: [], measured: 0 };
-          measure = () => {
-            this.health.measured++;
-            if (this.fault === 'size') throw Error('not-a-real-secret');
-            if (this.fault === 'fraction') return 1.5;
-            return this.databaseSize();
-          };
-          // One five-second deadline for all the reads, not one per workspace.
-          let deadline;
-          send = (id, message) => {
-            deadline ??= new Promise(resolve => {
-              timer = setTimeout(() => resolve(null), this.fault === 'stall' ? 10 : 5000);
-            });
-            return Promise.race([this.checkDatabase(id, message), deadline]);
-          };
-        }
-        const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
-          ? [received, admitted] : undefined;
-        const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission });
-        return await this.db.check_report(message, send, metadata, this.logEnv(), record => {
-          if (this.fault === 'individual sink') throw Error('not-a-real-secret');
-          if (measure) this.health.sample = JSON.parse(record);
-          else this.reports.push(JSON.parse(record));
-        }, measure);
-      } finally {
-        clearTimeout(timer);
-        if (this.completed || this.clock) Date.now = original;
+      if (at != null) Date.now = () => at;
+      try { return await work(); }
+      finally {
+        if (this.completed || this.clock || at != null) Date.now = original;
         this.clock = null;
         this.completed = false;
         this.hopClock = null;
       }
     });
+    const result = await gated(async () => {
+      const admitted = this.clock?.[1] ?? Date.now();
+      await this.arm();
+      let send = this.send, measure;
+      if (health) {
+        this.health = health;
+        measure = () => {
+          health.measured++;
+          if (this.fault === 'size') throw Error('not-a-real-secret');
+          if (this.fault === 'fraction') return 1.5;
+          return this.databaseSize();
+        };
+        send = (id, message) => read(() => this.checkDatabase(health, id, message));
+      }
+      const admission = this.health && Number.isSafeInteger(received) && Number.isSafeInteger(admitted)
+        ? [received, admitted] : undefined;
+      const metadata = JSON.stringify({ number, cli: !!cli, http: !!this.http, admission });
+      return this.db.check_report(message, send, metadata, this.logEnv(), record => {
+        if (this.fault === 'individual sink') throw Error('not-a-real-secret');
+        this.reports.push(JSON.parse(record));
+      }, measure);
+    });
+    if (typeof result === 'string') return result;
+    let sizes;
+    try {
+      sizes = await uploadSizes(JSON.parse(result.prefixes()), options => read(() => this.checkList(health, options)));
+    } catch { /* No partial results or provider error text. */ }
+    return await gated(() => result.finish(sizes ? JSON.stringify(sizes) : '', this.logEnv()));
   }
   async seed() {
     const sql = this.ctx.storage.sql;
