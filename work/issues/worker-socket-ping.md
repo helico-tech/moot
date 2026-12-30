@@ -1,6 +1,6 @@
 # The Worker cannot send a WebSocket Ping
 
-Open for [M5.9-06](../epics/M5.9-cloudflare.md#m59-06-hibernating-websockets-presence-and-live-events). Needs an owner decision. No change to [the stream contract](../../docs/design/contract.md#the-stream) yet.
+Decided for [M5.9-06](../epics/M5.9-cloudflare.md#m59-06-hibernating-websockets-presence-and-live-events) in [ADR 0020](../../docs/adr/0020-worker-host-differences.md). Check dead-peer cleanup and cost in M5.9-12 and the separately authorized hosted checks.
 
 Every 15 seconds native sends a JSON `ping` with the cursor, **and** a WebSocket Ping. If nobody answers for 45 seconds it drops the connection. A silent but healthy browser answers a protocol Ping without the web app doing anything. Neither the web app nor `moot watch` replies to the JSON event.
 
@@ -12,8 +12,8 @@ Miniflare 5.20261217.1, workerd 1.20261217.1, compatibility date 2026-12-17. On 
 - The [hibernation interface](https://developers.cloudflare.com/durable-objects/api/state/#websocket-methods) and pinned types expose data sends and callbacks for messages, errors and closes, not a way to send a control Ping and inspect its Pong. Auto-response pairs answer incoming data messages. An event handler timeout is not a deadline for the peer.
 - This was a local transport probe, not a hosted test. It does not measure when Cloudflare notices a broken network. A successful write and an empty write queue are not acknowledgements.
 
-## Decision needed
+## Decision
 
-One option is to keep native unchanged and let Cloudflare detect dead connections without promising the same 45-second cutoff. Keep 15-second access checks and cursor updates, the client's 35-second silence timeout, replay, stream limits and slow-reader protection. A dead connection can occupy a stream slot and cause extra wakeups until the runtime closes it. Test that cost and cleanup before release.
+Keep native unchanged and let Cloudflare detect dead connections without promising the same 45-second cutoff. Keep 15-second access checks and cursor updates, the client's 35-second silence timeout, replay, stream limits and slow-reader protection. A dead connection can occupy a stream slot and cause extra wakeups until the runtime closes it. Test that cost and cleanup before release.
 
 If a fixed deadline is essential, investigate a negotiated acknowledgement for new clients. That changes the application protocol and still does not give existing clients a control Ping. Do not disconnect every quiet reader after 45 seconds or call the JSON event a protocol Ping.
