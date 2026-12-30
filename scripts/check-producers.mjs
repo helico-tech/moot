@@ -233,5 +233,27 @@ export async function producers(run) {
     assert.deepEqual(await list(), []);
     assert.equal((await state(server)).keys, 0);
   }, 'producer-touches');
+  await run(async mf => {
+    const { server, team, create, send, list } = await installation(mf);
+    await create('harbour');
+    const harbour = team(1);
+    await harbour.seedWriter();
+    const writer = token('not-a-real-writer');
+    const { body: message } = await send('harbour/message.send', 200, admin, { ...channel, text: 'First' });
+    await server.producerMode('info');
+    await harbour.expiryFault('touch');
+    const profile = await send('harbour/user.update', 200, writer, { status: 'At work' });
+    const deleted = await send('harbour/message.delete', 200, writer, { message_id: message.id, sure: true });
+    assert.equal(profile.body.user.status, 'At work');
+    assert.deepEqual(deleted.body, {});
+    assert.equal(await harbour.writerUsage(), null);
+    assert.deepEqual(profile.lines.map(line => [line.event, line.what, line.workspace, line.user]),
+      [['db.not_noted', 'token', 1, 1]]);
+    assert.deepEqual(deleted.lines, []); // Same repeat key; each completion still contributes once.
+    const problems = await list();
+    assert.deepEqual(problems.map(p => [p.event, p.count, p.requests]),
+      [['db.not_noted', 2, [profile.number, deleted.number]]]);
+  }, 'producer-commit-touches');
+  console.log('PASS: failed terminal token touches on profile changes and confirmed deletions count once');
   console.log('PASS: failed session and token use writes retain redacted warnings without changing results, recursing or double counting');
 }

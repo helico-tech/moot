@@ -212,6 +212,30 @@ pub struct CallReply {
     pub member: Option<(i64, Option<i64>, bool)>,
 }
 
+/// Keep an explicit handler refusal distinct from a lost terminal reply. Diagnostics
+/// travel only in private checks; the normal wire result stays unchanged.
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(not(feature = "worker-checks"), serde(transparent))]
+pub struct CommitReply {
+    pub answer: Result<Value, ApiError>,
+    #[cfg(feature = "worker-checks")]
+    pub not_noted: bool,
+    #[cfg(feature = "worker-checks")]
+    pub waited_ms: Option<i64>,
+}
+
+impl CommitReply {
+    fn new(answer: Result<Value, ApiError>, _not_noted: bool, _waited_ms: Option<f64>) -> Self {
+        Self {
+            answer,
+            #[cfg(feature = "worker-checks")]
+            not_noted: _not_noted,
+            #[cfg(feature = "worker-checks")]
+            waited_ms: _waited_ms.map(|n| n as i64),
+        }
+    }
+}
+
 fn no_membership() -> Result<Value, ApiError> {
     json(CallReply {
         answer: Ok(CallResult::NoMembership),
@@ -316,7 +340,6 @@ struct Turn {
     prearm: Function,
     #[cfg_attr(not(feature = "worker-checks"), allow(dead_code))]
     measure: Option<Function>,
-    #[cfg_attr(not(feature = "worker-checks"), allow(dead_code))]
     waited_ms: Option<f64>,
 }
 
@@ -443,6 +466,8 @@ impl Database {
                     && bytes.is_none()
                     && (caller.token().is_some()
                         || row.limit != Limit::Others
+                        // Leaving a public channel via remove_member is noted without a Commit turn.
+                        || row.id == "channel.remove_member"
                         || (row.on_top != Some(Limit::Destroys) && (row.on_top.is_some() || row.noting().is_some()))
                         || stream.is_some())
                 {
@@ -658,14 +683,14 @@ impl Database {
                 reply(answer.map(CallResult::Answer), failed)
             }
             Command::Directory { principal, pending, of_an_account } => {
-                json(pending.commit(self, &key, principal, of_an_account, now))
+                json(pending.commit(self, &key, principal, of_an_account, now, turn.waited_ms))
             }
             Command::Commit { principal, op, checked } => {
                 let row = row::find(&op).ok_or_else(unavailable)?;
                 // Keep an explicit refusal distinct from transport loss.
                 let target = checked.revoking;
-                let result = checked.commit(self, &key, &principal, &row, now);
-                if result.is_ok()
+                let result = checked.commit(self, &key, &principal, &row, now, turn.waited_ms);
+                if result.answer.is_ok()
                     && let Some(target) = target
                 {
                     calls.remove(target);

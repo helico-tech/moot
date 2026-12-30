@@ -1,5 +1,5 @@
 //! Writes which need one check or a repair marker on Server after Workspace admission.
-use super::{CallResult, Database, Principal};
+use super::{CallResult, CommitReply, Database, Principal};
 use crate::server::unavailable;
 use moot_api::{ApiError, DeactivateUser, ErrorCode, OneUser, Time, User, UserKind, UserRef};
 use moot_server::{
@@ -204,8 +204,11 @@ impl Pending {
         principal: Principal,
         of_an_account: bool,
         now: Time,
-    ) -> Result<Value, ApiError> {
-        let row = row::find(self.operation()).ok_or_else(unavailable)?;
+        waited_ms: Option<f64>,
+    ) -> CommitReply {
+        let Some(row) = row::find(self.operation()) else {
+            return CommitReply::new(Err(unavailable()), false, waited_ms);
+        };
         let mut touch = None;
         let result = db.0.write(
             |tx, out| {
@@ -230,9 +233,7 @@ impl Pending {
             },
             |_| {},
         );
-        if let Some(caller) = touch {
-            db.touch_token(&caller, now);
-        }
-        Ok(result?)
+        let not_noted = touch.is_some_and(|caller| db.touch_token(&caller, now));
+        CommitReply::new(result.map_err(Into::into), not_noted, waited_ms)
     }
 }

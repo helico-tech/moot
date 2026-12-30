@@ -184,9 +184,10 @@ export class CheckServer extends Server {
       const reply = await send(id, message, deadline);
       if (op === 'Call') {
         this.calls++;
-        if (this.clock) Date.now = () => this.clock[2];
+        if (this.clock) Date.now = () => this.clock[3] ?? this.clock[2];
         if (this.fault === 'stale timing') this.ctx.storage.sql.exec('UPDATE temporary_log SET generation = generation + 1');
       }
+      if (this.clock && (op === 'Directory' || op === 'Commit')) Date.now = () => this.clock[2];
       if (op === 'Call' && this.hopClock != null) {
         this.completed = true;
         const finish = Date.now() + this.hopClock;
@@ -382,7 +383,7 @@ export class CheckServer extends Server {
   }
   calls = 0;
   timingWrites = 0;
-  timingClock(received, admitted, finished) { this.clock = [received, admitted, finished]; }
+  timingClock(received, admitted, finished, preview) { this.clock = [received, admitted, finished, preview]; }
   timingState() {
     const slots = this.ctx.storage.sql.exec('SELECT * FROM workspace_timings ORDER BY workspace_id, slot').toArray();
     return JSON.stringify({ slots, calls: this.calls, writes: this.timingWrites });
@@ -789,7 +790,8 @@ export class CheckServer extends Server {
     const received = this.clock?.[0] ?? Date.now();
     const health = this.health && JSON.parse(message).op === 'server.check'
       ? { upload: this.health.upload, visited: [], measured: 0, pages: 0 } : null;
-    const at = health ? this.clock?.[1] : undefined;
+    // A preview and a commit use the same handoff deadline, starting at admission.
+    const at = health || this.clock?.[3] != null ? this.clock?.[1] : undefined;
     const budget = ['stall', 'late list', 'stall recheck'].includes(this.fault) ? 100 : undefined;
     const clock = this.fault === 'shared deadline' ? () => 1100 * (health.visited.length + health.pages) : Date.now;
     const read = health && checkReads(budget, clock);
@@ -1138,7 +1140,10 @@ export class CheckServer extends Server {
 
 export class CheckWorkspace extends Workspace {
   watchAlarms(fail, jump = 0) { this.watch = { fail, jump }; }
-  timingClock(received, admitted) { this.times = [received, admitted]; }
+  timingClock(received, admitted, terminalWait) {
+    this.times = [received, admitted];
+    this.terminalWait = terminalWait;
+  }
   databaseSize() { return this.ctx.storage.sql.databaseSize; }
   writes() { return this.alarmWrites; }
   debt(kind, owner) {
@@ -1597,6 +1602,10 @@ export class CheckWorkspace extends Workspace {
   async receive(message, deadline, order) {
     const cmd = JSON.parse(message)[1];
     this.fileTurn = !!(cmd.Commit || cmd.Directory?.pending.change.Profile?.changes_avatar || cmd.Call?.op === 'file.show');
+    if ((cmd.Commit || cmd.Directory) && this.terminalWait != null) {
+      this.times = [2000, 2000 + this.terminalWait];
+      this.terminalWait = null;
+    }
     if (this.times || this.watch) {
       const clock = this.wall = Date.now;
       if (this.times) Date.now = () => this.times.shift() ?? clock();
@@ -1844,9 +1853,10 @@ export class CheckWorkspace extends Workspace {
       await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
   }
   seedAttachments() {
+    const now = Date.now();
     this.ctx.storage.sql.exec(`INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES
-      (1, 'one.txt', 'text/plain', 1, 'one', 91), (1, 'two.txt', 'text/plain', 2, 'two', 92),
-      (2, 'three.txt', 'text/plain', 3, 'three', 93)`);
+      (1, 'one.txt', 'text/plain', 1, 'one', ?), (1, 'two.txt', 'text/plain', 2, 'two', ?),
+      (2, 'three.txt', 'text/plain', 3, 'three', ?)`, now, now, now);
   }
   managerDeadline() {
     return this.ctx.storage.sql.exec(`SELECT full_at FROM rate_buckets JOIN tokens ON owner = tokens.id

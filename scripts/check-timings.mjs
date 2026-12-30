@@ -38,6 +38,28 @@ async function installation(mf, seed = true) {
 
 export async function checkTimings(run) {
   const start = (Math.floor(Date.now() / minute) + 2) * minute + 1000;
+  await run(async mf => {
+    const { server, call, harbour } = await installation(mf);
+    const change = async (op, input, status, duration) => {
+      await server.timingClock(start, start + 2, start + duration, start + 5);
+      await harbour.timingClock(1000, 1003, 11);
+      await call('harbour/' + op, input, undefined, status);
+    };
+    await server.faultAt('after Directory');
+    await change('user.update', { status: 'Away' }, 503, 70);
+    await server.faultAt('after Commit');
+    await change('invite.revoke', { invite_id: await harbour.memberInvite(1), sure: true }, 503, 80);
+    assert.deepEqual((await state(server)).slots, [], 'lost terminal replies have no completion time');
+    await server.faultAt(null);
+    await change('user.update', { status: 'Here' }, 200, 30);
+    assert.equal((await state(server)).slots[0].slowest_ms, 30);
+    await change('invite.revoke', { invite_id: await harbour.memberInvite(1), sure: true }, 200, 40);
+    assert.equal((await state(server)).slots[0].slowest_ms, 40);
+    await change('message.edit', { message_id: 999, text: 'Missing' }, 404, 50);
+    const { slots, writes } = await state(server);
+    assert.deepEqual([writes, slots[0].op, slots[0].slowest_ms, slots[0].longest_wait_ms], [3, 'message.edit', 50, 11]);
+  }, 'timing-commit');
+  console.log('PASS: terminal Directory and Commit timings include refusals but not lost replies');
   const peak = high('channel.show', 21, 14);
   await run(async mf => {
     const { server, call, measure, sample } = await installation(mf);

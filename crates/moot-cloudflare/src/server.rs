@@ -29,7 +29,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     Database,
-    workspace::{CallResult, Change, Checked, Command, Names, Pending, Principal, Staged, Stream},
+    workspace::{CallResult, Change, Checked, Command, CommitReply, Names, Pending, Principal, Staged, Stream},
 };
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -155,6 +155,7 @@ struct CheckLog {
     inspect: Function,
     measure: Option<Function>,
     sources: Vec<moot_api::SettingSource>,
+    pending_timing: Option<(row::Row, i64)>,
     admission: Option<[Time; 2]>,
 }
 
@@ -611,20 +612,40 @@ impl Server {
         }
     }
 
+    #[cfg(feature = "worker-checks")]
+    fn record_timing(&self, key: &Key, op: &row::Row, workspace_wait_ms: i64) {
+        let Some(check) = &self.log else { return };
+        if let (Some(run), Some([received, admitted])) = (&check.run, check.admission) {
+            let timing = store::Timing { received, admitted, finished: Clock.now(), workspace_wait_ms };
+            let _ = run.record_timing(&self.db, key, op, timing);
+        }
+    }
+
     async fn commit_change(&self, key: &Key, command: Command, leaving: Option<Departure>) -> Result<Value> {
         if let Some(target) = leaving {
             self.departure(key, target, "begin")?;
         }
-        let reply = self.call::<Result<Value>>(key, command).await;
+        let reply = self.call::<CommitReply>(key, command).await;
+        #[cfg(feature = "worker-checks")]
+        if let Ok(done) = &reply {
+            if let Some((op, first_wait)) = self.log.as_ref().and_then(|check| check.pending_timing)
+                && let Some(wait) = done.waited_ms
+            {
+                self.record_timing(key, &op, wait.max(first_wait));
+            }
+            if done.not_noted {
+                self.credential(CredentialEvent::TokenNotNoted);
+            }
+        }
         if let Some(target) = leaving {
             let phase = match &reply {
-                Ok(Ok(_)) => "ended",
-                Ok(Err(_)) => "keep",
+                Ok(done) if done.answer.is_ok() => "ended",
+                Ok(_) => "keep",
                 Err(_) => self.probe_departure(key, target).await,
             };
             self.departure(key, target, phase)?;
         }
-        reply? // A lost reply is never success, regardless of the probe.
+        reply?.answer // A lost reply is never success, regardless of the probe.
     }
 
     /// Workspace checked the target, role and confirmation. Re-resolve the exact session and
@@ -778,12 +799,11 @@ impl Server {
                     if let Some(call) = &mut check.call {
                         call.member = Some((key.id, user));
                     }
-                    // The inner answer is final, even on a handler refusal or a failed timing write.
-                    if let (Some(run), Some([received, admitted]), Some(workspace_wait_ms)) =
-                        (&check.run, check.admission, wait)
-                    {
-                        let timing = store::Timing { received, admitted, finished: Clock.now(), workspace_wait_ms };
-                        let _ = run.record_timing(&self.db, &key, &op, timing);
+                    // A preview cannot be sampled: its terminal handoff may never answer.
+                    if matches!(reply.answer, Ok(CallResult::Directory(_) | CallResult::Commit(_))) {
+                        check.pending_timing = wait.map(|ms| (op, ms));
+                    } else if let Some(ms) = wait {
+                        self.record_timing(&key, &op, ms);
                     }
                 }
                 if bearer && not_noted {
@@ -1180,6 +1200,7 @@ impl Database {
                 context,
                 measure,
                 sources,
+                pending_timing: None,
                 admission,
                 producers,
                 call: None,

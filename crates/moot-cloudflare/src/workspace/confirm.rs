@@ -14,7 +14,7 @@ use moot_server::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{CallResult, Database, Principal, exact_id};
+use super::{CallResult, CommitReply, Database, Principal, exact_id};
 use crate::server::unavailable;
 
 /// Never read from the public request. Names have already been replaced with ids.
@@ -107,7 +107,7 @@ impl Checked {
                 return Ok(CallResult::Commit(checked));
             }
         }
-        checked.commit(db, key, principal, row, now).map(CallResult::Answer)
+        checked.commit(db, key, principal, row, now, None).answer.map(CallResult::Answer)
     }
 
     /// The second turn takes no ordinary allowance. Recheck access and the exact preview in
@@ -119,9 +119,10 @@ impl Checked {
         principal: &Principal,
         row: &Row,
         now: Time,
-    ) -> Result<Value, ApiError> {
+        waited_ms: Option<f64>,
+    ) -> CommitReply {
         if row.scope != Scope::Workspace || row.on_top != Some(Limit::Destroys) || row.needs_a_person() {
-            return Err(unavailable());
+            return CommitReply::new(Err(unavailable()), false, waited_ms);
         }
         let mut touch = None;
         let result = db.0.write(
@@ -185,9 +186,7 @@ impl Checked {
             },
             |_| {},
         );
-        if let Some(caller) = touch {
-            db.touch_token(&caller, now);
-        }
-        Ok(result?)
+        let not_noted = touch.is_some_and(|caller| db.touch_token(&caller, now));
+        CommitReply::new(result.map_err(Into::into), not_noted, waited_ms)
     }
 }

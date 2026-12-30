@@ -2479,6 +2479,8 @@ export async function routing(run) {
     await reading(mf, call);
     await channelUpdates(mf, call, team(1));
     await team(1).seedAttachments();
+    // A due allowance wake can also discover the unsent files before the next request.
+    await team(1).sweep(Date.now());
   });
   // Drop Miniflare's direct fixture stubs before forcing a Workspace eviction during a send retry.
   await run(async (_, mf) => {
@@ -4614,6 +4616,25 @@ export async function workspaceExpiry(run) {
     await server.seed();
     await create('harbour');
     await create('bikes');
+    const bikes = team(2);
+    const room = await call('bikes/channel.create', { name: 'boats', kind: 'public' });
+    await bikes.refill();
+    const idle = await workspaceAlarm(bikes);
+    assert.deepEqual([idle.actions, idle.buckets, idle.wake], [0, 0, null]);
+    // Removing yourself from a public channel writes an action without a Commit handoff.
+    const leave = status => call('bikes/channel.remove_member', { channel: room.id, user: 1 }, admin, status);
+    await bikes.watchAlarms(true);
+    await leave(503);
+    assert.equal((await expiryState(bikes)).actions, 0);
+    await bikes.watchAlarms(false);
+    await leave(200);
+    const removed = await expiryState(bikes);
+    assert.equal(removed.actions, 1);
+    assert.ok(removed.wake > Date.now(), 'inline session action must arm its expiry');
+    assert.equal((await workspaceAlarm(bikes)).wake, removed.oldest + 365 * 86_400_000 + 1);
+    await bikes.afterYear();
+    assert.equal((await workspaceAlarm(bikes)).wake, null);
+    console.log('PASS: a public channel self-removal arms action expiry on a warm idle Workspace');
     const harbour = team(1);
     await harbour.seed();
     await call('harbour/channel.show', general);
