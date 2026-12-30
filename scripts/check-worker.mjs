@@ -712,7 +712,7 @@ try {
   await controlled((_, mf) => fixtureLifetime(mf), join(dir, 'fixture-lifetime'));
   await controlled((_, mf) => mcpAdmission(mf, exact, wire), join(dir, 'mcp'));
   await incoming((check, group = 'incoming') => controlled(check, join(dir, group)));
-  await webhookAlarms(check => controlled(check, join(dir, 'webhook-alarms')));
+  await webhookAlarms((check, group = 'delivery') => controlled(check, join(dir, 'webhook-alarms', group)));
   await deliveryRouting(check => controlled(check, join(dir, 'delivery-routing')));
   await cliLogin(controlled, config, dir);
   await pushRefresh((check, name = 'default') => controlled(check, join(dir, 'push-refresh', name), name === 'automatic' ? { config } :

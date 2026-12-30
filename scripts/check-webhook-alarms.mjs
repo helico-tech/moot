@@ -34,6 +34,7 @@ async function directoryIdle(run) {
   ]));
   await run(async (_, mf) => {
     const { server, team } = await fixture(mf);
+    assert.equal(await server.armed(), false, 'idle checks must not inherit a Server alarm');
     for (const id of [107, 108, 109]) {
       const ws = team(id);
       await ws.seedHooks(id, now);
@@ -98,6 +99,7 @@ async function directoryIdle(run) {
 async function receiptTimes(run) {
   await run(async (_, mf) => {
     const { server, team } = await fixture(mf);
+    assert.deepEqual(JSON.parse(await server.expiryState()).work, [], 'receipts must not inherit directory cleanup');
     const receipt = Math.ceil((Date.now() + day) / 60_000) * 60_000 - 1;
     for (const [id, status, delay] of [[112, 500, 1], [113, 204, 2], [114, 204, 30_000]]) {
       const ws = team(id);
@@ -265,8 +267,10 @@ async function futureCursor(run) {
 }
 
 export async function webhookAlarms(run) {
-  await directoryFence(run);
-  await directoryIdle(run);
+  // Reopening a workspace leaves a cleanup scan that rearms Server on startup.
+  // Keep each directory check separate, but restart idle with its own store.
+  await directoryFence(check => run(check, 'fence'));
+  await directoryIdle(check => run(check, 'idle'));
   await receiptTimes(run);
   await futureCursor(run);
   await eventExpiry(run);
