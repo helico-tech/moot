@@ -20,6 +20,8 @@ const LEASE_MS: i64 = 30_000;
 struct Schedule {
     owner: [u8; 32],
     after: i64,
+    #[serde(default)]
+    suspended: bool,
     leases: BTreeMap<i64, Lease>,
 }
 
@@ -95,14 +97,30 @@ fn retry_at(pending: &PendingHook) -> Option<Time> {
     None
 }
 
-fn plan(tx: &Transaction, saved: &str, now: Time, claim: bool, active: &[i64]) -> store::Result<Plan> {
+fn plan(
+    tx: &Transaction,
+    saved: &str,
+    now: Time,
+    claim: bool,
+    active: &[i64],
+    rejected: Option<Claim>,
+) -> store::Result<Plan> {
     let Some(key) = lifecycle::active_key(tx)? else { return Ok(Plan::default()) };
     let owner = owner(&key)?;
     let mut previous = serde_json::from_str::<Schedule>(saved).unwrap_or_default();
     if previous.owner != owner {
         previous = Schedule::default();
     }
-    let schedule = Schedule { owner, after: previous.after, leases: BTreeMap::new() };
+    // Only a live lease for this owner can suspend it. A delayed result must
+    // never suppress the next generation or a replacement lease.
+    let suspended = previous.suspended
+        || rejected.is_some_and(|claim| {
+            previous.leases.get(&claim.id).is_some_and(|lease| lease.token == claim.token && lease.until > now)
+        });
+    let schedule = Schedule { owner, after: previous.after, suspended, leases: BTreeMap::new() };
+    if suspended {
+        return Ok(Plan { schedule, ..Plan::default() });
+    }
     let (mut hooks, more) = store::webhook_heads(tx, claim)?;
     let mut plan = Plan { more, schedule, ..Plan::default() };
     // Only committed state can cancel a delivery, never the id in a request or a missing lease.
@@ -206,15 +224,16 @@ struct Outcome {
     claim: Claim,
     tag: [u8; 32],
     answer: Answer,
+    received: Time,
 }
 
 struct Finished {
     schedule: String,
-    delivered: Option<([u8; 32], i64)>,
+    delivered: Option<([u8; 32], i64, Time)>,
 }
 
 fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -> store::Result<Finished> {
-    let Outcome { claim, tag, answer } = serde_json::from_str(outcome)?;
+    let Outcome { claim, tag, answer, received } = serde_json::from_str(outcome)?;
     let mut schedule = serde_json::from_str(saved)?;
     let Some(key) = current(tx, &schedule, &claim, now)? else {
         return Ok(Finished { schedule: saved.to_owned(), delivered: None });
@@ -226,8 +245,8 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
         && version(&event, site)? == tag
     {
         if matches!(answer, Answer::Status(200..=299)) {
-            store::record_delivery(tx, id, now, Some(event.seq))?;
-            delivered = Some((incarnation(&key), id));
+            store::record_delivery(tx, id, received, Some(event.seq))?;
+            delivered = Some((incarnation(&key), id, received));
         } else {
             let reason = match answer {
                 Answer::BrokenKey => "broken_key",
@@ -235,8 +254,8 @@ fn finish(tx: &Transaction, saved: &str, outcome: &str, site: &str, now: Time) -
                 Answer::Status(_) => "status",
                 Answer::Other => "other",
             };
-            store::webhook_retry(tx, id, event.seq, now, reason)?;
-            if now.0.saturating_sub(event.at.0) > KEPT {
+            store::webhook_retry(tx, id, event.seq, received, reason)?;
+            if received.0.saturating_sub(event.at.0) > KEPT {
                 store::passed_over(tx, id, event.seq, false)?;
             }
         }
@@ -250,16 +269,11 @@ fn failed(_: store::Error) -> JsError {
 
 #[wasm_bindgen]
 impl Database {
-    pub fn webhook_active(&self, key: &str) -> Result<bool, JsError> {
+    pub fn webhook_active(&self, key: &str) -> Result<Option<bool>, JsError> {
         if self.0.kind() != Kind::Server {
             return Err(failed(store::Error::WrongSchema));
         }
-        self.0
-            .read(|tx| {
-                let key: lifecycle::Key = serde_json::from_str(key)?;
-                Ok(lifecycle::route(tx, &key.address)?.as_ref() == Some(&key))
-            })
-            .map_err(failed)
+        self.0.read(|tx| lifecycle::delivery_active(tx, &serde_json::from_str(key)?)).map_err(failed)
     }
 
     pub fn event_expiry(&self) -> Result<Option<String>, JsError> {
@@ -291,7 +305,14 @@ impl Database {
             .map_err(failed)
     }
 
-    pub fn webhook_plan(&self, saved: &str, now: i64, claim: bool, active: &str) -> Result<String, JsError> {
+    pub fn webhook_plan(
+        &self,
+        saved: &str,
+        now: i64,
+        claim: bool,
+        active: &str,
+        rejected: Option<String>,
+    ) -> Result<String, JsError> {
         if self.0.kind() != Kind::Workspace {
             return Err(failed(store::Error::WrongSchema));
         }
@@ -300,7 +321,8 @@ impl Database {
             .write(
                 |tx, _| {
                     let active: Vec<i64> = serde_json::from_str(active)?;
-                    Ok(serde_json::to_string(&plan(tx, saved, Time(now), claim, &active)?)?)
+                    let rejected = rejected.as_deref().map(serde_json::from_str).transpose()?;
+                    Ok(serde_json::to_string(&plan(tx, saved, Time(now), claim, &active, rejected)?)?)
                 },
                 |_| {},
             )
@@ -321,8 +343,8 @@ impl Database {
     ) -> Result<String, JsError> {
         let now = Time(now);
         let finished = self.0.write(|tx, _| finish(tx, saved, outcome, site, now), |_| {}).map_err(failed)?;
-        if let Some((owner, id)) = finished.delivered {
-            self.arrived(counts, owner, id, now);
+        if let Some((owner, id, received)) = finished.delivered {
+            self.arrived(counts, owner, id, received);
         }
         Ok(finished.schedule)
     }

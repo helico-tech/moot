@@ -64,6 +64,19 @@ pub fn route(tx: &Transaction, address: &str) -> Result<Option<Key>> {
     Ok(tx.query_row(&sql, [address], entry).optional()?.map(|one| one.key))
 }
 
+/// A matching creation or restore may finish publication without another Workspace
+/// call. Only a missing, closed or replaced owner is a definitive refusal.
+pub fn delivery_active(tx: &Transaction, key: &Key) -> Result<Option<bool>> {
+    let sql = "SELECT ready AND NOT opening FROM workspaces WHERE id = ?1 AND address = ?2
+               AND incarnation = ?3 AND generation = ?4 AND deleted_at IS NULL AND NOT purging";
+    let owner = params![key.id, key.address, key.stamp, key.generation];
+    Ok(match tx.query_row(sql, owner, |r| r.get(0)).optional()? {
+        None => Some(false),
+        Some(false) => None,
+        Some(true) => Some(true),
+    })
+}
+
 /// Start after the last attempted object and wrap around once.
 pub fn repair_batch(tx: &Transaction, now: Time, floor: Time) -> Result<Vec<Entry>> {
     let sql = format!(

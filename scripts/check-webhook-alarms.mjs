@@ -21,6 +21,117 @@ async function until(team, test) {
   assert.fail('Workspace did not make progress');
 }
 
+async function checking(server) {
+  const stop = Date.now() + 5000;
+  while (!await server.checking() && Date.now() < stop) await wait(10);
+  assert.equal(await server.checking(), true);
+}
+
+async function directoryIdle(run) {
+  const now = Date.now() + day;
+  const advance = (ws, id, generation = 0) => ws.receive(JSON.stringify([
+    { id, address: `team-${id}`, stamp: 'test', generation }, { Advance: { closed: false } },
+  ]));
+  await run(async (_, mf) => {
+    const { server, team } = await fixture(mf);
+    for (const id of [107, 108, 109]) {
+      const ws = team(id);
+      await ws.seedHooks(id, now);
+      if (id !== 109) await ws.changeHook('one event');
+      if (id === 107) await server.missingDirectory(id);
+      else await server.hookDirectory(id, 'other');
+      if (id === 109) await ws.armHooks(now + 90_000);
+      const before = (await ws.hookState()).hooks;
+      assert.deepEqual(await ws.runHooks(now), []);
+      const { hooks, alarm, expiry } = await ws.hookState();
+      assert.deepEqual(hooks, before);
+      assert.equal(alarm, id === 109 ? now + 90_000 : null, 'definitive rejection must stop delivery polling');
+      if (id === 109) {
+        assert.equal(expiry, now + retention);
+        assert.equal((await ws.hookState()).hints.at, expiry);
+      }
+    }
+  });
+  await run(async (_, mf) => {
+    const { server, team } = await fixture(mf);
+    const before = await server.directoryChecks();
+    for (const id of [107, 108]) {
+      const ws = team(id);
+      assert.deepEqual(await ws.runHooks(now + 30_000), []);
+      assert.equal((await ws.hookState()).alarm, null);
+    }
+    assert.equal(await server.directoryChecks(), before, 'even unrelated turns after eviction do not poll');
+    const ws = team(107);
+    await server.hookDirectory(107);
+    await ws.expiryCase('interrupt', 0);
+    assert.ok('Ok' in JSON.parse(await advance(ws, 107)));
+    assert.equal((await ws.hookState()).alarm, now + 90_000);
+    assert.deepEqual(ids(await ws.runHooks(now + 90_000)), ['2-6']);
+    assert.equal((await ws.hookState()).alarm, null);
+
+    const opening = team(110);
+    await opening.seedHooks(110, now);
+    await opening.changeHook('one event');
+    await server.opening(110, true);
+    assert.deepEqual(await opening.runHooks(now), []);
+    assert.equal((await opening.hookState()).alarm, now + 30_000, 'publication can finish without a new handoff');
+    await server.opening(110, false);
+    assert.deepEqual(ids(await opening.runHooks(now + 30_000)), ['2-6']);
+
+    const newer = team(111);
+    await newer.seedHooks(111, now);
+    await newer.changeHook('one event');
+    await server.faultAt('delay check');
+    const late = newer.runHooks(now);
+    await checking(server);
+    await server.hookDirectory(111, 'test', 1);
+    assert.ok('Ok' in JSON.parse(await advance(newer, 111, 1)));
+    await server.faultAt(null);
+    await server.resumeCheck();
+    assert.deepEqual(await late, []);
+    assert.equal((await newer.hookState()).alarm, now + 100, 'an old rejection cannot silence a newer owner');
+    assert.deepEqual(ids(await newer.runHooks(now + 100)), ['2-6']);
+    console.log('PASS: definitive rejection idles across eviction, keeps other deadlines and resumes only the matching lifecycle');
+  });
+}
+
+async function receiptTimes(run) {
+  await run(async (_, mf) => {
+    const { server, team } = await fixture(mf);
+    const receipt = Math.ceil((Date.now() + day) / 60_000) * 60_000 - 1;
+    for (const [id, status, delay] of [[112, 500, 1], [113, 204, 2], [114, 204, 30_000]]) {
+      const ws = team(id);
+      await ws.seedHooks(id, receipt - 3 * day);
+      const attempt = ws.runHooks(receipt, 'hold');
+      await until(ws, s => s.posted === 1);
+      await server.faultAt('delay check');
+      await ws.resumeHook(receipt, status);
+      await checking(server);
+      await ws.setNow(receipt + delay);
+      await server.faultAt(null);
+      await server.resumeCheck();
+      assert.deepEqual(ids(await attempt), ['2-5']);
+      const { hooks: [hook], alarm } = await ws.hookState();
+      if (status === 500) {
+        assert.deepEqual([hook.failed_at, hook.cursor_seq, hook.missed, hook.retry_stage, alarm],
+          [receipt, 1, 0, 1, receipt + 5000], 'three days exactly at receipt must retry');
+        assert.deepEqual(await ws.runHooks(receipt + 4999), []);
+        assert.deepEqual(ids(await ws.runHooks(receipt + 5000, 500)), ['2-5']);
+        assert.equal((await ws.hookState()).hooks[0].missed, 1);
+      } else if (delay === 30_000) {
+        assert.deepEqual([hook.arrived_at, hook.cursor_seq, alarm], [null, 1, receipt + delay],
+          'a lease that expired before commit cannot grant credit');
+        assert.equal(await ws.savedCounts(), undefined);
+        assert.deepEqual(ids(await ws.runHooks(receipt + delay)), ['2-5']);
+      } else {
+        assert.equal(hook.arrived_at, receipt, 'arrival is the receiver time, not the directory check');
+        assert.equal(JSON.parse(await ws.savedCounts()).hooks[2].newest, Math.floor(receipt / 60_000));
+      }
+    }
+    console.log('PASS: delayed receipt checks preserve the receiver timestamp, age, retry and minute bin but not expired leases');
+  });
+}
+
 async function directoryFence(run) {
   await run(async (_, mf) => {
     const { server, call, create, team } = await fixture(mf);
@@ -77,7 +188,10 @@ async function directoryFence(run) {
       }
       await boats.resumeHook(++now, status);
       assert.deepEqual(ids(await held), ['1-2']);
-      assert.deepEqual((await boats.hookState()).hooks, retry, 'do not consume the retry or accept a stale result');
+      const { hooks, alarm, expiry } = await boats.hookState();
+      assert.deepEqual(hooks, retry, 'do not consume the retry or accept a stale result');
+      if (!repair) assert.equal(alarm, fault === 'failed check' ? now - 1 + 30_000 : expiry,
+        'only an uncertain receipt check keeps a delivery wake');
       assert.equal(await boats.savedCounts(), counts);
       await server.faultAt(null);
       if (fault === 'before Advance') {
@@ -90,9 +204,7 @@ async function directoryFence(run) {
     // and a local eligibility change while waiting must be seen before the receiver starts.
     await server.faultAt('delay check');
     const delayed = boats.runHooks(now += 30_000);
-    const stop = Date.now() + 5000;
-    while (!await server.checking() && Date.now() < stop) await wait(10);
-    assert.equal(await server.checking(), true);
+    await checking(server);
     await call('boats/channel.show', { channel: 'general' });
     await boats.changeHook('demote');
     await server.faultAt(null);
@@ -147,6 +259,8 @@ async function futureCursor(run) {
 
 export async function webhookAlarms(run) {
   await directoryFence(run);
+  await directoryIdle(run);
+  await receiptTimes(run);
   await futureCursor(run);
   await eventExpiry(run);
   const now = Date.now() + day; // deterministic turns without firing the real alarm

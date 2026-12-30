@@ -256,7 +256,12 @@ export class CheckServer extends Server {
       VALUES (?, ?, 'Team', 1, ?, ?, 1) ON CONFLICT(id) DO UPDATE SET
       incarnation = excluded.incarnation, generation = excluded.generation`, id, `team-${id}`, stamp, generation);
   }
+  missingDirectory(id) { this.ctx.storage.sql.exec('DELETE FROM workspaces WHERE id = ?', id); }
+  opening(id, opening) { this.ctx.storage.sql.exec('UPDATE workspaces SET opening = ? WHERE id = ?', +opening, id); }
+  checks = 0;
+  directoryChecks() { return this.checks; }
   async webhookActive(key) {
+    this.checks++;
     if (this.fault === 'failed check') throw Error('private directory failure');
     if (this.fault === 'delay check') await new Promise(resolve => { this.releaseCheck = resolve; });
     return super.webhookActive(key);
@@ -630,6 +635,8 @@ export class CheckWorkspace extends Workspace {
       case 'key': return void sql.exec("UPDATE webhooks SET secret = 'broken' WHERE id = 2");
       case 'delete': return void sql.exec('DELETE FROM webhooks WHERE id = 2');
       case 'cursor': return void sql.exec('UPDATE webhooks SET cursor_seq = 5, missed = 1 WHERE id = 2');
+      case 'one event': return void sql.exec(`DELETE FROM events WHERE seq <> 6;
+        UPDATE webhooks SET cursor_seq = 5 WHERE kind = 'outgoing'`);
       case 'reset': return void sql.exec('UPDATE webhooks SET cursor_seq = 99 WHERE id = 2');
       case 'append': return void sql.exec(`INSERT INTO events(seq, at, type, payload)
         SELECT 8, at, type, payload FROM events WHERE seq = 6`);

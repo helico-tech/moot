@@ -150,7 +150,7 @@ function eventWake(workspace, consuming, now) {
   return JSON.parse(db.event_expiry() ?? '[]')[1] ?? null;
 }
 
-async function schedule(workspace, claim) {
+async function schedule(workspace, claim, rejected) {
   const storage = workspace.ctx.storage;
   const state = storage.kv.get(hooks) ?? {};
   const now = workspace.webhookNow();
@@ -167,7 +167,7 @@ async function schedule(workspace, claim) {
   const catchingUp = claim && next !== null && next <= now;
   if (workspace.sendWebhook && !catchingUp) {
     const active = JSON.stringify([...workspace.sending.keys()]);
-    const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active));
+    const plan = JSON.parse(workspace.db.webhook_plan(state.schedule ?? '', BigInt(now), claim, active, rejected));
     for (const id of plan.cancel) workspace.sending.get(id)?.abort();
     state.schedule = JSON.stringify(plan.schedule);
     if (plan.wake !== null) next = Math.min(next ?? Infinity, plan.wake);
@@ -200,21 +200,24 @@ async function sendPost(workspace, post, controller) {
 
 // A close commits in Server before Advance reaches Workspace. Ask outside the
 // Workspace turn, never while Server might be waiting for that turn to finish.
-async function confirmed(workspace, key) {
+// Only false is definitive. Publication in progress, timeout and RPC failure all defer.
+async function directoryActive(workspace, key) {
   let timer;
   try {
-    const expired = new Promise(resolve => { timer = setTimeout(() => resolve(false), 10_000); });
+    const expired = new Promise(resolve => { timer = setTimeout(resolve, 10_000); });
     const active = workspace.env.SERVER.getByName('server').webhookActive(key);
-    return await Promise.race([active, expired]) === true;
-  } catch { return false; } finally { clearTimeout(timer); }
+    return await Promise.race([active, expired]);
+  } catch { return undefined; } finally { clearTimeout(timer); }
 }
 
 async function attempt(workspace, db, claim) {
   const storage = workspace.ctx.storage;
   const controller = workspace.sending.get(claim.id);
-  let outcome;
+  const handoff = workspace.handoff;
+  let outcome, active;
   try {
-    if (await confirmed(workspace, claim.key)) {
+    active = await directoryActive(workspace, claim.key);
+    if (active === true) {
       const saved = storage.kv.get(hooks)?.schedule;
       if (!saved || db !== workspace.db) return;
       const site = workspace.env.MOOT_URL;
@@ -224,24 +227,25 @@ async function attempt(workspace, db, claim) {
       if (prepared && !controller.signal.aborted) {
         const [tag, post] = JSON.parse(prepared);
         const answer = await sendPost(workspace, post, controller);
-        // Uncertain permission is not a failed delivery. Leave the recovery lease intact.
-        if (await confirmed(workspace, claim.key)) {
-          outcome = JSON.stringify({ claim, tag, answer });
-        }
+        const received = workspace.webhookNow();
+        active = await directoryActive(workspace, claim.key);
+        if (active === true) outcome = JSON.stringify({ claim, tag, answer, received });
       }
     }
   } finally {
     workspace.sending.delete(claim.id);
   }
-  const now = BigInt(workspace.webhookNow());
   await turn(workspace.ctx, async () => {
     if (db !== workspace.db) return;
     const state = storage.kv.get(hooks);
     if (outcome && state?.schedule) {
+      // Lease validity is decided now, not at receipt.
+      const now = BigInt(workspace.webhookNow());
       state.schedule = db.finish_webhook(state.schedule, outcome, workspace.env.MOOT_URL, now, workspace.webhookCounts);
       storage.kv.put(hooks, state);
     }
-    await schedule(workspace, false);
+    const rejected = active === false && handoff === workspace.handoff ? JSON.stringify(claim) : undefined;
+    await schedule(workspace, false, rejected);
   });
 }
 
@@ -303,6 +307,17 @@ export class Workspace extends DurableObject {
       if (ok && command.Advance?.closed) {
         for (const controller of this.sending.values()) controller.abort();
       }
+      const bootstrap = command.Push?.Expire?.Scan?.after === 0;
+      if (ok && (creating || command.Advance || command.Reconcile || bootstrap)) {
+        // Invalidate outstanding refusals even on a same-generation handoff.
+        // Clear a durable suspension before replanning so the guard can recover it.
+        this.handoff = Symbol();
+        const state = storage.kv.get(hooks);
+        if (state?.schedule && JSON.parse(state.schedule).suspended) {
+          delete state.schedule;
+          storage.kv.put(hooks, state);
+        }
+      }
       if (armed) {
         // Recovery is already armed. A failed replan must not invite a second mutation.
         try { await schedule(this, false); } catch { /* the alarm replans from committed rows */ }
@@ -311,7 +326,7 @@ export class Workspace extends DurableObject {
       // The first upgrade/restore page also discovers existing event history.
       // Do not acknowledge this read until the deadline is durable: a lost or
       // failed reply leaves Server's scan cursor in place for a bounded retry.
-      if (command.Push?.Expire?.Scan?.after === 0) await schedule(this, false);
+      if (bootstrap) await schedule(this, false);
       if (command === 'VerifyPurge') {
         // Retry from the start after a lost reply. Each turn deletes at most one R2 page.
         const prefix = `workspaces/${key.id}/${key.stamp}/`;
