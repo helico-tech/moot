@@ -63,7 +63,9 @@ async function run(config, check, provider) {
     resourcePersistencePath: resolve(root, 'fetch'), workers: [{ config, dev: { outboundService } }] });
   const post = (op, cookie = '') => mf.dispatchFetch(`${site}/api/v1/${op}`, { method: 'POST', redirect: 'manual',
     headers: { origin: site, cookie, 'content-type': 'application/json' }, body: '{}' });
-  const get = (path, cookie) => mf.dispatchFetch(site + path, { redirect: 'manual', headers: { cookie, origin: site } });
+  const get = (path, cookie) => mf.dispatchFetch(site + path, {
+    redirect: 'manual', headers: { cookie, origin: site }, signal: AbortSignal.timeout(15_000),
+  });
   try { await check(post, get, mf); } finally { await mf.dispose(); }
   assert.equal(unexpected, 0, 'Unexpected outbound request');
 }
