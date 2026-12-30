@@ -14,13 +14,25 @@ const { chromium, expect } = createRequire(new URL('package.json', ui))('@playwr
 const chat = '/harbour/c/1', api = '/harbour/api/v1/', session = '__Host-moot_session';
 const value = who => `not-a-real-session-${who}`;
 
+// Trust Miniflare's local certificate up front instead of failing and retrying every TLS handshake.
+async function certificatePin(port) {
+  const local = connect({ host: '127.0.0.1', port: Number(port), rejectUnauthorized: false });
+  try {
+    await once(local, 'secureConnect', { signal: AbortSignal.timeout(5_000) });
+    const key = local.getPeerX509Certificate().publicKey.export({ type: 'spki', format: 'der' });
+    return createHash('sha256').update(key).digest('base64');
+  } finally { local.destroy(); }
+}
+
 export async function reconnect(config, resourcePersistencePath) {
   // Pin the port allocated by workerd before setting the trusted origin. No other listener or proxy.
   const options = (port, env) => ({ host: '127.0.0.1', https: true, port, cf: false, enableDevRegistry: false,
     resourcePersistencePath, workers: [{ config: { ...config, env } }] });
   const mf = new Miniflare(options(0, config.env));
-  let browser;
-  try {
+  // This runs directly under Node, outside Playwright's test timeout.
+  const deadline = AbortSignal.timeout(60_000);
+  let launch;
+  async function check() {
     const { port } = await mf.ready, site = `https://localhost:${port}`;
     // Chromium needs the document itself from loopback to permit a local WebSocket.
     const shell = readFileSync(new URL('dist/index.html', ui), 'utf8');
@@ -38,24 +50,23 @@ export async function reconnect(config, resourcePersistencePath) {
     await server.socketFixture('team');
     await post('ben', '/api/v1/invite.join', { url: `${site}/harbour/invite#not-a-real-invite` });
 
-    // Trust Miniflare's local certificate up front instead of failing and retrying every TLS handshake.
-    const local = connect({ host: '127.0.0.1', port: Number(port), rejectUnauthorized: false });
-    await once(local, 'secureConnect');
-    const key = local.getPeerX509Certificate().publicKey.export({ type: 'spki', format: 'der' });
-    local.end();
-    const pin = createHash('sha256').update(key).digest('base64');
-    browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${pin}`,
+    const pin = await certificatePin(port);
+    deadline.throwIfAborted();
+    launch = chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${pin}`,
       '--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND'] });
+    const browser = await launch;
     // route.fetch uses Playwright's own HTTPS client, not Chromium's certificate list.
     const context = await browser.newContext({ baseURL: site, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
     context.setDefaultTimeout(10_000);
     await context.addCookies([{ name: session, value: value('ana'), url: site, secure: true, httpOnly: true, sameSite: 'Lax' }]);
     const failures = [], calls = [];
     context.on('weberror', error => failures.push(error.error().name));
+    context.on('request', request => {
+      if (request.method() === 'POST') calls.push(new URL(request.url()).pathname);
+    });
     context.on('response', response => {
       if (response.request().method() !== 'POST') return;
       const path = new URL(response.url()).pathname;
-      calls.push(path);
       if (response.status() !== 200 || path === '/api/v1/client.report') failures.push(`${path}: ${response.status()}`);
     });
     // Only static assets come from Playwright. No operation succeeds without the public Worker.
@@ -76,9 +87,14 @@ export async function reconnect(config, resourcePersistencePath) {
     await writer.load();
     await interrupted(writer, reader, post, calls);
     assert.deepEqual(failures, [`${api}message.send: 503`]);
+  }
+  try {
+    const expired = once(deadline, 'abort').then(() => { throw new Error('Worker browser check timed out'); });
+    await Promise.race([check(), expired]);
     console.log('PASS: Worker Chromium, two tabs, non-JSON failure, drafts, lost reply, nonce retry, reconnect and fresh boot');
   } finally {
-    try { await browser?.close(); } finally { await mf.dispose(); }
+    // Even a launch still in flight at the deadline must close its browser.
+    try { await launch?.then(browser => browser.close(), () => {}); } finally { await mf.dispose(); }
   }
 }
 
@@ -131,7 +147,13 @@ async function tab(context, site) {
     await page.evaluate(() => dispatchEvent(new Event('online')));
     await expect(page.locator('[data-slot=page-bar]')).toHaveCount(0);
   }
-  return { page, latest, load, disconnect, restore };
+  // As in e2e/unread.spec.ts: Playwright otherwise gives every tab focus at once.
+  const focus = here => page.evaluate(here => {
+    document.hasFocus = () => here;
+    window.dispatchEvent(new Event(here ? 'focus' : 'blur'));
+  }, here);
+  const row = name => page.getByRole('navigation').getByRole('link', { name, exact: true });
+  return { page, latest, load, disconnect, restore, focus, row };
 }
 
 async function interrupted(writer, reader, post, calls) {
@@ -172,8 +194,9 @@ async function interrupted(writer, reader, post, calls) {
   await retry();
   assert.deepEqual(await (await reply).json(), committed);
   await expect(page.getByText('Not sent.')).toHaveCount(0);
-  assert.deepEqual(await unsent(), []);
+  await expect.poll(unsent).toEqual([]);
 
+  await Promise.all([writer.focus(false), reader.focus(false)]);
   await post('ben', api + 'typing.start', { channel: 1 });
   await expect(reader.page.getByText(' is typing…')).toBeVisible();
   const next = await post('ben', api + 'message.send', { channel: 1, text: 'Yes.' });
@@ -184,9 +207,15 @@ async function interrupted(writer, reader, post, calls) {
   await expect(texts(page)).toHaveText(both);
   await expect(box(page)).toHaveValue(draft);
   assert.equal(writer.latest().since, String(boot.seq));
+  for (const tab of [reader, writer]) await expect(tab.row('general, unread')).toBeVisible();
+  // Only the writer gets the mark_read response. The other tab must apply read.updated.
+  await writer.focus(true);
   const read = tab => tab.latest().frames.findLast(frame => frame.type === 'read.updated')?.data.membership;
-  await expect.poll(() => read(writer)?.last_read_id).toBe(next.id);
-  await expect.poll(() => read(reader)?.last_read_id).toBe(next.id);
+  for (const tab of [reader, writer]) {
+    await expect.poll(() => read(tab)?.last_read_id).toBe(next.id);
+    assert.equal(read(tab).unread_count, 0);
+    await expect(tab.row('general')).toBeVisible();
+  }
   assert.deepEqual(attempts, Array(3).fill(attempts[0]));
   for (const tab of [reader, writer]) {
     const created = tab.latest().frames.filter(frame => frame.type === 'message.created');
@@ -200,7 +229,10 @@ async function interrupted(writer, reader, post, calls) {
     `${count(api + 'presence.set')} presence.set, ${count(api + 'channel.mark_read')} channel.mark_read`);
   const fresh = await reader.load();
   assert.deepEqual(fresh.list.items.map(item => item.id), [committed.id, next.id]);
-  assert.deepEqual(fresh.boot.channels.find(channel => channel.id === 1).me, read(writer));
+  const membership = fresh.boot.channels.find(channel => channel.id === 1).me;
+  assert.equal(membership.unread_count, 0);
+  assert.deepEqual(membership, read(writer));
+  await expect(reader.row('general')).toBeVisible();
   assert.equal(fresh.boot.seq, writer.latest().frames.findLast(frame => frame.seq != null).seq);
   await expect(texts(reader.page)).toHaveText(both);
   await expect(box(reader.page)).toHaveValue(draft);
