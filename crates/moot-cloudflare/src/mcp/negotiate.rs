@@ -10,12 +10,23 @@ const PROTOCOL: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
 
 fn capabilities(value: &Value) -> bool {
-    let changed = &value["roots"]["listChanged"];
+    let object = |v: &Value| v.is_null() || v.is_object();
+    let flag = |v: &Value| v.is_null() || v.is_boolean();
+    let settings = |v: &Value| v.is_null() || v.as_object().is_some_and(|map| map.values().all(Value::is_object));
+    let sampling = &value["sampling"];
+    let ask = &value["elicitation"];
     value.is_object()
-        && (changed.is_null() || changed.is_boolean())
-        && ["experimental", "extensions", "roots", "sampling", "elicitation"]
-            .iter()
-            .all(|key| value[*key].is_null() || value[*key].is_object())
+        && settings(&value["extensions"])
+        && settings(&value["experimental"])
+        && object(&value["roots"])
+        && flag(&value["roots"]["listChanged"])
+        && object(sampling)
+        && object(&sampling["tools"])
+        && object(&sampling["context"])
+        && object(ask)
+        && object(&ask["form"])
+        && flag(&ask["form"]["schemaValidation"])
+        && object(&ask["url"])
 }
 
 pub(super) fn initial(params: &Value) -> bool {
@@ -62,6 +73,7 @@ fn standard(headers: &Value, method: &str, params: &Value, init: bool) -> Result
     let name = match method {
         "tools/call" | "prompts/get" => params["name"].as_str(),
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => params["uri"].as_str(),
+        "tasks/get" | "tasks/update" | "tasks/cancel" => params["taskId"].as_str(),
         _ => None,
     };
     if let Some(name) = name {
@@ -70,6 +82,7 @@ fn standard(headers: &Value, method: &str, params: &Value, init: bool) -> Result
             return Err("duplicate Mcp-Name header".into());
         }
         let value = supplied.ok_or_else(|| format!("missing required Mcp-Name header for `{method}`"))?;
+        let value = moot_server::mcp_tools::header_name(value).ok_or("Mcp-Name header is not valid Base64")?;
         if value != name {
             return Err(format!("Mcp-Name header `{value}` does not match body value `{name}`"));
         }
@@ -90,9 +103,9 @@ pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &
         reply.kind = Some("text/plain; charset=utf-8");
         return Err(reply);
     }
-    let init = method == "initialize" && initial(params);
+    let init = id.is_some() && method == "initialize" && initial(params);
     let meta = &params["_meta"];
-    let version = meta[PROTOCOL].as_str();
+    let version = id.and_then(|_| meta[PROTOCOL].as_str());
     let modern = header.is_some_and(|h| h >= LATEST);
     if let Some(h) = header {
         if init {
@@ -141,7 +154,7 @@ pub(super) fn check(headers: &Value, id: Option<&Value>, method: &str, params: &
             "data":{"requested":v,"supported":SUPPORTED}}),
         ));
     }
-    if modern && !caps {
+    if (modern || method == "server/discover") && !caps {
         return Err(Reply::error(id, -32602, format!("{missing}: {CAPS}")));
     }
     Ok(modern)

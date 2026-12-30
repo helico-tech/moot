@@ -82,8 +82,54 @@ struct Message {
     extra: Map<String, Value>,
 }
 
-fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
-    Value::deserialize(d).map(Some)
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// Keep integer tokens exact. For decimal or exponent notation, only accept unambiguous whole numbers.
+fn rpc_id(value: Value) -> Option<Value> {
+    if value.is_string() || value.is_i64() {
+        return Some(value);
+    }
+    if !value.is_f64() {
+        return None;
+    }
+    let number = value.as_f64()?;
+    if number.abs() >= (1_u64 << 53) as f64 || number.trunc() != number {
+        return None;
+    }
+    Some((number as i64).into())
+}
+
+// Only a well-formed response gets the stateless refusal. Read the original bytes so duplicate
+// fields cannot disguise an invalid envelope. Errors may omit the id; results cannot.
+fn response(bytes: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Failure {
+        #[serde(rename = "code")]
+        _code: i32,
+        #[serde(rename = "message")]
+        _message: String,
+        #[serde(rename = "data")]
+        _data: Option<serde::de::IgnoredAny>,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        jsonrpc: String,
+        id: Option<Value>,
+        #[serde(default, deserialize_with = "present")]
+        result: Option<Value>,
+        #[serde(default, deserialize_with = "present")]
+        error: Option<Failure>,
+    }
+    let Ok(reply) = serde_json::from_slice::<Response>(bytes) else { return false };
+    if reply.jsonrpc != "2.0" || reply.result.is_some() == reply.error.is_some() {
+        return false;
+    }
+    match reply.id {
+        Some(value) => rpc_id(value).is_some(),
+        None => reply.error.is_some(),
+    }
 }
 
 // Even an unsupported method must not smuggle a second _meta past version negotiation.
@@ -104,7 +150,7 @@ fn parameters<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Value, D::Error>
 
 fn parse(bytes: &[u8]) -> Result<Message, Reply> {
     let invalid = |id| Reply::error(id, -32600, "Invalid request: unrecognized JSON-RPC message");
-    let message: Message = match serde_json::from_slice(bytes) {
+    let mut message: Message = match serde_json::from_slice(bytes) {
         Ok(m) => m,
         Err(e) if !e.is_data() => return Err(Reply::error(None, -32700, format!("Parse error: {e}"))),
         Err(_) => {
@@ -112,17 +158,14 @@ fn parse(bytes: &[u8]) -> Result<Message, Reply> {
             let Ok(body) = serde_json::from_slice::<Value>(bytes) else {
                 return Err(Reply::error(None, -32700, "Parse error: unrecognized JSON-RPC message"));
             };
-            if body["jsonrpc"] == "2.0"
-                && body.get("method").is_none()
-                && (body.get("result").is_some() || body["error"].is_object())
-            {
+            if body.is_object() && body.get("method").is_none() && response(bytes) {
                 return Err(Reply::error(None, -32600, "stateless server does not accept JSON-RPC responses"));
             }
-            return Err(invalid(body.get("id").filter(|v| v.is_string() || v.is_i64())));
+            return Err(invalid(body.get("id").cloned().and_then(rpc_id).as_ref()));
         }
     };
-    if message.id.as_ref().is_some_and(|id| !id.is_string() && !id.is_i64()) {
-        return Err(invalid(None));
+    if let Some(value) = message.id {
+        message.id = Some(rpc_id(value).ok_or_else(|| invalid(None))?);
     }
     if message.jsonrpc != "2.0" || message.extra.contains_key("result") || message.extra.contains_key("error") {
         return Err(invalid(message.id.as_ref()));
@@ -147,13 +190,13 @@ fn call(bytes: &[u8], params: Value) -> Result<Call, Value> {
     struct Request {
         params: Call,
     }
-    if let Ok(request) = serde_json::from_slice::<Request>(bytes) {
-        return Ok(request.params);
-    }
+    let mut fields = ["arguments", "inputResponses", "requestState"].into_iter();
     let detail = if params.is_null() {
         Some("missing params object for tools/call".to_string())
-    } else if params.get("arguments").is_some_and(Value::is_null) {
-        Some("null value not allowed for field `arguments`".to_string())
+    } else if let Some(field) = fields.find(|key| params.get(*key).is_some_and(Value::is_null)) {
+        Some(format!("null value not allowed for field `{field}`"))
+    } else if let Ok(request) = serde_json::from_slice::<Request>(bytes) {
+        return Ok(request.params);
     } else {
         serde_json::from_value::<Call>(params).err().map(|e| e.to_string())
     };

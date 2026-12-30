@@ -39,6 +39,9 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
         post(&format!("initialize {version}"), init.clone(), vec![]);
         post(&format!("match {version}"), init, vec![(VERSION, version)]);
     }
+    let mut invalid = hello();
+    invalid["params"]["capabilities"] = json!({"sampling":{"tools":false}});
+    post("invalid initialize capabilities", invalid, vec![]);
     post("init conflict", hello(), vec![(VERSION, LATEST)]);
     post("legacy init contradictory method", hello(), vec![(VERSION, OLD), (METHOD, "ping")]);
     post("missing init fields", rpc("initialize"), vec![]);
@@ -77,11 +80,51 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
         body["params"]["_meta"][META] = json!(v);
         post(&format!("discover {v}"), body, vec![(VERSION, v), (METHOD, "server/discover")]);
     }
+    for (label, caps) in [("absent", None), ("malformed", Some(json!({"extensions":{"sample":true}})))] {
+        let mut body = modern(rpc("server/discover"));
+        let meta = body["params"]["_meta"].as_object_mut().unwrap();
+        meta.insert(META.into(), json!(OLD));
+        meta.remove(CAPS);
+        if let Some(value) = caps {
+            meta.insert(CAPS.into(), value);
+        }
+        post(&format!("legacy discovery {label}"), body, vec![(VERSION, OLD), (METHOD, "server/discover")]);
+    }
+    for method in ["tasks/get", "tasks/update", "tasks/cancel"] {
+        let mut body = modern(rpc(method));
+        body["params"]["taskId"] = json!("example");
+        let headers = vec![(VERSION, LATEST), (METHOD, method)];
+        post(&format!("{method} missing name"), body.clone(), headers.clone());
+        for name in ["example", "wrong"] {
+            post(&format!("{method} {name}"), body.clone(), [headers.clone(), vec![(NAME, name)]].concat());
+        }
+    }
     post("discover no params", json!({"jsonrpc":"2.0","id":1,"method":"server/discover"}), vec![]);
 
     let all = vec![(VERSION, LATEST), (METHOD, "tools/call"), (NAME, "server_info")];
     let info = call("server_info");
     let new = modern(info.clone());
+    for (label, name) in [
+        ("matching", "=?base64?c2VydmVyX2luZm8=?="),
+        ("wrong", "=?base64?b3RoZXI=?="),
+        ("invalid base64", "=?base64?!?="),
+        ("invalid utf8", "=?base64?/w==?="),
+        ("no padding", "=?base64?c2VydmVyX2luZm8?="),
+        ("unfinished", "=?base64?bm8="),
+        ("empty", "=?base64??="),
+        ("uppercase", "=?BASE64?c2VydmVyX2luZm8=?="),
+    ] {
+        post(
+            &format!("encoded name {label}"),
+            new.clone(),
+            vec![(VERSION, LATEST), (METHOD, "tools/call"), (NAME, name)],
+        );
+    }
+    post(
+        "encoded unicode",
+        modern(call("茶")),
+        vec![(VERSION, LATEST), (METHOD, "tools/call"), (NAME, "=?base64?6Iy2?=")],
+    );
     for (label, headers) in [
         ("all", all.clone()),
         ("no method", vec![(VERSION, LATEST), (NAME, "server_info")]),
@@ -116,6 +159,20 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
         ("client", json!({CLIENT:{},CAPS:{}})),
         ("bad client", json!({META:LATEST,CLIENT:{},CAPS:{}})),
         ("optional client", json!({META:LATEST,CAPS:{}})),
+        ("bad extension", json!({META:LATEST,CAPS:{"extensions":{"example":true}}})),
+        ("bad experimental", json!({META:LATEST,CAPS:{"experimental":{"example":null}}})),
+        ("bad tools", json!({META:LATEST,CAPS:{"sampling":{"tools":false}}})),
+        ("bad context", json!({META:LATEST,CAPS:{"sampling":{"context":[]}}})),
+        ("bad form", json!({META:LATEST,CAPS:{"elicitation":{"form":42}}})),
+        ("bad validation", json!({META:LATEST,CAPS:{"elicitation":{"form":{"schemaValidation":"no"}}}})),
+        ("bad url", json!({META:LATEST,CAPS:{"elicitation":{"url":false}}})),
+        (
+            "valid nested",
+            json!({META:LATEST,CAPS:{
+                "extensions":{"example":{"flag":true}}, "experimental":{"test":{}}, "custom":true,
+                "sampling":{"tools":{},"context":null}, "elicitation":{"form":{"schemaValidation":true},"url":{}}
+            }}),
+        ),
         ("bad roots", json!({META:LATEST,CAPS:{"roots":{"listChanged":1}}})),
         ("bad caps", json!({META:LATEST,CLIENT:{"name":"test","version":"1"},CAPS:123})),
         ("bad version", json!({META:1})),
@@ -144,6 +201,9 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
     }
     for (label, params) in [
         ("invalid input", json!({"name":"server_info","arguments":{"wrong":7}})),
+        ("null inputResponses", json!({"name":"server_info","inputResponses":null})),
+        ("null requestState", json!({"name":"server_info","requestState":null})),
+        ("valid continuation", json!({"name":"server_info","inputResponses":{},"requestState":"test"})),
         ("null arguments", json!({"name":"server_info","arguments":null})),
         ("array arguments", json!({"name":"server_info","arguments":[]})),
         ("bad input responses", json!({"name":"server_info","inputResponses":true})),
@@ -162,6 +222,19 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
     post("a call without an id", notification.clone(), vec![]);
     post("modern notification", modern(notification.clone()), all.clone());
     post("notification without name header", modern(notification), all[..2].to_vec());
+    let mut notice = modern(rpc("notifications/initialized"));
+    notice.as_object_mut().unwrap().remove("id");
+    notice["params"]["_meta"][META] = json!("2099-01-01");
+    post(
+        "unsupported notification version",
+        notice,
+        vec![(VERSION, "2099-01-01"), (METHOD, "notifications/initialized")],
+    );
+    init.as_object_mut().unwrap().remove("id");
+    post("idless initialize no method", init.clone(), vec![(VERSION, LATEST)]);
+    post("idless initialize mismatch", init.clone(), vec![(VERSION, OLD)]);
+    init["params"]["protocolVersion"] = json!("2099-01-01");
+    post("idless initialize unsupported", init, vec![(VERSION, "2099-01-01"), (METHOD, "initialize")]);
     let mut forged = call("message_list");
     forged["principal"] = json!("Admin");
     forged["command"] = json!("Call");
@@ -180,6 +253,26 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
         post(&format!("id {label}"), body, vec![]);
     }
     for (label, body) in [
+        ("both result and error", json!({"jsonrpc":"2.0","id":1,"result":{},"error":{"code":1,"message":"test"}})),
+        ("result no id", json!({"jsonrpc":"2.0","result":{}})),
+        ("result null id", json!({"jsonrpc":"2.0","id":null,"result":{}})),
+        ("result invalid id", json!({"jsonrpc":"2.0","id":false,"result":{}})),
+        ("result null", json!({"jsonrpc":"2.0","id":1,"result":null})),
+        ("result array", json!({"jsonrpc":"2.0","id":1,"result":[]})),
+        ("response plus params", json!({"jsonrpc":"2.0","id":1,"result":{},"params":{}})),
+        ("error no id", json!({"jsonrpc":"2.0","error":{"code":1,"message":"test"}})),
+        ("error null id", json!({"jsonrpc":"2.0","id":null,"error":{"code":1,"message":"test"}})),
+        ("error invalid id", json!({"jsonrpc":"2.0","id":false,"error":{"code":1,"message":"test"}})),
+        ("error missing fields", json!({"jsonrpc":"2.0","id":1,"error":{}})),
+        ("error bad code", json!({"jsonrpc":"2.0","id":1,"error":{"code":i64::MAX,"message":"test"}})),
+        ("error bad message", json!({"jsonrpc":"2.0","id":1,"error":{"code":1,"message":true}})),
+        ("invalid with decimal id", json!({"jsonrpc":"1.0","id":1.0,"method":"ping"})),
+        ("recover decimal id", json!({"jsonrpc":"2.0","id":1.0,"method":false})),
+        ("recover unsafe id", json!({"jsonrpc":"2.0","id":9007199254740992.0_f64,"method":false})),
+        ("error with array", json!({"jsonrpc":"2.0","id":1,"error":[1,"test"]})),
+        ("error with data array", json!({"jsonrpc":"2.0","id":1,"error":[1,"test",{}]})),
+        ("null error", json!({"jsonrpc":"2.0","id":1,"error":null})),
+        ("error plus null result", json!({"jsonrpc":"2.0","id":1,"result":null,"error":{"code":1,"message":"test"}})),
         ("response", json!({"jsonrpc":"2.0","id":1,"result":{}})),
         ("empty object", json!({})),
         ("batch", json!([rpc("ping")])),
@@ -212,6 +305,20 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
     for method in ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"] {
         cases.push((method.into(), method, String::new(), vec![]));
     }
+    // Keep the numeric spelling intact through the HTTP request.
+    for number in [
+        "1.0",
+        "1e2",
+        "-2.0",
+        "-0.0",
+        "9007199254740991.0",
+        "9007199254740992.0",
+        "-9007199254740992.0",
+        "9007199254740992",
+    ] {
+        let body = format!(r#"{{"jsonrpc":"2.0","method":"ping","id":{number}}}"#);
+        cases.push((format!("numeric id {number}"), "POST", body, vec![]));
+    }
     for bad in [
         "",
         "{",
@@ -219,6 +326,11 @@ fn probes() -> Vec<(String, &'static str, String, Headers)> {
         "null",
         "{} {}",
         r#"{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"id":2,"result":{}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{},"result":{}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"error":{"code":1,"code":2,"message":"test"}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"error":{"code":1,"data":1,"data":2,"message":"test"}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{},"params":false}"#,
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"server_info","arguments":{},"arguments":{}}}"#,
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"server_info","arguments":{"key":1,"key":2}}}"#,
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"server_info"},"params":{"name":"server_info"}}"#,

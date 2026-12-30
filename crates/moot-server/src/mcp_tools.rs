@@ -21,6 +21,16 @@ const TTL_MS: u64 = 3_600_000;
 const WITH_A_FILE: &str = "file.download";
 const MOST_CHARACTERS: u32 = 50_000;
 
+/// A standard MCP header can carry a UTF-8 name that cannot appear literally in HTTP.
+#[cfg(feature = "worker-checks")]
+pub fn header_name(value: &str) -> Option<std::borrow::Cow<'_, str>> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    match value.strip_prefix("=?base64?").and_then(|s| s.strip_suffix("?=")) {
+        Some(encoded) => String::from_utf8(STANDARD.decode(encoded).ok()?).ok().map(Into::into),
+        None => Some(value.into()),
+    }
+}
+
 /// Only operation rows. Browser steps are never tools. Looking one up does not grant permission to run it.
 fn here(scope: Scope) -> impl Iterator<Item = &'static Op> {
     OPS.iter().filter(move |op| op.scope == scope || op.id == "server.info")
