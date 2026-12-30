@@ -1288,13 +1288,14 @@ export class CheckServer extends Server {
       return read;
     });
   }
-  // Reopen this populated fixture at the preceding migration stamp.
+  // Restore the populated Server to step 20, before push expiry and guessing.
   async beforeWatch() {
     const storage = this.ctx.storage;
     await storage.deleteAlarm();
-    storage.transactionSync(() => storage.sql.exec(`DROP TRIGGER push_retire;
-      DROP TRIGGER push_restore; DROP INDEX push_open; DROP TABLE push_watch; DROP TABLE push_cleanup;
-      UPDATE moot_schema SET version = version - 1;`));
+    storage.transactionSync(() => storage.sql.exec(`DROP TABLE diagnostic_guesses;
+      DROP TRIGGER push_retire; DROP TRIGGER push_restore; DROP INDEX push_open;
+      DROP TABLE push_watch; DROP TABLE push_cleanup;
+      UPDATE moot_schema SET version = 20;`));
   }
   largeDirectory(size) {
     this.ctx.storage.sql.exec(`WITH RECURSIVE n(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM n WHERE i < ?)
