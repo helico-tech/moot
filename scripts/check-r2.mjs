@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
+import { isolated } from './check-outbound.mjs';
 
 const workspace = { id: 1, stamp: 'a'.repeat(43) };
 const prefix = `workspaces/1/${workspace.stamp}/`;
@@ -218,7 +219,7 @@ const config = {
 
 const dir = mkdtempSync('r2-');
 const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-  resourcePersistencePath: dir, workers: [{ config }] });
+  resourcePersistencePath: dir, workers: [isolated({ config })] });
 try {
   const url = await mf.ready;
   assert.equal(url.hostname, '127.0.0.1');

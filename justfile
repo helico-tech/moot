@@ -19,10 +19,38 @@ rust:
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
 
-# Build the Worker bindings and check them in local workerd. No Cloudflare account.
-test-cloudflare: _npm
-    cd {{ui}} && npm run build
+# Run a temporary installation in local workerd. No Cloudflare account.
+cloudflare: _worker-ui
+    sh scripts/browser-worker.sh serve
+
+# Check shared operations, storage, failures, default delivery and upgrades in workerd.
+test-cloudflare: _worker-ui
     sh scripts/check-worker.sh
+    sh scripts/check-worker-delivery.sh
+    bash -o pipefail -c 'cargo test --locked -p moot-server --test it -- --ignored --exact access::worker::both_hosts --nocapture --color never | tee target/check-worker/access.log'
+    grep -q '^test result: ok\. 1 passed;' target/check-worker/access.log
+    sh scripts/check-default-diagnostics.sh
+    sh scripts/check-default-provider.sh
+    sh scripts/check-default-push.sh
+    sh scripts/check-worker-upgrade.sh
+
+# Run the shared Playwright scenarios on the Worker and the native CLI.
+e2e-cloudflare *args: _worker-ui _browser
+    cargo build --locked -p moot
+    sh scripts/browser-worker.sh test {{args}}
+
+# Build and verify the precompiled Worker archive and deployment repository locally.
+build-cloudflare: _worker-tools _npm
+    node scripts/check-cloudflare-distribution.mjs
+    node scripts/build-cloudflare.mjs
+
+_worker-ui: _worker-tools _npm
+    cd {{ui}} && npm run build
+
+_worker-tools:
+    mkdir -p target/check-worker
+    npm install --prefix target/check-worker --ignore-scripts --no-save --no-package-lock --no-audit --no-fund \
+      miniflare@5.20261217.1 workerd@1.20261217.1 playwright@1.66.1
 
 # Disposable Postgres 17 clusters. Put its bin directory on PATH first. No network listener.
 postgres:
