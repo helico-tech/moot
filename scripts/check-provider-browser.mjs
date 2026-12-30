@@ -27,12 +27,13 @@ function cookie(response, prefix, age) {
 }
 
 export async function providerBrowser(config, resourcePersistencePath) {
-  let mf, server;
+  let mf, server, outbound = 0;
+  const outboundService = { type: 'fetcher', handler() { outbound++; return new Response(null, { status: 403 }); } };
   async function deploy(fault, storage = resourcePersistencePath, bindings = providerBindings(fault)) {
     await mf?.dispose();
     const env = { ...config.env, ...bindings };
     mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false,
-      resourcePersistencePath: storage, workers: [{ config: { ...config, env } }] });
+      resourcePersistencePath: storage, workers: [{ config: { ...config, env }, dev: { outboundService } }] });
     server = (await mf.getDurableObjectNamespace('SERVER')).getByName('server');
   }
   async function post(op, input = {}, browser = '', status = 200, headers = {}, workspace = '') {
@@ -1011,4 +1012,5 @@ export async function providerBrowser(config, resourcePersistencePath) {
     await approveInvite();
     await management();
   } finally { await mf?.dispose(); }
+  assert.equal(outbound, 0, 'In-memory provider checks must not contact the network');
 }
