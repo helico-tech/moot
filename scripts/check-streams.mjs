@@ -279,9 +279,52 @@ async function membershipChanges(mf, fixture, post) {
   console.log('PASS: membership previews, no-ops, charging, audit, token grants, subscriptions, repair, epochs and interrupted presence withdrawal');
 }
 
+// Fifty connections, not fifty users. All three groups see the same public messages,
+// but only the owner may see the private one between them.
+async function fanout(mf, fixture, post) {
+  await fixture('seed');
+  await post('workspace.create', { address: 'harbour', name: 'Harbour' }, owner);
+  await fixture('team');
+  await fixture('member invite');
+  const third = session('cal');
+  await post('invite.join', { url: `${site}/harbour/invite#not-a-real-invite` }, member);
+  await post('invite.join', { url: `${site}/harbour/invite#not-a-real-member-invite-1` }, third);
+  const { seq } = await post('client.boot', {}, owner);
+  const groups = [[owner, 20], [member, 20], [third, 10]];
+  const sockets = [];
+  for (const [who, count] of groups) {
+    for (let i = 0; i < count; i++) {
+      const reader = await openSocket(mf, url, who);
+      await caughtUp(reader, seq);
+      sockets.push({ reader, who });
+    }
+  }
+  assert.equal(await fixture('inspect'), '50');
+  const before = await fixture('instance');
+  await hibernateServer(mf, 'CheckServer');
+  const first = await post('message.send', { channel: 'general', text: 'First' }, member);
+  assert.notEqual(await fixture('instance'), before);
+  const privateNote = await post('message.send', { channel: 'plans', text: 'Only for Ana' }, owner);
+  const last = await post('message.send', { channel: 'general', text: 'Last' }, third);
+  assert.equal(await fixture('readers'), '50,50,50', 'one Workspace read per commit');
+  // The next non-log frame marks the end, so a duplicate last event would fail too.
+  await post('presence.set', { state: 'active' }, owner);
+  for (const [who] of groups) {
+    const { items } = await post('event.list', { since: seq }, who);
+    assert.deepEqual(items.map(item => item.data.message), who === owner ? [first, privateNote, last] : [first, last]);
+    for (const { reader } of sockets.filter(socket => socket.who === who)) {
+      for (const event of items) assert.deepEqual(JSON.parse((await reader.next()).data), event);
+      await presence(reader, [1]);
+      reader.socket.close();
+    }
+  }
+  console.log('PASS: 50 live sockets after hibernation, one batched read per commit, ordered public and private events');
+}
+
 export async function streams(config, resourcePersistencePath) {
   crowded();
   looking();
+  await checkStreams(config, `${resourcePersistencePath}-fanout`, fanout);
   await checkStreams(config, `${resourcePersistencePath}-members`, membershipChanges);
   await checkStreams(config, resourcePersistencePath);
 }
@@ -295,7 +338,7 @@ async function checkStreams(config, resourcePersistencePath, check) {
     return response.text();
   };
   const post = async (op, body, who, status = 200) => {
-    const prefix = ['typing.start', 'presence.set', 'client.boot', 'token.revoke', 'event.list',
+    const prefix = ['typing.start', 'presence.set', 'client.boot', 'token.revoke', 'event.list', 'message.send',
       'user.deactivate', 'user.reactivate', 'invite.list'].includes(op) ? '/harbour' : '';
     const response = await mf.dispatchFetch(`${site}${prefix}/api/v1/${op}`, { method: 'POST',
       headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
