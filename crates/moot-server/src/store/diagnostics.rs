@@ -150,7 +150,8 @@ impl Store {
         &self,
         run: &super::LogRun,
         base: log::Policy,
-        failure: log::event::push::failed,
+        key: &super::lifecycle::Key,
+        warning: log::PushWarning,
         now: Time,
     ) -> Result<Option<String>> {
         if self.kind() != Kind::Server {
@@ -158,8 +159,11 @@ impl Store {
         }
         self.write(
             |tx, _| {
+                if super::lifecycle::delivery_active(tx, key)? != Some(true) {
+                    return Err(Error::Value);
+                }
                 let levels = run.observed_levels(tx, base, now)?;
-                let (saved, row, key, line) = failure.observation(now, levels).ok_or(Error::Value)?;
+                let (saved, row, key, line) = warning.observation(now, levels).ok_or(Error::Value)?;
                 let item = Observation { row, key: &key, saved: &saved, number: None, enabled: line.is_some() };
                 Ok(if note(tx, item, now)? { line } else { None })
             },

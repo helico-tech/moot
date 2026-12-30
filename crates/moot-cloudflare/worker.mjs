@@ -644,9 +644,16 @@ export class Server extends DurableObject {
       if (result.recheck) this.streams.changed.add(id);
       if (result.count) this.streams.publish(result.key, result.count);
       if (result.signal) {
-        const { Typing, Presence } = JSON.parse(result.signal);
+        const { Typing, Presence, PushesDropped } = JSON.parse(result.signal);
         if (Typing) this.streams.typing = { key: result.key, ...Typing };
         if (Presence) this.streams.said = Presence;
+        if (PushesDropped) {
+          // Both admission paths already armed cleanup. Never repeat a committed message for a warning.
+          try {
+            const bindings = this.diagnosticBindings();
+            if (bindings) this.db.record_dropped(JSON.stringify(result.key), PushesDropped, bindings.env, bindings.sink);
+          } catch { /* Keep the committed answer. */ }
+        }
       }
       return result.reply;
     } catch (error) {

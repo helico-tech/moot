@@ -242,7 +242,50 @@ async function withoutSender(_, mf) {
   console.log('PASS: incoming and ordinary messages without a push sender still require event recovery, never queue delivery');
 }
 
+async function pushOverflow(_, mf) {
+  const { server, call, team, create } = await fixture(mf);
+  const now = Date.now() + 86_400_000;
+  await server.seed();
+  await server.enablePush(now);
+  await server.healthMode();
+  const boats = team((await create('boats')).id);
+  await seed(boats, 1, 20);
+  await boats.seedIncoming(now);
+  for (let i = 0; i < 50; i++) assert.equal(await server.pushMessage('boats', `fill-${i}`), 0);
+  const queue = async () => (await inspect(boats)).queued;
+  const full = await queue();
+  assert.equal(full.length, 1000);
+  const warnings = async () => (await call('server.list_problems', {})).items.filter(p => p.event === 'push.dropped');
+  const message = (nonce, status) => call('boats/message.send', { ...plain, channel: 'general', nonce }, undefined, status);
+  const post = sender(mf);
+  // Refuse the event after the queue insert. Neither the old prefix nor a warning may escape rollback.
+  await boats.changePush('rollback');
+  await message('member', 500);
+  await post(key, built, 500);
+  await boats.changePush('allow');
+  assert.deepEqual(await queue(), full);
+  assert.deepEqual(await warnings(), []);
+  const sent = await message('member');
+  assert.deepEqual(await message('member'), sent);
+  assert.deepEqual((await warnings()).map(p => p.count), [1]);
+  await post(key, built);
+  await post(key, built);
+  assert.deepEqual((await warnings()).map(p => [p.count, p.requests]), [[2, []]]);
+  const lines = JSON.parse(await server.takeReports()).filter(line => line.event === 'push.dropped');
+  assert.deepEqual(lines.map(line => [line.workspace, line.pushes, line.level]), [[1, 20, 'warn']]);
+  await server.rejectLogWrite('problem');
+  const last = await message('diagnostic-failure');
+  await server.rejectLogWrite(null);
+  assert.deepEqual(await message('diagnostic-failure'), last);
+  const retained = await queue();
+  assert.equal(retained.length, 1000);
+  assert.deepEqual(retained[0], full[60]);
+  assert.deepEqual((await warnings()).map(p => p.count), [2]);
+  console.log('PASS: committed queue overflow for a member and incoming post, rollback, nonce replay and failed diagnostic');
+}
+
 export async function incoming(run) {
+  await run(pushOverflow, 'push-overflow');
   await run(withoutSender, 'no-sender');
   await deliveryHealth(run);
   const now = Date.now() + 86_400_000;

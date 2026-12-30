@@ -338,6 +338,7 @@ pub(crate) enum Saved {
     Refusal(credential::Refusal),
     Lost { workspace: i64, webhook: i64, events: Option<i64> },
     Push { workspace: i64, service: String, reason: String, status: Option<i64> },
+    Dropped { workspace: i64, pushes: i64 },
 }
 
 impl Saved {
@@ -351,6 +352,7 @@ impl Saved {
             Self::Refusal(saved) => saved.record()?,
             Self::Lost { workspace, webhook, events } => lost(workspace, webhook, events)?,
             Self::Push { workspace, service, reason, status } => push(workspace, &service, &reason, status)?,
+            Self::Dropped { workspace, pushes } => dropped(workspace, pushes)?,
         };
         (record.row.event == row.event).then_some(record)
     }
@@ -371,17 +373,33 @@ fn push(workspace: i64, service: &str, reason: &str, status: Option<i64>) -> Opt
     Some(event::push::failed { workspace, service: Some(service), reason, status, cause: None }.into())
 }
 
-impl event::push::failed {
+fn dropped(workspace: i64, pushes: i64) -> Option<Record> {
+    ((1..=9_007_199_254_740_991).contains(&workspace) && (1..=i64::from(u32::MAX)).contains(&pushes))
+        .then(|| Record::from(event::push::dropped { workspace, pushes }))
+}
+
+pub enum PushWarning {
+    Failed(event::push::failed),
+    Dropped(event::push::dropped),
+}
+
+impl PushWarning {
     pub(crate) fn observation(
         self,
         now: Time,
         levels: Levels,
     ) -> Option<(Saved, &'static Row, String, Option<String>)> {
-        let Self { workspace, service, reason, status, .. } = self;
-        let service = service?;
-        let record = push(workspace, service, reason, status)?;
+        let (saved, record) = match self {
+            Self::Failed(event::push::failed { workspace, service, reason, status, .. }) => {
+                let service = service?;
+                let saved = Saved::Push { workspace, service: service.into(), reason: reason.into(), status };
+                (saved, push(workspace, service, reason, status)?)
+            }
+            Self::Dropped(event::push::dropped { workspace, pushes }) => {
+                (Saved::Dropped { workspace, pushes }, dropped(workspace, pushes)?)
+            }
+        };
         let key = record.row.key(&record.fields);
-        let saved = Saved::Push { workspace, service: service.into(), reason: reason.into(), status };
         Some((saved, record.row, key, record.json(now, levels, |_| {})))
     }
 }
@@ -417,6 +435,7 @@ pub(crate) const DIAGNOSTICS: &[&Row] = &[
     &event::auth::guessing::ROW,
     &event::http::limited::ROW,
     &event::push::failed::ROW,
+    &event::push::dropped::ROW,
     &event::hook::lost::ROW,
 ];
 

@@ -357,9 +357,10 @@ fn no_membership() -> Result<Value, ApiError> {
     json(CallReply { answer: Ok(CallResult::NoMembership), member: None })
 }
 
-/// A private instruction for connected sockets, never part of the HTTP result or event log.
+/// A private instruction for Server, never part of the HTTP result or event log.
 #[derive(Serialize)]
 enum Signal {
+    PushesDropped(usize),
     Typing { users: Vec<i64>, frame: String },
     Presence { key: Key, user: i64, session: Option<i64>, token: Option<i64>, active: bool },
 }
@@ -600,7 +601,11 @@ impl Database {
         };
         match command {
             Command::Incoming { hash, body, run } => incoming(run).admit(hash, body, turn).await,
-            Command::Post { hash, id, body, notification, run } => incoming(run).post(hash, id, body, notification),
+            Command::Post { hash, id, body, notification, run } => {
+                let dropped = incoming(run).post(hash, id, body, notification)?;
+                turn.signal = (dropped > 0).then_some(Signal::PushesDropped(dropped));
+                Ok(Value::Null)
+            }
             Command::Refresh { principal, site, fields, commit } => {
                 let row = row::find("push.keep").ok_or_else(unavailable)?;
                 let page = format!("{site}/{}/settings/tokens", key.address);
@@ -733,7 +738,10 @@ impl Database {
                 access::admit(&asks, row.who)?;
                 access::key_opens(&asks, &row, Some(&fields))?;
                 let caller = asks.caller()?;
-                let result = send_message(db, &key, caller, fields, now, Some(&looking));
+                let result = send_message(db, &key, caller, fields, now, Some(&looking)).map(|(message, dropped)| {
+                    turn.signal = (dropped > 0).then_some(Signal::PushesDropped(dropped));
+                    message
+                });
                 let not_noted = self.touch_token(caller, now);
                 json(CommitReply::new(result, not_noted, turn.waited_ms))
             }
@@ -923,7 +931,7 @@ impl Database {
                         let open = chat::open_dm(caller.id, input::read(fields)?, now, make)?;
                         json(db.write(open, |_| {})?)
                     }
-                    "message.send" => send_message(db, &key, caller, fields, now, None),
+                    "message.send" => send_message(db, &key, caller, fields, now, None).map(|(message, _)| message),
                     "message.react" | "message.unreact" => {
                         let change = if row.id == "message.react" {
                             history::Reaction::Add(now)
@@ -1096,18 +1104,21 @@ fn send_message(
     fields: Value,
     now: Time,
     looking: Option<&[i64]>,
-) -> Result<Value, ApiError> {
+) -> Result<(Value, usize), ApiError> {
     let send = history::send(caller.id, input::read(fields)?, now, |tx, _| tx.charge_makes(caller, now))?;
-    json(db.write(
+    let (message, dropped) = db.write(
         |tx, out| {
             let (message, created) = send(tx, out)?;
-            if created && let Some(looking) = looking {
-                store::push_queue::enqueue(tx, key, message.id, looking)?;
-            }
-            Ok(message)
+            let dropped = if created && let Some(looking) = looking {
+                store::push_queue::enqueue(tx, key, message.id, looking)?
+            } else {
+                0
+            };
+            Ok((message, dropped))
         },
         |_| {},
-    )?)
+    )?;
+    Ok((json(message)?, dropped))
 }
 
 // An out-of-range id cannot name a Worker row. Never round it to a neighbour in SQL.

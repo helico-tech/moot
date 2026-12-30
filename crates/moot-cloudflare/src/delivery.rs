@@ -6,6 +6,7 @@ use js_sys::Function;
 use moot_api::{ApiError, PushCheck, PushSkipped, Time, WebhookCheck, Wrong};
 use moot_server::Clock;
 use moot_server::{
+    log::{Policy, PushWarning, event::push},
     push_protocol, secrets,
     store::{self, Transaction, lifecycle::Key},
     webhooks::MOST,
@@ -139,17 +140,30 @@ struct Service {
 pub struct PushReceipt {
     service: &'static str,
     run: store::LogRun,
-    base: moot_server::log::Policy,
+    base: Policy,
     sink: Function,
 }
 
 #[wasm_bindgen]
 impl Database {
+    pub fn record_dropped(&self, key: &str, pushes: u32, env: &JsValue, sink: Function) -> Option<bool> {
+        let key: Key = serde_json::from_str(key).ok()?;
+        let settings = crate::config(env).ok()?;
+        let now = Clock.now();
+        let run = self.0.log_run(Some(deployment(env)?), now).ok()??;
+        let base = Policy { levels: settings.log, slow: settings.log_slow };
+        let warning = PushWarning::Dropped(push::dropped { workspace: key.id, pushes: i64::from(pushes) });
+        if let Some(line) = self.0.record_push(&run, base, &key, warning, now).ok()? {
+            let _ = sink.call1(&JsValue::UNDEFINED, &line.into());
+        }
+        Some(true)
+    }
+
     pub fn push_receipt(&self, url: &str, env: &JsValue, sink: Function) -> Option<PushReceipt> {
         let service = push_protocol::service_of(url)?;
         let settings = crate::config(env).ok()?;
         let run = self.0.log_run(Some(deployment(env)?), Clock.now()).ok()??;
-        let base = moot_server::log::Policy { levels: settings.log, slow: settings.log_slow };
+        let base = Policy { levels: settings.log, slow: settings.log_slow };
         Some(PushReceipt { service, run, base, sink })
     }
 }
@@ -195,14 +209,14 @@ impl PushReceipt {
                     _ if status.is_some() => "status",
                     _ => "other",
                 };
-                let failure = moot_server::log::event::push::failed {
+                let failure = push::failed {
                     workspace: key.id,
                     service: Some(self.service),
                     reason,
                     status: status.map(i64::from),
                     cause: None,
                 };
-                if let Ok(Some(line)) = db.0.record_push(&self.run, self.base, failure, at) {
+                if let Ok(Some(line)) = db.0.record_push(&self.run, self.base, &key, PushWarning::Failed(failure), at) {
                     let _ = self.sink.call1(&JsValue::UNDEFINED, &line.into());
                 }
                 &mut counts.failed
