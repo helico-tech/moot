@@ -4,12 +4,12 @@ use moot_api::{
     OneChat, OneMember, Role, SetNotify, UpdateChannel, User, UserKind, UserRef,
 };
 
-use super::{Cx, invalid};
+use super::Cx;
 use crate::auth::Caller;
-pub use crate::chat::can_write;
-use crate::chat::{self, open};
+use crate::chat::{self, free};
+pub use crate::chat::{can_write, named, tell};
 pub use crate::membership::enter;
-use crate::membership::{seen, show_channel};
+use crate::membership::show_channel;
 use crate::store::{self, Out, Sent, Transaction};
 use crate::{App, text};
 
@@ -44,24 +44,7 @@ pub async fn show(app: &App, cx: &Cx, input: OneChat) -> Result<Channel, ApiErro
 }
 
 pub async fn update(app: &App, cx: &Cx, input: UpdateChannel) -> Result<Channel, ApiError> {
-    let me = cx.caller()?.id;
-    let name = input.name.map(|name| text::channel_name(&name)).transpose().map_err(|e| e.at("name"))?;
-    let topic = input.topic.map(|topic| text::topic(&topic)).transpose().map_err(|e| e.at("topic"))?;
-    let channel = app.store.write(move |tx, out| {
-        let (before, old) = named(tx, &input.channel, me)?;
-        can_write(tx, before.id, me)?;
-        let (name, topic) = (name.unwrap_or_else(|| old.clone()), topic.unwrap_or_else(|| before.topic.clone()));
-        if name == old && topic == before.topic {
-            return Ok(before);
-        }
-        if name != old {
-            free(tx, &name)?;
-        }
-        store::update_channel(tx, before.id, &name, &topic)?;
-        tell(tx, out, before.id, |channel| EventBody::ChannelUpdated { channel })?;
-        store::channel_for(tx, before.id, me)
-    });
-    Ok(channel.await?)
+    Ok(app.store.write(chat::update(cx.caller()?.id, input)?).await?)
 }
 
 /// What somebody can archive.
@@ -203,31 +186,12 @@ pub async fn archive(app: &App, cx: &Cx, input: ArchiveChannel, actor: store::Ac
 
 pub async fn unarchive(app: &App, cx: &Cx, input: OneChannel, actor: store::Actor) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
-    let channel = app.store.write(move |tx, out| {
-        let channel = seen(tx, &input.channel, me)?;
-        if channel.archived_at.is_none() {
-            return Ok(channel);
-        }
-        store::archive(tx, channel.id, None)?;
-        out.note(actor.on("channel", channel.id).in_channel(channel.id));
-        tell(tx, out, channel.id, |channel| EventBody::ChannelUnarchived { channel })?;
-        store::channel_for(tx, channel.id, me)
-    });
-    Ok(channel.await?)
+    Ok(app.store.write(move |tx, out| chat::unarchive(tx, out, me, input, actor)).await?)
 }
 
 pub async fn join(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
     let (me, now) = (cx.caller()?.id, app.clock.now());
-    let channel = app.store.write(move |tx, out| {
-        let channel = seen(tx, &input.channel, me)?;
-        open(channel.name.as_deref(), channel.archived_at.is_some())?;
-        if channel.me.is_some() {
-            return Ok(channel);
-        }
-        enter(tx, out, channel.id, me, me, now)?;
-        store::channel_for(tx, channel.id, me)
-    });
-    Ok(channel.await?)
+    Ok(app.store.write(move |tx, out| chat::join(tx, out, me, input, now)).await?)
 }
 
 pub async fn leave(app: &App, cx: &Cx, input: LeaveChannel) -> Result<Done, ApiError> {
@@ -326,28 +290,4 @@ fn runs(channel: &Channel, name: &str, caller: &Caller) -> Result<(), ApiError> 
 /// What a line calls it. A direct message has no name.
 pub fn called(tx: &Transaction, channel_id: i64) -> store::Result<String> {
     Ok(store::channel(tx, channel_id)?.name.map_or("a direct message".into(), |name| format!("#{name}")))
-}
-
-/// Tells everyone who can read a channel what it is now.
-pub fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody) -> store::Result<()> {
-    let channel = store::channel(tx, id)?;
-    let channel_id = (channel.kind != ChannelKind::Public).then_some(id);
-    out.events.push(Sent { channel_id, user_id: None, body: body(channel) });
-    Ok(())
-}
-
-/// The same with its name, for what cannot be done to a direct message.
-pub fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
-    let channel = seen(tx, channel, me)?;
-    let name = channel.name.clone().ok_or_else(|| invalid("This is a direct message."))?;
-    Ok((channel, name))
-}
-
-/// Fails when a channel has this name, whether the caller may know of it or not: contract.md, section 4, `channel.create`.
-fn free(tx: &Transaction, name: &str) -> store::Result<()> {
-    if store::is_channel(tx, name)? {
-        let text = format!("There is already a channel called #{name}.");
-        return Err(ApiError::new(ErrorCode::Conflict, text).at("name").into());
-    }
-    Ok(())
 }

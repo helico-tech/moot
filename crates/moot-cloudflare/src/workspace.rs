@@ -234,6 +234,24 @@ impl Database {
                         let input: ListEvents = input::read(fields)?;
                         json(db.read(|tx| store::list_events(tx, caller.id, input))?)
                     }
+                    "user.list" => json(db.read(membership::list_users(input::read(fields)?)?)?),
+                    "user.show" => {
+                        let input = input::read(fields)?;
+                        json(db.read(|tx| membership::show_user(tx, input))?)
+                    }
+                    "channel.update" => {
+                        let update = chat::update(caller.id, input::read(fields)?)?;
+                        json(db.write(update, |_| {})?)
+                    }
+                    "channel.join" => {
+                        let input = input::read(fields)?;
+                        json(db.write(|tx, out| chat::join(tx, out, caller.id, input, now), |_| {})?)
+                    }
+                    "channel.unarchive" => {
+                        let input = input::read(fields)?;
+                        let actor = asks.actor(row.id, row.noting().ok_or_else(unavailable)?, None)?;
+                        json(db.write(|tx, out| chat::unarchive(tx, out, caller.id, input, actor), |_| {})?)
+                    }
                     "channel.list" => json(db.read(chat::list(caller.id, input::read(fields)?)?)?),
                     "channel.list_members" => json(db.read(chat::list_members(caller.id, input::read(fields)?)?)?),
                     "channel.mark_read" => {

@@ -1,5 +1,6 @@
 // Local subclasses only. Neither fixture accounts nor failure switches exist in worker.mjs.
 import { Server, Workspace } from './worker.mjs';
+import { open } from './storage.mjs';
 
 const hash = text => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 const day = 86_400_000;
@@ -261,6 +262,37 @@ export class CheckWorkspace extends Workspace {
     sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (2, 2, ?)', Date.now());
     sql.exec(`INSERT INTO events (seq, at, type, channel_id, user_id, payload) VALUES
       (12, 94, 'member.left', 2, 1, '{"channel":{"id":2},"user_id":1,"by_user_id":1}')`);
+  }
+  async seedChannels() {
+    const sql = this.ctx.storage.sql, now = Date.now();
+    sql.exec(`INSERT INTO channels (kind, name, dm_key, created_by, created_at, archived_at) VALUES
+      ('public', 'boats', NULL, 1, 90, 92), ('dm', NULL, '2', 2, 90, NULL)`);
+    sql.exec('INSERT INTO members (user_id, channel_id, joined_at) VALUES (1, 3, 90), (2, 4, 90)');
+    sql.exec("INSERT INTO messages (channel_id, user_id, text, created_at) VALUES (3, 1, 'Before the archive', 91)");
+    await this.writer(true);
+    return sql.exec(`INSERT INTO tokens (user_id, hash, name, may, manage_until, created_by, created_at)
+      VALUES (1, ?, 'manager', 'manage', ?, 1, ?) RETURNING id`,
+      await hash('moot_not-a-real-manager-token'), now + day, now).one().id;
+  }
+  failNextAction() {
+    const { storage } = this.ctx;
+    let fail = true;
+    this.db?.free();
+    this.db = open({
+      sql: storage.sql,
+      transactionSync: work => storage.transactionSync(() => {
+        const result = work();
+        if (fail && this.channelActions().length) {
+          fail = false;
+          throw new Error('Interrupted after the action, before commit');
+        }
+        return result;
+      }),
+    }, 'workspace');
+  }
+  channelActions() {
+    return this.ctx.storage.sql.exec(`SELECT time, by_id, key, token_id, asked_by, op, "on", target_id, channel_id
+      FROM actions ORDER BY seq`).toArray();
   }
   trimEvents() { this.ctx.storage.sql.exec('DELETE FROM events WHERE seq < 9'); }
   revokeToken() { this.ctx.storage.sql.exec('DELETE FROM tokens WHERE user_id = 1'); }

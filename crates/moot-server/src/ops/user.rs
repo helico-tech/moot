@@ -3,11 +3,11 @@ use moot_api::{
     UpdateUser, User, UserKind, UserRef,
 };
 
-use super::{ADMINS, Cx, Page, file, invalid};
+use super::{ADMINS, Cx, file, invalid};
 use crate::auth::Caller;
 use crate::log::event;
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
-use crate::{App, auth, text};
+use crate::{App, auth, membership, text};
 
 /// What a picture of somebody can be: every browser shows these.
 const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -15,13 +15,11 @@ const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp
 const MAX_PICTURE: u64 = 2_000_000;
 
 pub async fn list(app: &App, _: &Cx, input: ListUsers) -> Result<List<User>, ApiError> {
-    let page = Page::of(input.limit, input.cursor.as_deref())?;
-    let users = app.store.read(move |tx| store::users(tx, page.after, page.most())).await?;
-    Ok(page.list(users, |user| user.id))
+    Ok(app.store.read(membership::list_users(input)?).await?)
 }
 
 pub async fn show(app: &App, _: &Cx, input: OneUser) -> Result<User, ApiError> {
-    Ok(app.store.read(move |tx| store::user(tx, &input.user)).await?)
+    Ok(app.store.read(move |tx| membership::show_user(tx, input)).await?)
 }
 
 pub async fn update(app: &App, cx: &Cx, input: UpdateUser, actor: store::Actor) -> Result<Me, ApiError> {

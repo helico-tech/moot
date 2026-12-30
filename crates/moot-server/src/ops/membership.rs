@@ -1,8 +1,9 @@
 //! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
+use crate::input::Page;
 use crate::store::{self, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
 use moot_api::{
-    Account, ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, Invite, InviteShown, Level, Me,
-    MyWorkspace, Notify, Role, Standing, Time, UserRef,
+    Account, ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, Invite, InviteShown, Level, List,
+    ListUsers, Me, MyWorkspace, Notify, OneUser, Role, Standing, Time, User, UserRef,
 };
 
 /// One snapshot for the page. A later write has a later sequence and comes on the stream.
@@ -18,6 +19,18 @@ pub fn boot(tx: &Transaction, me: i64, active_user_ids: Vec<i64>, max_upload: u6
         max_message: crate::text::MAX_MESSAGE as u32,
         max_upload,
     })
+}
+
+pub fn list_users(input: ListUsers) -> std::result::Result<impl FnOnce(&Transaction) -> Result<List<User>>, ApiError> {
+    let page = Page::of(input.limit, input.cursor.as_deref())?;
+    Ok(move |tx: &Transaction| {
+        let users = store::users(tx, page.after, page.most())?;
+        Ok(page.list(users, |user| user.id))
+    })
+}
+
+pub fn show_user(tx: &Transaction, input: OneUser) -> Result<User> {
+    store::user(tx, &input.user)
 }
 
 /// What the workspace needs from the account of the owner or a person joining.

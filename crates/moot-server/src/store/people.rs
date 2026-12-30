@@ -53,9 +53,9 @@ fn user_of(r: &Row) -> QueryResult<User> {
 
 /// Everyone who has or had an account and whose id is above `after`, the first `most` of them.
 pub fn users(tx: &Transaction, after: i64, most: u32) -> Result<Vec<User>> {
-    let sql = format!("SELECT {USER} FROM users WHERE id > ?1 ORDER BY id LIMIT ?2");
+    let sql = format!("SELECT {USER} FROM users WHERE id > CAST(?1 AS BIGINT) ORDER BY id LIMIT ?2");
     let mut all = tx.prepare_cached(&sql)?;
-    Ok(all.query_map(params![after, most], user_of)?.collect::<QueryResult<_>>()?)
+    Ok(all.query_map(params![super::bind::comparison(after), most], user_of)?.collect::<QueryResult<_>>()?)
 }
 
 /// Whom somebody means. Everyone may see everyone, the deactivated too.

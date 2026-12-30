@@ -123,6 +123,103 @@ async function reading(mf, call) {
   console.log('PASS: channel and member pages, private read and notification events, replay and fresh boot agree');
 }
 
+async function users(call) {
+  const list = (body, who, status) => call('harbour/user.list', body, who, status);
+  const show = (user, who, status) => call('harbour/user.show', { user }, who, status);
+  const first = await list({ limit: 2 }, workspaceToken);
+  assert.deepEqual(first.items.map(u => u.handle), ['ana', 'ben']);
+  assert.equal(first.next_cursor, '2');
+  assert.deepEqual(await show('@BEN', workspaceToken), first.items[1]);
+  assert.deepEqual(await show('2', member), first.items[1]);
+  const last = await list({ cursor: first.next_cursor }, member);
+  assert.deepEqual(last.items, [await show(3, member)]);
+  assert.equal(last.items[0].kind, 'bot');
+  assert.equal(last.next_cursor, null);
+  assert.equal((await list({ cursor: '9223372036854775807' })).count, 0);
+  for (const cursor of ['-1', '0', '9223372036854775808']) {
+    assert.equal((await list({ cursor }, member, 400)).error.field, 'cursor');
+  }
+  for (const id of ['-9223372036854775808', '9223372036854775807']) {
+    await show(JSON.rawJSON(id), member, 404);
+    await show(id, member, 404);
+  }
+  await list({}, {}, 401);
+  await show(1, serverToken, 401);
+  assert.equal((await call('bikes/user.show', { user: 2 })).handle, 'cal');
+  await call('bikes/user.list', {}, member, 404);
+  console.log('PASS: user pages include bots, exact cursors, handle and id lookups stay in the workspace');
+}
+
+async function channelUpdates(mf, call, team) {
+  const token = await team.seedChannels();
+  const manager = { authorization: 'Bearer moot_not-a-real-manager-token' };
+  const writer = { authorization: 'Bearer moot_not-a-real-presence-token' };
+  const chat = (op, body, who = member, status) => call(`harbour/channel.${op}`, body, who, status);
+  const boats = { channel: 'boats' };
+  const { seq } = await call('harbour/client.boot', {}, member);
+  for (const op of ['update', 'join', 'unarchive']) {
+    const hidden = await chat(op, { channel: 'plans' }, admin, 404);
+    for (const id of ['-9223372036854775808', '9223372036854775807']) {
+      assert.deepEqual(await chat(op, { channel: JSON.rawJSON(id) }, admin, 404), hidden);
+    }
+  }
+  await chat('update', { channel: 4, name: 'notes' }, member, 400); // DM
+  await chat('update', { ...boats, topic: 'Closed' }, admin, 409);
+  await chat('join', boats, member, 409);
+  await chat('join', boats, admin, 409); // already in, but archived
+  await chat('unarchive', boats, member, 403);
+  await chat('unarchive', boats, writer, 403);
+  assert.ok((await chat('show', boats)).archived_at);
+  for (const name of ['plans', 'boats']) {
+    assert.equal((await chat('update', { ...general, name }, admin, 409)).error.field, 'name');
+  }
+  assert.equal((await chat('update', { ...general, name: '123' }, member, 400)).error.field, 'name');
+  assert.equal((await chat('update', { ...general, topic: 'é'.repeat(301) }, member, 400)).error.field, 'topic');
+  const reader = await openSocket(mf, `${site}/harbour/api/v1/events?since=${seq}`, admin);
+  const next = async () => JSON.parse((await reader.next()).data);
+  assert.equal((await next()).type, 'presence');
+  assert.equal((await next()).seq, seq);
+  await team.failNextAction();
+  await chat('unarchive', boats, manager, 500);
+  assert.ok((await chat('show', boats)).archived_at);
+  assert.deepEqual(await team.channelActions(), []);
+  assert.equal((await call('harbour/client.boot', {})).seq, seq);
+  const opened = await chat('unarchive', boats, manager);
+  assert.equal(opened.archived_at, null);
+  assert.deepEqual(await chat('unarchive', boats, admin), opened);
+  await chat('update', { ...boats, topic: 'Not joined' }, member, 403);
+  const joined = await chat('join', boats);
+  assert.equal(joined.me.last_read_id, 5);
+  assert.equal(joined.me.unread_count, 0);
+  assert.deepEqual(await chat('join', boats), joined);
+  const privateRoom = await chat('update', { channel: 'plans', topic: 'Only us' });
+  const change = { channel: 3, name: ' #New  Boats ', topic: ' Harbour\n trips ' };
+  const updated = await chat('update', change, writer);
+  assert.deepEqual([updated.name, updated.topic], ['new-boats', 'Harbour trips']);
+  assert.deepEqual(await chat('update', change, writer), updated);
+  const replay = who => call('harbour/event.list', { since: seq }, who);
+  const mine = await replay(member);
+  assert.deepEqual(mine.items.map(e => e.type),
+    ['channel.unarchived', 'member.joined', 'read.updated', 'channel.updated', 'channel.updated']);
+  assert.deepEqual(mine.items[2].data.membership, joined.me);
+  assert.equal(mine.items[3].data.channel.topic, privateRoom.topic);
+  const shared = await replay(admin);
+  assert.deepEqual(shared.items, [mine.items[0], mine.items[1], mine.items[4]]);
+  const { channel, user_id, by_user_id } = shared.items[1].data;
+  assert.deepEqual([channel.member_count, user_id, by_user_id], [2, 2, 2]);
+  for (const item of shared.items) {
+    assert.equal(item.data.channel.me, undefined);
+    assert.deepEqual(await next(), item);
+  }
+  reader.socket.close();
+  assert.deepEqual(await team.channelActions(), [{ time: mine.items[0].at, by_id: 1, key: 'token', token_id: token,
+    asked_by: null, op: 'channel.unarchive', on: 'channel', target_id: 3, channel_id: 3 }]);
+  const boot = await call('harbour/client.boot', {}, member);
+  assert.deepEqual(boot.channels.find(c => c.id === 3), { ...updated, me: joined.me });
+  await call('bikes/channel.show', { channel: updated.name }, admin, 404);
+  console.log('PASS: private updates, archive checks, action rollback and attribution, join read position, retries and live events');
+}
+
 async function edits(mf, call) {
   const room = `${site}/harbour/api/v1/events?since=12`;
   const readers = await Promise.all([admin, member].map(who => openSocket(mf, room, who)));
@@ -245,6 +342,10 @@ async function replay(mf, call, server) {
   assert.deepEqual(await list({ since: 8 }, member), page(12, [first, old, last, left]));
   for (const since of [7, -1, 13, JSON.rawJSON('-9223372036854775808'), JSON.rawJSON('9223372036854775807')]) {
     assert.deepEqual(await list({ since }, member), page(12, [], 100, false, true));
+  }
+  await users(call);
+  for (const op of ['update', 'join', 'unarchive']) {
+    await call(`harbour/channel.${op}`, general, workspaceToken, 403);
   }
   await server.revokeToken();
   await evict();
@@ -398,7 +499,12 @@ export async function routing(run) {
     await replay(mf, call, server);
     await edits(mf, call);
     await reading(mf, call);
+    await channelUpdates(mf, call, team(1));
     await team(1).deactivate();
+    await call('harbour/user.list', {}, member, 404);
+    const former = await call('harbour/user.show', { user: 'ben' });
+    assert.ok(former.deactivated_at);
+    assert.deepEqual((await call('harbour/user.list', {})).items[1], former);
     await call('harbour/channel.show', general, member, 404);
     await call('harbour/event.list', { since: 8 }, member, 404);
     await server.forget(12);

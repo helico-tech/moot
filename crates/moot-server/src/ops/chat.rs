@@ -1,9 +1,11 @@
 //! Conversations, who can write in them, and each reader's place.
 use crate::input::{Page, invalid};
-use crate::store::{self, Door, Out, Sent, Transaction};
+use crate::membership::{enter, seen};
+use crate::store::{self, Actor, Door, Out, Sent, Transaction};
+use crate::text;
 use moot_api::{
-    ApiError, Channel, ErrorCode, EventBody, List, ListChannels, ListMembers, MarkRead, Member, Membership, OneChat,
-    SetNotify,
+    ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, List, ListChannels, ListMembers, MarkRead,
+    Member, Membership, OneChannel, OneChat, SetNotify, Time, UpdateChannel,
 };
 
 pub fn list(
@@ -15,6 +17,49 @@ pub fn list(
         let items = store::channels(tx, me, input.include_archived, page.after, page.most())?;
         Ok(page.list(items, |channel| channel.id))
     })
+}
+
+pub fn update(
+    me: i64,
+    input: UpdateChannel,
+) -> Result<impl FnOnce(&Transaction, &mut Out) -> store::Result<Channel>, ApiError> {
+    let name = input.name.map(|name| text::channel_name(&name)).transpose().map_err(|e| e.at("name"))?;
+    let topic = input.topic.map(|topic| text::topic(&topic)).transpose().map_err(|e| e.at("topic"))?;
+    Ok(move |tx: &Transaction, out: &mut Out| {
+        let (before, old) = named(tx, &input.channel, me)?;
+        can_write(tx, before.id, me)?;
+        let (name, topic) = (name.unwrap_or_else(|| old.clone()), topic.unwrap_or_else(|| before.topic.clone()));
+        if name == old && topic == before.topic {
+            return Ok(before);
+        }
+        if name != old {
+            free(tx, &name)?;
+        }
+        store::update_channel(tx, before.id, &name, &topic)?;
+        tell(tx, out, before.id, |channel| EventBody::ChannelUpdated { channel })?;
+        store::channel_for(tx, before.id, me)
+    })
+}
+
+pub fn unarchive(tx: &Transaction, out: &mut Out, me: i64, input: OneChannel, actor: Actor) -> store::Result<Channel> {
+    let channel = seen(tx, &input.channel, me)?;
+    if channel.archived_at.is_none() {
+        return Ok(channel);
+    }
+    store::archive(tx, channel.id, None)?;
+    out.note(actor.on("channel", channel.id).in_channel(channel.id));
+    tell(tx, out, channel.id, |channel| EventBody::ChannelUnarchived { channel })?;
+    store::channel_for(tx, channel.id, me)
+}
+
+pub fn join(tx: &Transaction, out: &mut Out, me: i64, input: OneChannel, now: Time) -> store::Result<Channel> {
+    let channel = seen(tx, &input.channel, me)?;
+    open(channel.name.as_deref(), channel.archived_at.is_some())?;
+    if channel.me.is_some() {
+        return Ok(channel);
+    }
+    enter(tx, out, channel.id, me, me, now)?;
+    store::channel_for(tx, channel.id, me)
 }
 
 pub fn list_members(
@@ -65,6 +110,30 @@ pub fn set_notify(tx: &Transaction, out: &mut Out, me: i64, input: SetNotify) ->
         out.events.push(Sent { channel_id: None, user_id: Some(me), body });
     }
     Ok(membership)
+}
+
+/// Tells everyone who can read a channel what it is now.
+pub fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody) -> store::Result<()> {
+    let channel = store::channel(tx, id)?;
+    let channel_id = (channel.kind != ChannelKind::Public).then_some(id);
+    out.events.push(Sent { channel_id, user_id: None, body: body(channel) });
+    Ok(())
+}
+
+/// The same with its name, for what cannot be done to a direct message.
+pub fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
+    let channel = seen(tx, channel, me)?;
+    let name = channel.name.clone().ok_or_else(|| invalid("This is a direct message."))?;
+    Ok((channel, name))
+}
+
+/// Fails when a channel has this name, whether the caller may know of it or not: contract.md, section 4, `channel.create`.
+pub(crate) fn free(tx: &Transaction, name: &str) -> store::Result<()> {
+    if store::is_channel(tx, name)? {
+        let text = format!("There is already a channel called #{name}.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).at("name").into());
+    }
+    Ok(())
 }
 
 /// Fails when the caller only looks at it, or when it is archived. Nobody can look at a direct message that they are not in.
