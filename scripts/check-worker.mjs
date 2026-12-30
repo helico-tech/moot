@@ -183,7 +183,7 @@ const worker = `
     const bytes = await bounded(request).catch(() => undefined);
     let status, result;
     try {
-      const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes);
+      const reply = await env.SERVER.getByName('server').incoming(hook[1], hash, bytes, number);
       [status, result] = JSON.parse(reply);
     } catch { [status, result] = JSON.parse(incoming_unavailable()); }
     if (status === 200) {

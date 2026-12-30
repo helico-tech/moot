@@ -498,7 +498,11 @@ export class CheckServer extends Server {
   takeCounts() { return JSON.stringify(this.counts.splice(0)); }
   version = '00000000-0000-4000-8000-000000000001';
   serverVersion(id) { this.version = id; }
-  producerMode(level) { this.producers = true; this.reportMode(level, 'off'); }
+  producerMode(level) {
+    this.producers = true;
+    this.reportMode(level, 'off');
+    this.db.check_keys(() => this.logEnv(), this.inspect);
+  }
   inspect = record => {
     if (this.fault === 'individual sink') throw Error('not-a-real-secret');
     const line = JSON.parse(record);
@@ -1188,11 +1192,11 @@ export class CheckServer extends Server {
   // The trusted network group and clock are fixture inputs, never HTTP headers.
   peer = '2001:db8::1';
   setPeer(address) { this.peer = address; }
-  incoming(workspace, hash, bytes) {
+  incoming(workspace, hash, bytes, number) {
     if (this.fault === 'Server RPC') throw Error('private Server failure');
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      const head = JSON.stringify({ workspace, hash, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
+      const head = JSON.stringify({ workspace, hash, number, address: this.peer, now: this.pushNow(), run: this.deliveryRun() });
       const before = async address => {
         if (this.fault === 'push alarm') throw Error('private push failure');
         const { key, looking } = await this.pushes.before(address);
@@ -1208,7 +1212,7 @@ export class CheckServer extends Server {
   mcpSite(number) {
     return turn(this.ctx, async () => {
       await this.armCleanup();
-      return this.db.mcp_site(this.peer, number);
+      return this.db.mcp_site(this.peer, number, this.sequence());
     });
   }
   async mcp(head, bytes, number) {

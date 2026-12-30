@@ -235,6 +235,8 @@ struct Server {
     #[cfg(feature = "worker-checks")]
     log: Option<CheckLog>,
     #[cfg(feature = "worker-checks")]
+    transport: OnceCell<producers::Transport>,
+    #[cfg(feature = "worker-checks")]
     visit: provider_log::Visit,
     defer_upload_cookie: Option<Function>,
 }
@@ -266,6 +268,8 @@ impl Server {
             defer_upload_cookie: None,
             #[cfg(feature = "worker-checks")]
             log: None,
+            #[cfg(feature = "worker-checks")]
+            transport: Default::default(),
             #[cfg(feature = "worker-checks")]
             visit: Default::default(),
         })
@@ -344,7 +348,8 @@ impl Server {
             match kind {
                 AddressLimit::WrongToken => self.wrong_key(CredentialEvent::BadToken, address),
                 AddressLimit::WrongSession => self.wrong_key(CredentialEvent::BadSession, address),
-                AddressLimit::WrongSite | AddressLimit::WrongWebhook | AddressLimit::Anonymous => {}
+                AddressLimit::WrongWebhook => self.wrong_key(CredentialEvent::BadWebhook, address),
+                AddressLimit::WrongSite | AddressLimit::Anonymous => {}
             }
             if matches!(&charged, Err(store::Error::Api(e)) if e.code == ErrorCode::RateLimited) {
                 self.address_event(address, AddressEvent::Limited(Limit::Others));
@@ -1154,18 +1159,8 @@ impl Server {
         } else {
             self.handle(&asks, op, fields?, request).await
         };
-        // A link bucket refusal precedes lookup. Only a handler can identify a wrong link.
         #[cfg(feature = "worker-checks")]
-        if matches!(&answer, Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Gone)) {
-            match op.id {
-                "invite.show" | "invite.join" | "invite.start" | "invite.finish" | "invite.use_provider" => {
-                    self.wrong_key(CredentialEvent::BadInvite, from);
-                }
-                "auth.use_link" => self.wrong_key(CredentialEvent::BadSignInLink, from),
-                "setup.start" | "setup.finish" => self.wrong_key(CredentialEvent::BadSetupLink, from),
-                _ => {}
-            }
-        }
+        self.link_result(op.id, &answer, from);
         self.touch_server(&asks, request).await;
         answer.map(Admitted::Done)
     }
@@ -1438,6 +1433,14 @@ impl Database {
         future_to_promise(async move {
             match (server, request) {
                 (Some(mut server), Ok(mut request)) if server.db.kind() == Kind::Server => {
+                    #[cfg(feature = "worker-checks")]
+                    if staged.is_none() {
+                        if request.raw.is_some() {
+                            server.transport_keys("/{workspace}/api/v1/files", request.how(), None);
+                        } else if request.bytes.is_some() {
+                            server.transport_keys("/{workspace}/files/{id}/{name}", request.how(), None);
+                        }
+                    }
                     if let Some(raw) = request.raw.take() {
                         if request.op != "file.upload" || request.bytes.is_some() || staged.is_some() {
                             return response(Err(unavailable()));

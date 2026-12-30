@@ -76,8 +76,7 @@ impl Store {
             |tx, _| {
                 let levels = run.observed_levels(tx, base, now)?;
                 let (saved, row, key, line) = call.observation(event, now, levels).ok_or(Error::Value)?;
-                let item =
-                    Observation { row, key: &key, saved: &saved, number: Some(call.number), enabled: line.is_some() };
+                let item = Observation { row, key: &key, saved: &saved, number: call.number, enabled: line.is_some() };
                 Ok(if note(tx, item, now)? { line } else { None })
             },
             |_| {},
@@ -141,7 +140,7 @@ impl Store {
                     row,
                     key: &key,
                     saved: &saved,
-                    number: call.map(|call| call.number),
+                    number: call.and_then(|call| call.number),
                     enabled: line.is_some(),
                 };
                 Ok(if note(tx, item, now)? { line } else { None })

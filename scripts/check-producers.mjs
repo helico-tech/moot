@@ -173,6 +173,7 @@ export async function producers(run) {
   }, 'producer-keys');
   console.log('PASS: typed wrong keys after lookup only, not missing keys, grants or wrong sites; only warnings enter history');
   await addresses(run);
+  await transportKeys(run);
 
   await run(async mf => {
     const { server, team, create, send, list } = await installation(mf);
@@ -419,4 +420,143 @@ async function addresses(run) {
     assert.equal((await server.guesses(a)).tries, 1);
   }, 'producer-address-cap');
   console.log('PASS: first-key windows, independent limits, failed diagnostic SQL, bounded indexed expiry and no pooled address overflow');
+}
+
+// Use the real entry and existing private adapters. Only the fixture sets the MCP and hook peer.
+async function transportKeys(run) {
+  const group = '2001:db8:4:5::';
+  const other = { ...admin, origin: 'https://other.example' };
+  const request = { name: 'Dia', handle: 'dia', token: 'not-a-real-invite' };
+  await run(async mf => {
+    const { server, create, team, send } = await installation(mf);
+    await create('harbour');
+    await team(1).seed();
+    await server.producerMode('info');
+    const invite = 'harbour/invite.';
+    await send(invite + 'start', 200, {}, request);
+    await send(invite + 'start', 400, {}, {});
+    await send(invite + 'use_provider', 403, other, request);
+    assert.equal((await server.guesses('192.0.2.77')).tries, null);
+    // Native link_of classifies the handler result, even if a missing provider prevented lookup.
+    const absent = await send(invite + 'use_provider', 404, {}, request);
+    assert.equal(absent.body.error.message, 'This server has no login provider.');
+    assert.equal(absent.lines[0].kind, 'invite');
+    const bad = await send(invite + 'start', 404, {}, { ...request, token: 'not-a-real-wrong-invite' });
+    assert.notEqual(bad.body.error.message, absent.body.error.message);
+    assert.equal((await server.guesses('192.0.2.77')).tries, 2);
+  }, 'producer-provider-invite');
+  console.log('PASS: native link classification includes missing providers, not malformed inputs or origin refusals');
+
+  await run(async mf => {
+    const { server, create, call, team } = await fixture(mf);
+    await server.seed();
+    await create('harbour');
+    await team(1).seed();
+    await call('invite.join', { url: site + '/harbour/invite#not-a-real-invite' }, member);
+    await team(1).seedWebhookOperations(Date.now());
+    await server.setPeer(group + '2');
+    const tries = async n => assert.equal((await server.guesses(group)).tries, n);
+    const from = who => ({ 'cf-connecting-ip': group + '1', 'x-forwarded-for': '192.0.2.42', 'x-request-id': '00000000', ...who });
+    const http = async (path, status, who, method = 'POST', body = '{}') => {
+      const response = await mf.dispatchFetch(site + path, { method, headers: from(who), body: method === 'POST' ? body : undefined });
+      const text = await response.text();
+      assert.equal(response.status, status, `${path}: ${text.slice(0, 256)}`);
+      assert.doesNotMatch(text, /not-a-real|2001:db8|diagnostic_|auth\.bad_key|auth\.guessing/);
+      if (status === 429) {
+        assert.equal(response.headers.get('retry-after'), String(JSON.parse(text).error.retry_after));
+        assert.ok(Number(response.headers.get('retry-after')) > 0);
+      }
+      return response.headers.get('x-request-id');
+    };
+    const invoke = (name, args = {}) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+    const mcp = (status, who, path = '', message = { jsonrpc: '2.0', id: 1, method: 'tools/list' }) =>
+      http(`/_admit/${path}mcp`, status, { ...who, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+        'cf-connecting-ip': '192.0.2.42' }, 'POST', JSON.stringify(message));
+    const hook = (status, key = 'not-a-real-wrong-secret') =>
+      http('/_incoming/harbour/hooks/' + key, status, { ...wrong, 'cf-connecting-ip': '192.0.2.42' });
+    const upload = (status, who) => http('/harbour/api/v1/files?name=private-name', status, who);
+    const download = (status, who, query = '') => http('/harbour/files/1/private-name' + query, status, who, 'GET');
+    const socket = who => http('/harbour/api/v1/events', 429, { ...who, upgrade: 'websocket' }, 'GET');
+    const empty = async kind => assert.equal(await server.addressBucket(kind, group), 1, kind);
+    const bad = async (kind, op, via, number) => {
+      const [line, ...extra] = await take(server);
+      assert.deepEqual(extra, []);
+      assert.deepEqual([line?.event, line?.kind, line?.op, line?.via, line?.request], ['auth.bad_key', kind, op, via, number ?? undefined]);
+      if (number) assert.notEqual(number, '00000000');
+    };
+    await mcp(401, wrong);
+    await server.producerMode('info');
+    await mcp(200, {});
+    await mcp(200, workspace, 'harbour/');
+    await mcp(403, { ...other, ...wrong });
+    await hook(404, '%ff');
+    await hook(400, 'not-a-real-incoming-secret');
+    await upload(403, other);
+    await empty('site');
+    await download(401, {});
+    await download(410, wrong, '?key=not-a-real-grant');
+    await server.faultAt('before Incoming');
+    await hook(503);
+    await server.faultAt(null);
+    assert.deepEqual(await take(server), []);
+    await tries(null);
+    await bad('token', '/mcp', 'mcp', await mcp(401, wrong));
+    await tries(1);
+    await mcp(401, reader, 'harbour/');
+    await tries(2);
+    await bad('webhook', '/{workspace}/hooks/{token}', 'hook', await hook(404));
+    await tries(3);
+    const debt = JSON.parse(await server.addresses()).find(row => row.kind === 'webhook');
+    assert.equal(debt.full_at - debt.charged_at, 50);
+    await empty('webhook');
+    await bad('session', '/{workspace}/files/{id}/{name}', 'web', await download(401, session('expired')));
+    await upload(401, wrong);
+    await tries(5);
+    const link = { url: site + '/harbour/invite#not-a-real-wrong-invite' };
+    await bad('invite', 'invite.show', 'mcp', await mcp(200, {}, '', invoke('invite_show', link)));
+    await tries(6);
+    await mcp(200, {}, '', invoke('server_info'));
+    await empty('anonymous');
+    await server.producerMode('warn');
+    for (let i = 0; i < 13; i++) await call('account.show', {}, from(wrong), 401);
+    await tries(19);
+    await empty('token');
+    await socket(wrong);
+    await tries(20);
+    const lines = async () => JSON.parse(await server.takeReports());
+    assert.deepEqual((await lines()).map(l => [l.event, l.ip, l.tries, l.limit, l.request]),
+      [['auth.guessing', group, 20, undefined, undefined], ['http.limited', group, undefined, 'others', undefined]]);
+    await mcp(200, {}, '', invoke('server_info'));
+    await socket(other);
+    await mcp(429, { ...other, ...wrong });
+    await tries(20);
+    await hook(429);
+    await empty('token');
+    await mcp(429, wrong);
+    await upload(429, wrong);
+    await download(429, wrong);
+    await tries(24);
+    await server.diagnosticFault('unavailable');
+    await hook(429);
+    await server.diagnosticFault(null);
+    await tries(24);
+    assert.deepEqual(await lines(), []);
+    assert.doesNotMatch(await server.reportFields(), /not-a-real|2001:db8|192\.0\.2|private-name|harbour/);
+    const problems = (await call('server.list_problems', {})).items;
+    assert.deepEqual(problems.map(p => [p.event, p.count, p.requests]).sort(), [['auth.guessing', 5, []], ['http.limited', 8, []]]);
+    await alarm(server, 60_000);
+    const summaries = await counts(server);
+    assert.doesNotMatch(JSON.stringify(summaries), /not-a-real|2001:db8|192\.0\.2|private-name|harbour|request|\/mcp|hooks\//);
+    assert.deepEqual(summaries.filter(l => l.event === 'auth.bad_key').map(l => [l.kind, l.count]), [['token', 2]]);
+    await alarm(server, 600_000); // The next quiet period releases the token repeat key.
+    await server.producerMode('info,http=error');
+    const fresh = { 'cf-connecting-ip': '2001:db8:6:7::1' };
+    await bad('token', '/{workspace}/api/v1/files', 'api', await upload(401, { ...wrong, ...fresh }));
+    await server.producerMode('warn');
+    await call('account.show', {}, { ...session('expired'), ...fresh }, 401);
+    assert.equal(await server.addressBucket('session', '2001:db8:6:7::'), 1);
+    await server.producerMode('info,http=error');
+    await bad('session', '/{workspace}/api/v1/events', 'web', await socket({ ...session('expired'), ...fresh }));
+  }, 'producer-transports');
+  console.log('PASS: one private mixed-key window across MCP, webhooks, files, sockets and operations, including refusals');
 }

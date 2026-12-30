@@ -8,6 +8,7 @@ use std::net::IpAddr;
 pub enum CredentialEvent {
     BadSession,
     BadToken,
+    BadWebhook,
     BadInvite,
     BadSignInLink,
     BadSetupLink,
@@ -19,7 +20,7 @@ pub enum CredentialEvent {
 pub struct CredentialCall {
     pub op: &'static str,
     pub how: AskedHow,
-    pub number: Number,
+    pub number: Option<Number>,
     pub account: Option<i64>,
     pub member: Option<(i64, i64)>,
 }
@@ -35,16 +36,31 @@ pub(crate) struct SavedCredential {
 impl SavedCredential {
     pub(super) fn record(&self) -> Option<Record> {
         use CredentialEvent::*;
-        let op = row::find(&self.op)?;
-        let bad = matches!(self.credential, BadSession | BadToken | BadInvite | BadSignInLink | BadSetupLink);
-        if self.workspace.is_some_and(|id| !(1..=9_007_199_254_740_991).contains(&id))
-            || self.workspace.is_some() != (!bad && op.scope == Scope::Workspace)
-        {
+        let bad =
+            matches!(self.credential, BadSession | BadToken | BadWebhook | BadInvite | BadSignInLink | BadSetupLink);
+        let op = match (self.credential, self.op.as_str()) {
+            (BadWebhook, "/{workspace}/hooks/{token}") => "/{workspace}/hooks/{token}",
+            (BadWebhook, _) => return None,
+            (BadToken, "/mcp") => "/mcp",
+            (BadToken, "/{workspace}/mcp") => "/{workspace}/mcp",
+            (BadToken | BadSession, "/{workspace}/api/v1/files") => "/{workspace}/api/v1/files",
+            (BadToken | BadSession, "/{workspace}/files/{id}/{name}") => "/{workspace}/files/{id}/{name}",
+            (BadToken | BadSession, "/{workspace}/api/v1/events") => "/{workspace}/api/v1/events",
+            _ => {
+                let op = row::find(&self.op)?;
+                if !bad && self.workspace.is_some() != (op.scope == Scope::Workspace) {
+                    return None;
+                }
+                op.id
+            }
+        };
+        if self.workspace.is_some_and(|id| bad || !(1..=9_007_199_254_740_991).contains(&id)) {
             return None;
         }
         let mut record = match self.credential {
             BadSession => Record::from(event::auth::bad_key { kind: "session" }),
             BadToken => Record::from(event::auth::bad_key { kind: "token" }),
+            BadWebhook => Record::from(event::auth::bad_key { kind: "webhook" }),
             BadInvite => Record::from(event::auth::bad_key { kind: "invite" }),
             BadSignInLink => Record::from(event::auth::bad_key { kind: "sign_in_link" }),
             BadSetupLink => Record::from(event::auth::bad_key { kind: "setup_link" }),
@@ -58,7 +74,7 @@ impl SavedCredential {
                 Record::from(event::db::not_noted { what, workspace: self.workspace, cause: "unavailable".into() })
             }
         };
-        record.fields.push(("op", op.id.into()));
+        record.fields.push(("op", op.into()));
         Some(record)
     }
 }
@@ -75,7 +91,8 @@ impl CredentialCall {
         let row = record.row;
         let key = row.key(&record.fields);
         let line = record.json(now, levels, |fields| {
-            line::put(fields, true, "via", &via(self.how).into());
+            let source = if matches!(credential, CredentialEvent::BadWebhook) { "hook" } else { via(self.how) };
+            line::put(fields, true, "via", &source.into());
             if row.level <= line::Level::Warn {
                 line::put(fields, true, "user", &self.member.map(|(_, user)| user).into());
                 line::put(fields, true, "account", &self.account.into());

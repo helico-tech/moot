@@ -99,6 +99,8 @@ impl Server {
         if let Err(error) = mcp::size(bytes) {
             return completed(Reply::refused(error, number));
         }
+        let route = if head.workspace.is_some() { "/{workspace}/mcp" } else { "/mcp" };
+        self.transport_keys(route, moot_api::AskedHow::Mcp, Some(number));
         let access = match self.mcp_access(site, &head).await {
             Ok(access) => access,
             Err(error) => return completed(Reply::refused(way_in(error), number)),
@@ -109,6 +111,7 @@ impl Server {
             Err(reply) => return completed(reply),
         };
         let row = call.row;
+        self.tool_keys(row.id);
         let arguments = call.arguments.take();
         let result = if row.scope == Scope::Workspace {
             if head.authorization.as_deref().and_then(bearer).is_none() {
@@ -137,7 +140,7 @@ impl Server {
             } else if access.asks.account.is_some() {
                 self.db.charge(&access.asks, row.limit, now).map_err(Into::into)
             } else if row.who == Who::Anyone || answered.is_some() {
-                self.db.charge_address(AddressLimit::Anonymous, request.address(), now).map_err(Into::into)
+                self.charge_address(AddressLimit::Anonymous, request.address(), now)
             } else if request.bearer().is_some() {
                 self.charge_address(AddressLimit::WrongToken, request.address(), now)
             } else {
@@ -156,7 +159,9 @@ impl Server {
                         {
                             return completed(Reply::refused(error, number));
                         }
-                        self.handle(&access.asks, row, fields, &request).await
+                        let result = self.handle(&access.asks, row, fields, &request).await;
+                        self.link_result(row.id, &result, request.address());
+                        result
                     }
                     Err(error) => Err(error),
                 }
@@ -202,10 +207,17 @@ impl PendingTool {
 #[wasm_bindgen]
 impl Database {
     /// Refuse a foreign Origin before acquiring a body buffer or looking up a bearer.
-    pub fn mcp_site(&self, address: &str, number: &str) -> std::result::Result<Option<String>, JsError> {
+    pub fn mcp_site(
+        &self,
+        address: &str,
+        number: &str,
+        binding: Function,
+    ) -> std::result::Result<Option<String>, JsError> {
         let address = identity::address_group(address.parse()?);
-        let result = self.0.charge_address(AddressLimit::WrongSite, address, Clock.now());
-        result.err().map(|error| refusal(number, error.into())).transpose()
+        let server = Server::new(self, binding).ok_or_else(|| JsError::new("No Server"))?;
+        server.transport_keys("/mcp", moot_api::AskedHow::Mcp, Number::read(number));
+        let result = server.charge_address(AddressLimit::WrongSite, address, Clock.now());
+        result.err().map(|error| refusal(number, error)).transpose()
     }
 
     pub fn mcp(
