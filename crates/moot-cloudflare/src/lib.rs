@@ -216,18 +216,23 @@ impl Database {
     }
 
     #[wasm_bindgen(constructor)]
-    pub fn new(kind: &str, run: Function, exec: Function) -> Result<Self, JsError> {
+    pub fn new(kind: &str, run: Function, exec: Function) -> Result<Self, JsValue> {
         let database = match kind {
             "server" => Kind::Server,
             "workspace" => Kind::Workspace,
-            _ => return Err(JsError::new("Unknown database kind")),
+            _ => return Err(JsError::new("Unknown database kind").into()),
         };
         Store::open(database, run, exec).map(|store| Self(Rc::new(store), None, Rc::default())).map_err(|e| {
-            JsError::new(match e {
+            let error: JsValue = JsError::new(match e {
                 Error::Newer => "This database needs a newer moot.",
                 Error::WrongSchema => "This is not the expected moot database.",
                 _ => "Could not open the database.",
             })
+            .into();
+            if matches!(e, Error::RetryOpen) {
+                let _ = js_sys::Reflect::set(&error, &"retryOpen".into(), &JsValue::TRUE);
+            }
+            error
         })
     }
 }

@@ -1492,9 +1492,18 @@ export class Workspace extends DurableObject {
 
   async alarm() {
     const plan = await turn(this.ctx, async () => {
-      if (!this.db && isEmpty(this.ctx.storage)) return;
-      const due = await wake(this.ctx.storage, this.now(), null, { consuming: true });
-      this.db ??= open(this.ctx.storage, 'workspace');
+      const storage = this.ctx.storage;
+      const prearm = () => wake(storage, this.now(), null, { consuming: true });
+      if (!this.db) {
+        if (isEmpty(storage)) return;
+        // Consuming deadlines writes KV. Only a confirmed compatible stamp permits even a retry guard.
+        try { this.db = open(storage, 'workspace'); }
+        catch (error) {
+          if (error?.retryOpen === true) await prearm();
+          throw error;
+        }
+      }
+      const due = await prearm();
       const { batch, claims } = await schedule(this, due);
       for (const claim of claims) this.sending.set(claim.id, new AbortController());
       return { batch, claims, db: this.db };

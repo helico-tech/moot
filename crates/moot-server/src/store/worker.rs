@@ -111,6 +111,8 @@ pub enum Error {
     Value,
     WrongSchema,
     Newer,
+    /// Storage failed after the schema was confirmed compatible. The alarm may arm a retry.
+    RetryOpen,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -182,7 +184,11 @@ impl Store {
             owner: Rc::new(Owner { kind, turn: RefCell::new(()), changes: Cell::default(), run, exec }),
             action: None,
         };
-        store.transaction(false, |tx| migrate(tx, kind))?;
+        let mut compatible = false;
+        store.transaction(false, |tx| migrate(tx, kind, &mut compatible)).map_err(|error| match error {
+            Error::Storage | Error::Query(QueryError::Storage) if compatible => Error::RetryOpen,
+            other => other,
+        })?;
         Ok(store)
     }
 
@@ -403,7 +409,7 @@ pub fn empty(exec: &Function) -> Result<bool> {
     Ok(tx.query_row(sql, [], |r| r.get(0))?)
 }
 
-fn migrate(tx: &Transaction, kind: Kind) -> Result<()> {
+fn migrate(tx: &Transaction, kind: Kind, compatible: &mut bool) -> Result<()> {
     let name = match kind {
         Kind::Server => "server",
         Kind::Workspace => "workspace",
@@ -432,6 +438,7 @@ fn migrate(tx: &Transaction, kind: Kind) -> Result<()> {
         0
     };
     let pending = files.get(have..).ok_or(Error::Newer)?;
+    *compatible = true;
     if pending.is_empty() {
         return Ok(());
     }
