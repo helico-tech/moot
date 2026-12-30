@@ -670,6 +670,12 @@ fn response(result: Result<Value>) -> std::result::Result<JsValue, JsValue> {
     encoded.map(JsValue::from).map_err(|_| JsValue::UNDEFINED)
 }
 
+/// A server route that does not ask a workspace who is signed in.
+#[wasm_bindgen]
+pub fn nothing_here() -> std::result::Result<JsValue, JsValue> {
+    response(Err(identity::nothing_here()))
+}
+
 /// The private Server counts active transfers, not sessions, tokens or attempts over time.
 #[wasm_bindgen]
 pub fn upload_refusal(active: usize) -> std::result::Result<JsValue, JsValue> {

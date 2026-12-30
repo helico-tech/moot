@@ -741,6 +741,43 @@ export async function filePages(run, policy) {
     }
     console.log('PASS: GET and HEAD file pages for signed-out, nonmember, hidden, missing and oversized ids use only the trusted root and native policy');
 
+    for (const method of ['GET', 'HEAD']) {
+      // Native matches the literal path before decoding parameters. These are ordinary missing workspaces.
+      for (const first of ['%61pi', '%66iles', '%61ssets', 'API', 'settings']) {
+        await page(`${site}/${first}/files/%31/a%2Fb`, opened[0], 401, method);
+      }
+      const before = calls;
+      await server.faultAt('before Call');
+      for (const first of ['api', 'files']) {
+        for (const [suffix, who] of [['1/a', opened[0]], ['%31/a%2Fb', { ...admin, ...opened[1] }],
+          ['1/a', member], ['1/a?key=not-a-real-key', opened[0]]]) {
+          const response = await get(`${site}/${first}/files/${suffix}`, who, method);
+          const error = await original(response, 404, method);
+          assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+          assert.equal(response.headers.get('referrer-policy'), 'same-origin');
+          if (method === 'GET') assert.deepEqual([error.code, error.message, error.open_url],
+            ['not_found', 'There is nothing here.', null]);
+        }
+      }
+      await server.faultAt(null);
+      // /assets/ instead gets the native missing-asset response only in place of a page.
+      const path = site + '/assets/files/1/a';
+      for (const who of [opened[0], { ...admin, ...opened[1] }]) {
+        const response = await get(path, who, method);
+        assert.equal(response.status, 404);
+        assert.equal(response.headers.get('content-type'), null);
+        assert.equal(response.headers.get('cache-control'), 'no-cache');
+        assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(response.headers.get('referrer-policy'), 'same-origin');
+        assert.equal(await response.text(), '');
+      }
+      await original(await get(path, {}, method), 401, method);
+      await original(await get(path, admin, method), 404, method);
+      await original(await get(path + '?key=not-a-real-key', opened[0], method), 410, method);
+      assert.equal(calls, before, 'a reserved prefix must not request the shell');
+    }
+    console.log('PASS: literal api and files precede file admission; assets suppresses only pages, never JSON or ended addresses');
+
     const before = calls;
     for (const method of ['GET', 'HEAD']) {
       for (const within of [{}, { accept: '*/*' }, { accept: 'image/avif,image/webp,*/*;q=0.8', 'sec-fetch-mode': 'no-cors' }]) {
@@ -760,7 +797,7 @@ export async function filePages(run, policy) {
           await bytes.arrayBuffer();
         }
       }
-      for (const url of [site + '/files/1/a', site + '/harbour/files/1', site + '/harbour/files/1/a/b',
+      for (const url of [site + '/files/1/a', site + '/harbour/%66iles/1/a', site + '/harbour/files/1', site + '/harbour/files/1/a/b',
         site + '/harbour/api/v1/file.download', site + '/worker.mjs', site + '/moot_cloudflare_bg.wasm',
         site + '/assets/worker.mjs', site + '/index.html', 'https://other.example/harbour/files/1/a']) {
         const response = await get(url, opened[0], method);

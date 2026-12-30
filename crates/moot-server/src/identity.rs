@@ -183,6 +183,11 @@ pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
 
+/// For a path that has nothing.
+pub fn nothing_here() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "There is nothing here.")
+}
+
 /// The same for a workspace that one is not in and for an address that nobody has, so that nobody finds out which there are.
 pub fn no_workspace() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "There is no workspace here, or you are not in it.")

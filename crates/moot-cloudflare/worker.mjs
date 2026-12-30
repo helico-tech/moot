@@ -6,7 +6,7 @@ import {
   stageInline, upload, withUploadBuffers,
 } from './r2.mjs';
 import { empty as isEmpty, open } from './storage.mjs';
-import { download_refusal, initSync, missing_download, page_policy, upload_refusal } from './moot_cloudflare.js';
+import { download_refusal, initSync, missing_download, nothing_here, page_policy, upload_refusal } from './moot_cloudflare.js';
 import wasm from './moot_cloudflare_bg.wasm';
 initSync({ module: wasm });
 
@@ -83,6 +83,7 @@ async function appShell(env) {
   asset.body?.cancel().catch(() => {});
 }
 
+const pageHeaders = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
 async function filePage(env, policy, status, head) {
   try {
     if (!env.ASSETS) return;
@@ -90,7 +91,7 @@ async function filePage(env, policy, status, head) {
     if (!html?.trim() || html.includes('\0')) return;
     return new Response(head ? null : html, { status, headers: {
       'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy,
-      'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin',
+      'cache-control': 'no-store', ...pageHeaders,
     } });
   } catch { /* A missing or broken asset must not change the original denial. */ }
 }
@@ -112,6 +113,12 @@ export default {
         const file = /^\/([^/]+)\/files\/([^/]+)\/[^/]+$/.exec(url.pathname);
         if (!file) return new Response(null, { status: 404 });
         const head = request.method === 'HEAD';
+        // Native /api/* and /files/* win on the literal path, before authentication or key lookup.
+        if (file[1] === 'api' || file[1] === 'files') {
+          const response = answer(...JSON.parse(nothing_here()));
+          for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
+          return head ? new Response(null, response) : response;
+        }
         const key = url.searchParams.getAll('key').at(-1);
         let id;
         try { id = decodeURIComponent(file[2]); } catch { id = ''; }
@@ -122,6 +129,10 @@ export default {
         const response = typeof result === 'string' ? answer(...JSON.parse(result)) : result;
         if (response.status === 401 || response.status === 404) {
           const policy = page_policy(get('sec-fetch-mode'), get('accept'));
+          // The native web app returns an empty 404 for a missing asset, never the shell.
+          if (policy && file[1] === 'assets') {
+            return new Response(null, { status: 404, headers: { 'cache-control': 'no-cache', ...pageHeaders } });
+          }
           const page = policy && await finish(ctx, filePage(env, policy, response.status, head));
           if (page) return page;
         }
