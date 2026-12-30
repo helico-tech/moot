@@ -17,6 +17,8 @@ pub(crate) struct Reply {
     kind: Option<&'static str>,
     body: String,
     op: Option<&'static str>,
+    // Tool refusals travel over HTTP 200. Only the outer request log needs this distinction.
+    refusal: Option<(u16, &'static str, Option<&'static str>)>,
 }
 
 impl Reply {
@@ -35,11 +37,11 @@ impl Reply {
     }
 
     fn plain(status: u16, text: impl Into<String>) -> Self {
-        Self { status, op: None, kind: None, body: text.into() }
+        Self { status, op: None, refusal: None, kind: None, body: text.into() }
     }
 
     fn json(status: u16, body: Value) -> Self {
-        Self { status, op: None, kind: Some(JSON), body: body.to_string() }
+        Self { status, op: None, refusal: None, kind: Some(JSON), body: body.to_string() }
     }
 
     fn rpc(status: u16, id: Option<&Value>, key: &str, value: Value) -> Self {
@@ -240,9 +242,13 @@ pub(crate) struct Invocation {
 
 impl Invocation {
     pub(crate) fn finish(self, result: Result<Value, ApiError>, number: Number) -> Reply {
+        let refusal = result.as_ref().err().map(|error| {
+            (error.code.status(), error.code.word(), error.field.as_deref().and_then(moot_server::input::known))
+        });
         let result = result.map_err(|error| ApiError { request: Some(number), ..error });
         let mut reply = Reply::result(&self.id, self.modern, json!(mcp_tools::answer(self.row, result)));
         reply.op = Some(self.row.id);
+        reply.refusal = refusal;
         reply
     }
 }

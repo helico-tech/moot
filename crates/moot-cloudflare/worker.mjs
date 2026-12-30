@@ -187,9 +187,7 @@ async function mcpRequest(request, env, log, workspace, number) {
   });
 }
 
-function transportResponse(log, number, result) {
-  const { status, kind, body, op } = JSON.parse(result);
-  if (op) log.tool(op);
+function transportResponse(number, { status, kind, body }) {
   const headers = new Headers({ ...pageHeaders, 'cache-control': 'no-store', 'x-request-id': number });
   if (kind) headers.set('content-type', kind);
   if (status === 405) headers.set('allow', 'POST');
@@ -294,7 +292,7 @@ function interrupted(creating) {
 }
 
 async function respond(request, env, url, match, ctx, mcp, hook) {
-  let log, number, response, error, temporary, context;
+  let log, number, response, error, temporary, context, refusal;
   try {
     const bearer = /^bearer(?: |$)/i.test(request.headers.get('authorization') ?? '');
     const cli = request.headers.get('user-agent')?.startsWith('moot/');
@@ -309,8 +307,10 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
     } else if (url.protocol !== 'https:' || url.origin !== log.site || ['api', 'files'].includes((mcp || hook)?.[1])) {
       response = answer(number, 404);
     } else if (mcp) {
-      const result = await mcpRequest(request, env, log, mcp[1], number);
-      response = transportResponse(log, number, result);
+      const result = JSON.parse(await mcpRequest(request, env, log, mcp[1], number));
+      if (result.op) log.tool(result.op);
+      response = transportResponse(number, result);
+      refusal = result.refusal;
     } else {
       const [status, body, session, deployment, tie, extra, trusted] = hook
         ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);
@@ -323,13 +323,13 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
     }
   } catch {
     error = { code: 'unavailable', message: interrupted(match?.[1] && match[2]) };
-    response = (mcp || hook) && number ? transportResponse(log, number, transport_unavailable(number)) : answer(number, 503, { error });
+    response = (mcp || hook) && number ? transportResponse(number, JSON.parse(transport_unavailable(number))) : answer(number, 503, { error });
   }
   if (hook) for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
   // A private Server reply may raise this request's levels. Never forward it to the browser.
   try { if (temporary) log?.temporary?.(...temporary); } catch { /* Keep the configured levels. */ }
   try {
-    const args = [response.status, error?.code, error?.field];
+    const args = refusal ?? [response.status, error?.code, error?.field];
     const [line, observation] = context && log?.check_finish
       ? log.check_finish(...args, context) : [log?.finish(...args)];
     if (observation && ctx) ctx.waitUntil(observe(env, observation, line));
