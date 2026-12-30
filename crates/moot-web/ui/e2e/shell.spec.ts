@@ -92,9 +92,7 @@ test("E0-10 an unknown address has a way home", async ({ server, page: stranger,
   await expect(stranger).toHaveURL("/login");
 
   const api = await page.request.post("/api/nothing");
-  expect(api.status()).toBe(404);
-  if (server.worker) expect(await api.text()).toBe("");
-  else expect((await api.json()).error.code).toBe("not_found");
+  expect([api.status(), (await api.json()).error.code]).toEqual([404, "not_found"]);
 });
 
 test("`/` leads to the conversation that was open last, and a name to its channel", async ({ server }) => {

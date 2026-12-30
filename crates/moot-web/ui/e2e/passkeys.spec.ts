@@ -451,15 +451,6 @@ test("E7-10 where passkeys cannot work", async ({ page, server, expectErrors }) 
     await expect(page.getByRole("link", { name: server.url })).toHaveAttribute("href", url); // the same page there, with its token
   }
 
-  const old = await page.context().newPage();
-  await old.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); });
-  for (const url of all) {
-    await old.goto("about:blank");
-    await old.goto(url);
-    await expect(heading(old, "This browser can’t use passkeys")).toBeVisible();
-    await expect(old.getByRole("main")).toContainText("Update it, or open moot in a new Chrome, Edge, Firefox or Safari.");
-    await expect(old.locator("form, input, main button")).toHaveCount(0);
-  }
   expect(new Set(asked), "nothing but what the server says to everyone").toEqual(new Set(["server.info"]));
 
   // This one goes to `localhost` by itself, and nothing of the link was used up.
@@ -468,6 +459,22 @@ test("E7-10 where passkeys cannot work", async ({ page, server, expectErrors }) 
   await expect(page).toHaveURL(`${server.url}/link`);
   await button(page, USE).click();
   await expect(heading(page, "You’re signed in, Mia")).toBeVisible();
+});
+
+test("E7-10 a browser without passkeys at the configured address", async ({ page, server }) => {
+  const setup = server.worker ? server.at("/setup") : await server.setupLink;
+  const mia = await server.setup(), { url: invite } = await mia.api("invite.create", {}), link = await server.link("mia");
+  const asked: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/v1/")) asked.push(request.url().split("/api/v1/")[1]!); });
+  await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); });
+  for (const url of [`${server.url}/login`, setup, invite, link]) {
+    await page.goto("about:blank");
+    await page.goto(url);
+    await expect(heading(page, "This browser can’t use passkeys")).toBeVisible();
+    await expect(page.getByRole("main")).toContainText("Update it, or open moot in a new Chrome, Edge, Firefox or Safari.");
+    await expect(page.locator("form, input, main button")).toHaveCount(0);
+  }
+  expect(new Set(asked), "nothing but what the server says to everyone").toEqual(new Set(["server.info"]));
 });
 
 test("E7-10 an address of numbers has no passkeys, also with HTTPS", async ({ page, server }) => {
