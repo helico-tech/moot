@@ -78,12 +78,19 @@ export class CheckServer extends Server {
       } catch { return false; }
     });
   }
+  // Stop after reserving the batch. No Take or transport starts before the simulated eviction.
+  async reservePush(now) {
+    this.now = now;
+    await this.ctx.blockConcurrencyWhile(() => this.pushes.plan());
+  }
   async pushRun(now, answer) {
     this.now = now;
     this.answer = answer;
     await this.alarm();
   }
-  resumePush(answer) { for (const resolve of this.release.splice(0)) resolve(answer); }
+  resumePush(answer, count = this.release.length, offset = 0) {
+    for (const resolve of this.release.splice(offset, count)) resolve(answer);
+  }
   async pushState() {
     return JSON.stringify({ sent: this.sent, takes: this.takes, targets: this.targets,
       running: this.pushes.running.size, due: Number(this.db.push_wake() ?? 0n),

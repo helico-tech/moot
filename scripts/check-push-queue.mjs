@@ -225,7 +225,7 @@ export async function pushQueue(run) {
     assert.equal((await state(server)).sent.length, 74);
     console.log('PASS: three timeouts rest the address for exactly five minutes, any answer resets it');
 
-    const pages = team((await create('pages')).id);
+    const pageId = (await create('pages')).id, pages = team(pageId);
     await seed(pages, 2, 16, apple);
     await seed(pages, 140, 0); // many more readers than subscribed browsers
     await server.pushMessage('boats', 'unrelated');
@@ -258,6 +258,33 @@ export async function pushQueue(run) {
     console.log('PASS: 32 and 64 offers drain oldest eligible first without waiting on an unrelated slow send');
     console.log('PASS: final browser checks read one recipient and no aggregate audience lists');
 
+    // A service can be full entirely because of other workspaces. Free four places
+    // without draining the other twelve, so the eviction fallback cannot reset the scan.
+    const atService = [];
+    for (const address of ['orange', 'grey']) {
+      await server.pushMessage(address, 'occupy');
+      const start = (await state(server)).sent.length;
+      atService.push(step('hold'));
+      await until(server, s => s.running === atService.length * 8 && s.sent.length === start + 8);
+      await step(204); // the remaining two browsers of this workspace are blocked
+    }
+    await server.pushMessage('pages', 'old');
+    await server.pushMessage('pages', 'new');
+    const all = (await queue(pages)).rows;
+    assert.equal(all.length, 64);
+    await step(204); // all 32 offers on the first page need that service
+    assert.equal((await queue(pages)).rows.length, 64);
+    await server.resumePush(204, 4);
+    await until(server, s => s.running === 12);
+    await step(204); // orange also gained a place
+    await step(204);
+    assert.deepEqual((await queue(pages)).rows, all.slice(4), 'a shared service release reopens the oldest page');
+    await server.resumePush(204);
+    await Promise.all(atService);
+    for (let i = 0; i < 20 && (await state(server)).due; i++) await step(204);
+    assert.equal((await state(server)).due, 0);
+    console.log('PASS: shared service capacity released in a different workspace reopens the oldest waiting offers');
+
     // A genuinely saturated prefix must still give the next person a turn.
     await server.sayPush('pages', 3, now);
     for (let i = 0; i < 3; i++) await server.pushMessage('pages', `prefix-${i}`);
@@ -267,16 +294,33 @@ export async function pushQueue(run) {
     const saturated = step('hold');
     await until(server, s => s.sent.length === beforeHeld + 4);
     await step(204); // all 32 offers still belong to the first person
-    await step(204); // another 28 blocked, then four for the second person
-    const other = (await state(server)).sent.slice(beforeHeld + 4);
-    assert.equal(other.length, 4);
-    assert.ok(other.every(post => post.path.split('/')[2] === '3'));
+    await server.pushMessage('orange', 'fast'); // same service but below its limit
+    for (const completed of [8, 2]) {
+      const start = (await state(server)).sent.length;
+      await step(204); // unrelated workspace completes between visits to pages
+      assert.equal((await state(server)).sent.length, start + completed);
+      await step(204); // another 28 blocked, then four for the second person
+      const other = (await state(server)).sent.slice(start + completed);
+      assert.equal(other.length, 4, 'neither fast workspace nor second person resets the blocked prefix');
+      assert.ok(other.every(post => post.path.startsWith(`/${pageId}/3/`)));
+    }
+    await step(204); // confirm orange has no waiting intents
+    const beforeSecond = (await state(server)).sent.length;
+    const secondPerson = step('hold');
+    await until(server, s => s.running === 8 && s.sent.length === beforeSecond + 4);
+    await step(204); // both people are now blocked, on different pages
+    await server.resumePush(204, 4, 4); // only the second person gains capacity
+    await secondPerson;
+    await step(204);
+    assert.ok((await queue(pages)).rows.every(row => row.browser <= 16), 'resume at the earliest page this person blocked');
+    await server.resumePush(204, 1);
+    await until(server, s => s.running === 3);
+    await step(204);
+    assert.equal((await queue(pages)).rows[0].browser, 6, 'one relevant release admits the oldest waiting browser');
     await server.resumePush(204);
     await saturated;
-    await step(204);
-    assert.equal((await queue(pages)).rows[0].browser, 9, 'release restores the head of the queue');
     assert.equal((await server.remove('pages'))[0], 200);
-    console.log('PASS: a saturated prefix permits later eligible offers, then resumes from the head on release');
+    console.log('PASS: a saturated person cannot starve the next across fast completions here or in another workspace');
 
     const beforeSignout = (await state(server)).sent.length;
     await server.pushMessage('boats', 'signout');
@@ -287,6 +331,25 @@ export async function pushQueue(run) {
     await step(204);
     assert.equal((await state(server)).due, 0);
     console.log('PASS: session revoked while waiting cancels the queued push and ends its subscription');
+
+    await server.sayPush('yellow', 2, now);
+    for (let i = 0; i < 8; i++) await server.pushMessage('yellow', `interrupted-${i}`);
+    now += 100;
+    await server.reservePush(now);
+    await step(204); // all 32 offers are blocked by reservations about to disappear
+    assert.equal((await state(server)).running, 4);
+  });
+  await run(async (_, mf) => {
+    const { server, team } = await fixture(mf);
+    const yellow = team((await server.info('yellow')).id);
+    const waiting = (await queue(yellow)).rows;
+    assert.equal(waiting.length, 40);
+    await server.enablePush(now);
+    await server.pushRun(now += 100, 204);
+    assert.deepEqual((await queue(yellow)).rows, waiting.slice(4), 'eviction releases every skipped prefix');
+    for (let i = 0; i < 12 && (await state(server)).due; i++) await server.pushRun(now += 100, 204);
+    assert.equal((await state(server)).due, 0);
+    console.log('PASS: eviction clears lost reservations and restarts the scan at the oldest waiting offer');
   });
   await run(async (_, mf) => {
     const { server, team, create } = await fixture(mf);

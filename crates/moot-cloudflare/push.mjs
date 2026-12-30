@@ -5,6 +5,7 @@ const minute = 60_000;
 
 export class Pushes {
   running = new Map();
+  scans = new Map();
   constructor(server, turn) {
     this.server = server;
     this.turn = work => turn(server.ctx, work);
@@ -55,9 +56,21 @@ export class Pushes {
     let batch = [];
     if (next) {
       const [key, after] = next;
+      if (!after) this.scans.delete(key.id);
       try {
         const page = await this.call(key, { Page: after });
-        batch = JSON.parse(db.push_select(visit, JSON.stringify(page), JSON.stringify([...this.running.keys()]), BigInt(now)));
+        const running = [...this.running.keys()];
+        const selection = JSON.parse(db.push_select(visit, JSON.stringify(page), JSON.stringify(running), BigInt(now)));
+        batch = selection.batch;
+        // Accumulate dependencies across skipped pages, not across unrelated sends or generations.
+        if (selection.blockers.length) {
+          const scan = this.scans.get(key.id) ?? { key, blockers: new Map() };
+          for (const index of selection.blockers) {
+            const out = running[index];
+            if (!scan.blockers.has(out)) scan.blockers.set(out, after);
+          }
+          this.scans.set(key.id, scan);
+        }
       } catch { /* visit already set a recovery deadline for this object */ }
     }
     await this.schedule(now);
@@ -122,7 +135,14 @@ export class Pushes {
             await this.call(key, { Gone: target.browser });
           } catch { /* stale generation or lost reply */ }
         }
-        server.db.push_released(BigInt(this.now()));
+        for (const [id, scan] of this.scans) {
+          const after = scan.blockers.get(attempt);
+          if (after == null) continue;
+          // Revisit the first page this place blocked, not an earlier, unrelated prefix.
+          server.db.push_released(BigInt(this.now()), JSON.stringify([scan.key, after]));
+          for (const [out, start] of scan.blockers) if (start >= after) scan.blockers.delete(out);
+          if (!scan.blockers.size) this.scans.delete(id);
+        }
         const due = server.db.push_wake();
         if (due != null) await this.arm(Number(due));
       });

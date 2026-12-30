@@ -100,8 +100,9 @@ impl Database {
                 |tx, _| {
                     let (key, after) = serde_json::from_str(visit)?;
                     let running: Vec<_> = serde_json::from_str(running)?;
-                    let batch = push_queue::select(tx, &key, after, serde_json::from_str(page)?, &running, Time(now))?;
-                    Ok(serde_json::to_string(&batch)?)
+                    let selection =
+                        push_queue::select(tx, &key, after, serde_json::from_str(page)?, &running, Time(now))?;
+                    Ok(serde_json::to_string(&selection)?)
                 },
                 |_| {},
             )
@@ -116,8 +117,16 @@ impl Database {
         self.0.write(|tx, _| push_queue::recover(tx, &serde_json::from_str(key)?, Time(now)), |_| {}).map_err(failed)
     }
 
-    pub fn push_released(&self, now: i64) -> Result<(), JsError> {
-        self.0.write(|tx, _| push_queue::released(tx, Time(now)), |_| {}).map_err(failed)
+    pub fn push_released(&self, now: i64, resume: Option<String>) -> Result<(), JsError> {
+        self.0
+            .write(
+                |tx, _| {
+                    let resume = resume.as_deref().map(serde_json::from_str).transpose()?;
+                    push_queue::released(tx, resume, Time(now))
+                },
+                |_| {},
+            )
+            .map_err(failed)
     }
 }
 

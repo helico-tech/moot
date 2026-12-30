@@ -62,6 +62,17 @@ impl Places {
         self.0.get(&share).is_some_and(|count| *count >= share.most())
     }
 
+    /// One full share is enough to keep this offer waiting. Prefer the narrowest one:
+    /// if a person is at their limit, another person finishing in their workspace cannot help.
+    pub fn blocks(&self, running: Whose, waiting: Whose) -> bool {
+        waiting
+            .shares()
+            .into_iter()
+            .rev()
+            .find(|share| self.filled(*share))
+            .is_some_and(|share| running.shares().contains(&share))
+    }
+
     pub fn take(&mut self, whose: Whose) -> bool {
         if whose.shares().into_iter().any(|share| self.filled(share)) {
             return false;
@@ -130,5 +141,30 @@ impl<T: Copy + Ord + Sub<Output = Duration>> Silence<T> {
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.0.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_person_at_the_limit_waits_for_their_own_places() {
+        let mut places = Places::default();
+        let first = Whose { service: "a", workspace: 1, user: 1 };
+        let second = Whose { user: 2, ..first };
+        let other = Whose { workspace: 2, ..first };
+        for out in [first, second, other, Whose { user: 2, ..other }] {
+            for _ in 0..4 {
+                assert!(places.take(out));
+            }
+        }
+        assert!(places.blocks(first, first));
+        assert!(!places.blocks(second, first));
+        assert!(!places.blocks(other, first));
+        assert!(places.blocks(second, Whose { service: "b", user: 3, ..first }));
+        assert!(places.blocks(other, Whose { workspace: 3, ..first }));
+        places.release(other);
+        assert!(!places.blocks(other, Whose { workspace: 3, ..first }));
     }
 }

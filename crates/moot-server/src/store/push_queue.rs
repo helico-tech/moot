@@ -46,7 +46,7 @@ pub fn enqueue(tx: &Transaction, key: &Key, message: i64, looking: &[i64]) -> Re
 }
 
 /// A short-lived offer, not an authorization. No endpoint, message or browser key leaves with it.
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Target {
     id: i64,
     pub browser: i64,
@@ -188,6 +188,13 @@ impl Target {
     }
 }
 
+#[derive(Serialize)]
+pub struct Selection {
+    batch: Vec<Attempt>,
+    /// Indices into this turn's running sends. Only their completion can reopen the skipped page.
+    blockers: Vec<usize>,
+}
+
 pub fn select(
     tx: &Transaction,
     key: &Key,
@@ -195,7 +202,7 @@ pub fn select(
     page: Vec<Target>,
     running: &[Attempt],
     now: Time,
-) -> Result<Vec<Attempt>> {
+) -> Result<Selection> {
     active(tx, key)?;
     let mut places = Places::default();
     for attempt in running {
@@ -206,30 +213,48 @@ pub fn select(
     let empty = page.is_empty() && after == 0;
     let tail = page.last().filter(|_| page.len() == PAGE).map(|t| t.id);
     let mut batch = Vec::new();
-    for target in page {
+    for target in &page {
         if !running.iter().any(|a| a.key == *key && a.target.id == target.id) && places.take(target.whose(key.id)) {
-            batch.push(Attempt { key: key.clone(), target });
+            batch.push(Attempt { key: key.clone(), target: target.clone() });
         }
     }
-    // A partially admitted page still has the oldest candidates. Only walk past a full
-    // page if *none* could go. A release resets that scan before any newer offer can pass.
+    // Restart a partially admitted page, but keep the earlier, still-saturated prefix.
+    // When all places are occupied, any completion can make the unseen tail worth a visit.
+    let mut blockers = Vec::new();
     let (next, due) = if empty {
         (0, None)
     } else if !batch.is_empty() {
-        (0, Some(now.0 + 100))
-    } else if let Some(last) = tail.filter(|_| !places.full()) {
-        (last, Some(now.0 + 100))
+        (after, Some(now.0 + 100))
     } else {
-        (BLOCKED, Some(now.0 + 10_000))
+        for (index, attempt) in running.iter().enumerate() {
+            let out = attempt.target.whose(attempt.key.id);
+            if places.full()
+                || page.iter().any(|target| {
+                    (attempt.key == *key && attempt.target.id == target.id) || places.blocks(out, target.whose(key.id))
+                })
+            {
+                blockers.push(index);
+            }
+        }
+        match tail.filter(|_| !places.full()) {
+            Some(last) => (last, Some(now.0 + 100)),
+            None => (BLOCKED, Some(now.0 + 10_000)),
+        }
     };
     tx.execute("UPDATE workspaces SET push_after = ?2, push_due = ?3 WHERE id = ?1", params![key.id, next, due])?;
-    Ok(batch)
+    Ok(Selection { batch, blockers })
 }
 
-pub fn released(tx: &Transaction, now: Time) -> Result<()> {
+/// The whole set of reservations disappears on eviction. Otherwise only restart the
+/// matching generation whose scan depended on the released place. Never shorten recovery.
+pub fn released(tx: &Transaction, resume: Option<(Key, i64)>, now: Time) -> Result<()> {
+    let (key, after) = resume.as_ref().map_or((None, 0), |(key, after)| (Some(key), *after));
+    let sql = "UPDATE workspaces SET push_due = min(push_due, ?1), push_after = ?6
+               WHERE (push_after = ?2 OR push_after > 0)
+               AND (?3 IS NULL OR (id = ?3 AND incarnation = ?4 AND generation = ?5))";
     tx.execute(
-        "UPDATE workspaces SET push_due = min(push_due, ?1), push_after = 0 WHERE push_after = ?2 OR push_after > 0",
-        [now.0 + 100, BLOCKED],
+        sql,
+        params![now.0 + 100, BLOCKED, key.map(|k| k.id), key.map(|k| &k.stamp), key.map(|k| k.generation), after],
     )?;
     Ok(())
 }
