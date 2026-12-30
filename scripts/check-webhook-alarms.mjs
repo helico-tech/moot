@@ -141,9 +141,16 @@ async function directoryFence(run) {
     await create('boats');
     await boats.seedReader(1);
     const pending = (await boats.hookState()).hooks;
+    const close = async () => {
+      const before = await server.info('boats');
+      const [status, deleted] = await server.remove('boats');
+      assert.equal(status, 200); // Directory deletion committed; only Advance needs repair.
+      assert.ok(deleted.gone_at);
+      const after = await server.info('boats');
+      assert.deepEqual([after.dirty, after.deletions], [1, before.deletions + 1]);
+    };
     await server.faultAt('before Advance');
-    assert.equal((await server.remove('boats'))[0], 503);
-    assert.equal((await server.info('boats')).dirty, 1);
+    await close();
     assert.equal((await boats.runHooks(now)).length, 0, 'directory closed before Advance reached Workspace');
     assert.deepEqual((await boats.hookState()).hooks, pending);
     assert.equal(await boats.savedCounts(), undefined);
@@ -153,7 +160,7 @@ async function directoryFence(run) {
     await call('workspace.restore', { address: 'boats' });
     const [post] = await boats.runHooks(now += 100);
     assert.deepEqual(ids([post]), ['1-1']);
-    console.log('PASS: a failed close cannot start a webhook before repair; restore resumes its cursor');
+    console.log('PASS: a committed close with a failed handoff cannot start a webhook before repair; restore resumes its cursor');
 
     const failed = await boats.runHooks(now += 100, 500);
     assert.deepEqual(ids(failed), ['1-2']);
@@ -180,7 +187,7 @@ async function directoryFence(run) {
       const held = boats.runHooks(now += 30_000, 'hold');
       await until(boats, s => s.posted === 1);
       await server.faultAt(fault);
-      if (fault === 'before Advance') assert.equal((await server.remove('boats'))[0], 503);
+      if (fault === 'before Advance') await close();
       if (repair) {
         await server.faultAt(null);
         assert.equal(await server.runRepair(), true);

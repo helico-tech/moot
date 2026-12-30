@@ -3620,9 +3620,11 @@ export async function workspacePurge(run) {
       assert.equal(await server.armed(), true);
     }
     await server.faultAt(null);
-    // Force a scheduled retry between fault switches. It must not consume the first page.
+    // Suppress a scheduled retry between fault switches. Keep the existing wake without consuming a page.
+    const next = await server.alarmTime();
+    assert.ok(next > Date.now());
     await server.armAt(Date.now());
-    await until(async () => !await server.armed(), 'manual repair fixture did not isolate the scheduled retry');
+    await until(async () => await server.alarmTime() === next, 'manual repair fixture did not preserve the next wake');
     assert.equal(await left(), 501);
     assert.equal(await server.runRepair(), false);
     assert.equal(await left(), 1);
