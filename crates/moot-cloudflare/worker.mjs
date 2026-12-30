@@ -123,7 +123,7 @@ async function appPage(env, site, policy, status, head) {
 
 // Keep API and credential paths out of the page fallback, including encoded spellings.
 function pagePath(path) {
-  return !/^\/(?:api|files|oidc|healthz|hooks|[^/]+\/(?:api|hooks))(?:\/|$)/.test(path) &&
+  return !/^\/(?:api|files|oidc|healthz|hooks|[^/]+\/(?:api|hooks|mcp))(?:\/|$)/.test(path) &&
     !/\.(?:mjs|wasm|gz)$/.test(path) && !path.includes('%');
 }
 
@@ -356,7 +356,8 @@ async function respond(request, env, url, match, ctx, mcp, hook) {
       refusal = result.refusal;
       if (result.diagnostics) [temporary, context] = diagnostics(result.diagnostics);
     } else if (env.ASSETS && !match && ['GET', 'HEAD'].includes(request.method) && pagePath(url.pathname)) {
-      response = await web(env, log.site, url.pathname, request.method === 'HEAD');
+      response = await finish(ctx, web(env, log.site, url.pathname, request.method === 'HEAD'));
+      response.headers.set('x-request-id', number);
     } else {
       const [status, body, session, deployment, tie, extra, trusted] = hook
         ? await incomingRequest(request, env, log, hook) : await route(request, env, log, match, number, cli);

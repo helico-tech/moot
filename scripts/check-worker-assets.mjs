@@ -33,7 +33,13 @@ const config = { name: 'assets', compatibilityDate: '2026-12-17', compatibilityF
 const mf = new Miniflare({ host: '127.0.0.1', port: 0, cf: false, enableDevRegistry: false, workers: [isolated({ config })] });
 const get = (path, method = 'GET') => mf.dispatchFetch(site + path + '?key=not-a-real-key', { method, headers: {
   cookie: 'not-a-real-cookie', authorization: 'Bearer mtp_not-a-real-token', 'accept-encoding': 'gzip', range: 'bytes=1-2',
-} });
+  'x-request-id': '00000000',
+} }).then(response => {
+  const number = response.headers.get('x-request-id');
+  assert.match(number, /^[0-9abcdefghjkmnpqrstvwxyz]{8}$/, path);
+  assert.notEqual(number, '00000000');
+  return response;
+});
 try {
   const names = files.filter(path => !path.endsWith('.gz'));
   assert.ok(names.includes('/theme.js') && names.includes('/sw.js') && names.some(path => path.endsWith('.css')));
@@ -66,7 +72,7 @@ try {
   }
   assert.deepEqual(seen.splice(0), ['/index.html', '/theme.js.gz']);
   for (const path of ['/assets/stale.js', '/assets/missing', '/theme.js.gz', '/worker.mjs', '/moot_cloudflare_bg.wasm',
-    '/files/1/a', '/harbour/hooks/not-a-real-token', '/api/unknown', '/harbour/api/unknown']) {
+    '/files/1/a', '/harbour/hooks/not-a-real-token', '/api/unknown', '/harbour/api/unknown', '/123/mcp', '/_admit/mcp']) {
     const reply = await get(path);
     assert.equal(reply.status, 404, path);
     assert.equal(await reply.text(), '');
