@@ -174,8 +174,7 @@ export class Server extends DurableObject {
     if (redirect === null) return null;
     return turn(this.ctx, async () => {
       if (redirect.joining()) {
-        // finish consumes the Wasm continuation. Drop it here too if we cannot guarantee repair.
-        try { await this.arm(); } catch (error) { redirect.free(); throw error; }
+        try { await this.arm(); } catch { return JSON.stringify([redirect.failed(), null]); }
       }
       const unreachable = op === '/oidc/start' ? redirect.unreachable() : null;
       const reply = await redirect.finish();

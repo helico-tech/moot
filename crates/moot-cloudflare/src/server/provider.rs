@@ -239,6 +239,11 @@ impl ProviderRedirect {
         Why::Unreachable.back(&format!("{}{}", self.site.address(), self.page))
     }
 
+    /// Consume the verified answer without opening a session when repair cannot be armed.
+    pub fn failed(self) -> String {
+        Why::Failed.back(&format!("{}{}", self.site.address(), self.page))
+    }
+
     pub fn joining(&self) -> bool {
         matches!(&self.next, Ok(Next::SignIn(answer)) if matches!(answer.aim, Aim::Join { .. }))
     }

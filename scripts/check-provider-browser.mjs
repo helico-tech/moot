@@ -137,10 +137,10 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const occupied = await attempt(bot);
     await (await team()).bot(bot.handle);
     await back(occupied, failed);
-    for (const [where, target] of [['arm', '/login?provider=failed'], ['MayJoin', failed]]) {
+    for (const where of ['arm', 'MayJoin']) {
       const interrupted = await attempt(invite);
       await server.faultAt(`before ${where}`);
-      await back(interrupted, target);
+      await back(interrupted, failed);
       await server.faultAt(null);
       await back(interrupted, late);
     }
