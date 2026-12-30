@@ -2,7 +2,7 @@
 
 use moot_api::{ApiError, ErrorCode, Time};
 
-use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params};
+use super::{OptionalExtension, QueryResult, Result, Row, Transaction, bind::params, channels::NOTIFIED};
 
 /// How many one person has.
 const MOST: u32 = 20;
@@ -44,6 +44,45 @@ impl Subscription {
         })?;
         Ok(found)
     }
+}
+
+/// Only what the lock screen uses. The full message includes the entire audience, twice for @channel.
+pub(crate) struct PushMessage {
+    pub author: String,
+    pub channel: Option<String>,
+    pub channel_id: i64,
+    pub thread_id: Option<i64>,
+    pub text: String,
+    pub files: Vec<String>,
+}
+
+/// Recheck just this recipient with the same predicate as the initial selection.
+pub(crate) fn push_message(tx: &Transaction, id: i64, user: i64) -> Result<Option<PushMessage>> {
+    let sql = format!(
+        "SELECT author.name, c.name, c.id, msg.thread_id, msg.text FROM messages msg
+        JOIN users author ON author.id = msg.user_id JOIN channels c ON c.id = msg.channel_id
+        WHERE msg.id = ?1 AND msg.deleted_at IS NULL AND EXISTS ({NOTIFIED} AND u.id = ?2)"
+    );
+    let mut message = tx
+        .prepare_cached(&sql)?
+        .query_row([id, user], |r| {
+            Ok(PushMessage {
+                author: r.get(0)?,
+                channel: r.get(1)?,
+                channel_id: r.get(2)?,
+                thread_id: r.get(3)?,
+                text: r.get(4)?,
+                files: Vec::new(),
+            })
+        })
+        .optional()?;
+    if let Some(message) = &mut message
+        && message.text.is_empty()
+    {
+        let sql = "SELECT name FROM files WHERE message_id = ?1 ORDER BY position";
+        message.files = tx.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<QueryResult<_>>()?;
+    }
+    Ok(message)
 }
 
 /// The private key of the workspace. `None`: it is made at the next start.

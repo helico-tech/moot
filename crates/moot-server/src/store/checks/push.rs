@@ -45,7 +45,11 @@ pub fn prepare(tx: &Transaction, out: &mut Out) -> Result<Option<(News, PushKey)
     let root = store::add_message(tx, 1, ben, "Ready?", None, None, Time(4))?;
     let id = store::add_message(tx, 1, 1, "No", Some(root), None, Time(5))?;
     store::set_mentions(tx, id, Some(root), &mentions::named("No"))?;
-    if push_protocol::recipients(tx, id)? != [vec![to.clone()]] {
+    if store::push_message(tx, id, ben)?.is_none()
+        || store::push_message(tx, id, 1)?.is_some()
+        || store::push_message(tx, root, ben)?.is_some()
+        || push_protocol::recipients(tx, id)? != [vec![to.clone()]]
+    {
         return Ok(None);
     }
     store::set_notify(tx, 1, ben, Level::None)?;

@@ -43,13 +43,13 @@ export class Pushes {
     const repair = storage.kv.get('repair-alarm');
     // Guard both the page RPC and any concurrent directory repair before consuming this alarm.
     await storage.setAlarm(now + minute);
-    let other = repair;
     if (repair == null || repair <= now) {
       // A failed directory repair must not stall unrelated push queues.
       const delay = await db.repair(send).catch(() => minute);
-      other = delay ? now + delay : Infinity;
-      storage.kv.put('repair-alarm', other);
+      storage.kv.put('repair-alarm', delay ? now + delay : Infinity);
     }
+    // After eviction there are no live reservations to justify a blocked prefix.
+    if (!this.running.size) db.push_released(BigInt(now));
     const visit = db.push_visit(BigInt(now));
     const next = JSON.parse(visit);
     let batch = [];
@@ -60,13 +60,18 @@ export class Pushes {
         batch = JSON.parse(db.push_select(visit, JSON.stringify(page), JSON.stringify([...this.running.keys()]), BigInt(now)));
       } catch { /* visit already set a recovery deadline for this object */ }
     }
-    const due = Number(db.push_wake() ?? Infinity);
-    const at = Math.min(other, Math.max(now + 100, due));
-    if (at === Infinity) await storage.deleteAlarm();
-    else await storage.setAlarm(at);
+    await this.schedule(now);
     await storage.sync();
     for (const attempt of batch) this.running.set(attempt, new AbortController());
     return batch;
+  }
+
+  async schedule(now) {
+    const { db, ctx } = this.server, storage = ctx.storage;
+    const due = Number(db.push_wake() ?? Infinity);
+    const at = Math.min(storage.kv.get('repair-alarm') ?? Infinity, Math.max(now + 100, due));
+    if (at === Infinity) await storage.deleteAlarm();
+    else await storage.setAlarm(at);
   }
 
   session(attempt) {
@@ -86,13 +91,20 @@ export class Pushes {
     let status;
     try {
       const post = await this.turn(async () => {
-        const workspaces = this.session(attempt) ?? null;
-        const looking = server.looking(key, this.now()).includes(target.user);
-        return this.call(key, { Take: { target, workspaces, looking, site: server.env.MOOT_URL } });
+        try {
+          const workspaces = this.session(attempt) ?? null;
+          const looking = server.looking(key, this.now(), target.user).includes(target.user);
+          return await this.call(key, { Take: { target, workspaces, looking, site: server.env.MOOT_URL } });
+        } catch {
+          const now = this.now();
+          server.db.push_recover(JSON.stringify(key), BigInt(now));
+          await this.schedule(now);
+          return null;
+        }
       });
       // No await from the last check until the start of transport. No input gate spans it.
       if (!post || controller.signal.aborted || this.session(attempt) == null ||
-          server.looking(key, this.now()).includes(target.user)) return;
+          server.looking(key, this.now(), target.user).includes(target.user)) return;
       const url = new URL(post.url);
       this.quiet ??= new QuietAddresses();
       if (!push_destination(url.href) || this.quiet.rests(url.href, BigInt(this.now()))) return;
@@ -102,8 +114,8 @@ export class Pushes {
       if (!controller.signal.aborted || status === null) this.quiet.note(url.href, status !== null, BigInt(this.now()));
     } catch { /* lost replies never retry a consumed notification */ }
     finally {
-      this.running.delete(attempt);
       await this.turn(async () => {
+        this.running.delete(attempt);
         if (!controller.signal.aborted && (status === 404 || status === 410)) {
           try {
             this.session(attempt); // A newer Server generation can precede Workspace's acknowledgement.

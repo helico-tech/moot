@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use http::{HeaderValue, Request};
-use moot_api::{ApiError, Done, Message, PushKey, UnsubscribePush, UserRef};
+use moot_api::{ApiError, Done, PushKey, UnsubscribePush};
 use serde_json::json;
 use url::Url;
 use web_push_native::{
@@ -116,27 +116,25 @@ pub struct News {
 /// deleted, the person can have left, and the browser can have taken its subscription back.
 pub fn news(tx: &Transaction, message_id: i64, browser: Browser) -> store::Result<Option<News>> {
     let to = &browser.to;
-    let is_for_them = store::notified(tx, message_id)?.contains(&to.user_id);
-    if !is_for_them || !store::subscriptions_of(tx, to.user_id)?.contains(to) {
+    let Some(message) = store::push_message(tx, message_id, to.user_id)? else { return Ok(None) };
+    if !store::subscriptions_of(tx, to.user_id)?.contains(to) {
         return Ok(None);
     }
-    let message = store::message(tx, message_id)?;
-    if message.deleted_at.is_some() {
-        return Ok(None);
-    }
-    let author = store::user(tx, &UserRef::Id(message.user_id))?.name;
-    let channel = store::channel(tx, message.channel_id)?;
+    let author = message.author;
     let workspace = store::workspace(tx)?;
     let (id, address) = (workspace.id, workspace.address);
     Ok(Some(News {
         builder: browser.builder,
-        title: channel.name.map_or(author.clone(), |name| format!("{author} in #{name}")),
+        title: match message.channel {
+            Some(name) => format!("{author} in #{name}"),
+            None => author,
+        },
         workspace: workspace.name,
-        body: body(&message),
+        body: body(&message.text, &message.files),
         tag: format!("{id}-message-{message_id}"),
         url: match message.thread_id {
-            None => format!("/{address}/c/{}?m={message_id}", channel.id),
-            Some(root) => format!("/{address}/c/{}/t/{root}?m={message_id}", channel.id),
+            None => format!("/{address}/c/{}?m={message_id}", message.channel_id),
+            Some(root) => format!("/{address}/c/{}/t/{root}?m={message_id}", message.channel_id),
         },
         key: store::push_key(tx)?,
     }))
@@ -157,12 +155,11 @@ impl News {
 }
 
 /// A message in one line of plain text.
-fn body(message: &Message) -> String {
-    let files = message.files.iter().map(|file| file.name.as_str()).collect::<Vec<_>>().join(", ");
-    match plain(&message.text) {
+fn body(source: &str, files: &[String]) -> String {
+    match plain(source) {
         // Signs alone, or nothing at all.
-        text if text.is_empty() && message.text.is_empty() => cut(&format!("Sent {files}")),
-        text if text.is_empty() => cut(&text::line(&message.text)),
+        text if text.is_empty() && source.is_empty() => cut(&format!("Sent {}", files.join(", "))),
+        text if text.is_empty() => cut(&text::line(source)),
         text => cut(&text),
     }
 }
@@ -215,8 +212,6 @@ fn labels(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use moot_api::{File, Time};
-
     use super::*;
 
     #[test]
@@ -258,43 +253,14 @@ mod tests {
 
     #[test]
     fn a_message_without_text_names_its_files() {
-        let file = |name: &str| File {
-            id: 1,
-            user_id: 1,
-            message_id: Some(1),
-            name: name.into(),
-            r#type: "application/pdf".into(),
-            size: 1,
-            width: None,
-            height: None,
-            url: "/harbour-bikes/files/1/x".into(),
-            created_at: Time(0),
-        };
-        let message = |text: &str, files: &[&str]| Message {
-            id: 1,
-            channel_id: 1,
-            user_id: 1,
-            text: text.into(),
-            thread_id: None,
-            nonce: None,
-            created_at: Time(0),
-            edited_at: None,
-            deleted_at: None,
-            reply_count: 0,
-            last_reply_at: None,
-            reply_user_ids: Vec::new(),
-            files: files.iter().map(|name| file(name)).collect(),
-            reactions: Vec::new(),
-            named_user_ids: Vec::new(),
-            for_user_ids: Vec::new(),
-        };
         for (text, files, shown) in [
             ("", &["plan.pdf"][..], "Sent plan.pdf"),
             ("", &["plan.pdf", "rack.png"], "Sent plan.pdf, rack.png"),
             ("Here", &["plan.pdf"], "Here"),
             ("***", &[], "***"),
         ] {
-            assert_eq!(body(&message(text, files)), shown);
+            let files: Vec<_> = files.iter().map(|name| name.to_string()).collect();
+            assert_eq!(body(text, &files), shown);
         }
     }
 

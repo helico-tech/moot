@@ -127,10 +127,16 @@ pub fn take(tx: &Transaction, key: &Key, offer: &Target, signed_in: bool, lookin
 
 // Server database below. Only the serialized Server turn moves a wake or admits a batch.
 
+// A positive push_after skips a prefix that had no free places; zero starts at the head.
+// A release may invalidate that scan or wake a blocked queue, never shorten a failed RPC's rest.
+const RECOVERING: i64 = -1;
+const BLOCKED: i64 = -2;
+
 /// Persist this before calling Workspace, with the recovery alarm already armed.
 pub fn mark(tx: &Transaction, address: &str, now: Time) -> Result<Key> {
     let key = lifecycle::route(tx, address)?.ok_or(Error::Value)?;
-    tx.execute("UPDATE workspaces SET push_due = min(coalesce(push_due, ?2), ?2) WHERE id = ?1", [key.id, now.0])?;
+    let sql = "UPDATE workspaces SET push_due = min(coalesce(push_due, ?2), ?2) WHERE id = ?1 AND push_after <> ?3";
+    tx.execute(sql, [key.id, now.0, RECOVERING])?;
     Ok(key)
 }
 
@@ -155,8 +161,18 @@ pub fn visit(tx: &Transaction, now: Time) -> Result<Option<(Key, i64)>> {
                AND push_due <= ?1 ORDER BY push_due, id LIMIT 1";
     let next = tx.query_row(sql, [now.0], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     let Some((id, after)) = next else { return Ok(None) };
-    tx.execute("UPDATE workspaces SET push_due = ?2 WHERE id = ?1", [id, now.0 + 60_000])?;
-    Ok(Some((lifecycle::by_id(tx, id)?.key, after)))
+    let key = lifecycle::by_id(tx, id)?.key;
+    recover(tx, &key, now)?;
+    Ok(Some((key, i64::max(after, 0))))
+}
+
+/// An interrupted page or Take can leave an intent in Workspace. Check again in one minute,
+/// even if another browser finishes or a new message arrives before then.
+pub fn recover(tx: &Transaction, key: &Key, now: Time) -> Result<()> {
+    let sql = "UPDATE workspaces SET push_due = ?1, push_after = ?2
+               WHERE id = ?3 AND incarnation = ?4 AND generation = ?5";
+    tx.execute(sql, params![now.0 + 60_000, RECOVERING, key.id, key.stamp, key.generation])?;
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -188,24 +204,32 @@ pub fn select(
         }
     }
     let empty = page.is_empty() && after == 0;
-    let next = page.last().filter(|_| page.len() == PAGE).map_or(0, |t| t.id);
+    let tail = page.last().filter(|_| page.len() == PAGE).map(|t| t.id);
     let mut batch = Vec::new();
     for target in page {
         if !running.iter().any(|a| a.key == *key && a.target.id == target.id) && places.take(target.whose(key.id)) {
             batch.push(Attempt { key: key.clone(), target });
         }
     }
-    // Scan beyond a saturated person. After the last page, a completion wakes blocked work sooner.
-    let blocked = batch.is_empty() && next == 0 && !running.is_empty();
-    let due = (!empty).then_some(now.0 + if blocked { 10_000 } else { 100 });
+    // A partially admitted page still has the oldest candidates. Only walk past a full
+    // page if *none* could go. A release resets that scan before any newer offer can pass.
+    let (next, due) = if empty {
+        (0, None)
+    } else if !batch.is_empty() {
+        (0, Some(now.0 + 100))
+    } else if let Some(last) = tail.filter(|_| !places.full()) {
+        (last, Some(now.0 + 100))
+    } else {
+        (BLOCKED, Some(now.0 + 10_000))
+    };
     tx.execute("UPDATE workspaces SET push_after = ?2, push_due = ?3 WHERE id = ?1", params![key.id, next, due])?;
     Ok(batch)
 }
 
 pub fn released(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute(
-        "UPDATE workspaces SET push_due = ?1 WHERE push_due > ?1 AND push_due <= ?2",
-        [now.0 + 100, now.0 + 10_000],
+        "UPDATE workspaces SET push_due = min(push_due, ?1), push_after = 0 WHERE push_after = ?2 OR push_after > 0",
+        [now.0 + 100, BLOCKED],
     )?;
     Ok(())
 }

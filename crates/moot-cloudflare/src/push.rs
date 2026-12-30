@@ -112,6 +112,10 @@ impl Database {
         self.0.read(|tx| push_queue::session(tx, &serde_json::from_str(attempt)?, Time(now))).map_err(failed)
     }
 
+    pub fn push_recover(&self, key: &str, now: i64) -> Result<(), JsError> {
+        self.0.write(|tx, _| push_queue::recover(tx, &serde_json::from_str(key)?, Time(now)), |_| {}).map_err(failed)
+    }
+
     pub fn push_released(&self, now: i64) -> Result<(), JsError> {
         self.0.write(|tx, _| push_queue::released(tx, Time(now)), |_| {}).map_err(failed)
     }

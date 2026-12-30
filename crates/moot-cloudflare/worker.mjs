@@ -249,7 +249,7 @@ export class Workspace extends DurableObject {
         throw new Error('Missing workspace');
       }
       this.db ??= open(storage, 'workspace');
-      const watch = this.sendWebhook && key.id > 0 && (command.Call?.op === 'webhook.delete' ||
+      const watch = this.sendWebhook && key.id > 0 && (command.Call?.op === 'webhook.delete' || command.Push?.Message ||
         ['Advance', 'Join', 'Reconcile'].some(op => Object.hasOwn(command, op)));
       if (watch) await guard(this, false);
       const reply = this.db.receive(message, this.webhookCounts, BigInt(this.webhookNow()));

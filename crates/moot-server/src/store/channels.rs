@@ -135,14 +135,14 @@ pub fn set_notify(tx: &Transaction, channel_id: i64, user_id: i64, level: Level)
 pub(super) const NOTIFIED: &str = "SELECT u.id FROM messages m
                  JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
                WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL AND u.kind = 'human'
-                 AND CASE coalesce(p.notify, u.notify) WHEN 'none' THEN FALSE
-                   WHEN 'all' THEN m.thread_id IS NULL OR u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id)
-                   ELSE u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id) END
-               ORDER BY u.id";
+                 AND coalesce(p.notify, u.notify) <> 'none'
+                 AND ((coalesce(p.notify, u.notify) = 'all' AND m.thread_id IS NULL)
+                   OR EXISTS (SELECT 1 FROM mentions WHERE user_id = u.id AND channel_id = m.channel_id AND message_id = m.id))";
 
 /// Who is notified of a new message, by id: contract.md, section 6, "Who is notified".
 pub fn notified(tx: &Transaction, message_id: i64) -> Result<Vec<i64>> {
-    Ok(tx.prepare_cached(NOTIFIED)?.query_map([message_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
+    let sql = format!("{NOTIFIED} ORDER BY u.id");
+    Ok(tx.prepare_cached(&sql)?.query_map([message_id], |r| r.get(0))?.collect::<QueryResult<_>>()?)
 }
 
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for

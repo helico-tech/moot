@@ -14,6 +14,7 @@ export class CheckServer extends Server {
       const op = typeof command === 'string' ? command : Object.keys(command)[0];
       this.lookup = `${id}:${op}`;
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
+      if (command.Push?.Take) this.takes++;
       if (command.Push?.Take && this.fault === 'before take') throw Error('Interrupted');
       const reply = await send(id, message);
       if (command.Push?.Take && this.fault === 'after take') throw Error('Lost post');
@@ -37,9 +38,14 @@ export class CheckServer extends Server {
     this.now = now;
     this.pushNow = () => this.now ?? Date.now();
     this.words = new Map();
-    this.looking = (key, at) => [...this.words.values()].filter(word => word.id === key.id &&
-      word.generation === key.generation && word.stamp === key.stamp && at >= word.at && at - word.at < 120_000)
-      .map(word => word.user);
+    this.takes = 0;
+    this.targets = [];
+    this.looking = (key, at, only) => {
+      if (only != null) this.targets.push(only);
+      const words = only == null ? [...this.words.values()] : [this.words.get(`${key.id}:${only}`)];
+      return words.filter(word => word?.id === key.id && word.generation === key.generation && word.stamp === key.stamp &&
+        at >= word.at && at - word.at < 120_000).map(word => word.user);
+    };
     this.sent = [];
     this.sendPush = async request => {
       const bytes = new Uint8Array(await request.arrayBuffer());
@@ -79,7 +85,8 @@ export class CheckServer extends Server {
   }
   resumePush(answer) { for (const resolve of this.release.splice(0)) resolve(answer); }
   async pushState() {
-    return JSON.stringify({ sent: this.sent, running: this.pushes.running.size, due: Number(this.db.push_wake() ?? 0n),
+    return JSON.stringify({ sent: this.sent, takes: this.takes, targets: this.targets,
+      running: this.pushes.running.size, due: Number(this.db.push_wake() ?? 0n),
       alarm: await this.ctx.storage.getAlarm(), aborted: !!this.aborted });
   }
   faultAt(fault) { this.fault = fault; }
@@ -159,6 +166,22 @@ export class CheckWorkspace extends Workspace {
       }
     }
   }
+  // Measure only the SQL values passed to Wasm, not the contents of any browser's row.
+  measurePushReads() {
+    const storage = this.ctx.storage;
+    const exec = (...args) => {
+      const rows = Array.from(storage.sql.exec(...args).raw());
+      this.maxRows = Math.max(this.maxRows, rows.length);
+      for (const row of rows) for (const value of row) {
+        if (typeof value === 'string') this.maxText = Math.max(this.maxText, value.length);
+      }
+      return { raw: () => rows };
+    };
+    this.db?.free();
+    this.db = open({ transactionSync: work => storage.transactionSync(work), sql: { exec } }, 'workspace');
+    this.maxRows = this.maxText = 0;
+  }
+  pushReadSizes() { return [this.maxRows, this.maxText]; }
   pushRows() {
     const sql = this.ctx.storage.sql;
     const rows = sql.exec('SELECT * FROM push_queue ORDER BY id').toArray();

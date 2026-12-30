@@ -43,6 +43,9 @@ export async function pushQueue(run) {
     assert.equal(await server.pushMessage('boats', 'active'), 0);
     await server.sayPush('boats', 2, null);
     assert.deepEqual(await queue(boats), { ...empty, messages: 1, events: 1 });
+    await boats.seedReader(1, JSON.parse(await boats.state()).events);
+    assert.deepEqual(await boats.runHooks(now, 204), []);
+    assert.equal((await boats.hookState()).alarm, null);
     await server.sayPush('boats', 2, now - 120_000);
     await server.faultAt('after Push');
     assert.equal(await server.pushMessage('boats', 'first'), false);
@@ -52,6 +55,14 @@ export async function pushQueue(run) {
     assert.equal(await server.pushMessage('boats', 'first'), null);
     assert.deepEqual(await queue(boats), queued);
     assert.ok((await state(server)).alarm);
+    assert.equal((await boats.hookState()).alarm, now + 100);
+    const posts = await boats.runHooks(now + 100, 204);
+    assert.equal(posts.length, 1);
+    const event = JSON.parse(posts[0].body);
+    assert.equal(event.type, 'message.created');
+    assert.equal(event.data.message.id, queued.rows[0].message_id);
+    assert.equal((await boats.hookState()).alarm, null);
+    console.log('PASS: one committed message wakes both the idle outgoing webhook and push queue, even after a lost reply');
   });
   await run(async (_, mf) => {
     const { server, team, create, call } = await fixture(mf);
@@ -64,10 +75,27 @@ export async function pushQueue(run) {
     assert.equal((await state(server)).alarm, now + 60_000);
     now += 59_900;
     await server.faultAt('before take');
-    await step(204);
-    assert.equal((await queue(boats)).rows.length, 1, 'not consumed yet');
+    for (let count = 1; count <= 3; count++) {
+      await step(204);
+      assert.equal((await queue(boats)).rows.length, 1, 'not consumed yet');
+      const deadline = now + 60_000;
+      assert.equal((await state(server)).alarm, deadline);
+      // Neither a new mark nor a capacity release in the final ten seconds bypasses recovery.
+      assert.equal(await server.pushMessage('boats', 'first'), null);
+      for (const before of [59_900, 5000, 100]) {
+        now = deadline - before;
+        await server.pushRun(now, 204);
+        const waiting = await state(server);
+        assert.equal(waiting.takes, count);
+        assert.equal(waiting.due, deadline);
+        assert.equal(waiting.alarm, deadline);
+      }
+    }
     await server.faultAt(null);
     await step(302);
+    assert.equal((await state(server)).takes, 4);
+    assert.deepEqual((await state(server)).targets, [2, 2, 2, 2, 2], 'each Take and the final check target only this user');
+    console.log('PASS: repeated Take failures retain minute-long recovery through releases and new marks');
     assert.deepEqual((await state(server)).sent, [{ path: '/1/2/1', redirect: 'manual', ttl: '43200', encrypted: true }]);
     await step(204);
     assert.equal((await state(server)).alarm, null);
@@ -76,6 +104,7 @@ export async function pushQueue(run) {
     await server.faultAt('after take');
     await step(204);
     await server.faultAt(null);
+    now += 59_900;
     await step(204);
     assert.equal((await state(server)).sent.length, 1);
     assert.equal((await queue(boats)).rows.length, 0);
@@ -196,11 +225,65 @@ export async function pushQueue(run) {
     assert.equal((await state(server)).sent.length, 74);
     console.log('PASS: three timeouts rest the address for exactly five minutes, any answer resets it');
 
+    const pages = team((await create('pages')).id);
+    await seed(pages, 2, 16, apple);
+    await seed(pages, 140, 0); // many more readers than subscribed browsers
+    await server.pushMessage('boats', 'unrelated');
+    const slow = step('hold');
+    await until(server, s => s.sent.length === 75);
+    await step(204); // confirm the slow workspace has no waiting intents
+    for (const count of [1, 2]) {
+      for (let i = 0; i < count; i++) await server.pushMessage('pages', `page-${count}-${i}`);
+      const start = (await state(server)).sent.length;
+      let waiting = (await queue(pages)).rows;
+      assert.equal(waiting.length, count * 32);
+      await pages.measurePushReads();
+      for (let round = 1; round <= 4 * count; round++) {
+        await step(204);
+        const { running, sent } = await state(server);
+        assert.equal(running, 1, 'unrelated receiver still held');
+        assert.equal(sent.length - start, round * 8, 'no tail stall with 32 or 64 offers');
+        const first = waiting.filter(row => row.browser <= 16).slice(0, 4);
+        const second = waiting.filter(row => row.browser > 16).slice(0, 4);
+        waiting = waiting.filter(row => !first.includes(row) && !second.includes(row));
+        assert.deepEqual((await queue(pages)).rows, waiting, 'each person gets the oldest eligible browsers first');
+      }
+      const [rows, text] = await pages.pushReadSizes();
+      assert.equal(rows, 32, 'the largest result is a page, not the 140-person audience');
+      assert.ok(text < 256, 'no aggregate list of mentioned users crosses into Wasm at dispatch');
+      await step(204);
+    }
+    await server.resumePush(204);
+    await slow;
+    console.log('PASS: 32 and 64 offers drain oldest eligible first without waiting on an unrelated slow send');
+    console.log('PASS: final browser checks read one recipient and no aggregate audience lists');
+
+    // A genuinely saturated prefix must still give the next person a turn.
+    await server.sayPush('pages', 3, now);
+    for (let i = 0; i < 3; i++) await server.pushMessage('pages', `prefix-${i}`);
+    await server.sayPush('pages', 3, null);
+    await server.pushMessage('pages', 'both');
+    const beforeHeld = (await state(server)).sent.length;
+    const saturated = step('hold');
+    await until(server, s => s.sent.length === beforeHeld + 4);
+    await step(204); // all 32 offers still belong to the first person
+    await step(204); // another 28 blocked, then four for the second person
+    const other = (await state(server)).sent.slice(beforeHeld + 4);
+    assert.equal(other.length, 4);
+    assert.ok(other.every(post => post.path.split('/')[2] === '3'));
+    await server.resumePush(204);
+    await saturated;
+    await step(204);
+    assert.equal((await queue(pages)).rows[0].browser, 9, 'release restores the head of the queue');
+    assert.equal((await server.remove('pages'))[0], 200);
+    console.log('PASS: a saturated prefix permits later eligible offers, then resumes from the head on release');
+
+    const beforeSignout = (await state(server)).sent.length;
     await server.pushMessage('boats', 'signout');
     await server.forget(12);
     await step(204);
     assert.equal((await queue(boats)).browsers, 0);
-    assert.equal((await state(server)).sent.length, 74);
+    assert.equal((await state(server)).sent.length, beforeSignout);
     await step(204);
     assert.equal((await state(server)).due, 0);
     console.log('PASS: session revoked while waiting cancels the queued push and ends its subscription');
