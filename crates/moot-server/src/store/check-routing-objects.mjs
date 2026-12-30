@@ -21,7 +21,7 @@ export class CheckServer extends Server {
       if (this.provider && ['MayJoin', 'Join'].includes(op) && /not-a-real-|id\.example|private-subject|__Host-/.test(message)) {
         throw Error('Private provider data in workspace RPC');
       }
-      if (['PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'ConfirmToken', 'UndoToken'].includes(op) &&
+      if (['PrepareApproval', 'CheckApproval', 'CreateInvite', 'CreateToken', 'CreateRole', 'CheckRoleLoss', 'ConfirmToken', 'UndoToken'].includes(op) &&
           (/not-a-real-|__Host-|"question":"|"credential"|"secret"|moot_[\w-]{43}/.test(message))) {
         throw Error('Private approval data in workspace RPC');
       }
@@ -37,8 +37,19 @@ export class CheckServer extends Server {
       if (op === 'CreateToken' && this.fault === 'rename at commit') {
         await this.env.WORKSPACES.getByName(id).renameBot(command.Create.creation.Token.input.user, 'replaced');
       }
+      if (op === 'CreateRole') {
+        const team = this.env.WORKSPACES.getByName(id);
+        if (this.fault === 'expire at role commit') await team.changeGrant(command.Create.authority.grant.Token[0], 'expire');
+        if (['rename role target', 'replace role target', 'already changed', 'only owner', 'demote actor'].includes(this.fault)) {
+          await team.changeRoleFixture(this.fault);
+        }
+        if (['rollback role', 'lost role receipt'].includes(this.fault)) await team.loseWorkspaceReceipt(this.fault === 'rollback role');
+      }
+      if (this.fault === 'unknown role' && op === 'CheckRoleLoss') throw Error('Readback failed');
       if (this.fault === `before ${op}`) throw new Error('Interrupted');
       const reply = await send(id, message);
+      if (this.fault === 'unknown role' && op === 'CreateRole') throw Error('Lost reply');
+      if (this.fault === 'late role' && op === 'CheckApproval') Date.now = () => this.at;
       if (op === 'CheckApproval' && this.fault === 'expire approver') {
         this.ctx.storage.sql.exec('UPDATE sessions SET last_used_at = ? WHERE account_id = 1', Date.now() - 90 * day);
       }
@@ -68,6 +79,7 @@ export class CheckServer extends Server {
     let reply;
     try { reply = await super.request(message); }
     finally { if (Date.now !== now) Date.now = now; }
+    if (this.fault === 'after role request' && JSON.parse(message).op === 'user.set_role') throw Error('Lost reply');
     if (this.fault === 'after token request' && JSON.parse(message).op === 'token.create') throw Error('Lost reply');
     if (this.fault === 'after invite request' && JSON.parse(message).op === 'invite.create') throw Error('Lost reply');
     if (this.fault !== 'previous server.info' || JSON.parse(message).op !== 'server.info') return reply;
@@ -250,12 +262,15 @@ export class CheckWorkspace extends Workspace {
     if (which === 'idle deadline') sql.exec('UPDATE tokens SET last_used_at = ? WHERE id = ?', at - 90 * day, id);
     else sql.exec('UPDATE tokens SET manage_until = ? WHERE id = ?', which === 'no deadline' ? null : at, id);
   }
-  loseWorkspaceReceipt() {
+  loseWorkspaceReceipt(rollback = false) {
     const storage = this.ctx.storage;
     const transact = storage.transactionSync.bind(storage);
     storage.transactionSync = work => {
-      transact(work); // Reads always throw. Only a committed write gets here.
-      delete storage.transactionSync;
+      transact(() => {
+        work(); // Reads always throw. Interrupt only a successful write.
+        delete storage.transactionSync;
+        if (rollback) throw Error('Rollback');
+      });
       throw Error('Lost receipt');
     };
   }
@@ -276,6 +291,37 @@ export class CheckWorkspace extends Workspace {
     sql.exec(`INSERT INTO webhooks (kind, name, channel_id, user_id, hash, created_by, created_at)
       VALUES ('incoming', 'Incoming', 1, 4, ?, 1, ?)`, new ArrayBuffer(32), Date.now());
     this.deactivate(5);
+  }
+  roleTargets() {
+    this.tokenTargets();
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO users (kind, name, handle, account, role, created_at, deactivated_at)
+      VALUES ('human', 'Cal', 'cal', ?, 'owner', ?, ?)`, new Uint8Array(16).fill(13).buffer, Date.now(), Date.now());
+  }
+  changeRoleFixture(change) {
+    const sql = this.ctx.storage.sql;
+    switch (change) {
+      case 'rename role target': return void sql.exec("UPDATE users SET handle = 'another' WHERE id = 2");
+      case 'already changed': return void sql.exec("UPDATE users SET role = 'admin' WHERE id = 2");
+      case 'only owner': return void sql.exec("UPDATE users SET role = 'member' WHERE id = 2");
+      case 'demote actor': return void sql.exec("UPDATE users SET role = 'admin' WHERE id = 1");
+      case 'restore owner': return void sql.exec("UPDATE users SET role = 'owner' WHERE id = 1");
+      case 'replace role target': case 'restore role target':
+        return void sql.exec('UPDATE users SET account = ? WHERE id = 2',
+          new Uint8Array(16).fill(change === 'replace role target' ? 12 : 11).buffer);
+      default: throw Error('Unknown fixture');
+    }
+  }
+  roleState() {
+    const sql = this.ctx.storage.sql;
+    return JSON.stringify({
+      roles: sql.exec('SELECT role FROM users WHERE id IN (1, 2) ORDER BY id').toArray().map(row => row.role),
+      grants: sql.exec('SELECT id, may, manage_until IS NOT NULL FROM tokens ORDER BY id').raw().toArray(),
+      actions: sql.exec(`SELECT target_id, owner_id, by_id, key, token_id, asked_by, role FROM actions
+        WHERE op = 'user.set_role' ORDER BY seq`).raw().toArray(),
+      events: sql.exec(`SELECT payload FROM events WHERE type = 'user.updated' AND channel_id IS NULL AND user_id IS NULL
+        ORDER BY seq`).toArray().map(row => JSON.parse(row.payload).user),
+    });
   }
   renameBot(id, handle) {
     this.ctx.storage.sql.exec("UPDATE users SET handle = ? WHERE id = ? AND kind = 'bot'", handle, id);

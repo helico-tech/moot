@@ -1,7 +1,9 @@
 //! A workspace token asks here. Its bearer, both question secrets and the proof stay in Server.
 use super::{Command, Key, Principal, Request, Result, Server, unavailable};
-use crate::workspace::{Authority, Creation, CreationOutcome, Grant, Prepared, Preview};
-use moot_api::{ApiError, ErrorCode, NewInvite, NewToken, Time, Token};
+use crate::workspace::{
+    Authority, Grant, Mutation, MutationOutcome, Prepared, Preview, Reviewed, RoleReceipt, RoleTarget, target_changed,
+};
+use moot_api::{ApiError, ErrorCode, NewInvite, NewToken, Time, Token, UserKind, UserRef};
 use moot_server::{
     Clock, approval,
     identity::{self, Asks, SignedIn},
@@ -10,7 +12,7 @@ use moot_server::{
     preview::{self, Asked},
     questions::{self, By, Question, Seen, State, Workspace},
     row::Row,
-    store::lifecycle,
+    store::{Uid, lifecycle},
     workspace_tokens,
 };
 use serde_json::Value;
@@ -25,6 +27,7 @@ impl Preview {
         match op.id {
             "invite.create" => Ok(Self::Invite(input::read(input)?)),
             "token.create" => Ok(Self::Token(input::read(input)?)),
+            "user.set_role" => Ok(Self::Role(input::read(input)?)),
             _ => Err(unavailable()),
         }
     }
@@ -34,7 +37,7 @@ impl Authority {
     fn of(question: &Question) -> Option<(&Key, Self)> {
         let place = question.workspace.as_ref()?;
         let By::Token { id, hash, user, workspace } = question.by else { return None };
-        if workspace != place.key.id || !matches!(question.op.id, "invite.create" | "token.create") {
+        if workspace != place.key.id || !Preview::handles(question.op.id) {
             return None;
         }
         Some((&place.key, Self { uid: question.uid, user, role: place.role, grant: Grant::Token(id, hash) }))
@@ -93,7 +96,9 @@ impl Server {
                     .await?
                     .ok_or_else(unavailable)?
                     .map_err(|_| questions::another())?;
-                if !question.is_about(&other.input) {
+                if !question.is_about(&other.asked.input)
+                    || other.role_target != question.workspace.as_ref().and_then(|w| w.role_target)
+                {
                     return Err(questions::another());
                 }
                 requester.now = Clock.now();
@@ -103,12 +108,23 @@ impl Server {
         }
         let site = passkeys::sites(Some(&request.site), None).pop().ok_or_else(unavailable)?;
         let preview = Preview::read(op, typed.clone())?;
-        let found = self.check_approval(&key, authority, Some(preview)).await?.ok_or_else(unavailable)??;
+        let Reviewed { asked: found, role_target } =
+            self.check_approval(&key, authority, Some(preview)).await?.ok_or_else(unavailable)??;
+        // Native returns a checked no-op before freshness or a program question.
+        if let Some(already) = found.already {
+            if let Grant::Session(_) = grant {
+                self.check_session(asks.account()?)?;
+            }
+            return Ok(already);
+        }
         if let Grant::Session(_) = grant {
             let target = Preview::read(op, found.input)?;
-            return match self.create_in_workspace(&key, authority, asks.account()?, target, &site, None).await? {
-                CreationOutcome::Created(answer) => Ok(answer),
-                CreationOutcome::PreviewChanged => Err(unavailable()),
+            return match self
+                .apply_in_workspace(&key, authority, asks.account()?, (target, role_target), &site, None)
+                .await?
+            {
+                MutationOutcome::Applied(answer) => Ok(answer),
+                MutationOutcome::PreviewChanged => Err(unavailable()),
             };
         }
         let new = questions::New {
@@ -119,7 +135,7 @@ impl Server {
             how: approval::how(true, request.user_agent.as_deref()),
             from: request.address(),
             op,
-            workspace: Some(Workspace { key, role }),
+            workspace: Some(Workspace { key, role, role_target }),
             about: preview::about(Some(workspace), &op, found.lines.unwrap_or_default(), &found.input),
             input: found.input,
             typed,
@@ -138,7 +154,18 @@ impl Server {
     /// One grant can have several questions. A changed role, UID or token can already
     /// have its own valid questions, even in the same workspace and under the same id.
     fn retire_grant(&self, key: &Key, authority: Authority) {
-        let links = self.access.questions.retire(Clock.now(), |one| Authority::of(one) == Some((key, authority)));
+        self.retire_workspace_questions(key, |who| who == authority);
+    }
+
+    fn retire_management(&self, key: &Key, target: RoleTarget) {
+        self.retire_workspace_questions(key, |who| who.user == target.user && who.uid == target.uid);
+    }
+
+    fn retire_workspace_questions(&self, key: &Key, ended: impl Fn(Authority) -> bool) {
+        let links = self
+            .access
+            .questions
+            .retire(Clock.now(), |one| Authority::of(one).is_some_and(|(place, who)| place == key && ended(who)));
         if !links.is_empty() {
             self.access.attempts.retire(&links, |_, _| false);
         }
@@ -149,7 +176,7 @@ impl Server {
         key: &Key,
         authority: Authority,
         input: Option<Preview>,
-    ) -> Result<Option<Result<Asked>>> {
+    ) -> Result<Option<Result<Reviewed>>> {
         let check = Command::CheckApproval { authority, input };
         self.call(key, check).await.inspect_err(|error| {
             // A target refusal is in the inner result. Only the authority check reports Gone here.
@@ -167,9 +194,19 @@ impl Server {
         let (key, authority) = Authority::of(question).ok_or_else(questions::page_over)?;
         self.current_workspace(key)?;
         let input = preview.then(|| Preview::read(question.op, question.input.clone())).transpose()?;
-        self.check_approval(key, authority, input)
+        let found = self
+            .check_approval(key, authority, input)
             .await
-            .map_err(|error| if error.code == ErrorCode::NotFound { questions::page_over() } else { error })
+            .map_err(|error| if error.code == ErrorCode::NotFound { questions::page_over() } else { error })?;
+        let target = question.workspace.as_ref().and_then(|place| place.role_target);
+        Ok(found.map(|review| {
+            review.and_then(|review| {
+                if review.role_target != target {
+                    return Err(target_changed());
+                }
+                Ok(review.asked)
+            })
+        }))
     }
 
     pub(super) async fn approved_workspace(
@@ -179,21 +216,22 @@ impl Server {
         input: Value,
         site: &Site,
         seen: Seen,
-    ) -> Result<CreationOutcome> {
+    ) -> Result<MutationOutcome> {
         let (key, authority) = Authority::of(question).ok_or_else(questions::page_over)?;
         let target = Preview::read(question.op, input)?;
-        self.create_in_workspace(key, authority, me, target, site, Some((question, seen))).await
+        let uid = question.workspace.as_ref().and_then(|place| place.role_target);
+        self.apply_in_workspace(key, authority, me, (target, uid), site, Some((question, seen))).await
     }
 
-    async fn create_in_workspace(
+    async fn apply_in_workspace(
         &self,
         key: &Key,
         authority: Authority,
         me: &SignedIn,
-        target: Preview,
+        (target, uid): (Preview, Option<Uid>),
         site: &Site,
         approval: Option<(&Question, Seen)>,
-    ) -> Result<CreationOutcome> {
+    ) -> Result<MutationOutcome> {
         let session = me.session()?.id;
         let (question, seen) = approval.unzip();
         let live = || {
@@ -213,27 +251,40 @@ impl Server {
             }
         };
         live()?;
-        let (creation, token) = match target {
-            Preview::Invite(input) => (Creation::Invite { input, site: site.address() }, None),
+        let (mutation, token) = match target {
+            Preview::Role(input) => {
+                let UserRef::Id(user) = input.user else { return Err(unavailable()) };
+                let target = RoleTarget { user, uid: uid.ok_or_else(unavailable)?, role: input.role };
+                (Mutation::Role { target, seen }, None)
+            }
+            Preview::Invite(input) => (Mutation::Invite { input, site: site.address() }, None),
             Preview::Token(input) => {
                 let (secret, hash) = workspace_tokens::secret()?;
-                (Creation::Token { input, hash, seen }, Some((secret, hash)))
+                (Mutation::Token { input, hash, seen }, Some((secret, hash)))
             }
         };
-        let unconfirmed = creation.unconfirmed();
-        let command = Command::Create { authority, session, creation };
-        let made: CreationOutcome = self.call(key, command).await.inspect_err(|error| {
+        let unconfirmed = mutation.unconfirmed();
+        let role = match mutation {
+            Mutation::Role { target, .. } => Some(target),
+            _ => None,
+        };
+        let command = Command::Create { authority, session, creation: mutation };
+        let made = self.call::<MutationOutcome>(key, command).await.inspect_err(|error| {
             if error.code == ErrorCode::Gone {
                 self.retire_grant(key, authority);
             }
-        })?;
-        let CreationOutcome::Created(made) = made else {
+        });
+        if let Some(target) = role {
+            return self.role_receipt(key, target, question.is_some(), made, unconfirmed).await;
+        }
+        let made = made?;
+        let MutationOutcome::Applied(made) = made else {
             // Neither direct browser requests nor invitations sent a token preview to compare.
             return if question.is_some() && token.is_some() { Ok(made) } else { Err(unconfirmed) };
         };
         let Some((secret, hash)) = token else {
             let invite: NewInvite = serde_json::from_value(made).map_err(|_| unconfirmed.clone())?;
-            return serde_json::to_value(invite).map(CreationOutcome::Created).map_err(|_| unconfirmed);
+            return serde_json::to_value(invite).map(MutationOutcome::Applied).map_err(|_| unconfirmed);
         };
         let token: Token = serde_json::from_value(made).map_err(|_| unconfirmed.clone())?;
         // As on native, a token must not become a way to stay after losing access.
@@ -267,6 +318,40 @@ impl Server {
             }
             return Err(error);
         }
-        serde_json::to_value(NewToken { token, secret }).map(CreationOutcome::Created).map_err(|_| unconfirmed)
+        serde_json::to_value(NewToken { token, secret }).map(MutationOutcome::Applied).map_err(|_| unconfirmed)
+    }
+
+    async fn role_receipt(
+        &self,
+        key: &Key,
+        target: RoleTarget,
+        approved: bool,
+        result: Result<MutationOutcome>,
+        unconfirmed: ApiError,
+    ) -> Result<MutationOutcome> {
+        match result {
+            Ok(MutationOutcome::PreviewChanged) if approved => return Ok(MutationOutcome::PreviewChanged),
+            Ok(MutationOutcome::Applied(value)) => {
+                if let Ok(RoleReceipt { user, changed }) = serde_json::from_value(value)
+                    && user.id == target.user
+                    && user.kind == UserKind::Human
+                    && user.role == target.role
+                    && user.deactivated_at.is_none()
+                {
+                    if changed {
+                        self.retire_management(key, target);
+                    }
+                    return serde_json::to_value(user).map(MutationOutcome::Applied).map_err(|_| unconfirmed);
+                }
+            }
+            Err(error) if error.code != ErrorCode::Internal => return Err(error),
+            _ => {}
+        }
+        // A missing receipt never authorizes replay or proves success. Check only this
+        // person's management rights under the same lifecycle key, still in this turn.
+        if matches!(self.call::<bool>(key, Command::CheckRoleLoss(target)).await, Ok(true)) {
+            self.retire_management(key, target);
+        }
+        Err(unconfirmed)
     }
 }

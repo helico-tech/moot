@@ -1,6 +1,8 @@
 //! Private messages from Server. A browser never gets to supply a principal, object id or command.
 mod allow;
-pub use allow::{Authority, Creation, CreationOutcome, Grant, Prepared, Preview};
+pub use allow::{
+    Authority, Grant, Mutation, MutationOutcome, Prepared, Preview, Reviewed, RoleReceipt, RoleTarget, target_changed,
+};
 use moot_api::{ApiError, May, OneChat, Scope, Time};
 use moot_server::identity::{self, Asks, Caller};
 use moot_server::membership::{self, Person};
@@ -73,7 +75,9 @@ pub enum Command {
     CheckScope,
     PrepareApproval { principal: Principal, op: String, site: String, valid: bool },
     CheckApproval { authority: Authority, input: Option<Preview> },
-    Create { authority: Authority, session: i64, creation: Creation },
+    // Keep the existing private wire names during a rolling update.
+    Create { authority: Authority, session: i64, creation: Mutation },
+    CheckRoleLoss(RoleTarget),
     ConfirmToken { authority: Authority, id: i64, hash: [u8; 32] },
     UndoToken { id: i64, hash: [u8; 32] },
     VerifyPurge,
@@ -205,9 +209,14 @@ impl Database {
                 // An unavailable requester ends the question. A refusal of the target is its answer.
                 Ok(input.map(|input| input.look(tx, &caller, now).map_err(ApiError::from)))
             })?),
-            Command::Create { authority, session, creation } => {
-                json(authority.create(self, &key, session, creation, now)?)
+            Command::Create { authority, session, creation: mutation } => {
+                json(authority.apply(self, &key, session, mutation, now)?)
             }
+            Command::CheckRoleLoss(target) => json(db.read(|tx| {
+                lifecycle::gate(tx, &key, false)?;
+                Ok(store::user_of_account(tx, &target.uid)? == Some((target.user, target.role))
+                    && !store::has_manage_token(tx, target.user)?)
+            })?),
             Command::ConfirmToken { authority, id, hash } => json(db.read(|tx| {
                 let requester = authority.check(tx, &key, now)?;
                 store::check_new_token(tx, id, &hash)?;

@@ -48,6 +48,9 @@ pub struct Workspace {
     pub address: std::sync::Arc<str>,
     #[cfg(target_arch = "wasm32")]
     pub role: moot_api::Role,
+    /// A role change is for this account, even if a different one takes its handle or user id.
+    #[cfg(target_arch = "wasm32")]
+    pub role_target: Option<Uid>,
 }
 
 impl Workspace {

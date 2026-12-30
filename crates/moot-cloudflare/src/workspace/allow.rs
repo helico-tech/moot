@@ -2,11 +2,11 @@
 use super::{Key, Principal};
 use crate::Database;
 use crate::server::unavailable;
-use moot_api::{ApiError, AskedWith, CreateInvite, CreateToken, ErrorCode, May, Role, Time};
+use moot_api::{ApiError, AskedWith, CreateInvite, CreateToken, ErrorCode, May, Role, SetRole, Time, User, UserRef};
 use moot_server::{
     access,
     identity::{self, Asks, Caller},
-    invitations,
+    invitations, membership,
     preview::Asked,
     questions, row,
     store::{self, Transaction, Uid, View, lifecycle},
@@ -43,39 +43,76 @@ pub enum Grant {
 pub enum Preview {
     Invite(CreateInvite),
     Token(CreateToken),
+    Role(SetRole),
+}
+
+/// Keep the account binding out of the public preview and operation input.
+#[derive(Serialize, Deserialize)]
+pub struct Reviewed {
+    #[serde(flatten)]
+    pub asked: Asked,
+    pub role_target: Option<Uid>,
 }
 
 impl Preview {
-    pub(super) fn look(self, tx: &Transaction, caller: &Caller, now: Time) -> store::Result<Asked> {
-        match self {
-            Self::Invite(input) => invitations::asks::create(tx, input, now),
-            Self::Token(input) => workspace_tokens::ask_create(tx, caller, input, now),
-        }
+    pub fn handles(op: &str) -> bool {
+        matches!(op, "invite.create" | "token.create" | "user.set_role")
+    }
+
+    pub(super) fn look(self, tx: &Transaction, caller: &Caller, now: Time) -> store::Result<Reviewed> {
+        let (asked, role_target) = match self {
+            Self::Invite(input) => (invitations::asks::create(tx, input, now)?, None),
+            Self::Token(input) => (workspace_tokens::ask_create(tx, caller, input, now)?, None),
+            Self::Role(input) => {
+                let (asked, id) = membership::ask_set_role(tx, caller, input, now)?;
+                (asked, Some(store::uid_of(tx, id)?.ok_or_else(target_changed)?))
+            }
+        };
+        Ok(Reviewed { asked, role_target })
     }
 }
 
+pub fn target_changed() -> ApiError {
+    ApiError::new(ErrorCode::Conflict, "That person changed. Check who it is and ask again.")
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct RoleTarget {
+    pub user: i64,
+    pub uid: Uid,
+    pub role: Role,
+}
+
 #[derive(Serialize, Deserialize)]
-pub enum Creation {
+pub struct RoleReceipt {
+    pub user: User,
+    pub changed: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Mutation {
     Invite { input: CreateInvite, site: String },
+    Role { target: RoleTarget, seen: Option<questions::Seen> },
     Token { input: CreateToken, hash: [u8; 32], seen: Option<questions::Seen> },
 }
 
 /// Only this explicit no-write reply lets Server reopen a question. Keep the existing
-/// object shape for successful creations; malformed results must never authorize a retry.
+/// object shape for successful mutations; malformed results must never authorize a retry.
 #[derive(Serialize, Deserialize)]
-pub enum CreationOutcome {
+pub enum MutationOutcome {
     PreviewChanged,
     #[serde(untagged)]
-    Created(Value),
+    Applied(Value),
 }
 
-impl Creation {
+impl Mutation {
     /// A lost handoff or commit receipt is not a request to repeat the write.
     pub fn unconfirmed(&self) -> ApiError {
         let advice = match self {
             Self::Invite { .. } => {
                 "The invite link may have been created. Check your invites and revoke any unwanted link before asking again."
             }
+            Self::Role { .. } => "The role may have changed. Check the person’s role before asking again.",
             Self::Token { .. } => {
                 "The token may have been created. Check your tokens and revoke any unwanted token before asking again."
             }
@@ -94,8 +131,7 @@ impl Database {
         valid: bool,
         now: Time,
     ) -> store::Result<Prepared> {
-        let op =
-            row::find(op).filter(|row| matches!(row.id, "invite.create" | "token.create")).ok_or_else(unavailable)?;
+        let op = row::find(op).filter(|row| Preview::handles(row.id)).ok_or_else(unavailable)?;
         let (prepared, asks) = self.0.read(|tx| {
             let page =
                 matches!(principal, Principal::Bearer(_)).then(|| format!("{site}/{}/settings/tokens", key.address));
@@ -141,21 +177,22 @@ impl Authority {
         }
     }
 
-    pub(super) fn create(
+    pub(super) fn apply(
         self,
         db: &Database,
         key: &Key,
         session: i64,
-        creation: Creation,
+        mutation: Mutation,
         now: Time,
-    ) -> store::Result<CreationOutcome> {
-        let op = row::find(match creation {
-            Creation::Invite { .. } => "invite.create",
-            Creation::Token { .. } => "token.create",
+    ) -> store::Result<MutationOutcome> {
+        let op = row::find(match mutation {
+            Mutation::Invite { .. } => "invite.create",
+            Mutation::Token { .. } => "token.create",
+            Mutation::Role { .. } => "user.set_role",
         })
         .ok_or_else(unavailable)?;
-        let unconfirmed = creation.unconfirmed();
-        let mut issued = false;
+        let unconfirmed = mutation.unconfirmed();
+        let mut applied = false;
         db.0.write(
             |tx, out| {
                 let requester = self.check(tx, key, now)?;
@@ -165,28 +202,43 @@ impl Authority {
                 access::admit(&asks, op.who)?;
                 let actor = asks.actor(op.id, op.noting().ok_or_else(unavailable)?, requester.token())?;
                 let caller = asks.caller()?;
-                let made = match creation {
-                    Creation::Invite { input, site } => {
+                let made = match mutation {
+                    Mutation::Invite { input, site } => {
                         serde_json::to_value(invitations::create(tx, out, caller, input, actor, now, &site)?)?
                     }
-                    Creation::Token { input, hash, seen } => {
+                    Mutation::Role { target, seen } => {
+                        if store::uid_of(tx, target.user)? != Some(target.uid) {
+                            return Err(target_changed().into());
+                        }
+                        let input = SetRole { user: UserRef::Id(target.user), role: target.role, question: None };
+                        if requester.token().is_some() {
+                            let (asked, _) = membership::ask_set_role(tx, caller, input.clone(), now)?;
+                            // As in Questions::decide, an exact no-op needs no new proof.
+                            if asked.already.is_none() && Some(asked.seen()) != seen {
+                                return Ok(MutationOutcome::PreviewChanged);
+                            }
+                        }
+                        let (user, changed) = membership::set_role(tx, out, caller, input, actor, now)?;
+                        serde_json::to_value(RoleReceipt { user, changed })?
+                    }
+                    Mutation::Token { input, hash, seen } => {
                         // Even a bot renamed between the last preview and this write must not silently change the approval.
                         if requester.token().is_some()
                             && Some(workspace_tokens::ask_create(tx, caller, input.clone(), now)?.seen()) != seen
                         {
-                            return Ok(CreationOutcome::PreviewChanged);
+                            return Ok(MutationOutcome::PreviewChanged);
                         }
                         serde_json::to_value(workspace_tokens::create(tx, out, caller, input, actor, now, &hash)?)?
                     }
                 };
-                issued = true;
-                Ok(CreationOutcome::Created(made))
+                applied = true;
+                Ok(MutationOutcome::Applied(made))
             },
             |_| {},
         )
         .map_err(|error| match error {
             // The body ran but the synchronous transaction runner lost its commit receipt.
-            store::Error::Storage if issued => unconfirmed.into(),
+            store::Error::Storage if applied => unconfirmed.into(),
             _ => error,
         })
     }

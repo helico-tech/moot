@@ -255,7 +255,16 @@ export async function providerBrowser(config, resourcePersistencePath) {
     const made = await (await issue.poll(200)).json();
     assert.ok(/^moot_[\w-]{43}$/.test(made.secret) && !JSON.stringify(await show(issue, proved)).includes(made.secret));
     await post('channel.show', { channel: 'general' }, '', 200, { authorization: 'Bearer ' + made.secret }, '/team');
+    await post('invite.join', { url: result.url }, ben);
+    const promote = await ask('promote', 'user.set_role', { user: '@ben', role: 'admin' });
+    const confirming = cookie((await step(promote, proved, 'ok')).response, session, 7776000);
+    await yes(promote, confirming, 409);
+    assert.deepEqual((await show(promote, confirming)).lines, ['@ben, “ben”: from member to admin']);
+    assert.equal((await yes(promote, confirming, 200)).outcome, 'done');
+    const admin = await (await promote.poll(200)).json();
+    assert.deepEqual([admin.id, admin.role], [2, 'admin']);
     await deploy('on', resourcePersistencePath + '-invite-approval');
+    await promote.poll(410);
     await issue.poll(410);
     await one.poll(410);
     await third.poll(410);

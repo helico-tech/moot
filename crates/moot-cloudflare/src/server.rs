@@ -419,7 +419,7 @@ impl Server {
                 Principal::Session { uid: me.uid, id: me.session()?.id, used_at: me.used_at }
             };
             let key = self.db.read(|tx| lifecycle::route(tx, &address.to_lowercase()))?.unwrap_or_else(Key::nowhere);
-            if matches!(op.id, "invite.create" | "token.create") {
+            if crate::workspace::Preview::handles(op.id) {
                 return self.ask_workspace(&asks, op, &request, key, principal).await;
             }
             let command = Command::Call {

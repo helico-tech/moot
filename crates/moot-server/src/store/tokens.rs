@@ -171,6 +171,12 @@ pub fn forget_manage(tx: &Transaction, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// After an interrupted role change, do not infer a downgrade from the role alone.
+#[cfg(target_arch = "wasm32")]
+pub fn has_manage_token(tx: &Transaction, user_id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE user_id = ?1 AND may = 'manage' LIMIT 1")?.exists([user_id])?)
+}
+
 /// Those of people that nobody used for so long that they stopped working.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn remove_old_tokens(tx: &Transaction, now: Time) -> Result<()> {

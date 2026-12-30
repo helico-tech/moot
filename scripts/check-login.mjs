@@ -1000,6 +1000,213 @@ async function workspaceTokens({ call, check, session, sign, server, mf, deploy 
   console.log('PASS: per-user token capacity at approval, bot maker demotion and durable hash authentication after loss of a private answer');
 }
 
+async function workspaceRoles({ call, check, session, sign, server, mf }) {
+  const op = 'user.set_role', answer = 'allow.answer', show = 'allow.show';
+  const teams = await mf.getDurableObjectNamespace('WORKSPACES'), team = teams.getByName('1');
+  const state = async () => JSON.parse(await team.roleState());
+  const here = async () => ({ origin: original, cookie: `${name}=${(await session()).value}` });
+  const ana = { origin: original, cookie: `${name}=not-a-real-session-ana` };
+  const bearer = made => ({ authorization: 'Bearer ' + made.secret });
+  const token = (headers, input = { name: 'Manager', may: 'manage' }, where = '/first') =>
+    check(200, 'token.create', input, headers, where);
+  const channel = (made, status = 200) => check(status, 'channel.show', { channel: 'general' }, bearer(made), '/first');
+  const role = (headers, input, status = 200, where = '/first') => check(status, op, input, headers, where);
+  const direct = async (input, status) => role(await here(), input, status);
+  const to = (user, role) => ({ user, role });
+  const promote = to('@ana', 'admin'), demote = to(2, 'member'), owner = to(2, 'owner');
+  const fault = async (at, run, when) => {
+    await server.faultAt(at, when);
+    try { return await run(); } finally { await server.faultAt(null); }
+  };
+  const ask = async (who, input, operation = op, address = '/first') => {
+    const request = (fields, status) => check(status, operation, fields, bearer(who), address);
+    const { error } = await request(input, 403);
+    assert.ok(error.code === 'needs_person' && error.open_url.startsWith(original + '/account/allow#'));
+    const page = { secret: new URL(error.open_url).hash.slice(1) };
+    const again = { ...input, question: error.question };
+    const poll = (status = 200) => request(again, status);
+    samePrivate((await poll(403)).error, error);
+    return { error, page, again, poll };
+  };
+  const press = async q => {
+    const shown = await call(show, q.page);
+    assert.equal(shown.prove, 'passkey');
+    return { ...q.page, allow: true, ...await sign(shown.start) };
+  };
+  const approve = async (q, at, status) => {
+    const proof = await press(q);
+    return fault(at, () => call(answer, proof, status));
+  };
+  const pending = who => ask(who, { name: 'Pending' }, 'token.create');
+  const downgraded = async who => {
+    await channel(who);
+    const row = (await state()).grants.find(([id]) => id === who.token.id);
+    assert.deepEqual(row, [who.token.id, 'write', 0]);
+  };
+  await team.roleTargets();
+  await role({}, promote, 401);
+  await role({ ...await here(), origin: moved }, promote, 403);
+  await role(ana, promote, 403); // Server admin, workspace member.
+  await role(bearer(await call('account.create_token', { name: 'Server', may: 'manage' })), promote, 401);
+  await direct({ ...promote, uid: 11 }, 400);
+  await direct(to(3, 'admin'), 400);
+  await direct(to('cal', 'owner'), 409);
+  await direct(to('nobody', 'member'), 404);
+  await direct(to(1, 'member'), 409); // A deactivated owner doesn't count.
+  const manager = await token(await here()), member = await token(ana);
+  await role(bearer(member), promote, 403);
+  const memberQuestion = await pending(member);
+  const originalState = await state();
+  const noop = await role(bearer(manager), demote);
+  assert.equal(noop.role, 'member');
+  assert.deepEqual(Object.keys(noop).sort(), ['avatar_url', 'created_at', 'deactivated_at', 'handle', 'id', 'kind', 'name', 'role', 'status']);
+  await server.staleOwner();
+  samePrivate(await direct(demote), noop);
+  assert.equal((await direct(promote, 403)).error.prove, 'passkey');
+  assert.deepEqual(await state(), originalState);
+  samePrivate((await memberQuestion.poll(403)).error, memberQuestion.error);
+  await call('auth.finish', await sign());
+  const admin = await direct(promote);
+  assert.deepEqual(admin, { ...noop, role: 'admin' });
+  assert.equal(await server.memoryUntil(), 0);
+  await downgraded(member);
+  await role(bearer(member), promote, 403);
+  for (const input of [to(1, 'member'), to(1, 'owner'), owner]) await role(ana, input, 403);
+  const adminGrant = await token(ana), bot = await token(ana, { name: 'Stock', user: 3 });
+  const otherBot = await token(await here(), { name: 'Other', user: 3 });
+  const open = await ask(adminGrant, demote);
+  samePrivate(open.error.about.lines, ['@ana, “Ana”: from admin to member',
+    'Bots whose token they made, and webhooks they made, stop until an admin makes new ones.']);
+  await direct(owner);
+  await downgraded(adminGrant);
+  assert.equal(await server.memoryUntil(), 0);
+  const ownerGrant = await token(ana);
+  await direct(promote);
+  await downgraded(ownerGrant);
+  await channel(bot);
+  const before = await state();
+  assert.deepEqual(before.events.map(user => user.role), ['admin', 'owner', 'admin']);
+  assert.deepEqual(before.events[0], admin);
+  assert.deepEqual(before.actions, before.events.map(user => [2, 2, 1, 'session', null, null, user.role]));
+  console.log('PASS: user.set_role browser freshness, hierarchy, last active owner, exact no-op, public event and audit; every change ends management only');
+
+  const live = await token(ana), liveQuestion = await pending(live);
+  const warning = 'The role may have changed. Check the person’s role before asking again.';
+  for (const at of ['before CreateRole', 'rollback role']) {
+    assert.equal((await fault(at, () => direct(demote, 500))).error.message, warning);
+    assert.equal(await server.lastLookup(), '1:CheckRoleLoss');
+    assert.equal(await server.memoryUntil(), liveQuestion.error.expires_at);
+    samePrivate((await liveQuestion.poll(403)).error, liveQuestion.error);
+    assert.deepEqual(await state(), { ...before, grants: [...before.grants, [live.token.id, 'manage', 1]] });
+    await channel(bot);
+  }
+  assert.equal((await fault('lost role receipt', () => direct(demote, 500))).error.message, warning);
+  assert.equal(await server.memoryUntil(), 0);
+  await downgraded(live);
+  await channel(bot, 401);
+  await channel(otherBot);
+  assert.equal((await state()).grants.some(([id]) => id === bot.token.id), false);
+  assert.deepEqual((await state()).events, [...before.events, noop]);
+  for (const [at, input] of [['malformed CreateRole', promote], ['unknown role', demote]]) {
+    const question = await pending(await token(ana));
+    assert.equal((await fault(at, () => direct(input, 500))).error.message, warning);
+    assert.equal(await server.memoryUntil(), at === 'unknown role' ? question.error.expires_at : 0);
+    assert.equal((await state()).roles[1], input.role);
+    if (at === 'unknown role') {
+      await check(410, show, question.page, ana);
+      assert.equal(await server.memoryUntil(), 0);
+    }
+  }
+  console.log('PASS: rollback, missing or malformed role receipt and unavailable readback preserve uncertainty and retire only confirmed losses, including bot grants');
+
+  const q = await ask(manager, promote), no = await ask(manager, owner);
+  samePrivate(q.error.about, { action: 'Change somebody’s role', workspace: 'First', lines: ['@ana, “Ana”: from member to admin'], input: to(2, 'admin') });
+  samePrivate(no.error.about.lines, ['@ana, “Ana”: from member to owner',
+    'An owner can do everything you can, also change your role or deactivate you.']);
+  await role(bearer(manager), { ...q.again, role: 'owner' }, 400);
+  await role(bearer(manager), { ...q.again, user: 1 }, 400);
+  await role(bearer(manager), q.again, 401, '/second');
+  await call(answer, { ...no.page, allow: false });
+  assert.equal((await no.poll(403)).error.code, 'forbidden');
+  const prior = await state();
+  await approve(q, 'rename role target', 409);
+  assert.deepEqual(await state(), prior);
+  samePrivate((await q.poll(403)).error, q.error);
+  const review = await call(show, q.page);
+  assert.equal(review.expires_at, q.error.expires_at);
+  samePrivate(review.lines, ['@another, “Ana”: from member to admin']);
+  await team.bot('ana'); // The original handle no longer belongs to this user.
+  const proof = { ...q.page, allow: true, ...await sign(review.start) };
+  assert.equal((await call(answer, proof)).outcome, 'done');
+  await call(answer, proof, 410);
+  const made = await q.poll();
+  assert.deepEqual(made, { ...admin, handle: 'another' });
+  samePrivate(await role(bearer(manager), { ...q.again, user: 2 }), made);
+  assert.deepEqual((await state()).actions.at(-1), [2, 2, 1, 'session', null, manager.token.id, 'admin']);
+  assert.deepEqual((await state()).events, [...prior.events, made]);
+  await channel(bot, 401); // Neither a promotion nor a new token brings the bot's old secret back.
+  console.log('PASS: role approval pins the user through handle reuse, reopens drift without extending the deadline and commits once after a new review');
+
+  const initial = await state(), change = await ask(manager, owner);
+  await team.changeRoleFixture('replace role target');
+  assert.equal((await call(show, change.page)).outcome, 'refused');
+  await change.poll(409);
+  await team.changeRoleFixture('restore role target');
+  const swapped = await ask(manager, owner);
+  assert.equal((await approve(swapped, 'replace role target')).outcome, 'refused');
+  await swapped.poll(409);
+  await team.changeRoleFixture('restore role target');
+  const actor = await ask(manager, demote);
+  assert.equal((await approve(actor, 'demote actor')).outcome, 'refused');
+  await actor.poll(410);
+  await team.changeRoleFixture('restore owner');
+  assert.deepEqual(await state(), initial);
+  const expired = await token(await here()), revoked = await ask(expired, demote);
+  assert.equal((await approve(revoked, 'expire at role commit')).outcome, 'refused');
+  await revoked.poll(410);
+  const timed = await ask(manager, owner), stale = await press(timed);
+  await fault('expire approver', () => call(answer, stale, 401));
+  await call('auth.finish', await sign());
+  const fresh = await press(timed);
+  await fault('late role', () => call(answer, fresh, 410), timed.error.expires_at);
+  assert.deepEqual((await state()).events, initial.events);
+  await direct(owner);
+  const last = await ask(manager, to(1, 'admin'));
+  assert.equal((await approve(last, 'only owner')).outcome, 'refused');
+  assert.equal((await last.poll(409)).error.message, 'Make someone else an owner first.');
+  const unchanged = await state(), already = await ask(manager, to(2, 'admin'));
+  assert.equal((await approve(already, 'already changed')).outcome, 'done');
+  samePrivate(await already.poll(), made);
+  assert.deepEqual(await state(), { ...unchanged, roles: ['owner', 'admin'] });
+  console.log('PASS: role write rechecks private account identity, actor, grant expiry, proving session, deadline, last owner and transactional no-op');
+
+  const loss = await ask(manager, owner);
+  const priorCount = (await state()).events.length;
+  samePrivate(await approve(loss, 'after CreateRole'), { outcome: 'refused', message: warning });
+  for (let i = 0; i < 2; ++i) assert.equal((await loss.poll(500)).error.message, warning);
+  assert.equal((await state()).events.length, priorCount + 1);
+  await call('workspace.create', { address: 'second', name: 'Second' });
+  const other = await token(await here(), undefined, '/second');
+  const separate = await ask(other, { name: 'Another' }, 'token.create', '/second');
+  const mine = await ask(manager, to(1, 'member'));
+  const sibling = await ask(manager, {}, 'invite.create'), sibling2 = await pending(await token(await here()));
+  await press(sibling);
+  assert.equal((await approve(mine)).outcome, 'done');
+  await call(show, sibling.page, 410);
+  await call(show, sibling2.page, 410);
+  samePrivate((await separate.poll(403)).error, separate.error);
+  await downgraded(manager);
+  assert.equal((await fault('after role request', () => mine.poll(503))).error.code, 'unavailable');
+  const steppedDown = await mine.poll();
+  assert.deepEqual([steppedDown.id, steppedDown.role], [1, 'member']);
+  samePrivate(await mine.poll(), steppedDown);
+  samePrivate(await already.poll(), made);
+  assert.equal((await loss.poll(500)).error.message, warning);
+  assert.deepEqual((await state()).events.slice(priorCount).map(user => user.role), ['owner', 'member']);
+  await role(bearer(other), mine.again, 410, '/second');
+  console.log('PASS: lost approved role reply is terminal; self-demotion retires sibling approvals, not another workspace, ordinary access or completed answers');
+}
+
 export async function login(config, resourcePersistencePath) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -1317,6 +1524,15 @@ export async function login(config, resourcePersistencePath) {
     await call('setup.finish', await create(await call('setup.start', setup)));
     await server.seed();
     await workspaceTokens({ call, check, session, sign, server, mf, deploy });
+
+    storage = join(resourcePersistencePath, 'workspace-roles');
+    await page.context().clearCookies();
+    await clearKeys();
+    await deploy();
+    await page.goto(site);
+    await call('setup.finish', await create(await call('setup.start', setup)));
+    await server.seed();
+    await workspaceRoles({ call, check, session, sign, server, mf });
 
     storage = join(resourcePersistencePath, 'provider-approval');
     await page.context().clearCookies();

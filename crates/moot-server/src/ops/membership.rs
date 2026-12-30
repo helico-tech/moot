@@ -1,9 +1,108 @@
-//! The workspace side of creation, invitations and switching. No call to the server while a transaction is open.
-use crate::store::{self, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+//! The workspace side of membership and roles. No call to the server while a transaction is open.
+use crate::access::ADMINS;
+use crate::identity::Caller;
+use crate::input::invalid;
+use crate::preview::Asked;
+use crate::store::{self, Actor, Handles, NewUser, Out, Result, Sent, Transaction, Uid};
+use crate::text;
 use moot_api::{
     Account, ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, EventBody, Invite, InviteShown, Level, Me,
-    MyWorkspace, Notify, Role, Standing, Time, UserRef,
+    MyWorkspace, Notify, Role, SetRole, Standing, Time, User, UserKind, UserRef,
 };
+
+/// Who asks, and whom they want to do something to.
+pub fn beneath(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<(Caller, User)> {
+    let me = store::rights(tx, caller, now)?;
+    if me.role == Role::Member {
+        return Err(me.refusal(ADMINS).into());
+    }
+    let user = store::user(tx, who)?;
+    if user.role == Role::Owner && me.role != Role::Owner {
+        return Err(owners_only().into());
+    }
+    Ok((me, user))
+}
+
+pub(crate) fn owners_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only an owner can do this.")
+}
+
+pub(crate) fn conflict(text: impl Into<String>) -> store::Error {
+    ApiError::new(ErrorCode::Conflict, text).into()
+}
+
+/// What somebody made as an admin ends when they are none any more, and does not come back with them.
+pub(crate) const STOPS: &str =
+    "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
+
+/// Whose role somebody can change to this one, as they are now.
+fn who_changes(tx: &Transaction, caller: &Caller, input: &SetRole, now: Time) -> store::Result<User> {
+    let (me, user) = beneath(tx, caller, &input.user, now)?;
+    if input.role == Role::Owner && me.role != Role::Owner {
+        return Err(owners_only().into());
+    }
+    if user.kind == UserKind::Bot {
+        return Err(invalid("A bot can’t be an admin or an owner.").into());
+    }
+    if user.deactivated_at.is_some() {
+        return Err(conflict(format!("{} is deactivated.", user.name)));
+    }
+    if user.role == Role::Owner && input.role != Role::Owner && store::is_last_owner(tx, user.id)? {
+        return Err(conflict("Make someone else an owner first."));
+    }
+    Ok(user)
+}
+
+fn word(role: Role) -> &'static str {
+    match role {
+        Role::Owner => "owner",
+        Role::Admin => "admin",
+        Role::Member => "member",
+    }
+}
+
+pub fn ask_set_role(tx: &Transaction, caller: &Caller, input: SetRole, now: Time) -> Result<(Asked, i64)> {
+    let user = who_changes(tx, caller, &input, now)?;
+    let (was, next) = (word(user.role), word(input.role));
+    let line = format!("@{}, {}: from {was} to {next}", user.handle, text::quoted(&user.name));
+    // The web app says the same in its dialogs: `the_web_app_says_the_same`.
+    let means = match input.role {
+        Role::Owner => Some("An owner can do everything you can, also change your role or deactivate you."),
+        Role::Admin => None,
+        Role::Member => Some(STOPS),
+    };
+    let lines = std::iter::once(line).chain(means.map(Into::into)).collect();
+    let input = SetRole { user: UserRef::Id(user.id), ..input };
+    let id = user.id;
+    let asked = if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(lines)) };
+    Ok((asked?, id))
+}
+
+/// Every real role change downgrades management grants. A no-op leaves them alone.
+pub fn set_role(
+    tx: &Transaction,
+    out: &mut Out,
+    caller: &Caller,
+    input: SetRole,
+    actor: Actor,
+    now: Time,
+) -> Result<(User, bool)> {
+    let role = input.role;
+    let user = who_changes(tx, caller, &input, now)?;
+    if user.role == role {
+        return Ok((user, false));
+    }
+    store::set_role(tx, user.id, role)?;
+    out.note(actor.on("user", user.id).of(user.id).role(word(role)));
+    store::forget_manage(tx, user.id)?;
+    if role == Role::Member {
+        // They know the secrets of those, and a member has no bots.
+        out.check.extend(store::remove_tokens_for_bots(tx, user.id)?);
+    }
+    let user = User { role, ..user };
+    out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
+    Ok((user, true))
+}
 
 /// What the workspace needs from the account of the owner or a person joining.
 #[cfg_attr(target_arch = "wasm32", derive(serde::Serialize, serde::Deserialize))]

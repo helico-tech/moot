@@ -6,6 +6,7 @@ use moot_api::{
 use super::{ADMINS, Cx, Page, file, invalid};
 use crate::auth::Caller;
 use crate::log::event;
+use crate::membership::{self, STOPS, beneath, conflict};
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
 use crate::{App, auth, text};
 
@@ -125,72 +126,10 @@ fn tell(out: &mut Out, before: &Me, after: &Me) {
     }
 }
 
-/// Who asks, and whom they want to do something to.
-fn beneath(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<(Caller, User)> {
-    let me = store::rights(tx, caller, now)?;
-    if me.role == Role::Member {
-        return Err(me.refusal(ADMINS).into());
-    }
-    let user = store::user(tx, who)?;
-    if user.role == Role::Owner && me.role != Role::Owner {
-        return Err(owners_only().into());
-    }
-    Ok((me, user))
-}
-
-fn owners_only() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Only an owner can do this.")
-}
-
-fn conflict(text: impl Into<String>) -> store::Error {
-    ApiError::new(ErrorCode::Conflict, text).into()
-}
-
-/// Whose role somebody can change to this one, as they are now.
-fn who_changes(tx: &Transaction, caller: &Caller, input: &SetRole, now: Time) -> store::Result<User> {
-    let (me, user) = beneath(tx, caller, &input.user, now)?;
-    if input.role == Role::Owner && me.role != Role::Owner {
-        return Err(owners_only().into());
-    }
-    if user.kind == UserKind::Bot {
-        return Err(invalid("A bot can’t be an admin or an owner.").into());
-    }
-    if user.deactivated_at.is_some() {
-        return Err(conflict(format!("{} is deactivated.", user.name)));
-    }
-    if user.role == Role::Owner && input.role != Role::Owner && store::is_last_owner(tx, user.id)? {
-        return Err(conflict("Make someone else an owner first."));
-    }
-    Ok(user)
-}
-
-fn word(role: Role) -> &'static str {
-    match role {
-        Role::Owner => "owner",
-        Role::Admin => "admin",
-        Role::Member => "member",
-    }
-}
-
 pub async fn set_role(app: &App, cx: &Cx, input: SetRole, actor: store::Actor) -> Result<User, ApiError> {
-    let (caller, now, role) = (cx.caller()?.clone(), app.clock.now(), input.role);
-    let changed = app.store.write(move |tx, out| {
-        let user = who_changes(tx, &caller, &input, now)?;
-        if user.role == role {
-            return Ok(user);
-        }
-        store::set_role(tx, user.id, role)?;
-        out.note(actor.on("user", user.id).of(user.id).role(word(role)));
-        store::forget_manage(tx, user.id)?;
-        if role == Role::Member {
-            // They know the secrets of those, and a member has no bots.
-            out.check.extend(store::remove_tokens_for_bots(tx, user.id)?);
-        }
-        let user = User { role, ..user };
-        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
-        Ok(user)
-    });
-    Ok(changed.await?)
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+    let (user, _) = app.store.write(move |tx, out| membership::set_role(tx, out, &caller, input, actor, now)).await?;
+    Ok(user)
 }
 
 /// Whom somebody can take out. Not themselves: so the last owner stays too, because only an owner gets here for an owner, and that is
@@ -204,26 +143,10 @@ pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
 
-    /// What somebody made as an admin ends when they are none any more, and does not come back with them.
-    const STOPS: &str = "Bots whose token they made, and webhooks they made, stop until an admin makes new ones.";
-
     pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-        let asked = app.store.read(move |tx| {
-            let user = who_changes(tx, &caller, &input, now)?;
-            let (was, next) = (word(user.role), word(input.role));
-            let line = format!("@{}, {}: from {was} to {next}", user.handle, text::quoted(&user.name));
-            // The web app says the same in its dialogs: `the_web_app_says_the_same`.
-            let means = match input.role {
-                Role::Owner => Some("An owner can do everything you can, also change your role or deactivate you."),
-                Role::Admin => None,
-                Role::Member => Some(STOPS),
-            };
-            let lines = std::iter::once(line).chain(means.map(Into::into)).collect();
-            let input = SetRole { user: UserRef::Id(user.id), ..input };
-            if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(lines)) }
-        });
-        Ok(asked.await?)
+        let (asked, _) = app.store.read(move |tx| membership::ask_set_role(tx, &caller, input, now)).await?;
+        Ok(asked)
     }
 
     pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<Asked, ApiError> {

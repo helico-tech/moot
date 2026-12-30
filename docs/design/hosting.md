@@ -146,6 +146,23 @@ Cloudflare can charge for that active time, even while the browser is away. Repe
 The timer cannot prevent eviction, a restart or a deployment from losing these steps. Start sign-in again. For a lost
 answer check what happened before asking again: an approved change may already have taken effect.
 
+**When a workspace role changes.** `Workspace` saves the role, token changes, audit entry and `user.updated`
+together. `Server` ends that person's unanswered management questions for this workspace after a confirmed change.
+A lost reply is not permission to repeat the write. Check the same workspace generation, account, user, role and
+remaining management grants. If the check fails, keep the questions but check authority again before acting.
+Account identifiers and grant checks stay between the objects, never in the public preview, user or event.
+
+The remaining host integrations must use that same boundary:
+
+- **Live events (06):** charge the outside request at `PrepareApproval`, not the internal calls. Publish the saved
+  event after commit. On demotion to member, recheck the person's sockets and those of the bots named by `Out.check`
+  before sending more data. If a commit may have happened but the list was lost, force a fresh grant check for bot
+  readers in this workspace, including on wake. Do not treat a failed lookup as a sign-out or send while uncertain.
+- **Files (07):** recheck grants for those bots before more bytes go out, also after a lost reply. End access for
+  removed tokens, not for a person's otherwise valid token that can now write but no longer manage.
+- **Delivery (08):** check that the maker is still an active admin or owner before accepting an incoming webhook or
+  sending an outgoing one, including retries. Use the committed event for delivery, never the approval request.
+
 **Install.** The [official button](https://developers.cloudflare.com/workers/platform/deploy-buttons/) points to the
 [prebuilt release](release.md#cloudflare-distribution). The owner needs a Cloudflare account with [R2 enabled](https://developers.cloudflare.com/r2/get-started/)
 and GitHub or GitLab. Cloudflare copies the template to the owner's account and provisions the bindings. No local tools,

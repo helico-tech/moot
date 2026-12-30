@@ -132,6 +132,7 @@ export default {
       if (request.method === 'GET' && url.pathname === '/oidc/callback') return redirect('/login?provider=failed');
       // Collection can still recover an answer held by Server. A new request could repeat the write.
       if (creating === 'invite.create') return failure(503, 'unavailable', 'The invite link may have been created. If you have a question, send it again. Check your invites and revoke any unwanted link before asking for another.');
+      if (creating === 'user.set_role') return failure(503, 'unavailable', 'The role may have changed. If you have a question, send it again. Check the person’s role before asking again.');
       if (creating === 'token.create') return failure(503, 'unavailable', 'The token may have been created. If you have a question, send it again. Check your tokens and revoke any unwanted token before asking for another.');
       return failure(503, 'unavailable', 'That didn’t work. Try again.');
     }
