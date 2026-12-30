@@ -100,6 +100,28 @@ export async function producers(run) {
   }, 'producer-actions');
   console.log('PASS: confirmed Server actions only, including repair and lost replies, no replay, shared guard and no line budget');
 
+  for (const [mode, offsets, active] of [
+    ['expired', [900_000, 10_000], [true, false, false]],
+    ['reversed', [30_000, 20_000, 40_000], [true, true, false, false]],
+    ['advanced', [30_000], [true, true]],
+  ]) {
+    await run(async mf => {
+      const { server, create, send } = await installation(mf);
+      await server.producerMode('error');
+      await send('server.set_log', 200, admin, { log: 'action=info' });
+      await server.faultAt('before Probe');
+      for (const i of offsets.keys()) await create(`pending${i}`, 503);
+      const saved = await server.repairAt(offsets);
+      const lines = await take(server);
+      assert.deepEqual(lines.map(line => line.event), active.slice(1).filter(Boolean).map(() => 'action.done'), mode);
+      assert.deepEqual(saved, active, mode);
+      for (const i of offsets.keys()) assert.equal((await server.info(`pending${i}`)).actions, 1);
+      // Even if all actions were before expiry, returning to wall time reverses an advanced repair clock.
+      assert.deepEqual((await send('server.set_log')).lines.map(line => line.event), ['server.log_changed'], mode);
+    }, `producer-repair-${mode}`);
+  }
+  console.log('PASS: repaired creations advance the temporary log clock and never revive an expired or reversed override');
+
   await run(async mf => {
     const { server, team, send, create, list } = await installation(mf);
     await create('harbour');
@@ -119,7 +141,11 @@ export async function producers(run) {
       message: 'A key that does not work.', kind: 'token', op: 'channel.show', via: 'api', request: bad.number }]);
     assert.deepEqual((await send('missing/channel.show', 401, wrong, channel)).lines, []);
     assert.deepEqual((await send('account.show', 401, wrong)).lines, []);
-    const expired = await send('account.show', 401, session('ended'));
+    await server.anotherBrowser();
+    const used = await server.expiredBrowser();
+    assert.ok(used <= Date.now() - 90 * 86_400_000);
+    const expired = await send('account.show', 401, session('expired'));
+    assert.equal(await server.expiredBrowser(), used);
     assert.equal(expired.lines[0].kind, 'session');
     assert.equal(expired.lines[0].via, 'web');
     assert.deepEqual(await list(), []);
@@ -138,12 +164,12 @@ export async function producers(run) {
       count: 4, kind: 'token', message: 'A key that does not work.' }]);
     assert.deepEqual(await list(), []);
     await server.producerMode('error');
-    assert.deepEqual((await send('account.show', 401, session('ended'))).lines, []);
+    assert.deepEqual((await send('account.show', 401, session('unknown'))).lines, []);
     await send('server.set_log', 200, admin, { log: 'auth=info' });
     await server.diagnosticFault('unavailable');
-    assert.deepEqual((await send('account.show', 401, session('ended'))).lines, []);
+    assert.deepEqual((await send('account.show', 401, session('unknown'))).lines, []);
     await server.diagnosticFault(null);
-    assert.equal((await send('account.show', 401, session('ended'))).lines[0].kind, 'session');
+    assert.equal((await send('account.show', 401, session('unknown'))).lines[0].kind, 'session');
   }, 'producer-keys');
   console.log('PASS: typed wrong keys after lookup only, not missing keys, grants or wrong sites; grouping survives eviction without history');
 

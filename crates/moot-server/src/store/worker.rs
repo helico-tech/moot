@@ -137,7 +137,13 @@ impl From<serde_json::Error> for Error {
 pub struct Store {
     owner: Rc<Owner>,
     #[cfg(feature = "worker-checks")]
-    action: Option<Box<dyn Fn(crate::log::event::action::done)>>,
+    action: Option<ActionSink>,
+}
+
+#[cfg(feature = "worker-checks")]
+struct ActionSink {
+    repair: Option<([u8; 32], i64)>,
+    publish: Box<dyn Fn(crate::log::event::action::done) -> Option<moot_api::Time>>,
 }
 
 struct Owner {
@@ -161,9 +167,15 @@ impl Store {
     }
 
     /// Only this turn's writes have this sink. The SQL runner and reentry guard stay with the owner.
+    /// During a repair the sink returns its observed time, or None once the override is invalid.
     #[cfg(feature = "worker-checks")]
-    pub fn with_actions(&self, action: impl Fn(crate::log::event::action::done) + 'static) -> Self {
-        Self { owner: self.owner.clone(), action: Some(Box::new(action)) }
+    pub fn with_actions(
+        &self,
+        repair: Option<&LogRun>,
+        publish: impl Fn(crate::log::event::action::done) -> Option<moot_api::Time> + 'static,
+    ) -> Self {
+        let repair = repair.map(|run| (run.version, run.generation));
+        Self { owner: self.owner.clone(), action: Some(ActionSink { repair, publish: Box::new(publish) }) }
     }
 
     pub fn kind(&self) -> Kind {
@@ -202,13 +214,19 @@ impl Store {
             other => other?,
         };
         #[cfg(feature = "worker-checks")]
-        if let Some(publish) = &self.action
-            && let Some(action) = out.action.and_then(actions::Change::server_action)
-        {
-            publish(action);
-        }
+        let observation = self.action.as_ref().and_then(|sink| {
+            let action = out.action.and_then(actions::Change::server_action)?;
+            let seen = (sink.publish)(action);
+            Some((sink.repair?, seen))
+        });
         for item in frames.into_iter().map(Live::Event).chain(out.check.into_iter().map(Live::Check)) {
             publish(item);
+        }
+        #[cfg(feature = "worker-checks")]
+        if let Some(((version, generation), seen)) = observation {
+            // Commit the observation before the next await, never inside the publication guard.
+            drop(_turn);
+            let _ = temporary_log::observe_repair(self, version, generation, seen);
         }
         Ok(value)
     }

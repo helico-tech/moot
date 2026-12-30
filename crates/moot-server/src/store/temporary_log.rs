@@ -154,6 +154,20 @@ pub(super) fn observe(tx: &Transaction, version: [u8; 32], generation: i64, now:
     Ok(())
 }
 
+#[cfg(feature = "worker-checks")]
+pub(super) fn observe_repair(db: &Store, version: [u8; 32], generation: i64, seen: Option<Time>) -> Result<()> {
+    db.write(
+        |tx, _| {
+            current(tx, version, generation)?;
+            match seen {
+                Some(now) => resume(tx, now).map(drop),
+                None => clear(tx),
+            }
+        },
+        |_| {},
+    )
+}
+
 pub(super) fn current(tx: &Transaction, version: [u8; 32], generation: i64) -> Result<()> {
     if !tx
         .prepare_cached("SELECT 1 FROM temporary_log WHERE version = ?1 AND generation = ?2")?

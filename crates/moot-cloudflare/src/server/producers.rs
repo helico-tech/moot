@@ -1,4 +1,6 @@
 //! Private sinks for typed Server events. No diagnostic uses a second RPC or retries a write.
+use std::cell::Cell;
+
 use moot_api::{AskedHow, Number};
 use moot_server::log::Policy;
 
@@ -14,12 +16,18 @@ fn actions(
 ) -> Rc<Store> {
     let expires = run.and_then(store::LogRun::expires);
     let effective = run.map_or(base, |run| run.effective(base, began));
-    Rc::new(db.with_actions(move |action| {
+    // Numbered calls reconcile on reply. Repair can publish several creations across awaits.
+    let repair = run.filter(|_| request.is_none() && expires.is_some());
+    let seen = Cell::new(Some(began));
+    Rc::new(db.with_actions(repair, move |action| {
         let now = Clock.now();
-        let policy = if expires.is_some_and(|end| began <= now && now < end) { effective } else { base };
+        let active = seen.get().is_some_and(|last| last <= now) && expires.is_some_and(|end| now < end);
+        seen.set(active.then_some(now));
+        let policy = if active { effective } else { base };
         if let Some(line) = action.line(now, policy.levels, request) {
             let _ = sink.call1(&JsValue::UNDEFINED, &line.into());
         }
+        seen.get()
     }))
 }
 

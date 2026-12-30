@@ -421,6 +421,26 @@ export class CheckServer extends Server {
     sql.exec('UPDATE workspaces SET deleted_at = ? WHERE address = ?', now - days * day, address);
     sql.exec('UPDATE cleanup_clock SET soonest = ?, seen = ?', now - day, jumped ? now - 2 * day : now);
   }
+  async repairAt(offsets) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const original = Date.now, start = Date.now(), active = [];
+      const observe = () => active.push(JSON.parse(this.logState()).levels != null);
+      let now = start;
+      try {
+        Date.now = () => now;
+        this.fault = null;
+        await this.withActions(view => view.repair(async (id, message) => {
+          const [, command] = JSON.parse(message);
+          if (command === 'Probe') observe(); // The previous creation has finished its local writes.
+          const reply = await this.repairSend(id, message);
+          if (command.Reconcile) now = start + offsets.shift();
+          return reply;
+        }));
+        observe();
+        return active;
+      } finally { Date.now = original; }
+    });
+  }
   async runRepair() {
     return this.ctx.blockConcurrencyWhile(async () => {
       try { await this.withActions(db => db.repair(this.repairSend)); return true; } catch { return false; }
