@@ -50,7 +50,7 @@ export const test = base.extend<Fixtures, object>({
     /** Makes an account with the token of this link and a passkey, and keeps the session that comes with it. */
     const enter = async (noun: "setup" | "invite", link: string, you: { handle: string; name: string }, more: object = {}, workspace = server.workspace) => {
       const post = async (op: Op, input: object) => {
-        const answer = await fetch(server.url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+        const answer = await fetch(server.url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(input) });
         if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
         return answer;
       };
@@ -66,13 +66,14 @@ export const test = base.extend<Fixtures, object>({
       if (!mia) throw new Error("join: nobody has set it up");
       return enter("invite", (await mia.in(workspace)("invite.create", { max_uses: 1 })).url, { handle, name }, {}, workspace);
     };
+    if (server.worker) server.link = async (account) => (await people[0]!.api("account.sign_in_link", { account })).url;
     let well = false;
     try {
       await use(Object.assign(server, { setup, join }));
       for (const { handle, watch } of people) expect(watch.take(), `what went wrong in the browser of ${handle}`).toEqual([]);
       well = info.status === info.expectedStatus;
     } finally {
-      if (!well) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
+      if (!server.worker && !well) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
       for (const person of people) await person.close();
       await server.remove();
     }

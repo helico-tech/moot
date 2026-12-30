@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
 export const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/moot");
@@ -16,6 +17,15 @@ const WITHOUT_UI = path.join(root, "target/debug/moot-no-ui");
 const TEMP = process.env.CI && process.platform === "linux" ? "/dev/shm" : tmpdir();
 
 type Env = Record<string, string>;
+
+// The optional runtime lives in target/check-worker, never in the UI dependency tree.
+interface BrowserWorker {
+  readonly url: string;
+  readonly setupLink: string;
+  start(settings: Env, log: (line: string) => void): Promise<void>;
+  stop(): Promise<void>;
+}
+
 export type Serve = {
   /** `team`: the demo team, in memory. `empty`: a folder with nothing in it. `no-ui`: a binary built without the web app. */
   kind?: "team" | "empty" | "no-ui";
@@ -32,6 +42,8 @@ export class Server {
   #demo: boolean;
   #env: Env;
   #port = "0";
+  #worker?: BrowserWorker;
+  #bindings: Env;
   /** Where its workspace is, once there is one: `/test`, or `/harbour-bikes` of the demo team. */
   readonly workspace: string;
   #child?: ChildProcess;
@@ -42,6 +54,7 @@ export class Server {
 
   private constructor(home: string, { kind = "empty", env = {} }: Serve) {
     this.#home = home;
+    this.#bindings = { MOOT_TEST_LIMITS: "off", ...env };
     this.dir = path.join(home, "data");
     this.#binary = kind === "no-ui" ? WITHOUT_UI : BINARY;
     this.#demo = kind === "team";
@@ -54,11 +67,22 @@ export class Server {
   static async start(serve: Serve = {}) {
     const server = new Server(await mkdtemp(path.join(TEMP, "moot-")), serve);
     await mkdir(server.dir, { mode: 0o700 });
-    await server.start();
-    return server;
+    try {
+      if (process.env.MOOT_E2E_WORKER) {
+        const module = pathToFileURL(path.join(root, "target/check-worker/browser-worker.mjs")).href;
+        const { BrowserWorker } = await import(module) as { BrowserWorker: new (dir: string) => BrowserWorker };
+        server.#worker = new BrowserWorker(server.dir);
+      }
+      await server.start();
+      return server;
+    } catch (error) {
+      await server.remove();
+      throw error;
+    }
   }
 
-  get url() { return `http://localhost:${this.#port}`; }
+  get worker() { return !!this.#worker; }
+  get url() { return this.#worker?.url ?? `http://localhost:${this.#port}`; }
 
   /** The whole address of a page, in the workspace unless it is one of the server's own: `/c/1` is `http://localhost:<port>/test/c/1`. What is whole already stays. */
   at(path: string) {
@@ -74,6 +98,7 @@ export class Server {
   get setupLink() { return this.#link ??= this.#setup(); }
 
   async #setup() {
+    if (this.#worker) return this.#worker.setupLink;
     const { code, stdout, stderr } = await this.#run(["setup-link", "--data", this.dir, "--url", this.url]);
     if (code !== 0) throw new Error(stderr);
     return stdout.trim();
@@ -91,6 +116,7 @@ export class Server {
 
   /** The first time on a free port, after that on the same one. */
   async start(env: Env = {}) {
+    if (this.#worker) return this.#worker.start({ ...this.#bindings, ...env }, (line) => { this.#log += `${line}\n`; });
     if (this.#child) throw new Error("the server is running");
     const where = this.#demo ? ["--demo"] : ["--data", this.dir];
     const child = spawn(this.#binary, ["serve", "--addr", `127.0.0.1:${this.#port}`, ...where], {
@@ -129,6 +155,7 @@ export class Server {
 
   /** As a service manager stops it. Fails when the process did not end well, or had ended before. */
   async stop() {
+    if (this.#worker) return this.#worker.stop();
     const child = this.#child;
     if (!child) return;
     this.#child = undefined;

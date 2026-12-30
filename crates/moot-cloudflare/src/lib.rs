@@ -234,6 +234,12 @@ impl Database {
 
 #[cfg(feature = "worker-checks")]
 #[wasm_bindgen]
+pub fn browser_fixture() {
+    Store::browser_fixture();
+}
+
+#[cfg(feature = "worker-checks")]
+#[wasm_bindgen]
 impl Database {
     pub fn end_test_session(&self, id: i64, account: i64) -> bool {
         self.0

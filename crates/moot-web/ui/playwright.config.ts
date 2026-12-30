@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 // The full browser: the headless shell refuses notifications. `moot.test` is this machine as another one on the
 // network sees it: plain HTTP on a name that is not localhost. Where a browser finds `moot.localhost` by itself is not up to us.
 const hosts = "--host-resolver-rules=MAP moot.test 127.0.0.1, MAP moot.localhost 127.0.0.1";
+const worker = !!process.env.MOOT_E2E_WORKER;
 const chromium = { channel: "chromium", launchOptions: { args: [hosts] } };
 // Drawn by the graphics card, round corners differ by a shade from one run to the next, and so does the picture's sha256.
 const camera = { channel: "chromium", launchOptions: { args: [hosts, "--disable-gpu-rasterization"] } };
@@ -13,7 +14,8 @@ const onMac = process.platform === "darwin";
 
 export default defineConfig({
   testDir: "e2e",
-  outputDir: "test-results",
+  outputDir: worker ? "../../../target/browser-results" : "test-results",
+  preserveOutput: worker ? "never" : "always",
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
@@ -21,7 +23,7 @@ export default defineConfig({
   workers: process.env.CI ? 4 : 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
-  reporter: [["list"], ["./e2e/shots/report.ts"], ["./e2e/places.ts"]],
+  reporter: worker ? [["./e2e/worker-report.ts"], ["./e2e/places.ts"]] : [["list"], ["./e2e/shots/report.ts"], ["./e2e/places.ts"]],
   projects: [
     { name: "chromium", testIgnore: others, use: chromium },
     { name: "webkit", testIgnore: onMac ? "**" : others, grep: /@webkit/, use: { browserName: "webkit" } },
@@ -33,8 +35,9 @@ export default defineConfig({
     locale: "en-US",
     timezoneId: "UTC",
     serviceWorkers: "block",
-    trace: "retain-on-failure",
-    video: "retain-on-failure",
+    ...(worker && { ignoreHTTPSErrors: true, proxy: { server: "http://127.0.0.1:1", bypass: "localhost,127.0.0.1" } }),
+    trace: worker ? "off" : "retain-on-failure",
+    video: worker ? "off" : "retain-on-failure",
     contextOptions: { reducedMotion: "reduce" },
   },
 });

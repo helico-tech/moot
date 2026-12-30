@@ -18,7 +18,18 @@ pub enum AddressLimit {
     WrongWebhook,
 }
 
+#[cfg(feature = "worker-checks")]
+thread_local! {
+    static BROWSER_FIXTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl Store {
+    /// One fresh isolate per browser case, like MOOT_TEST_LIMITS=off in the native fixture.
+    #[cfg(feature = "worker-checks")]
+    pub fn browser_fixture() {
+        BROWSER_FIXTURE.set(true);
+    }
+
     /// Admission only. Server counts ordinary sessions; a message or search waits for the
     /// workspace to identify its user. A workspace bearer has no identity on Server.
     pub fn charge(&self, asks: &Asks, limit: Limit, now: Time) -> Result<()> {
@@ -151,6 +162,10 @@ impl MakerCorrection {
 }
 
 fn deadline(limit: Limit, full_at: i64, charged_at: Option<i64>, now: Time) -> Result<(i64, Option<Duration>)> {
+    #[cfg(feature = "worker-checks")]
+    if BROWSER_FIXTURE.get() {
+        return Ok((now.0, None));
+    }
     // Going back cannot add debt. For older rows without a timestamp keep the outstanding
     // deadline, but at worst start with an empty bucket, never a wait longer than one refill.
     let since = now.0.max(charged_at.unwrap_or(now.0));
